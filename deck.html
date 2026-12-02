@@ -1,0 +1,1798 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>机器人底层控制 · 一条指令怎么变成电机转</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{
+  --bg:#F5F5F7; --ink:#1D1D1F; --muted:#6E6E73; --faint:#A1A1A6; --line:#D2D2D7; --card:#FFFFFF;
+  --accent:#0071E3; --warn:#D0342C;
+  --font:"PingFang SC","SF Pro Display","SF Pro SC","Hiragino Sans GB","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","Menlo","Cascadia Mono","Cascadia Code",Consolas,"JetBrains Mono","Courier New",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:var(--font);overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%) scale(1);transform-origin:center;background:var(--bg)}
+.slide{position:absolute;inset:0;padding:91px 128px 41px;display:none;flex-direction:column}
+.slide.active{display:flex}
+.kicker{font-size:26px;font-weight:500;letter-spacing:0;color:var(--muted)}
+.kicker b{color:var(--ink);font-weight:600;margin-right:12px}
+h1{font-size:68px;font-weight:600;letter-spacing:-.012em;line-height:1.15;margin-top:16px}
+h1 .thin{font-weight:400;color:var(--muted)}
+h1 .acc{color:var(--accent)}
+.sub{font-size:30px;color:var(--muted);margin-top:14px;font-weight:400;line-height:1.4}
+.acc{color:var(--accent)}
+.red{color:var(--warn)}
+/* 封面 */
+.cover{padding:0}
+.cover .t{position:absolute;left:128px;top:150px}
+.cover .kicker{font-size:24px}
+.cover h1{letter-spacing:-.03em;line-height:.98;margin-top:26px}
+.cover .p{font-size:40px;color:var(--muted);margin-top:30px;font-weight:400;max-width:1500px;line-height:1.4}
+.cover .p b{color:var(--ink);font-weight:600}
+.cover .brand{position:absolute;right:128px;top:158px;font-size:26px;letter-spacing:.14em;color:var(--muted)}
+.coverflow{position:absolute;left:128px;right:128px;bottom:104px;display:flex;align-items:center;gap:24px}
+.coverflow .cf{flex:1;background:var(--card);border-radius:22px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:26px 32px}
+.coverflow .cf b{display:block;font-size:34px;font-weight:600;letter-spacing:-.01em}
+.coverflow .cf span{display:block;font-size:20px;color:var(--muted);margin-top:8px}
+.coverflow .ar{font-size:38px;color:var(--faint)}
+/* 议程 */
+.agenda{flex:1;min-height:0;display:grid;grid-template-columns:170px 1fr 360px;gap:30px;margin-top:30px}
+.agenda .left{position:relative}
+.agenda .pill{background:#1D1D1F;color:#fff;border-radius:999px;padding:12px 20px;font-size:22px;font-weight:600;text-align:center}
+.agenda .vline{position:absolute;left:50%;top:60px;bottom:150px;width:3px;background:#1D1D1F;transform:translateX(-50%)}
+.agenda .vline:after{content:"";position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);border-left:11px solid transparent;border-right:11px solid transparent;border-top:16px solid #1D1D1F}
+.agenda .rows{display:flex;flex-direction:column;gap:16px;justify-content:center}
+.arow{background:var(--card);border-radius:20px;box-shadow:0 12px 36px rgba(0,0,0,.05);padding:18px 26px;display:flex;align-items:center;gap:22px}
+.arow .n{font-family:var(--mono);font-size:20px;color:var(--muted);width:28px}
+.arow .t{font-size:34px;font-weight:600;min-width:110px}
+.arow .d{font-size:22px;color:var(--muted)}
+.arow.hi{border:2px solid var(--accent);box-shadow:0 12px 36px rgba(0,113,227,.12)}
+.agenda .notes{display:flex;flex-direction:column;justify-content:center;gap:26px}
+.anote{background:var(--card);border-radius:20px;box-shadow:0 12px 36px rgba(0,0,0,.05);padding:18px 22px;display:flex;flex-direction:column;gap:4px}
+.anote b{font-size:24px;font-weight:600}
+.anote span{font-size:18px;color:var(--muted)}
+.anote .red{color:var(--warn);font-weight:600}
+/* 四层总览 */
+.layers{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:34px 72px;margin-top:26px;font-size:20px;line-height:1.45}
+.layers .h,.layers .r{display:grid;grid-template-columns:1.12fr 1.18fr 2.35fr .95fr;gap:22px}
+.layers .h{font-size:16px;color:var(--muted);letter-spacing:.1em;padding-bottom:10px;border-bottom:2px solid var(--line)}
+.layers .r{padding:24px 0;border-bottom:1px solid var(--line);align-items:start}
+.layers .r:last-child{border-bottom:none}
+.layers .nm{font-weight:600;font-size:22px}
+.layers .nm small{display:block;font-size:16px;color:var(--muted);font-weight:400;margin-top:5px}
+.layers .hi{color:var(--accent);font-weight:600}
+.layers .note{font-size:16px;color:var(--muted);margin-top:4px}
+.layers .foot{font-size:19px;color:var(--muted);text-align:center;padding-top:20px}
+.layers .side{position:absolute;top:50%;transform:translateY(-50%);font-size:14px;color:var(--muted);letter-spacing:.08em;writing-mode:vertical-rl}
+.layers .side.left{left:16px;transform:translateY(-50%) rotate(180deg)}
+.layers .side.right{right:16px}
+/* 三栏卡 */
+.cols3{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:34px}
+.cols3 .c{background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:28px 28px;display:flex;flex-direction:column}
+.cols3 .tt{font-size:21px;color:var(--muted);letter-spacing:.1em}
+.cols3 .big{font-size:36px;font-weight:600;margin-top:8px;letter-spacing:-.01em}
+.cols3 .mono{font-family:var(--mono);font-size:21px;line-height:1.65;margin-top:16px;color:var(--ink)}
+.cols3 .li{font-size:18px;color:var(--muted);line-height:1.5;margin-top:10px}
+.cols3 .li b{color:var(--ink);font-weight:600}
+.cols3 .src{font-size:16px;color:var(--faint);margin-top:auto;padding-top:16px;line-height:1.45}
+.mini{margin-top:18px;height:150px;display:flex;align-items:center}
+.mini svg{width:100%;height:100%}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}
+.chips span{background:#F5F5F7;border-radius:9px;padding:8px 10px;font-family:var(--mono);font-size:16px;color:var(--ink)}
+.chips span.hi{background:#E8F0FE;color:var(--accent);font-weight:600}
+.velwrap{margin-top:22px}
+.velbar{position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#E5E5EA,#0071E3)}
+.velmark{position:absolute;left:62%;top:-7px;width:6px;height:28px;border-radius:3px;background:#1D1D1F}
+.vlab{display:flex;justify-content:space-between;font-family:var(--mono);font-size:15px;color:var(--muted);margin-top:8px}
+.agree{flex:0 0 auto;display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:22px}
+.agree .c{background:var(--card);border-radius:22px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:20px 28px}
+.agree .c .t{font-size:25px;font-weight:600}
+.agree .c .s{font-size:18px;color:var(--muted);margin-top:6px}
+/* 速度卡 */
+.stats{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:34px;align-content:stretch}
+.stats.four{grid-template-columns:repeat(4,1fr)}
+.stat{background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:34px 34px;display:flex;flex-direction:column;justify-content:center;min-height:0}
+.stat .n{font-size:78px;font-weight:600;letter-spacing:-.02em;line-height:1;color:var(--accent);white-space:nowrap}
+.stat .n small{font-size:34px;color:var(--ink);margin-left:6px;font-weight:500}
+.stat .l{font-size:23px;color:var(--muted);margin-top:16px;line-height:1.45}
+.stat .l b{color:var(--ink);font-weight:600}
+.speeds .n{font-size:62px}
+.speeds .l{font-size:22px}
+.speeds .l b{font-size:25px;line-height:1.3}
+/* 双栏 */
+.split{flex:1;min-height:0;display:grid;grid-template-columns:1.02fr 1fr;gap:28px;margin-top:26px}
+.panel{background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:26px 32px;min-height:0;display:flex;flex-direction:column}
+.panel.center{justify-content:center}
+.panel .cap{font-size:18px;color:var(--muted);text-align:center;margin-top:8px}
+/* p08 一张大白卡 */
+.p08card{position:absolute;left:128px;top:265px;width:1663px;height:774px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p08card>img{position:absolute;left:77px;top:116px;width:880px;height:543px}
+.p08col{position:absolute;left:1021px;top:0;width:642px;height:774px}
+.p08col h3{position:absolute;left:0;font-size:22px;font-weight:600;color:var(--muted);line-height:1.3;letter-spacing:0}
+.p08col h3.seg1{top:113px}
+.p08col h3.seg2{top:379px}
+.p08col h3.acc{color:var(--accent)}
+.chips2{position:absolute;left:0;top:158px;display:flex;gap:8px}
+.chips2 .chip{width:70px;height:76px;background:#F7F6F9;border-radius:12px;display:flex;flex-direction:column;align-items:center;padding-top:9px}
+.chips2 .chip i{font-style:normal;font-size:16px;color:#A1A1A6}
+.chips2 .chip b{font-size:20px;font-weight:500;margin-top:9px}
+.chips2 .chip b.acc{color:var(--accent);font-weight:600}
+.p08note{position:absolute;left:0;font-size:19px;color:var(--muted);line-height:33px}
+.p08note.one{top:252px}
+.p08note.two{top:520px}
+.p08note b{color:var(--ink);font-weight:600}
+.cart2{position:absolute;left:0;top:415px;display:grid;grid-template-columns:98px 100px 100px 258px;gap:6px}
+.cart2 div{height:84px;background:#EDF2FF;border:2px solid #8CB7E8;border-radius:13px;padding:14px 12px 0;font-size:16px;color:#4D739E}
+.cart2 div:last-child b{font-size:24px;white-space:nowrap}
+.cart2 div b{display:block;font-size:27px;color:var(--accent);font-family:var(--mono);margin-top:2px}
+/* 对比表 */
+.cmp{width:100%;border-collapse:collapse;table-layout:fixed;font-size:24px;line-height:1.32}
+.cmp th{font-size:22px;font-weight:400;color:var(--muted);text-align:left;padding:0 8px 16px;border-bottom:2px solid #E5E5EA}
+.cmp th small{display:block;font-size:15px;color:var(--faint);font-weight:400;margin-top:3px}
+.cmp td{padding:15px 8px;border-bottom:1px solid #E8E8ED;vertical-align:top}
+.cmp tr:last-child td{border-bottom:none}
+.cmp td:first-child{font-weight:600;color:var(--ink);white-space:nowrap;font-size:23px}
+.cmp td.acc{color:var(--accent);font-weight:600}
+/* p21 三台机器人卡片 + 表格 */
+.p21cards{position:absolute;left:111px;top:249px;width:1576px;height:245px}
+.p21table{position:absolute;left:128px;top:504px;width:1663px;height:535px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:44px 55px 0}
+.libs{width:100%;border-collapse:collapse;font-size:19px;line-height:1.38}
+.libs th{font-size:15px;font-weight:500;color:var(--muted);letter-spacing:.1em;text-align:left;padding:0 12px 12px;border-bottom:2px solid var(--line)}
+.libs td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.libs tr:last-child td{border-bottom:none}
+.libs td:first-child{font-weight:600;color:var(--ink);white-space:nowrap}
+.libs td:nth-child(2){font-family:var(--mono);font-size:18px;color:var(--accent);white-space:nowrap}
+.libs td:nth-child(3){color:var(--muted)}
+/* 六卡 */
+.six{flex:0 0 auto;height:700px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:20px;margin-top:34px}
+.six .c{background:var(--card);border-radius:24px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:26px 28px;display:flex;flex-direction:column;justify-content:center}
+.six .c b{font-size:28px;font-weight:600;line-height:1.25}
+.six .c span{font-size:17px;color:var(--muted);line-height:1.45;margin-top:10px}
+/* 部署 */
+.deploy{flex:1;min-height:0;display:grid;grid-template-columns:1fr 300px 1fr;gap:18px;margin-top:26px;align-items:stretch;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:38px 42px}
+.dcard{background:#F5F5F7;border-radius:18px;padding:26px 30px;display:flex;flex-direction:column;justify-content:center}
+.dh{font-size:28px;font-weight:600}
+.dh small{display:inline;font-size:16px;color:var(--muted);font-weight:400;margin-left:16px}
+.dl{font-size:18px;color:var(--ink);line-height:1.55;margin-top:16px}
+.dl.dim{color:var(--muted);font-size:17px;margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+.dmid{display:flex;flex-direction:column;justify-content:center;gap:10px;text-align:center}
+.dtop{font-family:var(--mono);font-size:16px;color:var(--accent);letter-spacing:.06em}
+.darrow{font-size:22px;font-weight:600;color:var(--accent)}
+.darrow.back{color:var(--muted)}
+.ddesc{font-size:15px;color:var(--muted);line-height:1.45}
+
+/* 原图式大白卡 */
+.board{flex:1;min-height:0;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:34px 44px;margin-top:26px;display:flex;flex-direction:column}
+.cols3in{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.cols3in .c{background:#F5F5F7;border-radius:18px;padding:24px 24px;display:flex;flex-direction:column;text-align:center}
+.cols3in .c.hi{background:#fff;border:2px solid var(--accent)}
+.cols3in .tt{font-size:17px;color:var(--muted)}
+.cols3in .big{font-size:28px;font-weight:600;margin-top:6px}
+.cols3in .mono{font-family:var(--mono);font-size:17px;line-height:1.7;margin-top:14px}
+.cols3in .li{font-size:16px;color:var(--muted);line-height:1.5;margin-top:10px}
+.cols3in .li b{color:var(--ink);font-weight:600}
+.agreein{display:grid;grid-template-columns:110px 1fr 1fr;gap:18px;align-items:center;margin-top:auto}
+.agreein .lab{font-size:16px;color:var(--muted)}
+.agreein .c{background:#F5F5F7;border-radius:14px;padding:14px 20px;text-align:center}
+.agreein .c .t{font-size:20px;font-weight:600}
+.agreein .c .s{font-size:15px;color:var(--muted);margin-top:4px}
+/* ===== 5 三种写法 ===== */
+.p05board{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p05lab{position:absolute;font-size:21.2px;color:var(--muted);line-height:1;text-align:center}
+.p05c{position:absolute;background:#F7F6F9;border-radius:18px;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:32px}
+.p05c.hi{background:#EDF2FF;border:2px solid var(--accent);padding-top:30px}
+.p05big{font-size:30.4px;font-weight:600;line-height:1;letter-spacing:-.01em}
+.p05mono{font-family:var(--mono);font-size:20px;line-height:1.95;margin-top:22px;white-space:nowrap}
+.p05li{font-size:19px;color:var(--muted);line-height:1.72;margin-top:24px}
+.p05li b{color:var(--ink);font-weight:600}
+.p05line{position:absolute;left:82px;top:486px;width:1494px;height:1.5px;background:#F0F0F2}
+.p05ag{position:absolute;left:79px;top:526px;font-size:22.6px;color:var(--muted);line-height:1}
+.p05box{position:absolute;background:#fff;border:1.5px solid #E3E3E6;border-radius:12px;text-align:center}
+.p05box .t{position:absolute;left:0;right:0;top:10px;font-size:25.2px;font-weight:600;line-height:1}
+.p05box .s{position:absolute;left:0;right:0;top:61px;font-size:19px;color:var(--muted);line-height:1}
+
+/* ===== 通用大白卡 ===== */
+.bigcard{flex:1;min-height:0;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);margin-top:26px;padding:44px 56px;display:flex;flex-direction:column}
+
+/* 22/23 表格卡 */
+.tblwrap{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:26px 46px;margin-top:26px}
+
+/* ===== 2 议程 ===== */
+.p02pill{position:absolute;background:#1D1D1F;border-radius:32px;color:#fff;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:500}
+.p02line{position:absolute;background:#1D1D1F}
+.p02card{position:absolute;background:#fff;border-radius:24px;box-shadow:0 10px 34px rgba(0,0,0,.05)}
+.p02card.hi{border:2px solid #0071E3}
+.p02n{position:absolute;transform:translateY(-50%);font-size:24px;color:#B0B0B5;left:38px}
+.p02tt{position:absolute;transform:translateY(-50%);font-size:46px;font-weight:600;left:98px;line-height:1;white-space:nowrap}
+.p02dd{position:absolute;transform:translateY(-50%);font-size:29.5px;color:#6E6E73;left:243px;line-height:1;white-space:nowrap}
+.p02side{position:absolute;background:#fff;border-radius:20px;box-shadow:0 10px 34px rgba(0,0,0,.05)}
+.p02st{position:absolute;font-size:38px;font-weight:600;line-height:1;white-space:nowrap}
+.p02ss{position:absolute;font-size:22px;color:#6E6E73;line-height:1;white-space:nowrap}
+.p02sq{position:absolute;background:#E3E3E6;border-radius:3px}
+/* ===== 3 四层 ===== */
+.p03card{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p03row{position:absolute;background:#F7F6F9;border-radius:16px}
+.p03row.hi{background:#EDF2FF;border:2px solid #0071E3}
+.p03t{position:absolute;line-height:1;white-space:nowrap}
+.p03side{position:absolute;transform:rotate(90deg);transform-origin:0 0;white-space:nowrap;font-size:23.7px;color:#4A4A4C;letter-spacing:0;line-height:1}
+/* ===== 9 FK / IK ===== */
+.p09card{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p09card svg.draw{position:absolute;inset:0;width:100%;height:100%}
+.p09t{position:absolute;line-height:1;white-space:nowrap;color:var(--ink)}
+.p09t.h{font-size:21.4px;color:var(--muted)}
+.p09t.mono{font-family:var(--mono);font-size:21.5px;letter-spacing:.01em}
+.p09t.cap{font-size:19.7px;color:var(--muted)}
+.p09t.cap.sm{font-size:18.8px}
+.p09t.blue{color:var(--accent)}
+.p09t.red{color:#D0342C}
+.p09step{position:absolute;left:1165px;width:393px;background:#F7F6F9;border-radius:14px;display:flex;align-items:center;padding-left:19px;font-size:18.8px;line-height:1;color:var(--ink);box-sizing:border-box}
+.p09step.hi{background:#EDF2FF;border:2px solid var(--accent);color:var(--accent)}
+
+/* ===== 12 伺服闭环 ===== */
+.p12card{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p12card svg.draw{position:absolute;inset:0;width:100%;height:100%}
+.p12box{position:absolute;background:#F7F6F9;border-radius:19px}
+.p12box.b3{background:#EAF4FF;border:2px solid #0071E3}
+.p12c{position:absolute;background:#F7F6F9;border-radius:13px}
+.p12c.c3{background:#fff;border:2px dashed #D0342C}
+.p12t{position:absolute;line-height:1;white-space:nowrap}
+/* ===== 10 曲线 ===== */
+.graphwrap{flex:1;min-height:0;position:relative;margin-top:26px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.graphwrap svg{position:absolute;left:26px;top:16px;width:calc(100% - 52px);height:calc(100% - 32px)}
+
+/* ===== 12 闭环 ===== */
+.loopwrap{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:30px 54px 26px;margin-top:26px}
+.diagbox{flex:1;min-height:0;position:relative}
+.diagbox svg{position:absolute;inset:0;width:100%;height:100%}
+.loopsteps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:2px}
+.loopsteps .c{background:#F5F5F7;border-radius:14px;padding:13px 18px;font-size:16px;line-height:1.45;color:var(--muted)}
+.loopsteps .c b{display:block;font-size:15px;font-weight:500;color:var(--ink)}
+.loopsteps .c .hi{color:var(--accent);font-weight:600}
+.loopsteps .c.warn{background:#FFF6F6;border:1.5px dashed var(--warn);color:var(--muted)}
+.loopsteps .c.warn b{color:var(--warn)}
+.loopfoot{text-align:center;font-size:17px;color:var(--muted);margin-top:14px}
+
+/* ===== 13 弹簧 ===== */
+.split{flex:1;min-height:0;display:grid;grid-template-columns:1.02fr 1fr;gap:0;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:36px 30px;margin-top:26px}
+.panel{background:transparent;box-shadow:none;border-radius:0;padding:10px 26px;min-height:0;display:flex;flex-direction:column}
+.formula{font-size:32px;font-weight:600;line-height:1.35}
+.fsub{font-size:18px;color:var(--muted);margin-top:12px;line-height:1.5}
+.frow{display:flex;justify-content:space-between;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--line);font-size:18px}
+.frow span{color:var(--muted)}
+.frow b{color:var(--accent);font-weight:600;font-family:var(--mono)}
+
+/* ===== 13 弹簧 / 减震器 ===== */
+.p13card{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p13card svg.draw{position:absolute;inset:0;width:100%;height:100%}
+.p13t{position:absolute;line-height:1;white-space:nowrap;letter-spacing:-.018em}
+/* ===== 14 时间轴 ===== */
+.p14card{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p14card svg.draw{position:absolute;inset:0;width:100%;height:100%}
+.p14t{position:absolute;line-height:1;white-space:nowrap}
+.p14c{position:absolute;border-radius:13px;background:#F7F6F9}
+.p14c.hi{background:#EDF2FF;border:2px solid #0071E3}
+/* ===== 14 1 毫秒 ===== */
+.card14{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06);padding:74px 56px 34px;margin-top:26px}
+.tickwrap{flex:0 0 auto;display:flex;flex-direction:column}
+.tickhead{font-size:20px;font-weight:600}
+.tickhead span{display:block;font-size:15px;color:var(--muted);font-weight:400;margin-top:3px}
+.tickrow{display:flex;gap:3px;margin-top:26px}
+.tick{width:29px;height:46px;border-radius:7px;background:#F5F5F7;display:flex;flex:0 0 auto;align-items:center;justify-content:center;font-size:14px;color:#B0B0B5}
+.tick.miss{background:#D0342C;color:#fff;font-weight:700}
+.tick.future{background:#FFF8F8;border:1px dashed #E29B95}
+.misslabel{position:relative;margin-top:26px;margin-left:350px;font-size:16px;color:var(--warn)}
+.misslabel::before{content:"";position:absolute;left:26px;top:-24px;height:22px;border-left:2px solid var(--warn)}
+.stoplabel{align-self:flex-end;width:660px;text-align:right;font-size:16px;font-weight:600;color:var(--warn);margin-top:26px;padding-top:10px;border-top:1.5px solid #C9C9CE}
+.stoplabel small{display:block;font-weight:400;color:var(--muted);margin-top:3px;font-size:14px}
+.three-label{font-size:16px;color:var(--muted);margin-top:24px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:8px}
+.three .c{background:#F5F5F7;border-radius:14px;padding:16px 20px;display:flex;flex-direction:column;gap:5px}
+.three .c.hi{background:#E8F0FE;border:1.5px solid var(--accent)}
+.three .c b{font-size:20px;font-weight:600}
+.three .c.hi b{color:var(--accent)}
+.three .c span{font-size:16px;color:var(--muted)}
+
+/* ===== 16 关节 ===== */
+.jointflow{display:flex;align-items:center;gap:10px}
+.jcard{flex:1;background:#F5F5F7;border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;min-height:150px}
+.jcard b{font-size:21px;font-weight:600}
+.jcard span{font-size:15px;color:var(--muted);line-height:1.4;margin-top:6px}
+.jcard small{font-size:14px;color:var(--faint);margin-top:auto;padding-top:6px}
+.jcard.hi{background:#E8F0FE;border:1.5px solid var(--accent)}
+.jcard.hi b{color:var(--accent)}
+.jarrow{font-size:22px;color:var(--faint)}
+.torquehead{font-size:19px;font-weight:600;margin-top:34px}
+.torque{display:grid;grid-template-columns:1fr 56px 1fr;gap:0;align-items:stretch;margin-top:12px}
+.tbox{background:#F5F5F7;border-radius:16px;padding:20px 24px;display:flex;flex-direction:column;gap:6px}
+.tbox b{font-size:21px;font-weight:600}
+.tbox span{font-size:15px;color:var(--muted);line-height:1.45}
+.bigcard.p16{position:absolute;left:129px;top:266px;width:1661px;height:718px;padding:0;margin:0}
+.p16dash{position:absolute;height:0;border-top:2px dashed #D2D2D6}
+.p16lbl{position:absolute;font-size:18px;line-height:1;color:#C0C0C5}
+.p16outline{position:absolute;left:160.3px;top:170.5px;width:1341.5px;height:177.4px;border:2px solid #E1E1E4;border-radius:33px}
+.p16c{position:absolute;top:194px;width:243.5px;height:132.3px;box-sizing:border-box;background:#F7F6F9;border-radius:16px;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:27.5px}
+.p16c.hi{background:#EDF2FF;border:2px solid var(--accent);padding-top:25.5px}
+.p16c b{font-size:29px;font-weight:600;line-height:1;color:var(--ink)}
+.p16c.hi b{font-size:29.5px;color:var(--accent)}
+.p16c span{font-size:17.4px;line-height:1.35;color:var(--muted);margin-top:16px;white-space:nowrap}
+.p16c small{font-family:var(--mono);font-size:15px;line-height:1.3;color:#C7C7CC;margin-top:5px}
+.p16c.hi small{color:#4A84BC}
+.p16head{position:absolute;font-size:22px;color:var(--muted);line-height:1}
+.p16box{position:absolute;box-sizing:border-box;background:#F7F6F9;border-radius:20px;padding:26.5px 0 0 27.6px}
+.p16box.acc{background:#EDF2FF;border:2px solid var(--accent);padding-left:29.6px;padding-top:28.5px}
+.p16box .t{font-size:28.5px;font-weight:600;line-height:1;color:var(--ink)}
+.p16box.acc .t{color:var(--accent)}
+.p16box .s{font-size:20px;line-height:1.3;color:var(--muted);margin-top:15px;white-space:nowrap}
+.p16box .s+.s{margin-top:7px}
+.p16box.acc .s{color:#1B79CC}
+.p16box.acc .s.g{color:var(--muted)}
+.p16plus{position:absolute;font-size:30px;line-height:1;color:var(--muted)}
+.bigcard.p17{position:absolute;left:129px;top:266px;width:1661px;height:718px;padding:0;margin:0}
+.p17lbl{position:absolute;font-size:24px;line-height:1;color:#8E8E93}
+.p17c{position:absolute;top:123.2px;height:294.4px;background:#F7F6F9;border-radius:22px}
+.p17c.red{background:#fff;border:2px solid #B8443F}
+.p17c .n{position:absolute;left:32.8px;top:17px;font-size:48px;font-weight:600;line-height:1;color:var(--accent)}
+.p17c.red .n{color:#B8443F}
+.p17c .t{position:absolute;left:29.8px;top:99.7px;font-size:29.3px;font-weight:600;line-height:1;color:var(--ink)}
+.p17c.red .t{color:#B8443F}
+.p17c .s{position:absolute;left:29.8px;top:148px;font-size:19.7px;line-height:1.35;color:#6E6E73;white-space:nowrap}
+.p17c .m{position:absolute;left:29.8px;top:184px;font-size:18px;line-height:1.35;color:#B0B0B5;white-space:nowrap}
+.p17arrow{position:absolute;width:0;height:0;border-left:14px solid #B7B7BC;border-top:9px solid transparent;border-bottom:9px solid transparent}
+.p17watch{position:absolute;left:81.3px;top:476px;width:1498.4px;height:121px;border:2px dashed #B8B8BD;border-radius:16px;box-sizing:border-box}
+.p17watch .w{position:absolute;left:40px;top:27px;font-size:25.5px;font-weight:600;line-height:1;color:var(--ink)}
+.p17watch .p{position:absolute;left:168px;top:27px;font-size:25.5px;font-weight:600;line-height:1;color:var(--ink)}
+.p17watch .f{position:absolute;left:39px;top:75px;font-size:19.7px;line-height:1;color:#8E8E93;white-space:nowrap}
+.bigcard.p18{position:absolute;left:129px;top:266px;width:1661px;height:718px;padding:0;margin:0}
+.p18band{position:absolute;left:112px;width:1437px;height:94.5px;background:#F7F6F9;border-radius:18px}
+.p18t{position:absolute;font-size:25.3px;font-weight:600;line-height:1;color:var(--ink)}
+.p18sub{position:absolute;font-size:16.4px;line-height:1;color:#AEAEB2}
+.p18body{position:absolute;font-size:20.7px;line-height:1.65;color:#6E6E73;white-space:nowrap}
+.p18stat{position:absolute;font-size:24.8px;font-weight:600;line-height:1;color:var(--ink)}
+.p18statsub{position:absolute;font-size:16.4px;line-height:1;color:#AEAEB2}
+.p18pill{position:absolute;background:#EAF2FE;border:2px solid #7FB0E8;border-radius:999px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:21.5px;font-weight:600;color:#1E6FD0}
+.p18cap{position:absolute;font-size:21.7px;font-weight:600;line-height:1;color:var(--ink);white-space:nowrap}
+.p18ret{position:absolute;font-size:17.6px;line-height:1;color:#AEAEB2;transform:rotate(90deg);transform-origin:0 0;white-space:nowrap}
+.p18arrow{position:absolute}
+.p18retline{position:absolute}
+.bigcard.p23{position:absolute;left:129px;top:266px;width:1661px;height:718px;padding:0;margin:0}
+.p23lab{position:absolute;left:59.7px;font-size:27px;line-height:1;color:#95959A}
+.p23c{position:absolute;height:93.6px;background:#F7F6F9;border-radius:14px;box-sizing:border-box}
+.p23c.hi{background:#EDF2FF;border:2px solid #8CB0DA}
+.p23c b{position:absolute;left:18px;top:17.1px;font-size:26.4px;font-weight:600;line-height:1;color:var(--ink);white-space:nowrap}
+.p23c.hi b{left:16px;top:15.1px;color:#1E6FD0}
+.p23c span{position:absolute;left:18px;top:53.9px;font-size:17px;line-height:1.2;color:#8E8E93;white-space:nowrap}
+.p23c.hi span{left:16px;top:51.9px;color:#6CA3D6}
+.p22c{position:absolute;background:#fff;border-radius:24px;box-shadow:0 14px 48px rgba(0,0,0,.05);display:flex;flex-direction:column;justify-content:center;padding:0 40px;box-sizing:border-box}
+.p22c b{font-size:42.6px;font-weight:600;line-height:1.2;color:var(--ink)}
+.p22c b .acc{color:var(--accent)}
+.p22c > span{font-size:24px;line-height:1.45;color:#8E8E93;margin-top:16px}
+.p24board{position:absolute;left:129px;top:266px;width:1661px;height:718px;background:var(--card);border-radius:26px;box-shadow:0 14px 48px rgba(0,0,0,.06)}
+.p24card{position:absolute;background:#F7F6F9;border-radius:22px}
+.p24card .t{position:absolute;font-size:35px;font-weight:600;line-height:1;color:var(--ink);white-space:nowrap}
+.p24card .st{position:absolute;font-size:23px;line-height:1;color:#A7A7A9;white-space:nowrap}
+.p24card .b{position:absolute;font-size:24px;line-height:1.625;color:#767678;white-space:nowrap}
+.p24card .hr{position:absolute;height:1.5px;background:#E4E4E7}
+.p24mid{position:absolute;font-size:22px;line-height:1;color:#878787;text-align:center;white-space:nowrap}
+.p24mid.blue{font-family:var(--mono);color:#2E7BC8}
+.p24big{position:absolute;font-size:29px;font-weight:600;line-height:1;text-align:center;white-space:nowrap}
+.s25l{position:absolute;font-size:36px;line-height:1;color:#94949A}
+.s25v{position:absolute;font-size:44px;line-height:1;color:var(--ink);white-space:nowrap}
+.s25blue{position:absolute;font-size:47.4px;line-height:1;color:var(--accent);white-space:nowrap}
+.tbox.acc{background:#F7FAFF;border:1.5px solid #9CC3F0}
+.tbox.acc b{color:var(--accent)}
+.plus{display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--muted)}
+
+/* ===== 17 四道闸 ===== */
+.softlabel{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);letter-spacing:.2em;margin-bottom:8px}
+.gates{display:flex;align-items:stretch;gap:8px}
+.gate{flex:1;background:#F5F5F7;border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;min-height:250px}
+.gate .gn{font-family:var(--mono);font-size:14px;color:var(--faint)}
+.gate b{font-size:21px;font-weight:600;margin-top:6px;line-height:1.25}
+.gate span{font-size:15px;color:var(--muted);line-height:1.45;margin-top:8px}
+.gate small{font-size:13px;color:var(--faint);margin-top:auto;padding-top:8px;line-height:1.4}
+.gate.danger{background:#FFF3F3;border:1.5px dashed var(--warn)}
+.gate.danger b,.gate.danger .gn{color:var(--warn)}
+.garrow{font-size:20px;color:var(--faint);display:flex;align-items:center}
+.watchdog{margin-top:22px;font-size:17px;color:var(--muted);line-height:1.5}
+.watchdog b{color:var(--ink)}
+.watchdog span{display:block;font-size:15px;margin-top:5px;color:var(--muted)}
+
+/* ===== 19 走一遍 ===== */
+.walk{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:0}
+.wrow{display:grid;grid-template-columns:210px 1fr 190px;gap:28px;align-items:center;padding:16px 0}
+.wl{font-size:21px;font-weight:600}
+.wl small{display:block;font-size:14px;color:var(--faint);font-weight:400;margin-top:3px}
+.wd{font-size:17px;color:var(--muted);line-height:1.5}
+.wc{text-align:right;font-family:var(--mono);font-size:17px;color:var(--accent);font-weight:600}
+.wc small{display:block;font-family:var(--font);font-size:13px;color:var(--faint);font-weight:400;margin-top:3px}
+.handoff{margin-left:210px;font-size:14px;color:var(--faint);padding:5px 0 5px 0;border-left:2px solid #E5E5EA;padding-left:20px}
+.walkfoot{text-align:center;font-size:17px;color:var(--muted);margin-top:10px}
+.walkfoot b{color:var(--ink)}
+
+/* ===== 27 小结 ===== */
+.bigline{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:18px;margin-top:20px}
+.bigline .row{font-size:26px;line-height:1.5}
+.bigline .row .thin{color:var(--muted)}
+.bigline .row.small{font-size:20px;color:var(--muted);margin-top:6px}
+/* 封面横向流程 */
+.cf-model{position:absolute;padding-top:4px;background:#fff;border-radius:24px;box-shadow:0 18px 56px rgba(0,0,0,.07);display:flex;flex-direction:column;justify-content:center;align-items:center}
+.cf-model b{font-size:80px;font-weight:600;line-height:1}
+.cf-model span{font-size:24px;color:var(--muted);margin-top:20px}
+.cf-nums{position:absolute;width:504px}
+.cf-nums .nhead{font-size:19px;line-height:24px;color:var(--muted);margin-left:13px;margin-bottom:11px}
+.ngrid{display:grid;grid-template-columns:repeat(7,72px);text-align:right;font-family:var(--mono);font-size:19px;line-height:30px;letter-spacing:.05em;color:#6E6E73}
+.ngrid span:nth-child(7n+1){color:var(--accent);font-weight:600}
+.cf-arch{position:absolute;border:2px dashed var(--accent);border-radius:22px;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.cf-arch b{font-size:38px;font-weight:600;color:var(--accent)}
+.cf-arch span{font-size:24px;color:var(--accent);margin-top:6px}
+.cf-armimg{position:absolute;left:1354px;top:289px;width:556px;height:646px}
+.car{font-size:34px;color:var(--faint)}
+
+/* 过渡 / 收尾 */
+.divider{justify-content:flex-start}
+.divider .num{position:absolute;left:128px;top:432px;font-family:var(--mono);font-size:26.5px;letter-spacing:.16em;color:var(--faint);line-height:1}
+.divider .word{position:absolute;left:129px;top:483px;font-size:157px;font-weight:600;letter-spacing:0;line-height:1}
+.end{justify-content:center}
+.end h1{text-align:center;font-size:96px}
+.end .big{font-size:42px;text-align:center;color:var(--muted);margin-top:30px;line-height:1.5}
+.end .big b{color:var(--ink);font-weight:600}
+/* 导航 */
+#nav-hot{position:fixed;left:0;top:0;width:220px;height:110px;z-index:20}
+#nav-btn{position:fixed;left:14px;top:14px;height:44px;padding:0 14px 0 10px;border-radius:10px;background:rgba(29,29,31,.82);color:#fff;font-size:18px;font-family:var(--mono);display:flex;align-items:center;gap:10px;cursor:pointer;opacity:.22;transition:opacity .25s;z-index:21;user-select:none}
+#nav-btn span.pg{font-size:18px;letter-spacing:.06em}
+#nav-btn .b{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.14)}
+#nav-btn .b:hover{background:rgba(255,255,255,.3)}
+#nav-hot:hover ~ #nav-btn,#nav-btn:hover,#nav-btn.open{opacity:1}
+#nav-panel{position:fixed;left:14px;top:66px;width:440px;max-height:calc(100vh - 90px);overflow:auto;background:#fff;color:#1D1D1F;border:1px solid #D2D2D7;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.18);padding:8px;display:none;z-index:22;font-family:var(--font);font-size:14px}
+#nav-panel.open{display:block}
+#nav-panel .sec-title{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:#6E6E73;padding:10px 10px 4px;text-transform:uppercase}
+#nav-panel .it{display:flex;gap:10px;align-items:baseline;padding:7px 10px;border-radius:8px;cursor:pointer;line-height:1.35}
+#nav-panel .it:hover{background:#F5F5F7}
+#nav-panel .it.cur{background:#E8F0FE;color:#0071E3}
+#nav-panel .it .k{font-family:var(--mono);font-size:12px;color:#6E6E73;min-width:24px;text-align:right}
+#hud{position:fixed;left:18px;bottom:14px;font-family:var(--mono);font-size:13px;color:#8e8e93;opacity:0;transition:opacity .6s;pointer-events:none;z-index:9}
+#hud.show{opacity:1}
+#notes{position:fixed;left:0;right:0;bottom:0;max-height:46vh;overflow:auto;background:rgba(255,255,255,.985);border-top:1px solid var(--line);box-shadow:0 -12px 44px rgba(0,0,0,.12);padding:20px 44px 32px;display:none;z-index:30}
+#notes.open{display:block}
+#notes .nh{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-bottom:10px}
+#notes .nt{font-size:21px;line-height:1.7;color:var(--ink);white-space:pre-wrap;max-width:1560px}
+#notes .nt:empty::before{content:"（这一页没有口播备注）";color:var(--faint)}
+/* ===== 演讲者 / 观众双窗口 ===== */
+#presenterbar{position:fixed;top:12px;right:14px;z-index:60;display:none;gap:6px;align-items:center;background:rgba(255,255,255,.97);border:1px solid var(--line);border-radius:12px;padding:7px 9px;box-shadow:0 10px 30px rgba(0,0,0,.10);font-family:var(--mono);font-size:12px;color:var(--muted)}
+#presenterbar.show{display:flex}
+#presenterbar .pb-tag{letter-spacing:.12em;padding:0 4px}
+#presenterbar button{font:inherit;font-size:13px;color:var(--ink);background:#F2F2F5;border:0;border-radius:8px;padding:5px 10px;cursor:pointer}
+#presenterbar button:hover{background:#E8E8EC}
+#presenterbar #pb-aud{background:var(--accent);color:#fff}
+body.audience #nav-btn,body.audience #nav-panel,body.audience #nav-hot,body.audience #hud,body.audience #notes,body.audience #presenterbar{display:none!important}
+body.audience{cursor:none}
+</style>
+</head>
+<body>
+<div id="stage">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8E8E93"/></marker>
+  <marker id="arB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0071E3"/></marker>
+  <marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D0342C"/></marker>
+</defs></svg>
+
+<!-- 1 封面 -->
+<!-- ===== 第 1 / 26 页 · 封面 =====
+  口播备注（网页里按 N 呼出）：
+  大家好，这期我们讲一些真机操作的知识，模型吐出来的只是一串数字，到电机转起来，中间这套底层架构。
+  
+  我们这期就讲清楚。
+-->
+<section class="slide cover" data-sec="封面" data-title="封面">
+  <div class="kicker" style="position:absolute;left:129px;top:83px;font-size:28.3px">机器人底层控制</div>
+  <div class="cf-model" style="left:108px;top:399px;width:333px;height:242px">
+    <b>模型</b><span>比如 π0.5</span>
+  </div>
+  <div class="cf-nums" style="left:462px;top:358px">
+    <div class="nhead">一串数字：10 步 × 7 个</div>
+    <div class="ngrid">
+      <span>0.82</span><span>0.31</span><span>0.15</span><span>−0.01</span><span>0.01</span><span>0.05</span><span>−1.00</span>
+      <span>0.91</span><span>0.34</span><span>0.13</span><span>0.00</span><span>0.01</span><span>0.06</span><span>−1.00</span>
+      <span>0.93</span><span>0.36</span><span>0.12</span><span>0.00</span><span>0.01</span><span>0.06</span><span>−1.00</span>
+      <span>0.95</span><span>0.37</span><span>0.11</span><span>0.00</span><span>0.01</span><span>0.05</span><span>−1.00</span>
+      <span>0.95</span><span>0.38</span><span>0.09</span><span>−0.01</span><span>0.00</span><span>0.05</span><span>−1.00</span>
+      <span>0.96</span><span>0.40</span><span>0.07</span><span>−0.01</span><span>0.00</span><span>0.04</span><span>−1.00</span>
+      <span>0.96</span><span>0.42</span><span>0.03</span><span>−0.03</span><span>0.00</span><span>0.02</span><span>−1.00</span>
+      <span>0.97</span><span>0.43</span><span>0.01</span><span>−0.04</span><span>0.01</span><span>0.01</span><span>−1.00</span>
+      <span>0.97</span><span>0.44</span><span>−0.01</span><span>−0.05</span><span>−0.01</span><span>0.00</span><span>−1.00</span>
+      <span>0.96</span><span>0.44</span><span>−0.03</span><span>−0.05</span><span>−0.01</span><span>0.00</span><span>−1.00</span>
+    </div>
+  </div>
+  <div class="car" style="position:absolute;left:952px;top:492px;font-size:32px">→</div>
+  <div class="cf-arch" style="left:1044px;top:428px;width:305px;height:193px">
+    <b>底层架构</b><span>中间这一套</span>
+  </div>
+  <img class="cf-armimg" src="data:image/webp;base64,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" alt="">
+</section>
+
+<!-- 2 议程 -->
+<!-- ===== 第 2 / 26 页 · 看完你会知道 =====
+  口播备注（网页里按 N 呼出）：
+  看完你就会知道，一条指令要过四层，决策，翻译，伺服，电机，每层都会干什么，逆运动学怎么算。
+  
+  伺服为什么是一根弹簧，一毫秒都不能晚，好，我们现在开始。
+-->
+<section class="slide" data-sec="00 总览" data-title="看完你会知道">
+  <div class="kicker" style="position:absolute;left:128px;top:94px;font-size:28.3px">机器人底层控制</div>
+  <h1 style="position:absolute;left:126px;top:172px;font-size:53.5px;margin:0">看完你会<span class="acc">知道</span></h1>
+
+  <div class="p02pill" style="left:128.2px;top:300.0px;width:219.5px;height:63.6px">一条指令</div>
+  <div class="p02line" style="left:236.4px;top:363.6px;width:3px;height:484.1px"></div>
+  <div class="p02card" style="left:420.5px;top:300.0px;width:899.5px;height:115.9px"></div>
+  <div class="p02card" style="left:420.5px;top:448.7px;width:899.5px;height:114.9px"></div>
+  <div class="p02card hi" style="left:422.6px;top:597.4px;width:896.4px;height:112.8px"></div>
+  <div class="p02card" style="left:420.5px;top:744.1px;width:899.5px;height:115.9px"></div>
+  <div class="p02n" style="top:357.9px;left:463.6px">①</div>
+  <div class="p02tt" style="top:357.9px;left:524.1px">决策</div>
+  <div class="p02dd" style="top:357.9px;left:672.8px">看画面，想下一步</div>
+  <div class="p02n" style="top:506.2px;left:463.6px">②</div>
+  <div class="p02tt" style="top:506.2px;left:524.1px">翻译</div>
+  <div class="p02dd" style="top:506.2px;left:672.8px">换算成关节角度</div>
+  <div class="p02n" style="top:653.8px;left:463.6px">③</div>
+  <div class="p02tt" style="top:653.8px;left:524.1px">伺服</div>
+  <div class="p02dd" style="top:653.8px;left:672.8px">差多少，使多大劲</div>
+  <div class="p02n" style="top:802.1px;left:463.6px">④</div>
+  <div class="p02tt" style="top:802.1px;left:524.1px">电机</div>
+  <div class="p02dd" style="top:802.1px;left:672.8px">力变电流，电机转</div>
+  <div class="p02side" style="left:1380.5px;top:448.7px;width:299.5px;height:114.9px"></div>
+  <div class="p02side" style="left:1380.5px;top:596.4px;width:299.5px;height:263.6px"></div>
+  <div class="p02st" style="left:1408.2px;top:466.2px">逆运动学</div>
+  <div class="p02ss" style="left:1406.2px;top:515.4px">手的位置 → 关节角</div>
+  <div class="p02st" style="left:1411.3px;top:674.4px">一根弹簧</div>
+  <div class="p02ss" style="left:1406.2px;top:723.6px">差多少，使多大劲</div>
+  <div class="p02ss" style="left:1406.2px;top:767.7px;font-size:28px;font-weight:600;color:#D0342C">1 毫秒都不能晚</div>
+  <div class="p02sq" style="left:1408.2px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1429.0px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1449.8px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1470.6px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1491.4px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1512.1px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1533.0px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1553.7px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1574.5px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1595.3px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1616.1px;top:806.7px;width:15.4px;height:12.3px"></div><div class="p02sq" style="left:1636.9px;top:806.7px;width:15.4px;height:12.3px"></div>
+  <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="p02ar" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto"><path d="M0,1 L8,5 L0,9 Z" fill="#1D1D1F"/></marker></defs>
+    <line x1="236.4" y1="375.9" x2="236.4" y2="853.8" stroke="#1D1D1F" stroke-width="3" marker-end="url(#p02ar)"/>
+    <line x1="1320.0" y1="506.2" x2="1380.5" y2="506.2" stroke="#C7C7CC" stroke-width="2" stroke-dasharray="6 5"/>
+    <line x1="1320.0" y1="653.8" x2="1380.5" y2="653.8" stroke="#C7C7CC" stroke-width="2" stroke-dasharray="6 5"/>
+    <circle cx="1423.6" cy="642.6" r="12.3" fill="#fff" stroke="#1D1D1F" stroke-width="3"/>
+    <polyline points="1437.9,628.2 1464.6,656.9 1491.3,628.2 1517.9,656.9 1544.6,628.2 1571.3,656.9 1597.9,628.2 1620.5,656.9" fill="none" stroke="#0071E3" stroke-width="3.4" stroke-linejoin="round"/>
+    <line x1="1620.5" y1="642.6" x2="1636.9" y2="642.6" stroke="#0071E3" stroke-width="3.4"/>
+    <circle cx="1645.1" cy="642.6" r="9.2" fill="#0071E3"/>
+  </svg>
+</section>
+
+<!-- 3 四层总览 -->
+<!-- ===== 第 3 / 26 页 · 四层同时在跑 =====
+  口播备注（网页里按 N 呼出）：
+  然后我们先看一张这个全景图，我们看一下一台机器人，到底是怎么动起来的，我举个最直观的例子，假设就是你自己去伸手。
+  
+  拿桌子上的杯子，那机器人拿杯子分成这四层，第一层是这个决策层，也就是大脑，比如说 π 或者是世界模型都可以。
+  
+  然后它输入是相机的画面，然后还有文本等等，然后决定接下来该怎么动，它会想的比较慢，大概会半秒钟想一次。
+  
+  第二层就是一个翻译层，因为伸手去拿一般模型，输出的可能是这个空间中的一个位置，需要把这个空间中的位置，通过一个逆运动学的操作。
+  
+  算出来每个关节应该到多少度，然后第三层就叫伺服层，就是伺服层，为什么需要这层呢，因为电机本身它很笨。
+  
+  电机它只能听懂，每个关节要出多大力，出多少牛顿的力去扭它这个关节，而它听不懂，比如说转到多少度这种。
+  
+  所以理论上我们还需要把这个转多少度的这个事转化成牛顿的力，然后再发给这个电机层，这样电机层才能去干活，基本就是这个意思，那么然后到电机层再把这个牛顿力再转化成电流。
+  
+  然后让电机去转，这个时候体现在机械臂上，就是它完成了这个运动，这一层电机层一般都是厂商做好的，这个不太用我们管。
+  
+  然后我们一件一件事说。
+-->
+<section class="slide" data-sec="00 总览" data-title="四层同时在跑">
+  <div class="kicker"><b>00</b>全景 · 例子是 π0.5 控一台 Franka · 代码全公开：openpi + DROID + Polymetis</div>
+  <h1>四层同时在跑：<span class="thin">上层改目标，</span><span class="acc">下层追目标</span></h1>
+  <div class="p03card">
+  <div class="p03row" style="left:133.3px;top:90.3px;width:1395.9px;height:108.7px"></div>
+  <div class="p03t" style="left:156.9px;top:109.7px;font-size:31px;font-weight:600;color:#1D1D1F">决策层</div>
+  <div class="p03t" style="left:157.9px;top:156.9px;font-size:18.2px;color:#6E6E73">GPU 服务器 · π0.5</div>
+  <div class="p03t" style="left:394.9px;top:115.9px;font-size:21px;color:#1D1D1F">看画面、听指令，</div>
+  <div class="p03t" style="left:394.9px;top:148.7px;font-size:21px;color:#1D1D1F">决定接下来怎么动</div>
+  <div class="p03t" style="left:730.3px;top:115.9px;font-size:20px;color:#1D1D1F">看：外部相机 + 手腕相机 + 7 个关节角 + 一句话</div>
+  <div class="p03t" style="left:730.3px;top:150.8px;font-size:20px;color:#1D1D1F">吐：接下来 15 步，每步 7 个关节各转多少 + 夹爪开合</div>
+  <div class="p03t" style="left:1309.7px;top:116.9px;font-size:26.7px;font-weight:600;color:#1D1D1F">约每半秒</div>
+  <div class="p03t" style="left:1310.8px;top:157.9px;font-size:18.2px;color:#6E6E73">走完 8 步，再看、再想</div>
+  <div class="p03row" style="left:133.3px;top:220.5px;width:1395.9px;height:109.7px"></div>
+  <div class="p03t" style="left:156.9px;top:241.0px;font-size:31px;font-weight:600;color:#1D1D1F">翻译层</div>
+  <div class="p03t" style="left:157.9px;top:285.1px;font-size:18.2px;color:#6E6E73">机器人旁边的电脑</div>
+  <div class="p03t" style="left:394.9px;top:247.2px;font-size:21px;color:#1D1D1F">把模型话换算成</div>
+  <div class="p03t" style="left:394.9px;top:280.0px;font-size:21px;color:#1D1D1F">每个关节该到几度</div>
+  <div class="p03t" style="left:730.3px;top:247.2px;font-size:20px;color:#1D1D1F">取一步：实测角度 + 这一步要转的量</div>
+  <div class="p03t" style="left:730.3px;top:280.0px;font-size:20px;color:#1D1D1F">= 7 个新的目标角度，交给下一层</div>
+  <div class="p03t" style="left:1309.7px;top:244.1px;font-size:26.7px;font-weight:600;color:#1D1D1F">每 67 毫秒</div>
+  <div class="p03t" style="left:1310.8px;top:285.1px;font-size:18.2px;color:#6E6E73">一秒 15 次</div>
+  <div class="p03row hi" style="left:133.3px;top:346.7px;width:1395.9px;height:119.0px"></div>
+  <div class="p03t" style="left:156.9px;top:372.3px;font-size:31px;font-weight:600;color:#0071E3">伺服层</div>
+  <div class="p03t" style="left:157.9px;top:417.4px;font-size:18.2px;color:#0071E3">实时电脑 · 实时内核</div>
+  <div class="p03t" style="left:394.9px;top:374.4px;font-size:21px;color:#0071E3">让关节追上目标：</div>
+  <div class="p03t" style="left:394.9px;top:407.2px;font-size:21px;color:#0071E3">差多少，出多大力</div>
+  <div class="p03t" style="left:730.3px;top:374.4px;font-size:20px;color:#1D1D1F">Franka 每 1 毫秒发来 7 个关节的角度和速度</div>
+  <div class="p03t" style="left:730.3px;top:408.2px;font-size:20px;color:#1D1D1F">→ 和目标比 → 算出 7 个力矩 → 1 毫秒内发回去</div>
+  <div class="p03t" style="left:1309.7px;top:374.4px;font-size:26.7px;font-weight:600;color:#0071E3">每 1 毫秒</div>
+  <div class="p03t" style="left:1310.8px;top:416.4px;font-size:18.2px;color:#0071E3">不能晚，连着晚就停机</div>
+  <div class="p03row" style="left:133.3px;top:481.0px;width:1395.9px;height:109.7px"></div>
+  <div class="p03t" style="left:156.9px;top:500.5px;font-size:31px;font-weight:600;color:#1D1D1F">电机层</div>
+  <div class="p03t" style="left:157.9px;top:544.6px;font-size:18.2px;color:#6E6E73">每个关节里，厂商做好</div>
+  <div class="p03t" style="left:394.9px;top:502.6px;font-size:21px;color:#1D1D1F">把「出多大力」</div>
+  <div class="p03t" style="left:394.9px;top:539.5px;font-size:21px;color:#1D1D1F">变成电流，让电机转</div>
+  <div class="p03t" style="left:730.3px;top:506.7px;font-size:20px;color:#1D1D1F">驱动器调电流 → 电机转 → 减速器放大 → 关节转</div>
+  <div class="p03t" style="left:730.3px;top:539.5px;font-size:20px;color:#1D1D1F">编码器量角度、力矩传感器量力，往上报</div>
+  <div class="p03t" style="left:1309.7px;top:503.6px;font-size:26.7px;font-weight:600;color:#1D1D1F">约每 0.1 毫秒</div>
+  <div class="p03t" style="left:1310.8px;top:544.6px;font-size:18.2px;color:#6E6E73">调一次电流，典型值</div>
+  <div class="p03t" style="left:154.9px;top:51.3px;font-size:22px;color:#767676">这一层 · 在哪跑</div>
+  <div class="p03t" style="left:394.9px;top:51.3px;font-size:22px;color:#767676">它的任务</div>
+  <div class="p03t" style="left:730.3px;top:51.3px;font-size:22px;color:#767676">例子：π0.5 让 Franka 把杯子放进碗里</div>
+  <div class="p03t" style="left:1309.7px;top:51.3px;font-size:22px;color:#767676">多久一次</div>
+  <div class="p03t" style="left:450.3px;top:634.9px;font-size:21.5px">写代码能碰到的最底层：每 1 毫秒回 7 个力矩。0.1 毫秒那层在关节里，碰不到</div>
+  <div class="p03side" style="left:87.9px;top:150px;font-size:22px">目标往下传：上一层的输出 = 下一层的目标</div>
+  <div class="p03side" style="left:1612.7px;top:162.4px;font-size:19.9px">实测往上报：关节角、速度、力矩、画面</div>
+  </div>
+</section>
+
+<!-- 4 过渡 01 -->
+<!-- ===== 第 4 / 26 页 · 过渡：指令 =====
+  口播备注（网页里按 N 呼出）：
+  （这一页没有口播备注）
+-->
+<section class="slide divider" data-sec="01 指令" data-title="过渡：指令">
+  <div class="num">01</div><div class="word">指令</div>
+</section>
+
+<!-- 5 三种写法 -->
+<!-- ===== 第 5 / 26 页 · 同一个「往前 5 厘米」，三种写法 =====
+  口播备注（网页里按 N 呼出）：
+  首先先说一下这个指令，这个之前也讲过机器人的，比如说我想让他手往前挪动五厘米，这句话，那在机器人这边呢有三种写法。
+  
+  那第一种呢就叫末端位移，就是说手去哪朝哪，比如说就是xyz的移动，就空间的移动等等，包括还有旋转的又有 pitch、roll、yaw 三个夹角，那多数VLA都是这么说的，因为他比较直观，就是直接用末端位姿来表示位移，但是呢代价就是这个电机刚刚讲的电机。
+  
+  他并不认得这个xyz等等这些数，所以需要中间有翻译层，对吧，把它翻译成电机的旋转，这是第一种就叫末端位姿。
+  
+  那第二种呢就叫关节角，就是我的模型直接会输出，7个关节直接到几度，对吧，那像这一类。
+  
+  比如说我们遥操作的主从臂，还有腿足机器人的强化学习等等策略，都基本直接用的这个关节角，那这一步呢，它的好处是电机可以直接执行。
+  
+  但是换一台关节不一样的机器人，那可能这七个数就表示的完全不一样的东西，然后第三种就叫关节速度，就是说模型是直接输出每个关节，这一步应该转多少。
+  
+  它这个增量，比如说大家如果去看这个 π0.5 官方，有一个 DROID 的微调的那一套，呃模型它的输出就是这个，它每一步就会输出七个数都在负1到1之间。
+  
+  然后呢你需要转化成这个弧度乘以0.2的弧度，就是最多每一步有 11 度左右，就是这个关节在这个十五分之一秒内要转的量，注意它是就相当于它是一个增量，所以我们需要在代码里面手动根据这个增量。
+  
+  拿关节现在的实测角度加上这个增量，得到了个新的角度，然后再去呃传给下面的伺服层，呃这个就是我们大概的三种不同的输出。
+-->
+<section class="slide" data-sec="01 指令" data-title="同一个「往前 5 厘米」，三种写法">
+  <div class="kicker"><b>01</b>指令 · 动作空间是人定的，跟着训练数据走</div>
+  <h1>同一个「往前 5 厘米」，<span class="acc">三种写法</span></h1>
+  <div class="p05board">
+    <div class="p05lab" style="left:83.3px;top:80px;width:434.9px">末端位姿</div>
+    <div class="p05lab" style="left:614.6px;top:80px;width:431.8px">关节角</div>
+    <div class="p05lab" style="left:1144.8px;top:80px;width:433.9px">关节速度</div>
+    <div class="p05c hi" style="left:83.3px;top:121px;width:434.9px;height:329px">
+      <div class="p05big">手去哪、朝哪</div>
+      <div class="p05mono">x 0.55 → 0.60 m<br>y 0.00　z 0.63<br>朝向 4 个数（四元数）</div>
+      <div class="p05li"><b>人、大模型、多数 VLA</b> 这么说<br>7 个数 · 电机不认，得先翻译</div>
+    </div>
+    <div class="p05c" style="left:614.6px;top:121px;width:431.8px;height:329px">
+      <div class="p05big">7 个关节各到几度</div>
+      <div class="p05mono">0° 0° 0° −90° 0° 90° −45°<br>→ 第 2、4、6 关节各变一点</div>
+      <div class="p05li"><b>遥操作主从臂、腿足策略</b> 这么说<br>电机只认这个 · 换台机器人就不通用</div>
+    </div>
+    <div class="p05c" style="left:1144.8px;top:121px;width:433.9px;height:329px">
+      <div class="p05big">每个关节这一步转多少</div>
+      <div class="p05mono">7 个数，都在 −1 ~ 1<br>× 0.2 弧度 = 这 1/15 秒转多少<br>实测角度 + 这一下 = 新目标</div>
+      <div class="p05li"><b>π0.5 官方 DROID 版</b> · 代码里叫「关节速度」<br>第 2 页那块是 LIBERO 版，说的是手</div>
+    </div>
+    <div class="p05line"></div>
+    <div class="p05ag">还要约定</div>
+    <div class="p05box" style="left:238.2px;top:511.3px;width:592.8px;height:111.3px">
+      <div class="t">增量：在现在的基础上 + 5 cm</div>
+      <div class="s">对标定误差不敏感，但误差会累积</div>
+    </div>
+    <div class="p05box" style="left:888.4px;top:511.3px;width:691.3px;height:111.3px">
+      <div class="t">绝对：去 x = 0.60 m 这个点</div>
+      <div class="s">要求相机、底座的坐标系严格对齐</div>
+    </div>
+  </div>
+</section>
+
+<!-- 6 各层多快 -->
+<!-- ===== 第 6 / 26 页 · 越往下越快 =====
+  口播备注（网页里按 N 呼出）：
+  然后但这个时候大家可能问为什么要分这么多层，对，好麻烦啊，那我们直接让模型输出这个电机最后的牛顿力不就行了，是不是最省事，它的问题就是其实不同层对于速度的要求是不一样的，比如说从上往下一层比一层可能快十倍到上百倍。
+  
+  最底下的这个机器人层啊，它的规矩是死的，基本上每一毫秒，它就会去提问这个伺服层，我每个关节该使多大劲。
+  
+  这个时候必须马上给它答案，就以弗兰卡为例啊，弗兰卡就是一毫秒都要去交互一次，每个关节时刻的力的状态，那如果你一旦超过了这一毫秒的时限。
+  
+  它马上报错，所以就是底层对于这个速度，对牛顿的力的要求是非常大的，但问题是上面的这个大脑非常慢，它远远达不到这样的速度。
+  
+  对吧，你比如说 π0.5 这样的模型，可能需要半秒钟才想一次，那如果现在有用 ACT 的，的话那想一步又好几秒了。
+  
+  所以说它就一定需要中间的这些层来去做一个过渡，来把这些动作到具体的电流和牛顿中间有一个过渡。
+-->
+<section class="slide" data-sec="01 指令" data-title="越往下越快">
+  <div class="kicker"><b>01</b>指令 · 各层多快 · 官方文档和公开代码里的典型值</div>
+  <h1>越往下越快，<span class="thin">所以上层只给目标、不给力</span></h1>
+  <div class="stats four speeds">
+    <div class="stat"><div class="n">几秒</div><div class="l"><b>大模型 agent</b><br>想一步：看图、拆任务、选下一个动作</div></div>
+    <div class="stat"><div class="n">10–50<small>Hz</small></div><div class="l"><b>VLA / 遥操作</b><br>每 0.02–0.1 秒给一个目标<br>π0.5–DROID 15 Hz · LIBERO 20 Hz · ALOHA 50 Hz</div></div>
+    <div class="stat"><div class="n">1000<small>Hz</small></div><div class="l"><b>伺服层</b><br>每 1 毫秒算一次每个关节出多大力<br>Franka、KUKA iiwa 这类力控臂</div></div>
+    <div class="stat"><div class="n">≈10<small>kHz</small></div><div class="l"><b>电机驱动器</b><br>电流环：把「多大力」变成线圈里的电流</div></div>
+  </div>
+</section>
+
+<!-- 7 过渡 02 -->
+<!-- ===== 第 7 / 26 页 · 过渡：翻译 =====
+  口播备注（网页里按 N 呼出）：
+  接下来我们详细的说说每段就具体的干嘛，首先是翻译层。
+-->
+<section class="slide divider" data-sec="02 翻译" data-title="过渡：翻译">
+  <div class="num">02</div><div class="word">翻译</div>
+</section>
+
+<!-- 8 关节角 vs 位置 -->
+<!-- ===== 第 8 / 26 页 · 电机只认关节角 =====
+  口播备注（网页里按 N 呼出）：
+  也就是逆运动学，这个也挺重要的，挺直观，我们举个例子，比如说我们人手。
+  
+  我让你用我们的手摸一下自己的鼻子，对吧，那我们大脑里面想的可能就是我这个指尖，要到鼻子的这个位置，也就是说在空间里面。
+  
+  我们要需要碰触到空间里面这个点，对吧，但是你想我们肌肉可能并不知道控制到这个点怎么样，那我们具体的肌肉关节，它其实能控制的是。
+  
+  比如肩膀转多少度，肘子弯多少度，手腕要怎么转等等，那其实机械臂是一个原理，比如说我们以这个Franka这个为例。
+  
+  它这个七个关节有1到7，那么七个关节就是有七个电机，那每个电机它只会懂一件事就是我要转多少度，对吧，它只懂这个。
+  
+  所以电机就是右上角这个数字，它是一个关节的角度，然后人和模型说的就是右下角这六个量，它在笛卡尔空间里面说的是XYZ的哪个位置，然后朝向是哪些角。
+  
+  对吧，它是个末端位置，所以逆运动学就是我需要通过这个末端位置，给它翻译到上面这个关节的运动，那具体呢。
+-->
+<section class="slide" data-sec="02 翻译" data-title="电机只认关节角">
+  <div class="kicker"><b>02</b>翻译 · Franka FR3 的公开模型，自己渲染 · 姿态是模型自带的 home</div>
+  <h1>电机只认关节角，<span class="acc">人和模型只会说位置</span></h1>
+  <div class="p08card">
+    <img src="data:image/webp;base64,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" alt="">
+    <div class="p08col">
+      <h3 class="seg1">关节空间 · 电机认这个</h3>
+      <div class="chips2">
+        <div class="chip"><i>q1</i><b>0°</b></div><div class="chip"><i>q2</i><b>0°</b></div><div class="chip"><i>q3</i><b>0°</b></div><div class="chip"><i>q4</i><b class="acc">−90°</b></div><div class="chip"><i>q5</i><b>0°</b></div><div class="chip"><i>q6</i><b class="acc">90°</b></div><div class="chip"><i>q7</i><b class="acc">−45°</b></div>
+      </div>
+      <div class="p08note one">7 个角度，电机直接能执行；但人看不出「手在哪」<br>换一台关节不一样的机器人，这 7 个数就作废</div>
+      <h3 class="acc seg2">笛卡尔空间 · 人和模型说这个</h3>
+      <div class="cart2">
+        <div>x（米）<b>0.55</b></div><div>y（米）<b>0.00</b></div><div>z（米）<b>0.63</b></div><div>朝向<b>3 个角 / 4 个数</b></div>
+      </div>
+      <div class="p08note two">6 个数就说清「手在哪、朝哪」；人、相机、大模型都用这个<br><b>从这边到那边的翻译叫逆运动学（IK），下一页</b></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9 FK / IK -->
+<!-- ===== 第 9 / 26 页 · 正运动学一步算出，逆运动学靠猜 + 修正 =====
+  口播备注（网页里按 N 呼出）：
+  首先介绍两个概念，第一个就是正运动学，就叫FK Forward，就是因为手臂多长，还有它怎么连接的这个机器人都是知道的。
+  
+  那正运动学就是我根据每个关节角，然后推出手具体在空间里的坐标，那这一步是一定百分之百准确的，对吧，你只要根据一个公式。
+  
+  就能算出来一个准确的坐标，这个是非常简单的，那反过来呢，逆运动学就是我知道手要去哪，知道手的这个坐标。
+  
+  我要摸鼻子，那这个时候我需要去求出各个关节角的转动，这个就叫逆运动学，这里不是逆动力学，逆动力学算的是力。
+  
+  这个叫逆运动学，那它有三个难点，第一点就是答案可能不止一个，对吧，像中间这个图。
+  
+  同样的手的位置，那我这样和这样，其实它是都可以的，第二就是这个答案有可能还不存在，比如说我可能让手去摸。
+  
+  摸一个完全摸不着的东西，它可能就没有解，那第三呢，就是很多时候没有这个公式，可以直接算。
+  
+  就是它这个逆运动学是比较复杂的，就是有一些六轴的工业臂它可能会有现成的公式可以直接算，但是这个维度一多，比如说七轴的机械臂，一般就没有一个固定的公式可以一步算出来这个逆运动学。
+  
+  所以说呢一般这一步都有分成这几步吧，第一步就是先用正运动学算一下当前的这个角度下面手在哪，对吧，我有一个标定，目前的手在哪。
+  
+  然后和目标比差多少，比如说我手一开始在这，鼻子在这，对吧，那我就会算一下这个和目标的这个空间的差距。
+  
+  相当于在这设定了一个目标，然后呢，我就是一点一点移动往缩小差距的方向挪一点，然后呢，再算一次。
+  
+  然后再算一个差，然后直到差距够小就算成功，那如果转满了还没对上这个位置怎么办，就是代码里面都会设一个上限。
+  
+  比如说我100次或者1000次等等，如果他转满了还差得很多，那我就这个运动就算失败了，可能就是真的够不着，怎么样。
+  
+  也可能是卡在关节限位上等等，然后一般就是通过这样的方式去解这个问题，不过这个其实大家不用真正了解，因为这个的算法基本都写到。
+  
+  他会有专门写好的这个解的库，比如说 Polymetis，比如说ROS 2等等，都会都会写好，这个其实不用我们很关心。
+  
+  我们只要知道他大概在做什么就好，然后另外翻译层。
+-->
+<section class="slide" data-sec="02 翻译" data-title="正运动学一步算出，逆运动学靠猜 + 修正">
+  <div class="kicker"><b>02</b>翻译 · 自绘 · 右边是通用的迭代法；不少 6 轴工业臂有现成公式，力控臂也可以不求关节角</div>
+  <h1>正运动学一步算出，<span class="acc">逆运动学常靠猜 + 修正</span></h1>
+  <div class="p09card">
+    <svg class="draw" viewBox="0 0 1661 718" xmlns="http://www.w3.org/2000/svg">
+      <!-- 正向：黑色两连杆 -->
+      <rect x="200" y="535" width="79" height="24" rx="8" fill="#D9D8DD"/>
+      <path d="M239,526 L276,383 L413,442" fill="none" stroke="#1D1D1F" stroke-width="12.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="239" cy="526" r="11.7" fill="#fff" stroke="#1D1D1F" stroke-width="4.2"/>
+      <circle cx="276" cy="383" r="11.7" fill="#fff" stroke="#1D1D1F" stroke-width="4.2"/>
+      <circle cx="413" cy="442" r="14.9" fill="#0071E3"/>
+      <!-- 逆向：灰臂 + 黑臂 -->
+      <rect x="692" y="535" width="79" height="23" rx="8" fill="#D9D8DD"/>
+      <path d="M732,525 L790,390 L930,339" fill="none" stroke="#C7C7CC" stroke-width="12.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M732,525 L871,474 L930,339" fill="none" stroke="#1D1D1F" stroke-width="12.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="790" cy="390" r="11.7" fill="#fff" stroke="#C7C7CC" stroke-width="4.2"/>
+      <circle cx="871" cy="474" r="11.7" fill="#fff" stroke="#1D1D1F" stroke-width="4.2"/>
+      <circle cx="930" cy="339" r="14.9" fill="#0071E3"/>
+      <circle cx="732" cy="525" r="11.7" fill="#fff" stroke="#1D1D1F" stroke-width="4.2"/>
+      <!-- 蓝箭头 -->
+      <line x1="250" y1="268" x2="300" y2="268" stroke="#0071E3" stroke-width="3"/>
+      <path d="M296,262 L309,268 L296,274 Z" fill="#0071E3"/>
+      <!-- 够不着图标 -->
+      <g stroke="#D0342C" stroke-width="2.2" fill="none">
+        <circle cx="1078" cy="466" r="12" stroke-dasharray="3.5 3.5"/>
+        <path d="M1073,461 L1083,471 M1083,461 L1073,471"/>
+      </g>
+    </svg>
+
+    <div class="p09t h" style="left:102px;top:79px">正向：关节角 → 手在哪</div>
+    <div class="p09t h" style="left:594px;top:79px">逆向：手要去哪 → 关节角</div>
+    <div class="p09t h" style="left:1165px;top:79px">逆向怎么算 · 通用的迭代法</div>
+
+    <div class="p09t mono" style="left:181px;top:211px">q1 = 76°</div>
+    <div class="p09t mono" style="left:181px;top:240px">q2 = -99°</div>
+    <div class="p09t blue" style="left:324px;top:257px;font-size:20px">一步算出</div>
+    <div class="p09t blue" style="left:438px;top:427px;font-size:25.6px">手在（175, 86）</div>
+    <div class="p09t cap" style="left:102px;top:599px">一组角度 → 一个位置，一步算完，从不失败</div>
+
+    <div class="p09t blue" style="left:953px;top:325px;font-size:23.3px">同一个手位置</div>
+    <div class="p09t red" style="left:995px;top:498px;font-size:19.5px">够不着：没有解</div>
+    <div class="p09t cap sm" style="left:615px;top:570px">肘朝上、肘朝下都行：不止一个解</div>
+    <div class="p09t cap" style="left:593px;top:596px">这种两节的臂有公式直接算；7 轴臂一般得靠右边迭代</div>
+
+    <div class="p09step" style="top:132px;height:64px">1　猜一组角度（就用现在的姿势）</div>
+    <div class="p09step" style="top:227px;height:64px">2　用正运动学算：这组角度下手在哪</div>
+    <div class="p09step" style="top:321px;height:64px">3　和目标比：差多少</div>
+    <div class="p09step hi" style="top:413px;height:71px">4　往缩小差距的方向挪一点</div>
+    <svg class="draw" viewBox="0 0 1661 718" xmlns="http://www.w3.org/2000/svg">
+      <!-- 盒间箭头 + 回环 -->
+      <g stroke="#B0B0B5" stroke-width="3" fill="#B0B0B5">
+        <line x1="1361" y1="197" x2="1361" y2="216"/><path d="M1354,214 L1361,224 L1368,214 Z" stroke="none"/>
+        <line x1="1361" y1="292" x2="1361" y2="311"/><path d="M1354,309 L1361,319 L1368,309 Z" stroke="none"/>
+        <line x1="1361" y1="387" x2="1361" y2="403"/><path d="M1354,401 L1361,411 L1368,401 Z" stroke="none"/>
+      </g>
+      <path d="M1558,447 L1604,447 L1604,166 L1570,166" fill="none" stroke="#979799" stroke-width="3.4"/>
+      <path d="M1572,159 L1556,166 L1572,173 Z" fill="#979799"/>
+    </svg>
+
+    <div class="p09t" style="left:1165px;top:509px;font-size:21.8px;font-weight:600">差距够小 → 成功，通常几次到几十次</div>
+    <div class="p09t red" style="left:1165px;top:545px;font-size:21.8px;font-weight:600">转满次数上限还没对上 → 失败</div>
+    <div class="p09t" style="left:1165px;top:578px;font-size:18.7px;color:var(--muted)">调用它的代码就跳过这个目标，手停在原地</div>
+    <div class="p09t" style="left:1165px;top:607px;font-size:18.7px;color:var(--muted)">表现就是：模型一直在出动作，手却不动</div>
+  </div>
+</section>
+
+<!-- 10 补中间点 -->
+<!-- ===== 第 10 / 26 页 · 目标不能瞬移：补中间点，慢起慢停 =====
+  口播备注（网页里按 N 呼出）：
+  还有一个任务就是补中间点，因为上层啊，每0.1秒给一个点，但是下层 1 毫秒就要一个，刚刚讲的。
+  
+  他是持续不断的在query底层的，所以中间差的层我们需要插帧，这个你就理解成做过视频都知道有动画补帧，那模型给的可能就是关键帧，然后上面这10个蓝点。
+  
+  他就是在翻译层给他们中间补出中间帧，然后就保证每毫秒有一个动作，这个就叫插值，然后接下来介绍一下伺服层。
+-->
+<section class="slide" data-sec="02 翻译" data-title="目标不能瞬移：补中间点，慢起慢停">
+  <div class="kicker"><b>02</b>翻译 · 自绘 · 下图按 min-jerk 曲线 10t³ − 15t⁴ + 6t⁵ 算</div>
+  <h1>目标不能瞬移：<span class="thin">补中间点，</span><span class="acc">慢起慢停</span></h1>
+  <div class="graphwrap"><svg viewBox="0 0 1600 620" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+    <text x="80" y="46" font-size="22" fill="#6E6E73">上层每 0.1 秒给一个点，下层每 1 毫秒要一个</text>
+    <circle cx="560" cy="42" r="7" fill="#0071E3"/><text x="576" y="48" font-size="22" fill="#1D1D1F">模型给的 10 个点（10 Hz）</text>
+    <text x="960" y="48" font-size="21" fill="#6E6E73">· 补出来的中间点：每毫秒一个，1000 个</text>
+    <path d="M100,250 C300,235 420,150 800,150 C1180,150 1300,235 1500,250" fill="none" stroke="#B0B0B5" stroke-width="2.5"/>
+    <g fill="#0071E3">
+      <circle cx="100" cy="250" r="9"/><circle cx="255" cy="228" r="9"/><circle cx="410" cy="200" r="9"/><circle cx="565" cy="173" r="9"/><circle cx="720" cy="157" r="9"/>
+      <circle cx="875" cy="157" r="9"/><circle cx="1030" cy="173" r="9"/><circle cx="1185" cy="200" r="9"/><circle cx="1340" cy="228" r="9"/><circle cx="1500" cy="250" r="9"/>
+    </g>
+    <text x="100" y="290" font-size="21" fill="#6E6E73">0 秒</text><text x="1470" y="290" font-size="21" fill="#6E6E73">1 秒</text>
+    <text x="80" y="370" font-size="22.5" font-weight="600" fill="#1D1D1F">慢起慢停：3 秒走 30 厘米</text>
+    <text x="700" y="370" font-size="20" fill="#6E6E73">· 起步和停下都是零速度、零加速度，中间最快是平均的 1.875 倍</text>
+    <g stroke="#D2D2D7" stroke-width="2"><line x1="100" y1="560" x2="100" y2="410"/><line x1="100" y1="560" x2="700" y2="560"/></g>
+    <path d="M100,560 C280,560 330,420 700,420" fill="none" stroke="#1D1D1F" stroke-width="4"/>
+    <text x="120" y="405" font-size="22" fill="#6E6E73">位置</text><text x="640" y="405" font-size="22" fill="#6E6E73">30 cm</text>
+    <text x="100" y="590" font-size="19" fill="#6E6E73">0</text><text x="680" y="590" font-size="19" fill="#6E6E73">3 秒</text>
+    <g stroke="#D2D2D7" stroke-width="2"><line x1="880" y1="560" x2="880" y2="410"/><line x1="880" y1="560" x2="1520" y2="560"/></g>
+    <path d="M880,560 C1040,560 1080,420 1200,420 C1320,420 1360,560 1520,560" fill="none" stroke="#0071E3" stroke-width="4"/>
+    <line x1="880" y1="505" x2="1520" y2="505" stroke="#B0B0B5" stroke-width="2" stroke-dasharray="6 6"/>
+    <text x="900" y="405" font-size="22" fill="#6E6E73">速度</text>
+    <text x="890" y="498" font-size="20.5" fill="#6E6E73">平均 10 cm/s</text>
+    <text x="1150" y="400" font-size="21" fill="#0071E3">最快 18.75 cm/s，在正中间</text>
+    <circle cx="1200" cy="420" r="7" fill="#0071E3"/>
+    <text x="880" y="590" font-size="19" fill="#6E6E73">0</text><text x="1500" y="590" font-size="19" fill="#6E6E73">3 秒</text>
+  </svg></div>
+</section>
+
+<!-- 11 过渡 03 -->
+<!-- ===== 第 11 / 26 页 · 过渡：伺服 =====
+  口播备注（网页里按 N 呼出）：
+  刚刚是翻译，翻译层相对比较好理解，核心就是一个逆运动学和一个插帧的过程，然后伺服层干的事。
+-->
+<section class="slide divider" data-sec="03 伺服" data-title="过渡：伺服">
+  <div class="num">03</div><div class="word">伺服</div>
+</section>
+
+<!-- 12 伺服闭环 -->
+<!-- ===== 第 12 / 26 页 · 一个闭环：量一下、比一下 =====
+  口播备注（网页里按 N 呼出）：
+  我们可以看这个图，首先第一步有一个目标，这个是上一层翻译层给的，我每个关节要转到什么程度，对吧。
+  
+  转到多少度，这有个目标，比如说当前这个关节我要转到30度，那第二步就是这个圆圈里有一个减号，他就是做减法。
+  
+  拿目标的关节减去，现在实际在哪，那么实际这个值，它是怎么来的呢，就是这个每个关节上每个关节都有个传感器。
+  
+  然后传感器可以告诉我们现在目前的这个转动到哪，然后呢通过做减法就得到了一个误差，这个值就叫误差，那第三步就是把这个误差送到这个控制器里面，控制器干的一件事就是根据误差决定使多大劲。
+  
+  然后来运动这个来扭动的这个关节，比如说差五度，那我就使一大把劲往30度那边推，那这个具体劲怎么使我们后面讲，它是类似一个弹簧的东西。
+  
+  之后呢我们通过控制器算出来这个力，就把这个力交给电机，然后关节就会转动，那它到底转到哪，因为实际环境中它可能还会有一些扰动。
+  
+  比如说当前这个手里的东西会变重呀，然后关节之间有摩擦力，还有可能它外面会被人推一下等等，那这些都叫扰动，所以最后关节转到哪。
+  
+  是根据我们给的这个力和这些扰动一体一起决定，比如说我给了30牛的力，正常它应该转到，我们预期它转到30度，但是此时机械比较重。
+  
+  摩擦力比较大，它只转到了29度或者28度等等，所以呢就是我们需要有一个传感器，然后因为扰动我们事先不知道，所以它可能肯定不准。
+  
+  所以我们就需要把这个传感器，当前的这个转到哪的这个量，然后再传回给这里，再做一次减法根据误差，然后再重复一次。
+  
+  一直到我们达到了目标为止，这个就是基本下面这个伺服层在做的事情，然后呢再说一下这个可以理解成这个控制器，它是怎么算出来的这个力。
+-->
+<section class="slide" data-sec="03 伺服" data-title="一个闭环：量一下、比一下">
+  <div class="kicker"><b>03</b>伺服 · 自绘 · 下面的度数是举例</div>
+  <h1>一个闭环：<span class="thin">量一下、比一下，</span><span class="acc">差多少，使多大劲</span></h1>
+  <div class="p12card">
+    <div class="p12box" style="left:88px;top:198px;width:204px;height:93px"></div>
+    <div class="p12box b3" style="left:504px;top:198px;width:253px;height:93px"></div>
+    <div class="p12box" style="left:860px;top:198px;width:238px;height:93px"></div>
+    <div class="p12box" style="left:1203px;top:198px;width:241px;height:93px"></div>
+    <div class="p12c" style="left:84px;top:492px;width:325px;height:112px"></div>
+    <div class="p12c" style="left:432px;top:492px;width:326px;height:112px"></div>
+    <div class="p12c c3" style="left:775px;top:492px;width:333px;height:112px"></div>
+    <div class="p12c" style="left:1126px;top:492px;width:327px;height:112px"></div>
+
+    <svg class="draw" viewBox="0 0 1661 718" xmlns="http://www.w3.org/2000/svg">
+      <!-- 扰动 -->
+      <line x1="973" y1="139" x2="973" y2="186" stroke="#D0342C" stroke-width="3"/>
+      <path d="M966,184 L973,198 L980,184 Z" fill="#D0342C"/>
+      <!-- ① → ⊖ -->
+      <line x1="292" y1="244" x2="336" y2="244" stroke="#A8A8A8" stroke-width="3"/>
+      <path d="M334,237 L349,244 L334,251 Z" fill="#A8A8A8"/>
+      <!-- ⊖ 圆 -->
+      <circle cx="380" cy="244" r="30" fill="#fff" stroke="#1D1D1F" stroke-width="2.6"/>
+      <line x1="367" y1="244" x2="394" y2="244" stroke="#1D1D1F" stroke-width="3.2"/>
+      <!-- ⊖ → ③ -->
+      <line x1="412" y1="244" x2="492" y2="244" stroke="#0071E3" stroke-width="3"/>
+      <path d="M490,237 L504,244 L490,251 Z" fill="#0071E3"/>
+      <!-- ③ → ④ -->
+      <line x1="757" y1="244" x2="849" y2="244" stroke="#0071E3" stroke-width="3"/>
+      <path d="M847,237 L861,244 L847,251 Z" fill="#0071E3"/>
+      <!-- ④ → ⑤ -->
+      <line x1="1098" y1="244" x2="1191" y2="244" stroke="#A8A8A8" stroke-width="3"/>
+      <path d="M1189,237 L1203,244 L1189,251 Z" fill="#A8A8A8"/>
+      <!-- 回环 -->
+      <path d="M1322,290 L1322,355 L380,355 L380,290" fill="none" stroke="#A8A8A8" stroke-width="3"/>
+      <path d="M373,292 L380,276 L387,292 Z" fill="#A8A8A8"/>
+    </svg>
+
+    <div class="p12t" style="left:822px;top:57px;font-size:18px;color:#6E6E73">被人推了 · 手里拿了东西 · 关节有摩擦</div>
+    <div class="p12t" style="left:950px;top:79px;font-size:25.5px;font-weight:600;color:#D0342C">扰动</div>
+    <div class="p12t" style="left:333px;top:171px;font-size:20px;font-weight:500;color:#6E6E73">② 做减法</div>
+
+    <div class="p12t" style="left:144px;top:215px;font-size:28.5px;font-weight:600">① 目标</div>
+    <div class="p12t" style="left:102px;top:253px;font-size:18.3px;color:#6E6E73">上一层给的：转到 30°</div>
+    <div class="p12t" style="left:434px;top:205px;font-size:23px;font-weight:500;color:#0071E3">误差</div>
+    <div class="p12t" style="left:570px;top:216px;font-size:28.5px;font-weight:600;color:#0071E3">③ 控制器</div>
+    <div class="p12t" style="left:551px;top:256px;font-size:18.3px;color:#0071E3">差多少 → 使多大劲</div>
+    <div class="p12t" style="left:789px;top:205px;font-size:25px;font-weight:500;color:#0071E3">力</div>
+    <div class="p12t" style="left:870px;top:216px;font-size:28.5px;font-weight:600">④ 机器人 + 环境</div>
+    <div class="p12t" style="left:864px;top:256px;font-size:18.3px;color:#6E6E73">力 + 扰动，一起决定转到哪</div>
+    <div class="p12t" style="left:1263px;top:216px;font-size:28.5px;font-weight:600">⑤ 传感器</div>
+    <div class="p12t" style="left:1224px;top:253px;font-size:18.3px;color:#6E6E73">算不准，只能量：编码器</div>
+
+    <div class="p12t" style="left:690px;top:373px;font-size:21.5px;font-weight:600">量到的值绕回来，和目标再比一次</div>
+    <div class="p12t" style="left:680px;top:402px;font-size:18.5px;color:#6E6E73">Franka 每 1 毫秒转一圈，一圈只挪一点点</div>
+
+    <div class="p12t" style="left:80px;top:460px;font-size:21.5px;color:#6E6E73">比如这个关节要转到 30°，转着转着：</div>
+
+    <div class="p12t" style="left:107px;top:510px;font-size:17px;color:#6E6E73">刚开始</div>
+    <div class="p12t" style="left:107px;top:540px;font-size:22px;font-weight:600">量到 25°，差 5°</div>
+    <div class="p12t" style="left:106px;top:573px;font-size:19.5px;font-weight:500;color:#0071E3">→ 使大劲</div>
+
+    <div class="p12t" style="left:454px;top:510px;font-size:17px;color:#6E6E73">过一会儿</div>
+    <div class="p12t" style="left:454px;top:540px;font-size:22px;font-weight:600">量到 28°，差 2°</div>
+    <div class="p12t" style="left:454px;top:573px;font-size:19.5px;font-weight:500;color:#0071E3">→ 劲小一点</div>
+
+    <div class="p12t" style="left:800px;top:510px;font-size:17px;color:#D0342C">被人推了一下</div>
+    <div class="p12t" style="left:800px;top:540px;font-size:22px;font-weight:600">量到 26°，差 4°</div>
+    <div class="p12t" style="left:802px;top:573px;font-size:19.5px;font-weight:500;color:#D0342C">→ 马上加劲拉回来</div>
+
+    <div class="p12t" style="left:1146px;top:510px;font-size:17px;color:#6E6E73">到了</div>
+    <div class="p12t" style="left:1146px;top:540px;font-size:22px;font-weight:600">量到 30°，差 0</div>
+    <div class="p12t" style="left:1146px;top:573px;font-size:19.5px;font-weight:500;color:#0071E3">→ 不使劲</div>
+
+    <div class="p12t" style="left:452px;top:636px;font-size:20px;color:#6E6E73">开环：不看传感器，闭着眼按计划走 · 闭环：边走边看，边看边纠，伺服层就是闭环</div>
+  </div>
+</section>
+
+<!-- 13 弹簧 -->
+<!-- ===== 第 13 / 26 页 · 弹簧 + 减震器：差多远，出多大力 =====
+  口播备注（网页里按 N 呼出）：
+  对吧，我们想一下最朴素的一个办法，就是没到我就给它持续一个劲，我就使劲去推它，然后到了就停。
+  
+  对吧，但是这个在物理学里面，在力里面是不现实的，因为推的过程中呢，我们手已经有一个速度了。
+  
+  那这样它就有可能是到了停不住，然后还可能冲过头，那冲过头来你再反过来，表现出来的机械臂可能就会来回晃，或者是关节它会来回抽动。
+  
+  这样，所以这个时候就是需要有个弹簧规则，这个是有本书叫 Modern Robotics 里面，也提到的基本所有的控制力都用的这个规则，就是它你理解成目标和实际位置之间有一个弹簧。
+  
+  然后根据那个虎克定律是吧，它差得远，使劲就越大，然后差得近的话，它的劲就使得小，如果到了话就不使劲。
+  
+  对吧，我们看这个图，手和目标之间就连了一个弹簧，然后它拉的越长，这个力就会越大。
+  
+  那拉的多长就是个偏差，弹簧有多硬，你就理解成它是一个刚度，那力就等于偏差乘以刚度，那这个和弹簧的规律是一模一样。
+  
+  这个机器人里面也叫虚拟弹簧，然后当然机器人里面并没有真的，不是真的有一根弹簧，这个弹簧只是举一个例子，机器人真的。
+  
+  它是代码里用这个公式来写的模拟这个弹簧的力，然后呢，但是光有弹簧呢，它可能会弹来弹去，所以我需要加一个减震器。
+  
+  就是动得越快，刹车就会越狠，才就有点像汽车悬挂里面那根减震筒一样，那合起来就是右边这个公式，力等于刚度乘以偏差。
+  
+  然后再减去阻尼乘以速度，这个就是实际计算的这个力是怎么算的，这个可能大家也知道一下就行。
+-->
+<section class="slide" data-sec="03 伺服" data-title="弹簧 + 减震器：差多远，出多大力">
+  <div class="kicker"><b>03</b>伺服 · 自绘 · 刚度 750 N/m、阻尼 37 N·s/m 是几个公开框架默认值</div>
+  <h1>弹簧 + 减震器：<span class="acc">差多远，出多大力</span></h1>
+
+<div class="p13card">
+  <svg class="draw" viewBox="0 0 1661 718" xmlns="http://www.w3.org/2000/svg">
+    <!-- 偏差量线 -->
+    <line x1="237.9" y1="240.0" x2="830.8" y2="240.0" stroke="#C7C7CC" stroke-width="2"/>
+    <line x1="237.9" y1="232.8" x2="237.9" y2="247.2" stroke="#C7C7CC" stroke-width="2"/>
+    <line x1="830.8" y1="232.8" x2="830.8" y2="247.2" stroke="#C7C7CC" stroke-width="2"/>
+    <!-- 杆 -->
+    <line x1="281.0" y1="382.6" x2="811.3" y2="382.6" stroke="#1D1D1F" stroke-width="2.4"/>
+    <!-- 弹簧 -->
+    <polyline points="286.2,348.7 327.2,306.7 363.1,347.7 404.1,307.7 445.1,347.7 486.2,306.7 527.2,346.7 563.1,306.7 604.1,347.7 640.0,308.7 681.0,346.7 722.1,305.6 763.1,346.7 799.0,328.2 811.3,328.2" fill="none" stroke="#1D1D1F" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+    <!-- 减震器 -->
+    <rect x="533.3" y="364.1" width="110.8" height="36.9" fill="#fff" stroke="#1D1D1F" stroke-width="3.2"/>
+    <line x1="574.4" y1="364.1" x2="574.4" y2="401.0" stroke="#1D1D1F" stroke-width="3.2"/>
+    <!-- 手 -->
+    <circle cx="237.9" cy="348.7" r="43.1" fill="#fff" stroke="#1D1D1F" stroke-width="3.2"/>
+    <text x="237.9" y="358.7" text-anchor="middle" font-size="30" font-weight="600" fill="#1D1D1F">手</text>
+    <!-- 目标点 -->
+    <circle cx="830.8" cy="348.7" r="19.5" fill="#0071E3"/>
+    <!-- 力箭头 -->
+    <line x1="299.5" y1="496.4" x2="516.9" y2="496.4" stroke="#0071E3" stroke-width="7"/>
+    <path d="M512.8,481.0 L539.5,496.4 L512.8,511.8 Z" fill="#0071E3"/>
+    <!-- 分隔线 -->
+    <line x1="983.6" y1="345.6" x2="1552.8" y2="345.6" stroke="#E3E3E6" stroke-width="2"/>
+  </svg>
+    <div class="p13t" style="left:472.8px;top:209.2px;font-size:20px;color:#6E6E73">偏差：差多远</div>
+    <div class="p13t" style="left:378.4px;top:263.8px;font-size:20px;color:#6E6E73">弹簧（刚度）</div>
+    <div class="p13t" style="left:200.9px;top:411.2px;font-size:20px;color:#6E6E73">实测位置</div>
+    <div class="p13t" style="left:470.7px;top:421.5px;font-size:20px;color:#6E6E73">减震器（阻尼）</div>
+    <div class="p13t" style="left:811.3px;top:410.2px;font-size:20px;font-weight:500;color:#0071E3">目标</div>
+    <div class="p13t" style="left:329.1px;top:527.0px;font-size:22px;font-weight:600;color:#0071E3">拉力 = 刚度 × 偏差</div>
+    <div class="p13t" style="left:100.5px;top:596.9px;font-size:20px;color:#6E6E73">每 1 毫秒重算一次拉力，发给电机；手被拉过去，目标一挪它就跟</div>
+    <div class="p13t" style="left:988.6px;top:164.1px;font-size:21.7px;color:#6E6E73">这一层唯一的公式</div>
+    <div class="p13t" style="left:989.6px;top:214.1px;font-size:36.9px;letter-spacing:0;font-weight:600">力 = 刚度 × 偏差 － 阻尼 × 速度</div>
+    <div class="p13t" style="left:988.7px;top:272.7px;font-size:22px;color:#6E6E73">弹簧：拉得越长力越大 · 减震器：动得越快刹得越狠</div>
+    <div class="p13t" style="left:988.7px;top:366.0px;font-size:26.5px">刚度 750 N/m，偏 2 cm</div>
+    <div class="p13t" style="left:1421.5px;top:366.2px;font-size:26.5px;font-weight:600;color:#0071E3">→ 15 N</div>
+    <div class="p13t" style="left:988.7px;top:420.5px;font-size:26.5px">刚度 750 N/m，偏 1 cm</div>
+    <div class="p13t" style="left:1421.5px;top:420.5px;font-size:26.5px;font-weight:600;color:#0071E3">→ 7.5 N</div>
+    <div class="p13t" style="left:987.7px;top:476.8px;font-size:26.5px">阻尼 37，手以 0.1 m/s 在动</div>
+    <div class="p13t" style="left:1421.4px;top:476.7px;font-size:26.5px;font-weight:600">→ 刹 3.7 N</div>
+    <div class="p13t" style="left:988.7px;top:556.8px;font-size:22px;color:#6E6E73">刚度和阻尼是两个旋钮，由你来挑</div>
+</div>
+</section>
+
+<!-- 14 时间轴 -->
+<!-- ===== 第 14 / 26 页 · 1 毫秒一拍，迟到就停机 =====
+  口播备注（网页里按 N 呼出）：
+  然后另外一个知识就是机器人每一毫秒都会来要一次力矩，对吧，这个是比如说弗兰卡的这个官方的规定，这个弗兰卡呢，它每一格就是一毫秒。
+  
+  机器人发来状态，你算出来七个力矩发回去，这个一秒就有1000格，如果某一拍迟到了，那这个包就会报废。
+  
+  那机器人就会用上一拍的力矩顶一下，如果连续20拍没回话，也就是20毫秒的话，这个直接会停机，这个就是弗兰卡的官方规定。
+  
+  那这个约定决定了这一层，所有看起来，我们说的这些比较复杂的这个工程设计，为什么要这样做，比如说为什么底层的伺服翻译。
+  
+  它一般用 C++ 不用 Python，因为 Python 可能会随机卡顿几秒，比如说它会有一些垃圾回收机制，一卡那就可能会导致这次停机，那同时为什么要装实时内核。
+  
+  因为普通的Linux调度器，可能会在关键的时候把你给顶出去，然后为什么在循环里面不允许睡眠，不允许打印，不允许申请内存等等。
+  
+  这个原因就是机器人底层，它要求强烈的实时性，就是每一毫秒，我都需要你底层给我发过来，一个机器人的状态。
+  
+  一旦超过了这个时限，我马上报错，你就相当于它是一个持续不断，在问你话的一个问题，然后你一旦不回话。
+  
+  超过了一个限度的话，它马上就断电。
+-->
+<section class="slide" data-sec="03 伺服" data-title="1 毫秒一拍，迟到就停机">
+  <div class="kicker"><b>03</b>伺服 · Franka 官方文档：连续丢 20 个包停机 · 力控臂的量级</div>
+  <h1>1 毫秒一拍，<span class="acc">迟到就停机</span></h1>
+
+<div class="p14card">
+  <div class="p14c hi" style="left:100.5px;top:484.1px;width:466.7px;height:112.8px"></div>
+  <div class="p14c" style="left:593.8px;top:484.1px;width:462.6px;height:112.8px"></div>
+  <div class="p14c" style="left:1087.2px;top:484.1px;width:461.5px;height:112.8px"></div>
+  <svg class="draw" viewBox="0 0 1661 718" xmlns="http://www.w3.org/2000/svg">
+    <rect x="101.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="117.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="138.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="154.8" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="176.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="192.1" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="213.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="229.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="250.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="266.8" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="288.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="304.1" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="325.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="341.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="362.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="378.8" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="400.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="416.1" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="437.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="453.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="474.9" y="202.1" width="31.8" height="65.6" rx="10" fill="#D0342C"/>
+    <rect x="512.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="528.1" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="549.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="565.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="586.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="602.8" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="624.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="640.1" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="661.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="677.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="698.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="714.8" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="736.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="752.1" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="773.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="789.4" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="810.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#F7F6F9"/>
+    <text x="826.8" y="232.8" text-anchor="middle" font-size="22" fill="#C7C7CC">✓</text>
+    <rect x="848.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="885.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="922.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="960.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="997.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1034.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1072.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1109.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1146.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1184.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1221.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1258.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1296.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1333.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1370.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1408.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1445.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1482.9" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1520.2" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="1557.5" y="201.0" width="31.8" height="45.1" rx="10" fill="#fff" stroke="#D0342C" stroke-width="2" stroke-dasharray="5 4"/>
+    <!-- 红格引线 -->
+    <line x1="490.9" y1="267.7" x2="490.9" y2="325.1" stroke="#D0342C" stroke-width="3"/>
+    <!-- 20 格括号 -->
+    <path d="M839.0,387.7 L839.0,402.1 L1576.4,402.1 L1576.4,387.7" fill="none" stroke="#9A9A9F" stroke-width="2"/>
+  </svg>
+    <div class="p14t" style="left:99.5px;top:136.3px;font-size:21.8px;font-weight:500">每一格 = 1 毫秒：机器人发来状态 → 你算出 7 个力矩 → 发回去</div>
+    <div class="p14t" style="left:98.5px;top:166.1px;font-size:19.6px;color:#6E6E73">一秒钟 1000 格</div>
+    <div class="p14t" style="left:333.3px;top:336.3px;font-size:20px;font-weight:500;color:#D0342C">这一拍迟到了：这包作废，用上一拍的力矩</div>
+    <div class="p14t" style="left:1028.6px;top:422.3px;font-size:21.7px;font-weight:600;color:#D0342C">连续 20 拍没回话（20 毫秒）→ 停机</div>
+    <div class="p14t" style="left:969.0px;top:452.2px;font-size:18px;color:#6E6E73">Franka 官方文档的规定；KUKA iiwa 的实时接口同样是 1 kHz</div>
+    <div class="p14t" style="left:99.5px;top:454.3px;font-size:21px;color:#6E6E73">所以这一层</div>
+    <div class="p14t" style="left:124.1px;top:511.7px;font-size:24.5px;font-weight:600;color:#0071E3">C++，不是 Python</div>
+    <div class="p14t" style="left:121.0px;top:554.8px;font-size:19.1px;color:#6E6E73">Python 会随机卡顿几毫秒</div>
+    <div class="p14t" style="left:616.4px;top:511.7px;font-size:24.4px;font-weight:600">实时内核</div>
+    <div class="p14t" style="left:615.4px;top:554.8px;font-size:19.1px;color:#6E6E73">普通 Linux 会把你挤出去</div>
+    <div class="p14t" style="left:1111.6px;top:511.6px;font-size:24.4px;font-weight:600">循环里不许睡、不许打印、不许申请内存</div>
+    <div class="p14t" style="left:1109.7px;top:554.8px;font-size:19.1px;color:#6E6E73">一次卡顿 = 一次停机</div>
+</div>
+</section>
+
+<!-- 15 过渡 04 -->
+<!-- ===== 第 15 / 26 页 · 过渡：电机与安全 =====
+  口播备注（网页里按 N 呼出）：
+  然后说一下电机和安全。
+-->
+<section class="slide divider" data-sec="04 电机与安全" data-title="过渡：电机与安全">
+  <div class="num">04</div><div class="word" style="font-size:108px">电机与安全</div>
+</section>
+
+<!-- 16 一个关节里有什么 -->
+<!-- ===== 第 16 / 26 页 · 一个关节里有什么 =====
+  口播备注（网页里按 N 呼出）：
+  简单说一下，因为伺服层里面算出来，有七个力矩发到关节里面，关节里面每个关节，大概就是长这样。
+  
+  这个是厂商做好，对吧，有一个驱动板，它收到力矩指令，变成线圈里面的电流。
+  
+  电流环大概有一万赫兹，然后有电机，电机会把电流转化成转矩，但是电机天生转的比较快，力小。
+  
+  所以我会接一个减速器，然后转速降下来，力放大到几十或者上百倍，等等，如果是力控臂的话。
+  
+  它的输出端还会有一个力矩传感器，它会量实际出了多大的力，比如像弗兰卡，还有KUKA等等。
+  
+  每个关节都有，像舵机臂，它就会没有力矩传感器，然后最后就是一个编码器，它就会去量具体转了多少度，等等，然后这个就是最后编码器，很重要，就是输出给我们上游的大脑。
+  
+  然后返回过去的一个东西，这个就是基本上一个关节里存在的东西，这个可能大家了解一下就可以，然后另外。
+-->
+<section class="slide" data-sec="04 电机与安全" data-title="一个关节里有什么">
+  <div class="kicker"><b>04</b>电机 · 自绘示意 · 厂商做好的那一层</div>
+  <h1>一个关节里有什么：<span class="acc">重力机器人自己补</span></h1>
+  <div class="bigcard p16">
+  <div class="p16dash" style="left:0;top:258.6px;width:160.3px"></div>
+  <div class="p16dash" style="left:1501.8px;top:258.6px;width:159.2px"></div>
+  <div class="p16lbl" style="left:99.7px;top:227px">转轴</div>
+  <div class="p16outline"></div>
+  <div class="p16c" style="left:201.3px"><b>驱动板</b><span>收力矩指令，变成线圈电流</span><small>≈ 10 kHz 电流环</small></div>
+  <div class="p16c" style="left:464.8px"><b>电机</b><span>电流 → 转矩，转得快、力小</span></div>
+  <div class="p16c" style="left:728.4px"><b>减速器</b><span>转速降下来，力放大几十到上百倍</span><small>谐波 / 行星 / 摆线</small></div>
+  <div class="p16c hi" style="left:993.1px"><b>力矩传感器</b><span>量输出端实际的力矩</span><small>力控臂才有</small></div>
+  <div class="p16c" style="left:1257.7px"><b>编码器</b><span>量转了多少度</span><small>速度靠差分</small></div>
+  <div class="p16lbl" style="left:1366.4px;top:365px">→ 接下一节手臂</div>
+  <div class="p16head" style="left:160.3px;top:387px">下发到电机的力矩 = 两部分相加</div>
+  <div class="p16box" style="left:161.3px;top:429px;width:609.2px;height:145.6px">
+    <div class="t">机器人自己补</div>
+    <div class="s">重力：手臂多重、现在什么姿势，它都知道</div>
+    <div class="s">摩擦：减速器里的阻力</div>
+  </div>
+  <div class="p16plus" style="left:794px;top:468px">+</div>
+  <div class="p16box acc" style="left:839.2px;top:425.9px;width:663.6px;height:152.8px">
+    <div class="t">你的控制器只管纠偏</div>
+    <div class="s">弹簧那一项：差多远，出多大力</div>
+    <div class="s g">发零力矩 = 只补重力，手臂能被人推着走</div>
+  </div>
+  </div>
+</section>
+
+<!-- 17 四道闸 -->
+<!-- ===== 第 17 / 26 页 · 四道闸：从软到硬 =====
+  口播备注（网页里按 N 呼出）：
+  不管什么机械臂，它会都都会做非常安全的，非常多安全的闸门，对吧，比如说第一道是在这个代码里面。
+  
+  上层发出去之前，我们如果看一些一些基本所有的代码都会先裁掉太大的这个目标，比如说它会限制你每步最多挪几厘米等等，那第二道就是这个控制器也有限位，大家记得控制器是输出这个牛顿的力吗。
+  
+  然后呢，它会有这个根据关节角啊、速度还有力矩的上限，然后比如说 Franka，它的大关节是 87 牛米，然后腕部是 12 牛米。
+  
+  然后如果超的话就会直接截断，那第三道就是机器人自己还会有一个碰撞检测，就是力矩传感器一直在量外力，如果超过阈值的话就停止，就反射停止。
+  
+  然后抱闸，那第四道还有这个急停，就是一般都会有一个急停按钮，人按下去，然后马上就会停。
+  
+  对吧，所以这个就是作为兜底，就是机器人对安全的控制还是很重要，然后呢。
+-->
+<section class="slide" data-sec="04 电机与安全" data-title="四道闸：从软到硬">
+  <div class="kicker"><b>04</b>安全 · 自绘 · 数字是 Franka FR3 官方文档的，别的机器人数量不同、层一样</div>
+  <h1>四道闸：从软到硬，<span class="acc">最后一道永远是人</span></h1>
+  <div class="bigcard p17">
+  <div class="p17lbl" style="left:80.2px;top:75px">软</div>
+  <div class="p17lbl" style="left:1536.6px;top:75px">硬</div>
+  <div class="p17c" style="left:83.3px;width:353.8px">
+    <div class="n">1</div><div class="t">代码里的限幅</div>
+    <div class="s">目标每步最多挪几厘米</div>
+    <div class="m">上层还没发出去就先裁掉</div>
+  </div>
+  <div class="p17c" style="left:455.6px;width:355.9px">
+    <div class="n">2</div><div class="t">控制器的限位</div>
+    <div class="s">关节角、速度、力矩上限</div>
+    <div class="m">FR3：大关节 87 N·m、腕部 12 N·m</div>
+  </div>
+  <div class="p17c" style="left:829.9px;width:356px">
+    <div class="n">3</div><div class="t">机器人的碰撞检测</div>
+    <div class="s">外力超过阈值 → 反射停止、抱闸</div>
+    <div class="m">每个关节的力矩传感器在量</div>
+  </div>
+  <div class="p17c red" style="left:1204.3px;width:343.3px">
+    <div class="n">4</div><div class="t">急停</div>
+    <div class="s">人按下去，一切停</div>
+    <div class="m">官方：前面三道都不算安全认证</div>
+  </div>
+  <div class="p17arrow" style="left:439.3px;top:255px"></div>
+  <div class="p17arrow" style="left:813.7px;top:255px"></div>
+  <div class="p17arrow" style="left:1188.1px;top:255px"></div>
+  <div class="p17watch">
+    <div class="w">看门狗：</div>
+    <div class="p">上层断线了怎么办？每套系统都得自己定</div>
+    <div class="f">Franka：20 毫秒没收到指令就停 · 有的框架默认一直拉向最后一个目标 · 有的 1 秒没人问就切回「原地保持」</div>
+  </div>
+  </div>
+</section>
+
+<!-- 19 走一遍 -->
+<!-- ===== 第 18 / 26 页 · 走一遍：「往前 1 厘米」怎么变成电机转 =====
+  口播备注（网页里按 N 呼出）：
+  我们可以走一遍。
+  
+  看一下具体，就是一道命令在机器人内部发生了什么，对吧，第一步就是这个决策层，模型看着相机画面。
+  
+  然后听到指令，比如把杯子放到碗里，然后他会决定下一步怎么走，假如说就是决定手往前挪一厘米，那这个时候他交下去的就是这个空间的目标位置。
+  
+  像这样的点，他可能每零点一秒就会给一个，那第二步我把这个位置送到这个翻译层，这个基本在上位机上可以接到这个点，那这个翻译层呢。
+  
+  就是我需要把这个点翻译成每个关节的角度，而且需要是每一毫秒就要给一组，所以呢，翻译层要干两件事，第一件事就是刚刚讲的插帧补中间的点。
+  
+  那0.1秒就是100个毫秒，我们就把这一厘米拆成100个小步，每一步只挪一点点，然后第二就是做这个逆运动学，把每一步这个小手的位置会翻译成7个关节。
+  
+  各个应该在几度，所以这个翻译层的输出就是这每一毫秒的7个目标的角度，对吧，那第三层这个伺服层伺服层就是我输入，接住上面给的这个7个目标角度。
+  
+  但是呢，电机听不懂角度，他只能听懂多大的力，所以伺服层做的就是每一毫秒都拿目标的角度，减去编码器量到的实际角度。
+  
+  然后看看差多少，然后根据咱刚刚讲的那个弹簧的规则，算出来每个关节应该是多大劲儿，也就是7个力矩，在这1毫秒之内把这个牛顿的力给交出去。
+  
+  这个伺服层需要强大的实时性，就一定要保证1毫秒之内就把新的这个力算下去，那第四步就是电机层，我们接住前面的这个7个力矩，然后在关节里利用驱动器把力矩转化成电流。
+  
+  然后电机再转动等等，最后就体现在这个机器人运动，然后呢这样再循环一次，然后电机转，减速器把力放大，关节就转了一点。
+  
+  然后转完之后呢，编码器会量出新的角度，然后再去送给这个伺服层，然后到下一毫秒，然后再比一次。
+  
+  就是伺服层和电机层永远是非常快的速度，在交互在循环，基本上以一个整体的流程就是这样。
+-->
+<section class="slide" data-sec="05 走一遍" data-title="走一遍：「往前 1 厘米」怎么变成电机转">
+  <div class="kicker"><b>05</b>走一遍 · 自绘 · 一个典型流程：模型说手往哪挪，Franka 这类力控臂 · 数字是举例</div>
+  <h1>走一遍：「往前 1 厘米」<span class="acc">怎么变成电机转</span></h1>
+  <div class="bigcard p18">
+  <div class="p18band" style="top:34px"></div>
+  <div class="p18band" style="top:183.7px"></div>
+  <div class="p18band" style="top:333.5px"></div>
+  <div class="p18band" style="top:483.2px"></div>
+
+  <div class="p18t" style="left:137.7px;top:48.5px">① 决策层</div>
+  <div class="p18sub" style="left:138.7px;top:87.4px">模型</div>
+  <div class="p18body" style="left:369.5px;top:54px">看相机画面，听到「把杯子放进碗里」<br>决定下一步：手往前挪 1 厘米</div>
+  <div class="p18stat" style="left:1324.3px;top:48.5px">1 个点</div>
+  <div class="p18statsub" style="left:1324.3px;top:87.4px">每 0.1 秒给一个</div>
+
+  <div class="p18t" style="left:137.7px;top:198.2px">② 翻译层</div>
+  <div class="p18sub" style="left:138.7px;top:237.1px">上位机</div>
+  <div class="p18body" style="left:369.5px;top:203.7px">下一层要的是：每 1 毫秒一组关节角度<br>所以：1 厘米拆成 100 小步，慢起慢停 → 每一步解逆运动学，翻成 7 个角度</div>
+  <div class="p18stat" style="left:1324.3px;top:198.2px">100 组</div>
+  <div class="p18statsub" style="left:1324.3px;top:237.1px">这 0.1 秒里</div>
+
+  <div class="p18t" style="left:137.7px;top:348px">③ 伺服层</div>
+  <div class="p18sub" style="left:138.7px;top:386.9px">实时电脑</div>
+  <div class="p18body" style="left:369.5px;top:353.5px">电机要的是：出多大力<br>所以每 1 毫秒：目标角度 − 编码器量的实际角度 → 按弹簧算出 7 个力矩</div>
+  <div class="p18stat" style="left:1324.3px;top:348px">100 次</div>
+  <div class="p18statsub" style="left:1324.3px;top:386.9px">1 毫秒都不能晚</div>
+
+  <div class="p18t" style="left:137.7px;top:497.7px">④ 电机层</div>
+  <div class="p18sub" style="left:138.7px;top:536.6px">每个关节里</div>
+  <div class="p18body" style="left:369.5px;top:503.2px">驱动器把力矩变成电流 → 电机转 → 减速器放大 → 关节转一点<br>编码器量出新的角度，送回伺服层，下一毫秒再比</div>
+  <div class="p18stat" style="left:1324.3px;top:497.7px">上千次</div>
+  <div class="p18statsub" style="left:1324.3px;top:536.6px">电流约 0.1 毫秒调一次</div>
+
+  <svg class="p18arrow" style="left:232px;top:130px" width="17" height="51" viewBox="0 0 17 51"><line x1="8.5" y1="1" x2="8.5" y2="36" stroke="#1E6FD0" stroke-width="4"/><path d="M1 34 L8.5 50 L16 34 Z" fill="#1E6FD0"/></svg>
+  <svg class="p18arrow" style="left:232px;top:278px" width="17" height="51" viewBox="0 0 17 51"><line x1="8.5" y1="1" x2="8.5" y2="36" stroke="#1E6FD0" stroke-width="4"/><path d="M1 34 L8.5 50 L16 34 Z" fill="#1E6FD0"/></svg>
+  <svg class="p18arrow" style="left:232px;top:428px" width="17" height="51" viewBox="0 0 17 51"><line x1="8.5" y1="1" x2="8.5" y2="36" stroke="#1E6FD0" stroke-width="4"/><path d="M1 34 L8.5 50 L16 34 Z" fill="#1E6FD0"/></svg>
+
+  <div class="p18pill" style="left:255.6px;top:134.5px;width:249.2px;height:42px">交下去：手的目标位置</div>
+  <div class="p18pill" style="left:257.7px;top:284.4px;width:335.4px;height:45px">交下去：这一毫秒，7 个目标角度</div>
+  <div class="p18pill" style="left:260.8px;top:434px;width:202px;height:42px">交下去：7 个力矩</div>
+
+  <svg class="p18retline" style="left:1549px;top:352px" width="30" height="190" viewBox="0 0 30 190"><path d="M0 183.5 H24.6 V4 H10" fill="none" stroke="#C7C7CC" stroke-width="2"/><path d="M10 0 L0 4 L10 8 Z" fill="#C7C7CC"/></svg>
+  <div class="p18ret" style="left:1616.9px;top:390.6px">实际角度送回去</div>
+
+  <div class="p18cap" style="left:531.5px;top:614.3px">100 毫秒后，手到了 1 厘米外 → 模型拿新画面，再给下一个点</div>
+  </div>
+</section>
+
+<!-- 20 层是一样的 -->
+<!-- ===== 第 19 / 26 页 · 层是一样的，不一样的是力在哪算 =====
+  口播备注（网页里按 N 呼出）：
+  然后那那不同机器人，其实有稍微的差距，大家可以看一下，比如说有这个力控臂，就像弗兰卡呀。
+  
+  KUKA这些，然后实际上中间的就是人形和腿足机器人，比如宇树的 G1、Go2 呢，然后右边是这个舵机臂。
+  
+  像SO-101，ALOHA等等，就是现在比较火的几千块的那种机器，然后呢，首先我们看决策层。
+  
+  这个其实差距不大，然后如果像这个力控臂一般，它可能输出末端位置，你需要这个翻译。
+  
+  然后像可能强化学习这种策略，它会直接输出关节的目标，那可能翻译层就省一点，然后像这个舵机臂呢，像ACT。
+  
+  π0等等，它也可以直接给出关节角，就是逆运动学，它并不是必须的，它是根据你上游的模型的输出来决定。
+  
+  然后差别可能就在这个伺服层，比如说这个，因为弗兰卡，力是你需要自己算的，就是。
+  
+  实时电脑每一毫秒拿到目标减去实际，算出来力矩，然后那像宇树这样的人形机器人，它的力是电机自己算的，所以你每两毫秒给每个电机发五个数。
+  
+  比如说就是目标角度目标速度，还有两个弹簧参数，然后再加一个额外的力，那电机拿到以后，它会按照自己的公式去算。
+  
+  也就是，也就是说弹簧那个公式是电机替你算的，它不像弗兰卡，需要你在伺服层里算好，然后你在这种宇树这样的机器人里。
+  
+  你只要负责告诉他目标在哪，然后我需要的弹簧有多硬等等，之后传给电机电机会自己算，然后呢，像这种舵机臂呢。
+  
+  它你只发一个目标角度，呃，它这个弹簧多硬是写在这个舵机芯片里面，所以是一般开机设定一次，它就动不了了。
+  
+  比如说，LeRobot 给 SO-101 的舵机，它开机的时候就把P设成16之后呢，每一步只发角度是芯片自己，跑这个PID里面去追。
+  
+  所以这个方法就是最便宜最简单，但是呢，你一般控制不了它的力会多大，而且舵机里面也没有力去传感器。
+-->
+<section class="slide" data-sec="05 走一遍" data-title="层是一样的，不一样的是力在哪算">
+  <div class="kicker"><b>05</b>走一遍 · 三台公开模型自己渲染 · 宇树看 unitree_sdk2 示例，舵机看 LeRobot 代码</div>
+  <h1>层是一样的，<span class="acc">不一样的是力在哪算</span></h1>
+  <img class="p21cards" src="data:image/webp;base64,UklGRnw2AABXRUJQVlA4WAoAAAAQAAAAAAYA7gAAQUxQSKwAAAABbyAQSPxhT2GNiIhDEHJdiOh/AEIkSZaqlLBIWAf494IGcICHfp+KCIVt2zbscMYnL+s/z8/X/M97/A7rjzv/OKw/7vzXB+OPC9OPA6YfFxh+HMDw4wLMPg6A2ce1/5P/8l/+y3/5L//lv/yX//Jf/st/+S//5b/8l//yX/7Lf/kv/+W//Jf/8l/+y3/5L//lv/yX//Jf/st/+S//5b//Ap39e+R/5n/+AkgAVlA4IKo1AAAQNQGdASoBBu8APh0OhEIhBPJIBABxLS3dcMpp/WTXxreO3ZI9ZgGt1ZA0Bf/hRnrEp+Xr36V/0nb7/hPyK/eL11/FPnP7R/b/2C/u3/i/0HxF/7Hm253/43oX/LPsN92/xH+P/zX98/aH4+/6X5i+p/xn/xPzA+BT80/jn96/Xn/G/239rPbN4iNjP+n6lPvf8v/3n+U/tv/q/yHuG+4/638z/hn6q/7H7e/sL/mP8j/wP+A/v3+2/vP/9/5X39/YP+z6Tf23/a+wr/Sf6l/uP8N/nf/Z/mPpr/aP/R/wf71/2v+R///kz81/9T/Tf4z9pflJ/2364/9b/Af///xCNnbip+SuLoEvefS497XI62vidH0RS/0RS/0RS/0RS/pnxNFvqk8mSccn6Yq+klMdLdLOcp00V4SjIUniVFL/RFL9yYvqDsvQ2VyCwnKT5RN19VOlmaQCJxXfayB4rq6ioRrQJy/4+8LK/KX+/oMCNA15ewHd6Ipf6Ipf6Ipf6Iozz95xaUXJC2DTetL74yBQLHjujtONeExuV7NHTz6ST+bJN5NsPBLVUkg/khgsN3INN60upvbfokHe8gCWRs6UxjEiSYgfi+XHuqAFNftE8KfvkqVYbUNN60vvjIbnwV450yjBtQ03pnyhe/zPMvbXbFEsMGSm/YxvbS23qsEI7XYcRIFi3+KJxD/tDgWojVqQUSTpzKowpgVxysQcvWkNZnk0NKA1vr9RvXuPaAMrblUtznBpiSY1z3t32pRzTRBqf+SYgZ8Gm9aX3xkseDW+YQmMSS2NiJw2kz+IKVCVGW3MuLxSXX868QTDM76u5URZDpIWK9mAZf5Nek439ascZtJjmd2pMo6lxMWEXjSxovh+mtxcjFj5sJ0lmm9aQohVTk/d9IWeutFTVxb7NLMWPeu2cBN5B4bUNN8whORXlDHSs7ZTfwc9Q03rS++MhufBoQkh9SpzLHjIbntmQPHUh80MvTU8sheU2zqJ7fgSAiA+d2FZJz/DRaZD8SoBTKSTKsHS49Bw9kHSaUZLTFHIbhGxPNMSS2x+uo4l1pg9BkiyWUfzu0xRHGFHZuGmJJ08kQoRDBCXOZY8Q0xCjnBej0hn50xJMQNLQ0bZ374yGW96ezaCZUyWTNX/yMQkG0AyU/f5aTI7AIRb0S+DpNKN1ntMzE+OfnTEa8xOkng6XmTeoxdVao6Qbg2hZsR4SuWd/HWoab5hCdL1sxliZIOMyi55t2xwq4ekuFpuqhfpWgKO/U1DqJG56CnaM93rHwQpuztaok+cry+yj1ov6utyHEoab1pfgp/16+YxJMMiLw5wUegKkYeZlvZ+dMSTEPSa9oQc6CfNUoNMSQJkcnvE/zG0y4X4x2tSX8cAnnMJ0tbAHBnJyNfcMZTgRedMSTGufBVu1JOmwyg02Ql2uHvpUKAzKonBWRiJDGz3E7u4evkXl4IT/ME3gWiE7UEDmbH4nqHkDap3i/fGQ3PvpGTie+MhuOX/G/Bjnjri+y+cohHWIm7hpiSYh6TXtQrhySzTetIpOHLFYRVZRrA6hDexil24LYzbNE+Oi08FRRfftMsjIbnwdJonzlqOS21eWYW4+P7SXuPEZ5VZCTErDb4M5W27R1pjSeab1pfe08JLquNs798ZDMGlFKoBfBfnmQae92pom/OPF580L6HaJJiBn5Ack7wwcJDRkNzkfQUvpoJ0G/QGjsAK3yCnQxtw1GH3xkN01cOS9bMZYm6TOXIUT8a52ogOBRpLycDUjTber8kEQWORxcTviL9/ps5/8OpytQ03rTIphwLPzpiSAkFT2YB3n4ScNUlWU59JEkxAz8gOSd4YOEhoyG57X/iOR2R0f2QPYvUBQf8vUIhoGfBpyx42MJExDzrr4yc6+c8DGk/QP7rJ/x1DJd/b2S3yNxWLVzFMY1N1tuRiWN/WZuTFgwDUSP87etL75qBZLvEG29BnTM3WUhug5YVTGks0rTMTseldBsR29PRqJCFc0NRp54a4xSI88QM+DlesssyutfaB0B1gJFKm/NBVIlFxedlMYKO2D28iCnV4WAhePbmhn/RiGqGcT1DffGQ4Fn6zNsR0EeNPCv4wrUy0MVwmnFpECGf6IPI0QVSEQE3XG20put4eWvOwRIUKTIlBvQUv22TH4wCWFox77Guws+BiZjEkxDYiqQ5T3RXRUMgXjKVjsHyPJQxptvGE1Z4ppMIa3oDNR1mLzgfLfXwUuvdgdZKoGO/PYWoKDm2j5ttUzIYAE2fvi2HE+wd1sk+BCPF2xP+n5rRDY7mUhhkp77NrizZi5p/yQM+DU/8+RN2oPladL+zzIeDuaIPTYacsusVZchy8vmjkrzd7JehdcE24HHsB4ZYl/LMFtU6DVaY4SRmfIh48050IZ/u3lxIh9XMKgUvkM7CnzPw0KlTZHH/xO0hjH9gvdvZiiYfR3+Uikd6EgyKuXrS/xO10u+YKWpvqMgnvgAkeQe+n6SWGSRg8R6eu2PSsi/B4jQnWvzfkhht0o/KXDTnJyN0lffRQwcFfqvI4kUTwsqxMROO/CUocKxla85FMxRY1+dGAwwMQC1NY7KoF7t7F/7LMmMSTDkfW58TQJonj8MS+T4Dk885cCJG5qpbkn2P/49y8ZM1F7x/4nnhAjAnCQ/bY1G2gn2EMcfg1KLJLRyVoNeo6aD/mt78N5BbrJWB/5wEXrowgKB5tD+DfGEQ8csIyG5+QHJO7YiRuhFjNlAIXrAY8QFd6GXWGpuc4uwFCQz+G1+5IQI+fJCojt45CS9FHnDl5MAZw6uU2Z4Tfb+e1IhkpncPjtzyr3Q++o29SRYGtExkQpfGgv7pu4FJNw7zweTr98ZDdNXDkvMyqcV4GQb7vTX0914dxFp/VLgSLY1eoRjhhGNZxvqZZEwQvhRm2OOUofM5o/jZSqg5h7AqAkxrA2hOzhskrQEpumI/Xk+Qxntf1gX/YE66Bnwaacl0YYs1jg4owwoX6GMb3x0l52UxpKscsKkcKU+abao26HQ2oacseZJYC6hqeD4ORpsqcxC5bASLfQP6Cs8StcsuEmnAcfIB2FRhYUHoCaRktgiH4IsJLzeItxCm8pjed8ZDc/IDO3wcGwYGE/qzGh7Q4idISMORiMFZ1CAJeUW6S2SPpKsE6jcNHcalJjEkxC8O2xtOY5Jr5OxsiE0RS/0RS/0RS7Ofmc8SX+h+2lMmLtLMVZdl2nGWqR4/TXTSqoYZRXTxS/0RS+xr2f4b/RFL/Od9lAeAdJxBTAd3r0gH1dUP8NOF/YIvXeTtV58P9EUv9EUv9EUv9DxAA/v78iyaX5Za25Ysko9m96EElAi2wz7QOL/akaCZFHZpAQ7hMDI7752b8SgS269ZHkLJcAqufNb/I7qmgAlt16yPG8EH0Bp/qbF40UG4+6mWrUTByReqiMIJTN0s2XD+UkfGa/1iY2ZjUIfPlkwNQGumo6bPj8axliaDswsqHqcJk17Xw9z8x/138Idh3V1cRP88kTjfYsDfOsC8Xf33UV2QvbW02SfostOoK8ObElUgTXsoSLDLxtnfHPcDbiCMjIEQa6dbK5AC/wT/+cJOu1hX2CY/sQUvvNz8BHZkRyCOz00IzKEB6sVK0whGxfhMOuW4jlRghCeig8j7fIxeDsplvkPZf8/CUqCU10Y8e8ecYowTqmUxl7w7C25GbkGNZq/dptK58/QUwReawIoZsfMFNTUTztd494LwR6OUaQzX4cYuqO0/PJjZfNbAlYhCzoSTKXKEYQ+JERP5wT56Q3DwQ4pn9lxEMwIKCRabSoOrY6HS4lb542tqJAVpilGaeH38pBDR+1pwc4BpHCKYMXvISwxaIaZ+M57WeptEZEytwwQaxuckKqm6+ji4qHgGUe1OcCkHuDYWixLMliTYPGsisJF24z1VE5LBpeRX6MIr1WBLzmFO1TJCo50rDhPAnbejUiRagzaqWYeQBeILHWcRO5sxYjgAAwi9ZVaTpkg2GHE2IzrpZh6QYkMoDIIEioAxQVsBBmJEDWDZe85RvMJ3lec/YZ2MGw9BzsE3C++A3MS02jEb1wVEJS8t8k8Dx1h1NdOS5WdLrYEtc6h0UdHkB6p9h5ucYWr3HmHX4Lh0Qu5nPHZPbd0I3XfielyVcSgtHdgIU9HnaBd5cKJ3dxXq+k6oMgy9Y3sc4hogpVSaCgdOoTSym0AeGk5WkccWdecWFj/YsRUEIXgcrEErYGGBANw4EoGtHGqynnLEL9mX9hDVi34uCaeXXV4PxLfYc5HMIGIWlPkRt4WbrdYP9G2rJPw8oaWgP49MUoJpVRymUFqJXJCKQYFAXd2R2bVhiMACUYKeI0+LIa/bl1lN1RwXcfhHZccWCEvL/2dIkAysO94vHRdPtiQFc7HhCj/0pgnhWT8oYmN8S/JcdYx/KzwL9hbElFovyKjJjCDFM25Q1GoyYqGUJ9lwlPeRI8mBGP+5ptdJATCR1HTKapN7UWQoXQFDJSwFh1GjQQWWlJSd0h/6dKZtQJyHAA06WDQLvrNVDgAOSVcC0jMVuUFDOaggt+qqr99/Gpnp0hPtFmVgdVwrnu6tDYXCYitjT/StlB7+UX10kprb+vhK4+uDc7WbDAiKkIPdmZY9oeP8tJclICdKimt7azh9a7nU9TPJZCUPRyzlTzrNUk/aXj0ULiROBVz462Isq6H75bt+mk2uGbcAMvuWJCeLCvae/Tlb6VeVlNLvxuDLyPsTHky+CxGxaQQSEGYdgZBNa41e+grpU+J+/NPEaQ21B2ZAlixlsv409K7EAjlLzgtb2qsMxdnf36Q1UxLtFdEJplvP/ha+yu/9bKHlLlFGMoyf8U2e4S1c3suIIk01P7GGVcmqC6iSAVCDzJwiD0gKwn+Z4o6ZxXRXtLflJQnK9R3aUfOboL0IhgMhVHwnFw2hjgVRK0aAbzePp1c4f2RH4PNhFagRlHWqhvU/d42yG+U78pJWeWa1yf54YRlJeTp9N6+GJA8xV3xGt6yNZbic2w2Pl7rOTz0UVRj1jblw/+9UWDq2Y3Jp/g4E61A7pvS8arjhlGUQe+XF1alzIGd6+Pt0M23OYZRUmkdTGZVR9lFoj6GiNifxlGj3ogUd2lQv0i0wZogKQnMZWOWd9BYKqrUqdUaHYT3FqvKLZlHPiaU+sysEjW+CURvpKDS5VKHdu/Y+7Gqim+JCaHdLto4rjVk+s3ZBv4u8MeIh6hMrrZ7X5zDwLkWtZCvkfuwcDKi6hg9mgEQm9uU2nbnmtYfSiG1gzmGY30/X6/X6/X6/X6qP/Fq3RwAuSfx3pC/ILIBPNznwAH9NmwiRok98OUxnCbhN4i6cDnsgwGXvOOwK+5sGv9C0cuvk4GYkFq2bEDIhj6LnzJRttRWn6LJe+KzW3/ElJ9L2mmP3DOg6e37H3AwjtzPZoPVoqtKjmfDmJl0JakuV1jZY9GguW7xZUo7PiJi/qAX9v4a7RmJbiUewi2kgAcZTqsZG7yDUm3v9cOK5aHM5CWbEPnNO0SzkLrz6fw7laLO9f+lA6VpjnHlsbhx777NGnqSDK1WEv1p6C3+AZleQFF8nanJs6nFKc396QIkaMeEySe9FeKbLsEHW4O5hevMsmmpCpyLqX3HHNXMXZqjjTHdV89AvYLMX31lP96H8Y/BnV2ZvffwegMHziV/fQOIXCMsWVtYz50H7OswjTVuWb6ZsDDw31mFqdj+qw26hJ6allHs+mQrxFVe6p/A6j7CxWZi0MHEyvbHeGtsGKB4k0IchHR/Jgilwer5djyHC39/hDXiQELdxvKbo6q3wGWfxbDh5GEZ5B2tlqqtJabiQDYcv0Ux3dTlH+B2PLOWPROsX93qUdJ7nBqnPr9EwnzB6igrnva79UgmBELZMAH23RE0So4OlihHW2kLPMVOkmREZhRlTLJIUeXjl522crzYVlajHTJkKhjhxfr9fzEq6g3hFFLDAkqd5q0wHX58h15G5keipW+0imMuXbzLxlfLwCN5STN/6wMK2CbgotekeggDMi4kljBhGtP67J+ybrpExQJFBHx/aFgFCuFxx1Hixlw0CRokDIevGBVG9XmscYgDcS+V4Llqds7z0z64bN9D50rJO7969TU77IA6Evqu8KALUfVWC26/3/K7Ka3IjXCCNXInAa9DAzW3Lq+xr+Va9rimnpz+879nNfec1EgYNPiwuQEHjpyEdrRerbkDc9JwfS3z3ZjZFhV1M6FRXIDK3zqojoV7Ai/aRyBKGKfm21DHJttsmPOVyo3OKUxRUhVydXRYuHjRIwqZXUQSUzY+QkvtQFfncXNeztVtd+l+TH976esxQMdpx5iA6SQv5JKDMD7NhuwRyxJZRw9cnAkRqNEtrPEB8/Ag4lBrzaosiVS6BY/kKe7b1aS7o6waM0N/VW2nohX7Fflxuf2b1xkxTaZ4oU3ot03LQP/XeRqA4IeisSlhQbrtprXO3s/i7OysTSRTVuBtimyhYZa/g1H4aQyjm8J1qPY0sQC4QUHAw890GB5+4j+1/CTDwivu6FT63bDFdc+JfmtM6xo7Tc+dQ2vcfNQrY+MCG2KbrDKF349woCfEEARFIlFXIs1CLl7un23slvaEBgqhtaOQbwYSv0A4RI1ibWpgpWOcwfoFO8VpexgM/7IhKXeE79LwCeAw7qm+JENUn6ykAjD/72FnZ/91qn3cPedXDU7ZTs1kYpmPKE/vVD4QjhhYBA2zFP0Fgu+LSdFEQpn+kxN+ADwsnPkbN5u7pa80B6T0iCMJn0KasxFrTxFuwKb1LJBeBCgtQc1L16pEHzS2crbSgKzls+NzKbpeDhfxAojHldM75FI54Zrvr+1MTXR87vnBvapkXEKh/X9sy4IuLFRDHD5mcNi3ZO6ipA98Bt+PSM+FYQcEcCR1fakxGCMHtLd78+Bfq+mCvE/XSKscpKrruFbjejK3CIe3OdPhftuTj06fzSqZGUa4j3gsYlMhZxz1BysmNaTGJ7kHPJJ199cfOGrUK56RXYQ5uEmkSniiN+0yzhATYkzzliQtH47Qb/w3gO2hKM3XxE87WD+XhNgwQX8W6KhUhUUT/lpd8VwdHlOepmoneAqD2soy5R5Oi8bHnTSO/578u7oEWMVmQK5DK8y0AkUsL0uLnQKg2hqARcT381MCepbKMZMWxmm4ZECYLSiXudTFRyeAbXnlD6K1Pt/6HbCJHHekJbPdLepJ6wmP7EawGYDcigrAbFNXOigcKDNopwHz2d7VULNW+7OnHuoiBxPxP2BsejVsCX5wZIPTq+rLllMMDe+N7YmoKxLNOiIDz/bDof+WI5p3bjc11SA5UippRQkIFr9CLCgDcuKMp2w7IaxARiut9oc/Ei1LPG20ma11zwvTgZwnKCgwKFT/PCzWvCMIlivqNFkewfjqkUfTicgInZVGKbi2B3lkHPXORpQbmnC4yx9wH7WXTQoIQjLtYRac+RJtwkXrZwZiMe8gIw/qFuyL6UD38/dYZdNotw0vYqlIK4SB7IlAhaXeu1uZz8PWe315OI9iIV37ablQ9Of6p5wOEA6wT11BmOT4/t8oJ91gHZ0vj97xxakR7SAKOaNkz1sVuF1Gp2CoYWDtAOrh7N+jViZjYyAdhK2MDRLfIyFVNaA5ZIjIF/pS0b4acJUKjF8FoLDupgl3s9os/T3oDr9AWSXdsdIGau1X94DEP6w0FiI8JnpiFmjLEJfN25GHuNPxm60gEcMdAzriVeslAc4sZlMc2nK88Dw4KqW0tfD8QToPyL/Z3SLOXhW4+VR3UiSTLRvd88y/EUuQy8e39xW2rTZ1jHcGQVPDRwwAXP9AyMacggRj6VN+ZYyU4U/Ha7pQinfomcjhfVEn54omD5AgvpHVDDTy3MYBGOjSd7n1tH4+FfkIK9AKffm+GaU5GzhHNm5r7epuzso+qtUUixP0apIpnI5GHO0w7Wd6VX0A+BAgiSXwfLQbwQslfhz4pUQluOVcZ5PmxU3hq6VVDykkfQCMlpUSIgsCuFEdd2n4n57I0dwFihp+5vtBwKhvZQK3VBtTsFxkcPV84J8HykJkRnqBITIYDYG9q4UrtUi3G25bMb9PgfLevo39fchlX5KdPRV+LndzLcoiqUJUvjlx/bIL/oSlygLZnhWK9EAl6pUqLzXyPajgBUs1yxghaaaaZrlFyihY6L4KclGM9IQEpQmRaXSz5qI+FRkDNuRh1ehEhGmilCalumXMpVZMa00pRK9VUtTUWtvZ/IVSq+Eb7ZRW1blflzFAkRGk7ulcKYb4s0aKE/Ex97rWc8IBtATWgUUFL+NQCPHBqPgTPttFRQnp0k2Og9gj+cvN59CNckBvJjAe7rKQFcTcvqDv5ESJbcCFeeko2NV++Z0hU57OYXTxctrDcktXTornhQQrf+aIK7ez8KkTRy8VaqLOeVScU/J/1KxtIJZnxs0GHWuCWc/2vW4zkAuAsOK9lLkRSvvXWYKe6F6QVj1R6K8u+QJDMa9hHLd5c3q0wUP+j1BIKI+jV1GNMiH8gPr1s3o4sGAkljojv5whF+QlsGYJc5Vlf4xkKaeCiA1tJ+q6bFT6U59I9tq2k3qk2qNHtZQHKC/LRYJCwXnZJnIVg+SiJrs3yxMNUeZM3PDBDfNKKjF9Z35Rjk+j/D1xDq24SYOg/9n6ITxj83I9fvgMvYfyQ79kvFh5eSW9BVaQt+pFGO31oX53VPeN6/Wx5nibIWHeqTmj5ZCaqbK8bDMlSxmYhVkBsu0hfi1ZukNCYpzn91+exHHfRnvGdha3H5x6ci83wjMTNQZHiV+VY4W5nwwJcizGVaY4YkHB3vBTh4SoPxyrPWWOx0Z82l1XdbEHvrS1cqOFJnxU7sDYUbeLTw3MOhRQLeaZ7MpevDTdHQLw6f27MdKeOdnYsl0Clf87+KdGm+N2itT41QX6BYjHZGkSXuw/MTHfr4YyNb/BzSEVASb8JbnAQdV8FxKEkwcmOtDFGC1sQe7RGB7LG04ZmL/HoiQsgtWWZ5E19cwVy9vfzi1d8lTmafrwpYOx6vHVNzGEeA+47AhZ2fXfsUYx1Vb19p/jIa1MPYi+jxpHzcOoiWPvmlbKaAm/+3abvJ80sU0uDybCWm36b/AwOyRIn4Li+piWQHrzApFpUFtJ26FGIrF2u99HWWgM6JO1inJRL1Ufm6Czw74w15Sq/+kCI+Pm8Aa9KCGmdw7E0DcMB9INMY7aksLFz4uIvwvYi6dBhzfsgT9o8vxPK19DU3/uKylwQibn3XcWcdOka4zVFoBeYR6rindkXVs3pzdmRiddbHZe1iU7AlAaDF7sb6ZOlZuNKZMPQ8B4ypI8kMUpi2JyZtPu98bqsvtdfqJ7OaTRKGznnAW9keAYaZ/sCFX3wgQldDGs7AUeQNvMUlsZyiEWK9DDPTWMY8bpfU04XLRMxblEWhG9mpaFcVr0ynKaeMvwQcWSuYo6BsC1fteN4ZZlncJSlh3t1AAvgPt/IGj/287oF6cQNG8dG7m/KtK7T5mN3xRK1IFfEmArLHFzZid56FP7fp4fy03pN8XRAvld9Cr98bCDcCjAqnu3+jSOb6wRkBKcATyqQfiSjQBGLOeUmF9+K/GFiLVSH1q7GOIRVuP9rWWjYw+7CMZKuSXefEDs7xijW+dejFr3uiRS41KroIbHO3YLNYrt7SZowB52+PmLeudF8sYdvYsKf3lWEydu1UmoyPJY6HLryWXPdKJ/j2u2H3C4ht41Gr2mon1ybUTklFfE9bduV08Oq7qvVQXzcXsiWXZC9+aqqOuio7qb3XGcO7Pcb/KzS1sP1TxsDQul8D/zFTqcysSRhNo5kOVMva0ePtynRzOPPfJbnMQumSEMk7WSBC3gPM1FVtZWhIN5uXvvwhFZbo3CynppM9nppNKYEXrYEj4y5r3/vKN0+xbfSXf1j+wMpiQN75R0fFwlx2JR3h7qnLmiHhoYJPky4RX3IKS5vUAAitxync5pdRKJd8HiYtkIz5sPR7YLClA9R+rGVb6qKYJIp4sNbXBPoUBTOTHYbMEWwGOA1hAUtelQQ3ykx4WixFLA5j1vm4Bomgf/R7Qjuv8lX/2Bnus4tMAf6ajAhH9tZ0J3Yr9eSOBG1DXOjkHJLENjCyMbxyZP47IkuBAt57hm79+jNiQ7ziY/Y9UoY/CTftEjHUQ6dQMshkltzLT91gweC0KgOm0u43aa8k17wWjDgvl4nTkWcSmMgaklsjNAo8+JZbg91Tq/3hGQf6naB83IbCjF5ykoHGaoQh9XWjBRARdtAsv1vwyakbMAcWkG3K71YVYE2xRFYtLr2XEgnIWIvE/QdaVfVYg4ocr+Fnj+v1QHw1/UVh/KFkdh6LCWB5TKknOOD4MrADXy1zDMCnjgPlMf0kRDEorohDL4uZrcXGPX8sA8jDPRyHnZ0s4VMasQ3wlPqYFx7RMMU0pZ6oRN+m9oWP7wPTg/AXxUkCtdsYNeOJb03J4ykmd/SZQgWv617hvkgAM8G2YPfnL0kKeaB9XN0hSUB4uvoGelm6Am2gRo9SeHZy7GniqjPI+3b7ujHc5VnxoNchpQdqHD435hNtzs2Ph6RWZrg0BbaX9KP87mFjpaI4ydtoeri4s8h5ZiKUB3VbGfUNX7BNJdHT+M2/9xk37aOtNH2RQR4AiRBJvBdePkA24ztlY653hOcF9W7vnya+LoI2ZCxQg4miuYYxtvQusk+xUYsAeEM1YDYDVLhA8h6Ys4GAfnf/KWI/rUzbyTVMR6nHaDSGjUhozKk7p7eVg0AjCYfECxfo5GRlAOpP5QDuQrXm4D0I50qxiNykA68K3+0JSMj1+teUWM99zaZ5iemfBft11BCVYr5TVylx5JzsijPzlJrbFmrP5+RWin/+pMNtvFX03MjD8Qw0LCvZVD+MDxKFCbH2afmFHTHS4mbDEdNr/O7ELkZ2mOQ82E0Gl3WLVRXbiheTsp8MqkptEsHrAvGFmOQI0RucayetDrpk+JXBChPIer+kYEpv0RV7j9FZpvsOFNLWDOhbtScDPD/FrZk1xsImahGUc+mGCF1jI78D4NEmOE3hE5+csH07dxRj6xmrrE8VziIYKeWol7L+QzsNGDc2IuZFmkoGMO6fb8A0GZnGSDt5EXkEY/wd3TluAj1FD+XVdLmZd406hsBLqA56q8U+Mub2eCZyDVB/vwWHnNFe2qynwNJ8WSwRncmH9WW6iEwxFcH4f9uE0y9tmg07aZe/94RN9qR8lzDMo68kWqpShzN0Fu4vJAZf9xMf1lB1+nCFo/V33pNH1GFBWtM3lzzeuG5tiNWAYX3ZwjceDG8FUbNq6os8kTuo6ZKqJeRRVkFi6rX/wYLCN91oVG+RVZCytoMv98QGmKThYSRTdl2JCMO1/+I6qduSOWrj7zUpoHCht6+6OqgTNwQeUViWQCsrM2itA7qMj76Ekm6iGj68yq3l5htGXCVrmQn5nrbMRpHuXHEnqMFXgQT+ZHkS+SZyU0Xqg/1ZwrdBWmra3TdSPll+OG+1QYxzJJ3usBLEYVbD7+BC6YGm8YZwn1hzokW9Pv5EjINKAX3ck7y3P7kKzayUDRkvb4idiP+gTnWRlcjfeySpsiemd7/4Hkj6GVJ/CUexl8DlI4B1QQfR++4Z7IPnQaJ7ct8hmNCghpgvfYa+pvdE1b+Qr8aalVZwjxCZ0kThFX25FddWIW3V5UotpTFBx/hWVErJiO8atvfQTbbAe671HPCL/Ed+WamRJnt2/ikrqz6Ptnyt2WT7WKzVooL5t3nOuwBPRh9W3wc1QGSGwbx4GO9v4ljsjfz+kmNa4mFl5RCooaXOai4tagjaF0524R4kz4kIDvodc1RjmkdlgtRaRLnOjCwiyWwSV99uVt0h5MnHY0p1XMc82gIyim+KcvYuP0g4OJLKXIR1/7bmjtd5ZhRuFqc54QyW5TEkWRd8MOvtLjSLzYY3ALTEYo79PZx5lcHwmUEbfpk+11+k5cbB+tzGYU5mjkS5a3kmVoE/CQt++qVOlDt+G39M1k6KLVgVydeUF/7DIEZnpEZhB3muXX5iVrK+dbvyOnV//GFbIkcQekIVbz0EbGekXdyxPaem3QtXiThFrVW9r1SgalYAxkC8o8LNJpx0id4d2MvMVm8d1S3ld8yJxXP2Hxw3EnLtCs62I2pQwY7FUNWYMZZbDZrRapAWq+l2FRdfetatLGHHzKRLdywvtZiOGCcDDFlvpzlhVzrcXuXexXXADcmb/Xl+z4NHIjiFbXlAVObiuo8amOa10JPpZiEoBfuDcrUsuel+s7vBqBoALrRxxTlKG7hh8b9/+X/Gp5ndkcWdkQa6zjWrFxDDyKLGlD6A/EKtwp0Z5tSZPEiDV3QdmeRqRVqyGLzdr4d+ro1zohAMhB1yvZcD79OvOlKZvCSBjnmsUpEX6AnWMjzuaseK7pRHnmn9KQ2ltMuaigOt8m1klTY1r6G420tw6Q4Xub9tCqGTukdCooyc15KLVhXtHTkXc2BG7b3Y/YgNzVdyswgyJIN7NJRcCLf1+r87MkjH8nZ8MZPNbYoEHYOozmbudK2UdrSfB41WcsuH+S2zv7A4GiDRFTgpP+lwCRi9FMeLCIwK0x//as32jCrR6F8hafdn8/oTU4U5H9AYfsKl5EkuLcjJJ7IVcp0OraaiTDPS1Nwrzwvo0xp84HLDOqE1kul4XOW0JE7t6ZWPUVez4uTeSaBCf2ahB/cS8jF4H/3RozX13TQyNhPorgXO25D4DF1VVCe6ZTtzlQ5U0leFR9AtPl5W1AjsgpaZTqqdJocFD8WrhaTeKj5hdrU+XWrxTQOvvgHjmMtF+YVAVb/lsIuo+8/8QG31ks22nEv5JYQIw4XiFT5+at9Rmzf70Nng7VjxXb8nbiZvLwQu1Am/zUoTb87fGOJfp+xx4GnVCJhJO3d+KtsfZgoRAEp3kRku43c6vrKh14GXaQwfV5gR4eMXPhbocoSg5NmCM++vgp31QSwSlKzCdU/p9rbn2X+PB65Q96BfHjlI3lSrBfgoGULmZJC72HqIyfhvBAArRq2mbS6ZF6rmdbioh3XS7mtJZzSDydNYiBsKmsOvwnCJZgUSzNrA7lQfkg5Pm8kXbGRIZ45MwRnrsRHPzz2Xz0nkxJ4DLTmqZGnHADffBEHxQXXa1Q1Yp7ZYPxL1XmR2JnLFbeyz08TFbfep8tXB+noCwld3+LxqfIGw8mZwJH7C8bVhQvWPNfF53dcMUmnWQKyHEMthScERJOk2j3KLPsHJGUuipkep6Bv87htvd/uaIvH4jsUadzSjmj7cxZGPW/Pp7i+xFXelqP8r2WwINAIhDmTFj9UAR+XUz8vViNXENzQgRrSFJyQXeyzgWyz90Puv5eegp/9IDmCdd7Nxt9NhkQdBy3qRDgioboum62J4Na1Gf/qsOdgbH3yfLE/w9iwfALXW/F7hsPOmjAePs8CCRbKU8Uw4K+OR6wz+Na/P1kd+RQCy3abDc/82p19mfWig9k4nX0mvnlyr0K7quZRyGvZSkXRfX3wy1oKpD5MW4vFQQs2/6KdzKswu4C3UlpdHNentGwsbSzBRL8XEUXk4pLkjKQ5McmXFepSt5elvniIN+RqqN7rh8KxVSGrGKtQ5OuPR9gD7yWD54Cj2jQeDwLOFPiGuTvTuDYGM7NE2PRdV9Vry07CbrsmjWx7gddh5+hQmsS0Nrb3LbWPYNu+mvq0zMHWnFIwZmYHyeRWcKwgM/kJh0H+ujCDI3mtJiwBxDZAUHmcLY02MCqqyXn9w8LDkRDPF1jbymL2CJCCbVNu9JorGKU5VaM954IS6+ZbLnJe9X4TH8DtxtLn5u9wDMJpYa2+sLHiJ0ezUJbOdUIgg/ekDX758yVItfvebfSLa+BHnnXUUKsavW2wjDJa5/onpq/8XTTVAnGja0zkusA9K6uGSeZls4IMi+sJnuDTVAaz/BuEv50RsieNMiwiRZV8NErl7nE4DZfeOhge1tcL+vYTnCuHqYi6DQjTIY7KXgj3NpSB4c994Vyt2Dk7hR9vww43QIfQe84It5PeorDvn93ngpzr+OLc5h5TCthXP/3d0+b5YzylBPlf+0PZqfFv21mwmW3z2y3ah23EJQwKkfsaCPlODiOsHWQt2wwNjx3TOJpw5GYRLMnIt1UK9HvkfEZ3vDZdfnHp2lB42pmw+e1Gf1bu7KJS6XrzRo/jWiFdyiIMyUnNr5jY7KMjkWi5l37D98TDsuH9WrwK14ehTtPRMj4pS4b94ozCBYr39tP+z4CDoW4Q1B01O0x9m2nGzc0rHK4iTrEgWQmxDdDSabzdlhQ3t2fkrbDHbFrU5noZGJ3JGlc2IVyE9qbcgx0UDoxrVjQP1pP0qUEY+07zpZv4XrSS7JIObaZeAH1uFRqRgBQM3VmoukZoS1R+Ahnqx3FvcfPucFHWX3p8G6LjURymf0aD9jUPyz+++O+u9b/MjpgJ7vEmCnlN6cInPUBh+n+Q/QZCBa0y2+alXA2X2KzEzaTflV2Ux8YXw6tfHrqujB+YweMHlqRz+QNrHVcISalk0Bd+bWO/u0u1t2+5VG7g3kF8wy9oweWgKSQMwytTde4OTqG4u+gEy/94Ezrnu6rQYbMCMNkSXoc+ncRsqJQCT0K7J31cXa/P/9Ojd1lSiELXIl8KV+fO7XOzHWLpnct3I78+KbPHpslxcV2h0Dr/tg+D7wpeahowIZZA1bnekwaurGdi/0ru8GjwNsl6BJtC2mS3Eyh6/FbNIdEb+Zv+7qFaIrvMBzzl++XMTCikF/2s2/3WAjpZjb+qq+v2uUMMB8dbuFhlNz4vPMgHqfwMIcAsU757a9zQ6uvhkkCc1KDOwUgrNnwxpemIrcCVKHeIGkfjzknuWb9i84wbXgZbaN4ACEwEc3apRZ3LR1Wbwz3Ly+IdkX/U8RJ0HdD8XJizaYkfp5mi0cxZRhpBEJwQ4eaoLlY/PwJZfMWpL0X9Sh/pYbty/xPajpOmTdW+RU9eGvL61Cv40SHGKM5s/pCbaBEC7e2CzyVvxD70XM115MS9u1XPbw0sxVYp4ssvdYbO02K2PdXLGGGF3Q+Dk+4H0OjTiaSTghiJzxXWICODX53eGINmsE3AnMmI+MF649ynACRXhkoAOHGUGz6vB6h8C7WDytDkgtJSGPobkUQMqkWCNhgUrTR9XOFIdkYZkG3LsxeB6BmGsgt02IFUbAmP+e7xkGayvRBPbb/CBQk2PcmrAtMBPA1DOrC1sq253pL3mb9ggx9I0mRsGwXz1RTrm1O0jLXaFzv6dEykpMtT2sydOQyk8zGjmYGGeDqOp+//v04z2Ya7MjnjD1WPFVS4gKyIs8791BjMjNzm8cGieoCnMgLQ77V+fLWs/OsBa6b6ry3NMgiqQTNvGOrLeH6X4mXBrnSHcs8l/bo4H/yekiCNlysr7PnfvPxg0Ggzs/OFlcd6hKasYAWoyWaskX0GK4CciaorSp/MxQmzqBJNygWJRreHN+nHzCp8OnXvU5pPdrdErlopxGg9xAw/MgSB2aTcbahEKjHWAk2JtJS8pHFzCUIBxDCaFXoFnXxtt+NhRI8KesUIAhkPSwRpwXYbFMdp1OZxkD/B7fvsHOoZ/z/ioaUj/vxfaQbE8zVK9g0CSD1RKP4eq2aD97IW88Ov4zxgV5n6ef8pQ9G9dBhE/GHMDCwpcnxlonS8XOjxOSLahcNo275n9SEu9KLps8dnxL/NhwP8Apl7+0iI0u8UJHGpny9eaCSOVQoj+0HoHPicZVozn6SmWx2MV8wIzWbAMY3Jx00qgz3NuX4Va9yXfkLPGb1Ii0TZbxhM4mRD1gup0+4umLJAKFLlflWi9Ld20JtkfFte8X4K8tb973LRlHtPdqM/AOp2zGiadf1mZVYA+DCV/QH1LZrQilXLLakoXuu9yathNzWEe/Hm41O7FEOS6xFWpWnNNfh7jruW3IGZ6P+Zs9TCwpD5zvNKLyxIb8glzOxSMcImqvbxs/ux/aDXaiPTNJKZAiyALC8ZlQZe/c6v9C6EDYq2kulY1L/+Ude8dlfPHx44aMbtswTQrzU4RUEK7QbXca9lkhuCCAuFo8TV34ItdXPUD1GXxZns0CuMn/VdJx0Is/Qc+s3nHs9IClnCJKc28nXip6IN1va2pniKSTYhyK3BxNp3IetpONcRC4rUbSRGU9JHVc6cRJt4he0q2myjhkNk5ACP8/QH24dad2JGSKy8TxtqiBHC7K7Ovsog/+7q3uHzWOwVfrmW4/6Zs2rrGAoq/Jpb4piBWYG8TkSd8AQDa5ppS+Y0fmJPQSTeayhVmf9QszW+G0uigjCXRTPsEFgzBUoSB964HzQninP7adzAW5Z2OeksWfQ1w0fSzYYLToDyLSVfl5/9ZtMYBUsbf8w2GBf3aFyQuzf9ej5mVvmUqcaXwv4Hz7j0WZi/5xCPTukoFjS1O2ss58FolFgVmPB4tqdQ4dYVUnugNO4s9VWsgqpJFdcKGIuOEKGt8MlTsZGkaRUPpjucCawjExGE5hgVEiUgYepfHMwlt39DiDLIuUrHI9YtbnHUMT4l58iM8WM0b187icYDqW8fd4jBu1uWUxfDjh5CPu8yUVbFnaUESq3fznfhs8i2g1OwVLlUNfagcOMjh5PAVEnphmVkeeg056ZZkBc6vmTkiJjLtxVEakhUxbMdujZc1fob9X8sLrddxA2rR8cA+zR9vEjlVI3GwRdVcUl43I4PvegoZphSgg4zjjts9UN9aLIvm2i3cIoTY3a0uEUygQkdUw5qSGqjmqF5Hi9PcgpyrJdTIH8utOknklWqb++Tmr1Rp+2vPwnhpZHcfFiIoD3Tm64OFu33PUbyr9+qlW+UJarxsDE075wPmgaCV9kjKl/9KscN9l0OTmKvavy9rxBtRfGNOlOy6pLyPboZ6qdDhz1dVvDdWbntrBBMS/HMNKADchDvyyYVpZVMPzb4psu9IIxxEYJhtwfwLBR/rcB461ZecZ44lCav4zv6hxQB3GxwqXs+TmvT6/xAQLbmJ5Y/wd1cgMWBeOv1pv3bt1nhtk6kZiFnP1njbrPNQY0mcf39824C99jzAfFtPTbOC8YLz2LLXNd3QRlSZijeINLsy1Pvjjetl07bUMxX850qMwTH6rSgThvC34a2SyA7c82aJJDRkFMg1ZkCEmE2T0pcV8qYUitYvAEZGT9/AJibJcjxrAo7jNxhRUcNbseZdFx7uErrJweTIFaCrgfmqnlxxi9vZmpUFKOysvM1ctWtErJOMembfGgtOt0g3bphXNZAZd+DzMs3ZLUDZg4dPwc4nMoXj+n+RMrQPo0V0U6+LiKRwiI1kumMBUNS4Z4ds79Tl0qORPo1ANRsrM3/iO7TIzTceEwVjwX0pBJOqj5kOmeP7pPtt1hFHlN1YVXlaLYAU/lNJmzuJ7vv+KwvvhP7Iqmxo5fMop/fSJbsaPiEHAbWnc/wZnoh7XABwMiKEJm5yrLgrWI3XqcXySQhcuSai9gLudUv5J3G3W30hU5omvzx8Ujw9BO4WB0lUJvkXNdpP5sYeK9l+TBTmA8Qq/jOWoYIE61EoEDdJ5UJkqbwnKrB7w3DY7ArUkmKpM9CY6000NXKnecPw6Vd5/P78v+qThth89MLRtFWsvOPGVoJ21mVa/KRnM32o7Hm8LvlNTlR42oPfkn/I0XL/hkV1W+ctOuFbeedLVNU/ZKKqQ4630gCBP5SbIs5qi9oTvOu4TlMklXn3DvknhXoaYpgBUGmT9VMsvXVS5lD3HINwgJOrTq+K464E077xefU2tIX6i6SXopXCnRDFljbMcGcRDvc5Ll6As7c7wAgkntdmEvLf+GpAtT0uAyYkj9gs1+xWUV7Tyc/8IWps1oxQJYL4v8ZOJX2j3jdyz1m7UiLczm3LJSR6FCKsUBqibFuCY5QA863Ic7M3aQBvy6WYn/aBkjBKj8QYbM/P/nGOlzqAieVl3iZ0UEmqdXamoEkGZFCmOFahRcfRfmmUQSyUaTqZe5QIKxdRUyi7uei/WQYMYxSvPn8Pvxj0D07C0WaguYcyAQsrEBJAGTOpslv4/baUUmy8OZs2ULBfISVdQ29LilUmsVbkhunxp5GdjQSUplKsahLxj5iVQjv6xGK8hTMIH+Fh4M6l4ZUG870f+XGaa7MgopEX2IH1kaswbSDxmjk4x9A+93LrZuVH3gWLGKfiwD+Z5p7o5p2Xp3LRBy/qZXWblUcRDxvoR0YwALO6+5vD+FVjCGK/Nyy+zZE3guddvVdHK/ZNcCJfPFCm0MMBZtkx+9Ojs9Fs8FJrJTx/p+1Li3pqntKQNM6fVtYMutNEAAAA" alt="">
+  <div class="p21table">
+    <table class="cmp">
+      <colgroup><col style="width:192px"><col style="width:410px"><col style="width:615px"><col style="width:336px"></colgroup>
+      <tr><th></th><th>力控臂</th><th>人形、腿足</th><th>舵机臂</th></tr>
+      <tr><td>决策 · 翻译</td><td>VLA、遥操作；给手的位置才要解<br>逆运动学</td><td>强化学习策略，直接给关节目标</td><td>ACT、π0 或人拖主臂，直接给<br>关节角</td></tr>
+      <tr><td>伺服：你发什么</td><td class="acc">每 1 毫秒，7 个力矩</td><td class="acc">每 2 毫秒，每个电机 5 个数：目标角、目标速度、<br>kp、kd、额外力</td><td class="acc">只发目标角度</td></tr>
+      <tr><td>伺服：力谁来算</td><td>你的实时电脑自己算：<br>弹簧 + 减震器</td><td>电机自己算：<br>kp × 角度差 + kd × 速度差 + 额外力</td><td>舵机芯片里的 PID<br>多硬，开机写一次</td></tr>
+      <tr><td>驱动</td><td>关节里的驱动器，带力矩传感器</td><td>电机驱动器</td><td>舵机内部，没有力矩传感器</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 21 过渡 06 -->
+<!-- ===== 第 20 / 26 页 · 过渡：库 =====
+  口播备注（网页里按 N 呼出）：
+  然后最后给大家介绍一些这个机器人的相关的一些库，大家可能会经常看到。
+-->
+<section class="slide divider" data-sec="06 库" data-title="过渡：库">
+  <div class="num">06</div><div class="word">库</div>
+</section>
+
+<!-- 22 谁在哪一层 -->
+<!-- ===== 第 21 / 26 页 · 谁在哪一层 =====
+  口播备注（网页里按 N 呼出）：
+  我们看首先这个库也是分层的，我们给它分了不同的层，首先呢，第一层就是这个策略和数据，对应的就是我们决策层。
+  
+  比如说，呃，让机器人学会一件事，要先录这个演示数据，再拿数据训模型。
+  
+  最后把模型跑起来，出动作，那这一类库呢，就是这三件事，就是LeRobot。
+  
+  它就是Hugging Face做的，它还有数据格式呀，机器人的接口啊，现成的策略，包括你怎么训练等等。
+  
+  这个都有，还有像OpenPi，也是在这一层的，它是专门服务于 π0、π0.5 的官方代码等等，这个就是策略和服务层，那第二行就是我们叫它规划和运动学层，它对应的就是这个翻译层，我们前面讲的这个逆运动学呀。
+  
+  补中间的插值点，还有包括有些有绕开障碍物，规划一条路等等，就是规划，都是这一层干。
+  
+  这一层比较重要的一个库，有这个 MoveIt 2，对吧，它是 ROS 2 里面做运动规划的，还有这个。
+  
+  还有这个 Pinocchio，它是专门算这个正逆运动学和动力学的库，底下很多框架都用它。
+  
+  那第三个就是比较重要的，就是这个实时的控制框架，它对应的就是这个伺服层，那前面说了我们伺服层，每一毫秒要算一次力。
+  
+  但是一次都不能晚，那这个循环，如果自己从头写会非常非常麻烦，而且因为它需要实时控制嘛，所以你还不能出错。
+  
+  所以实时控制这个框架，就是替你把这个循环跑起来，比如说这个ROS 2 Control，对吧，这个可能是现在用的最多的。
+  
+  一个层，然后呢像还有这个 Polymetis，它是Meta做的，然后像还有这个 Deoxys。
+  
+  对吧，这个也是 UT Austin 给 Franka 做的一个轻量级的控制库，等等，不过反正这一层，可能现在大家用的最多的还是这个ROS 2 Control。
+  
+  等等，然后像第四行就是在底层，就是这个厂商的SDK，它就是通往电机层的这个门，一般呢。
+  
+  厂商会给你一套接口，用来读取关节的状态啊，发命令等等，然后再往下就是厂商自己做的事情，比如说像 Franka。
+  
+  它会有这个 libfranka，对吧，它是1000赫兹，然后还有这个RTDE，它是这个UR的。
+  
+  它是500赫兹，还有这个Unitree SDK2，它是这个宇树发的，也就是刚刚我们讲宇树的时候，它会传5个数吗。
+  
+  包括什么弹簧的力等等，这个就是Unitree，你怎么传呢，就是通过这个 SDK 传给这个电机层，好像包括还有 Feetech 等等。
+  
+  对吧，然后重点说一下这个ROS 2吧。
+-->
+<section class="slide" data-sec="06 库" data-title="谁在哪一层">
+  <div class="kicker"><b>06</b>库 · 自绘 · 2026-10 各仓库现状</div>
+  <h1>谁在哪一层</h1>
+  <div class="bigcard p23">
+  <div class="p23lab" style="top:108.9px">策略·数据</div>
+  <div class="p23lab" style="top:212.5px">规划·运动学</div>
+  <div class="p23lab" style="top:320.4px">实时控制框架</div>
+  <div class="p23lab" style="top:430.2px">厂商 SDK</div>
+  <div class="p23lab" style="top:538.9px">仿真</div>
+
+  <div class="p23c hi" style="left:339.7px;top:77px;width:620.6px"><b>LeRobot</b><span>Hugging Face · 数据格式 + 机器人抽象 + 现成策略</span></div>
+  <div class="p23c" style="left:976.7px;top:77px;width:621.6px"><b>openpi</b><span>Physical Intelligence · π0 / π0.5 官方代码，策略服务器</span></div>
+
+  <div class="p23c" style="left:339.7px;top:186.8px;width:620.6px"><b>MoveIt 2</b><span>运动规划、避障（ROS 2）</span></div>
+  <div class="p23c" style="left:976.7px;top:186.8px;width:621.6px"><b>Pinocchio</b><span>算正逆运动学、动力学的库</span></div>
+
+  <div class="p23c hi" style="left:339.7px;top:294.5px;width:408.3px"><b>ros2_control</b><span>ROS 2 的实时控制框架</span></div>
+  <div class="p23c" style="left:763.4px;top:294.5px;width:409.1px"><b>Polymetis</b><span>Meta · 用 PyTorch 写控制器，2023 年后少更新</span></div>
+  <div class="p23c" style="left:1187.9px;top:294.5px;width:410.4px"><b>Deoxys</b><span>UT Austin · Franka 研究用轻量栈</span></div>
+
+  <div class="p23c" style="left:338.7px;top:403.3px;width:303.6px"><b>libfranka</b><span>Franka · 1 kHz</span></div>
+  <div class="p23c" style="left:657.7px;top:403.3px;width:302.6px"><b>RTDE</b><span>Universal Robots · 500 Hz</span></div>
+  <div class="p23c" style="left:975.7px;top:403.3px;width:303.5px"><b>unitree_sdk2</b><span>宇树 · q dq kp kd tau</span></div>
+  <div class="p23c" style="left:1294.6px;top:403.3px;width:303.7px"><b>Dynamixel · Feetech</b><span>舵机的 SDK · ALOHA、SO-101</span></div>
+
+  <div class="p23c" style="left:339.7px;top:511.9px;width:620.6px"><b>MuJoCo</b><span>DeepMind · 学术界事实标准，这期的实验就在里面跑</span></div>
+  <div class="p23c" style="left:976.7px;top:511.9px;width:621.6px"><b>Isaac Lab</b><span>英伟达 · GPU 上几千个环境并行</span></div>
+  </div>
+</section>
+
+<!-- 23 ROS 2 -->
+<!-- ===== 第 22 / 26 页 · ROS 2：底下厚、上面薄 =====
+  口播备注（网页里按 N 呼出）：
+  ROS 2 它是这个 Robot Operating System，它现在可能是用的最多的一个机器人的控制库了，虽然它叫这个System，但它其实并不像一个操作系统，它更像一个通信的框架。
+  
+  就是它让一堆小程序互相传递消息，然后呢，它包含了几千个现成非常好用的功能包，然后它在整个这个这条链条下，就是刚刚我们把它看成是整个链条。
+  
+  它可能更多是在这个实时控制框架这个里面，在伺服层等等，然后呢，它包含了刚刚讲的 MoveIt 2 运动规划，然后TF2管这个坐标系等等。
+  
+  然后相机坐标到机器人坐标的换算呀，还有 rviz 可视化等等，然后现在一般的厂商呢，也都会认它，比如说有 Franka、UR、宇树等等。
+  
+  它都会发布官方的这个 ROS 2 的包，然后现在我们很多工业界和大多数研究团队，其实也用的这个ROS 2，然后呢。
+-->
+<section class="slide" data-sec="06 库" data-title="ROS 2：底下厚、上面薄">
+  <div class="kicker"><b>06</b>库 · ROS 2 · 工业界和多数研究团队的事实标准</div>
+  <h1>ROS 2：<span class="thin">底下厚、上面薄</span></h1>
+  <div class="p22c" style="left:128.2px;top:266.1px;width:536.4px;height:370.4px">
+    <b>不是操作系统，<span class="acc">是通信框架</span></b>
+    <span>让一堆小程序互相传消息，再加几千个现成的功能包</span>
+  </div>
+  <div class="p22c" style="left:691.3px;top:266.1px;width:536.4px;height:370.4px">
+    <b>ros2_control</b>
+    <span>实时控制框架 · 伺服层的位置，常跑 1 kHz</span>
+  </div>
+  <div class="p22c" style="left:1254.4px;top:266.1px;width:536.4px;height:370.4px">
+    <b>MoveIt 2</b>
+    <span>运动规划 · 算一条绕开障碍的路，翻译层的位置</span>
+  </div>
+  <div class="p22c" style="left:128.2px;top:665.2px;width:536.4px;height:321.2px">
+    <b>tf2 · rviz</b>
+    <span>坐标系管理 · 可视化</span>
+  </div>
+  <div class="p22c" style="left:691.3px;top:665.2px;width:536.4px;height:321.2px">
+    <b>厂商官方接法</b>
+    <span>franka_ros2、UR、宇树都有官方 ROS 2 包</span>
+  </div>
+  <div class="p22c" style="left:1254.4px;top:665.2px;width:536.4px;height:321.2px">
+    <b>代价：<span class="acc">上手陡</span></b>
+    <span>colcon、消息定义、launch 文件 · 没有数据格式和现成 VLA</span>
+  </div>
+</section>
+
+<!-- 24 LeRobot -->
+<!-- ===== 第 23 / 26 页 · LeRobot：上面厚、底下薄 =====
+  口播备注（网页里按 N 呼出）：
+  第二有一个比较重要的库就是LeRobot，它跟ROS 2反过来，ROS 2是专注于底层控制层，那LeRobot可能底下不是很专注，但是它专注于上面策略层。
+  
+  对吧，它是这个Hugging Face做的，现在 GitHub 上有 2.8 万星，也是非常越来越成为，你就理解成它是 PyTorch 对吧。
+  
+  机器人领域的 PyTorch，那它会提供几样东西，第一就是数据格式，这个LeRobot dataset，然后现在基本我们在开源VLA等等数据集。
+  
+  基本都会认这个LeRobot dataset这个格式，然后第二呢，它会对统一机器人，会抽象一些函数，比如说 get_observation、send_action 等等，然后它这个特点就是换机器人，不用换你的训练代码对吧，直接把这个下面的机器人都抽象成统一的接口，那第三呢。
+  
+  就是它有一堆现成的策略，比如说 Diffusion Policy 啊，π0 啊，π0.5，它也支持。
+  
+  还有 SmolVLA、GR00T 等等不同的这个训练策略都会放在这个LeRobot里面，所以你很方便就可以通过不同的方式去微调你的模型，最后我们看一下。
+-->
+<section class="slide" data-sec="06 库" data-title="LeRobot：上面厚、底下薄">
+  <div class="kicker"><b>06</b>库 · LeRobot · Hugging Face · 2026-10 GitHub 约 2.8 万星</div>
+  <h1>LeRobot：<span class="thin">上面厚、底下薄</span></h1>
+  <div class="p22c" style="left:128.2px;top:265.1px;width:536.4px;height:362.1px">
+    <b>LeRobotDataset</b>
+    <span>视频 + Parquet · 开源 VLA 的通用数据格式</span>
+  </div>
+  <div class="p22c" style="left:691.3px;top:265.1px;width:536.4px;height:362.1px">
+    <b>get_observation()<br>send_action()</b>
+    <span>统一的机器人抽象 · 换机器人不换训练代码</span>
+  </div>
+  <div class="p22c" style="left:1254.4px;top:265.1px;width:536.4px;height:362.1px">
+    <b>现成策略</b>
+    <span>ACT · Diffusion Policy · π0 · π0.5 · SmolVLA · GR00T ...</span>
+  </div>
+  <div class="p22c" style="left:128.2px;top:656px;width:536.4px;height:327.2px">
+    <b>SO-101</b>
+    <span>几千块的 3D 打印舵机臂（Feetech STS3215），30 Hz</span>
+  </div>
+  <div class="p22c" style="left:691.3px;top:656px;width:536.4px;height:327.2px">
+    <b>也接 <span class="acc">宇树</span> G1、Koch、LeKiwi</b>
+    <span>官方支持的硬件越来越多</span>
+  </div>
+  <div class="p22c" style="left:1254.4px;top:656px;width:536.4px;height:327.2px">
+    <b>弱项：<span class="acc">底层</span></b>
+    <span>对力控工业臂的 1 kHz 实时控制基本不碰</span>
+  </div>
+</section>
+
+<!-- 25 策略服务器 + 客户端 -->
+<!-- ===== 第 24 / 26 页 · 策略服务器 + 机器人客户端 =====
+  口播备注（网页里按 N 呼出）：
+  就是一般你做机器人，做具身智能，如果你接触真机的话，一般都会有一个上位机，还有一个下位机。
+  
+  那这个就是他们的交互，上位机就是指这个策略服务器，一般它都会装一个显卡，然后它会去跑你的一些策略模型，比如VLA啊。
+  
+  比如世界模型等等，那模型就在这个上位机跑，它可能会推理的比较慢，然后它输出的动作呢，会传到这个下位机。
+  
+  这个下位机对实时性要求很高，它的比如翻译层呀，包括刚刚讲的伺服层，还有跟电机的那个通信层，基本都在这个下位机里面。
+  
+  那这个机器一般要离机器人很近，最好最好用线这些连接，那它它就是一般没有显卡，因为这个显卡的操作和底层的这些，有很多都是冲突。
+  
+  所以大家一般都分下位机和上位机都是分开的，然后呢，它就做的就是，首先读相机呀，读关节读夹爪。
+  
+  然后把这个观测输给这个上位机，然后呢，另外它还接收到这个动作块，然后刚刚我们讲的一系列进行，进行翻译呀。
+  
+  进行处理呀，进行转换等等都在这个下位机里面做，对吧，它交给翻译层、伺服层都在这里头，然后整个上位机和下位机通过一个通信模块。
+  
+  可以是web socket，一般就是大家如果看有个叫rpc的东西，有zero rpc zrpc，这个就是做不管是上位通信，这个rpc就是做通讯的。
+  
+  就是上位机和下位机的通讯也好，然后还有grpc可能是客户端内部不同程序的短距离的通讯，反正大家如果看见有rpc，你就知道它是做通信的就好，这个就是基本的上下位机的一个基本状态。
+  
+  然后总结一下。
+-->
+<section class="slide" data-sec="06 库" data-title="策略服务器 + 机器人客户端">
+  <div class="kicker"><b>06</b>库 · openpi、LeRobot 和各家自制的栈都是这个形状</div>
+  <h1>策略服务器 + 机器人客户端：<span class="acc">所有部署的共同形状</span></h1>
+  <div class="p24board"></div>
+  <div class="p24card" style="left:191.8px;top:359.5px;width:550.8px;height:497.4px">
+    <div class="t" style="left:36px;top:33.4px">机器人客户端</div>
+    <div class="st" style="left:301.5px;top:42.6px">机器人旁边的小电脑</div>
+    <div class="b" style="left:39px;top:110.9px">读相机、读关节、读夹爪<br>按时间戳对齐，打包成一次观测<br>收到动作块，交给翻译层和伺服层</div>
+    <div class="hr" style="left:39px;top:264.5px;width:470px"></div>
+    <div class="b" style="left:39px;top:288.5px">没有大显卡，但离机器人近<br>实时那一层只能在这边<br>换机器人：只改这边</div>
+  </div>
+
+  <div class="p24card" style="left:1176.4px;top:359.5px;width:550.8px;height:497.4px">
+    <div class="t" style="left:36px;top:33.4px">策略服务器</div>
+    <div class="st" style="left:262.6px;top:42.6px">有大显卡的机器</div>
+    <div class="b" style="left:37px;top:110.9px">模型在这跑：VLA、大模型<br>一直开着，等客户端来问<br>一次回一块动作，不管机器人怎么执行</div>
+    <div class="hr" style="left:37px;top:264.5px;width:470px"></div>
+    <div class="b" style="left:37px;top:288.5px">推理慢（几十到几百毫秒）也没关系<br>可以在另一个房间、另一个城市<br>换模型：只改这边</div>
+  </div>
+
+  <div class="p24mid blue" style="left:959.5px;top:413.4px;transform:translateX(-50%)">websocket / RPC</div>
+  <div class="p24big" style="left:960.5px;top:466.7px;transform:translateX(-50%);color:#1E6FD0">观测</div>
+  <div class="p24mid" style="left:961px;top:534px;transform:translateX(-50%);line-height:29.3px">几张图<br>关节角、夹爪开合<br>一句指令</div>
+  <svg class="p24arrow" style="position:absolute;left:759px;top:505px" width="408" height="22" viewBox="0 0 408 22"><line x1="0" y1="11" x2="390" y2="11" stroke="#0071E3" stroke-width="4"/><path d="M388 2 L407 11 L388 20 Z" fill="#0071E3"/></svg>
+
+  <div class="p24big" style="left:960.5px;top:693.4px;transform:translateX(-50%);color:#474749">动作块</div>
+  <div class="p24mid" style="left:961px;top:759.9px;transform:translateX(-50%);line-height:32.8px">比如 15 步 × 8 个数<br>执行几步，再问一次</div>
+  <svg class="p24arrow" style="position:absolute;left:759px;top:733px" width="408" height="22" viewBox="0 0 408 22"><line x1="18" y1="11" x2="408" y2="11" stroke="#A8A8AD" stroke-width="4"/><path d="M20 2 L1 11 L20 20 Z" fill="#A8A8AD"/></svg>
+</section>
+
+<!-- 26 小结 -->
+<!-- ===== 第 25 / 26 页 · 一条指令怎么变成电机转 =====
+  口播备注（网页里按 N 呼出）：
+  我们今天其实讲的是偏底层机器人控制的一些知识吧，就是我们讲了一条指令，对吧，它怎么通过翻译，然后通过伺服。
+  
+  然后再转化成力，放到这个电机里面，再转化成电流，让它去通过机器人去运动，然后呢。
+  
+  其实对于我们做机器人智能算法的人来说，可能还是更多的放在更多精力放在这个上层，如何让它有一个很好的大脑，但是我觉得下层的这些知识，你可能不用非常精通。
+  
+  但是我觉得知道一下是没坏处的，因为比如说，你在跑真机的时候，有一些什么bug的时候，你如果知道它的原理。
+  
+  它是什么原因，更好的让你去修机器人的一些bug，好。
+-->
+<section class="slide" data-sec="收尾" data-title="一条指令怎么变成电机转">
+  <div class="kicker"><b>07</b>小结</div>
+  <h1>一条指令怎么变成电机转</h1>
+  <div class="s25l" style="left:130.3px;top:267.3px">指令：</div>
+  <div class="s25v" style="left:296.4px;top:266.3px">一串数字，不是「去拿杯子」</div>
+  <div class="s25l" style="left:130.3px;top:395.7px">翻译：</div>
+  <div class="s25v" style="left:296.4px;top:394.7px">手去哪 → 关节到哪，再把中间点补出来</div>
+  <div class="s25l" style="left:130.3px;top:524.1px">伺服：</div>
+  <div class="s25v" style="left:296.4px;top:523.1px">误差 → 力，一根弹簧加一个减震器，每秒 1000 次</div>
+  <div class="s25l" style="left:130.3px;top:652.5px">电机：</div>
+  <div class="s25v" style="left:296.4px;top:651.5px">力 → 电流 → 转，重力和摩擦机器人自己补</div>
+  <div class="s25l" style="left:130.3px;top:780.9px">安全：</div>
+  <div class="s25v" style="left:296.4px;top:779.9px">限幅 → 限位 → 碰撞检测 → <span class="acc">急停</span></div>
+  <div class="s25blue" style="left:129.2px;top:921.8px">越往下越快、越不考虑；上层给目标，下层出力</div>
+</section>
+
+<!-- 27 收尾 -->
+<!-- ===== 第 26 / 26 页 · 收尾 =====
+  口播备注（网页里按 N 呼出）：
+  （这一页没有口播备注）
+-->
+<section class="slide end" data-sec="收尾" data-title="收尾">
+  <h1>机器人底层控制</h1>
+  <div class="big"><b>上层给目标，下层出力</b><br>指令 · 翻译 · 弹簧 · 1 毫秒 · 安全闸 · 库</div>
+</section>
+</div>
+<div id="nav-hot"></div>
+<div id="nav-btn"><div class="b" id="nb-prev">‹</div><span class="pg" id="nb-pg">1 / 1</span><div class="b" id="nb-next">›</div><div class="b" id="nb-list">☰</div></div>
+<div id="nav-panel"></div>
+<div id="hud"></div>
+<div id="presenterbar">
+  <span class="pb-tag">演讲者</span>
+  <button id="pb-prev" title="上一页">←</button>
+  <button id="pb-next" title="下一页">→</button>
+  <button id="pb-notes" title="显示/隐藏备注（N）">备注</button>
+  <button id="pb-aud" title="在投影仪上打开观众窗口">观众窗口</button>
+</div>
+<div id="notes"><div class="nh" id="notes-h">备注</div><div class="nt" id="notes-t"></div></div>
+<script>
+(function(){
+  const NOTES=["大家好，这期我们讲一些真机操作的知识，模型吐出来的只是一串数字，到电机转起来，中间这套底层架构。\n\n我们这期就讲清楚。", "看完你就会知道，一条指令要过四层，决策，翻译，伺服，电机，每层都会干什么，逆运动学怎么算。\n\n伺服为什么是一根弹簧，一毫秒都不能晚，好，我们现在开始。", "然后我们先看一张这个全景图，我们看一下一台机器人，到底是怎么动起来的，我举个最直观的例子，假设就是你自己去伸手。\n\n拿桌子上的杯子，那机器人拿杯子分成这四层，第一层是这个决策层，也就是大脑，比如说 π 或者是世界模型都可以。\n\n然后它输入是相机的画面，然后还有文本等等，然后决定接下来该怎么动，它会想的比较慢，大概会半秒钟想一次。\n\n第二层就是一个翻译层，因为伸手去拿一般模型，输出的可能是这个空间中的一个位置，需要把这个空间中的位置，通过一个逆运动学的操作。\n\n算出来每个关节应该到多少度，然后第三层就叫伺服层，就是伺服层，为什么需要这层呢，因为电机本身它很笨。\n\n电机它只能听懂，每个关节要出多大力，出多少牛顿的力去扭它这个关节，而它听不懂，比如说转到多少度这种。\n\n所以理论上我们还需要把这个转多少度的这个事转化成牛顿的力，然后再发给这个电机层，这样电机层才能去干活，基本就是这个意思，那么然后到电机层再把这个牛顿力再转化成电流。\n\n然后让电机去转，这个时候体现在机械臂上，就是它完成了这个运动，这一层电机层一般都是厂商做好的，这个不太用我们管。\n\n然后我们一件一件事说。", "", "首先先说一下这个指令，这个之前也讲过机器人的，比如说我想让他手往前挪动五厘米，这句话，那在机器人这边呢有三种写法。\n\n那第一种呢就叫末端位移，就是说手去哪朝哪，比如说就是xyz的移动，就空间的移动等等，包括还有旋转的又有 pitch、roll、yaw 三个夹角，那多数VLA都是这么说的，因为他比较直观，就是直接用末端位姿来表示位移，但是呢代价就是这个电机刚刚讲的电机。\n\n他并不认得这个xyz等等这些数，所以需要中间有翻译层，对吧，把它翻译成电机的旋转，这是第一种就叫末端位姿。\n\n那第二种呢就叫关节角，就是我的模型直接会输出，7个关节直接到几度，对吧，那像这一类。\n\n比如说我们遥操作的主从臂，还有腿足机器人的强化学习等等策略，都基本直接用的这个关节角，那这一步呢，它的好处是电机可以直接执行。\n\n但是换一台关节不一样的机器人，那可能这七个数就表示的完全不一样的东西，然后第三种就叫关节速度，就是说模型是直接输出每个关节，这一步应该转多少。\n\n它这个增量，比如说大家如果去看这个 π0.5 官方，有一个 DROID 的微调的那一套，呃模型它的输出就是这个，它每一步就会输出七个数都在负1到1之间。\n\n然后呢你需要转化成这个弧度乘以0.2的弧度，就是最多每一步有 11 度左右，就是这个关节在这个十五分之一秒内要转的量，注意它是就相当于它是一个增量，所以我们需要在代码里面手动根据这个增量。\n\n拿关节现在的实测角度加上这个增量，得到了个新的角度，然后再去呃传给下面的伺服层，呃这个就是我们大概的三种不同的输出。", "然后但这个时候大家可能问为什么要分这么多层，对，好麻烦啊，那我们直接让模型输出这个电机最后的牛顿力不就行了，是不是最省事，它的问题就是其实不同层对于速度的要求是不一样的，比如说从上往下一层比一层可能快十倍到上百倍。\n\n最底下的这个机器人层啊，它的规矩是死的，基本上每一毫秒，它就会去提问这个伺服层，我每个关节该使多大劲。\n\n这个时候必须马上给它答案，就以弗兰卡为例啊，弗兰卡就是一毫秒都要去交互一次，每个关节时刻的力的状态，那如果你一旦超过了这一毫秒的时限。\n\n它马上报错，所以就是底层对于这个速度，对牛顿的力的要求是非常大的，但问题是上面的这个大脑非常慢，它远远达不到这样的速度。\n\n对吧，你比如说 π0.5 这样的模型，可能需要半秒钟才想一次，那如果现在有用 ACT 的，的话那想一步又好几秒了。\n\n所以说它就一定需要中间的这些层来去做一个过渡，来把这些动作到具体的电流和牛顿中间有一个过渡。", "接下来我们详细的说说每段就具体的干嘛，首先是翻译层。", "也就是逆运动学，这个也挺重要的，挺直观，我们举个例子，比如说我们人手。\n\n我让你用我们的手摸一下自己的鼻子，对吧，那我们大脑里面想的可能就是我这个指尖，要到鼻子的这个位置，也就是说在空间里面。\n\n我们要需要碰触到空间里面这个点，对吧，但是你想我们肌肉可能并不知道控制到这个点怎么样，那我们具体的肌肉关节，它其实能控制的是。\n\n比如肩膀转多少度，肘子弯多少度，手腕要怎么转等等，那其实机械臂是一个原理，比如说我们以这个Franka这个为例。\n\n它这个七个关节有1到7，那么七个关节就是有七个电机，那每个电机它只会懂一件事就是我要转多少度，对吧，它只懂这个。\n\n所以电机就是右上角这个数字，它是一个关节的角度，然后人和模型说的就是右下角这六个量，它在笛卡尔空间里面说的是XYZ的哪个位置，然后朝向是哪些角。\n\n对吧，它是个末端位置，所以逆运动学就是我需要通过这个末端位置，给它翻译到上面这个关节的运动，那具体呢。", "首先介绍两个概念，第一个就是正运动学，就叫FK Forward，就是因为手臂多长，还有它怎么连接的这个机器人都是知道的。\n\n那正运动学就是我根据每个关节角，然后推出手具体在空间里的坐标，那这一步是一定百分之百准确的，对吧，你只要根据一个公式。\n\n就能算出来一个准确的坐标，这个是非常简单的，那反过来呢，逆运动学就是我知道手要去哪，知道手的这个坐标。\n\n我要摸鼻子，那这个时候我需要去求出各个关节角的转动，这个就叫逆运动学，这里不是逆动力学，逆动力学算的是力。\n\n这个叫逆运动学，那它有三个难点，第一点就是答案可能不止一个，对吧，像中间这个图。\n\n同样的手的位置，那我这样和这样，其实它是都可以的，第二就是这个答案有可能还不存在，比如说我可能让手去摸。\n\n摸一个完全摸不着的东西，它可能就没有解，那第三呢，就是很多时候没有这个公式，可以直接算。\n\n就是它这个逆运动学是比较复杂的，就是有一些六轴的工业臂它可能会有现成的公式可以直接算，但是这个维度一多，比如说七轴的机械臂，一般就没有一个固定的公式可以一步算出来这个逆运动学。\n\n所以说呢一般这一步都有分成这几步吧，第一步就是先用正运动学算一下当前的这个角度下面手在哪，对吧，我有一个标定，目前的手在哪。\n\n然后和目标比差多少，比如说我手一开始在这，鼻子在这，对吧，那我就会算一下这个和目标的这个空间的差距。\n\n相当于在这设定了一个目标，然后呢，我就是一点一点移动往缩小差距的方向挪一点，然后呢，再算一次。\n\n然后再算一个差，然后直到差距够小就算成功，那如果转满了还没对上这个位置怎么办，就是代码里面都会设一个上限。\n\n比如说我100次或者1000次等等，如果他转满了还差得很多，那我就这个运动就算失败了，可能就是真的够不着，怎么样。\n\n也可能是卡在关节限位上等等，然后一般就是通过这样的方式去解这个问题，不过这个其实大家不用真正了解，因为这个的算法基本都写到。\n\n他会有专门写好的这个解的库，比如说 Polymetis，比如说ROS 2等等，都会都会写好，这个其实不用我们很关心。\n\n我们只要知道他大概在做什么就好，然后另外翻译层。", "还有一个任务就是补中间点，因为上层啊，每0.1秒给一个点，但是下层 1 毫秒就要一个，刚刚讲的。\n\n他是持续不断的在query底层的，所以中间差的层我们需要插帧，这个你就理解成做过视频都知道有动画补帧，那模型给的可能就是关键帧，然后上面这10个蓝点。\n\n他就是在翻译层给他们中间补出中间帧，然后就保证每毫秒有一个动作，这个就叫插值，然后接下来介绍一下伺服层。", "刚刚是翻译，翻译层相对比较好理解，核心就是一个逆运动学和一个插帧的过程，然后伺服层干的事。", "我们可以看这个图，首先第一步有一个目标，这个是上一层翻译层给的，我每个关节要转到什么程度，对吧。\n\n转到多少度，这有个目标，比如说当前这个关节我要转到30度，那第二步就是这个圆圈里有一个减号，他就是做减法。\n\n拿目标的关节减去，现在实际在哪，那么实际这个值，它是怎么来的呢，就是这个每个关节上每个关节都有个传感器。\n\n然后传感器可以告诉我们现在目前的这个转动到哪，然后呢通过做减法就得到了一个误差，这个值就叫误差，那第三步就是把这个误差送到这个控制器里面，控制器干的一件事就是根据误差决定使多大劲。\n\n然后来运动这个来扭动的这个关节，比如说差五度，那我就使一大把劲往30度那边推，那这个具体劲怎么使我们后面讲，它是类似一个弹簧的东西。\n\n之后呢我们通过控制器算出来这个力，就把这个力交给电机，然后关节就会转动，那它到底转到哪，因为实际环境中它可能还会有一些扰动。\n\n比如说当前这个手里的东西会变重呀，然后关节之间有摩擦力，还有可能它外面会被人推一下等等，那这些都叫扰动，所以最后关节转到哪。\n\n是根据我们给的这个力和这些扰动一体一起决定，比如说我给了30牛的力，正常它应该转到，我们预期它转到30度，但是此时机械比较重。\n\n摩擦力比较大，它只转到了29度或者28度等等，所以呢就是我们需要有一个传感器，然后因为扰动我们事先不知道，所以它可能肯定不准。\n\n所以我们就需要把这个传感器，当前的这个转到哪的这个量，然后再传回给这里，再做一次减法根据误差，然后再重复一次。\n\n一直到我们达到了目标为止，这个就是基本下面这个伺服层在做的事情，然后呢再说一下这个可以理解成这个控制器，它是怎么算出来的这个力。", "对吧，我们想一下最朴素的一个办法，就是没到我就给它持续一个劲，我就使劲去推它，然后到了就停。\n\n对吧，但是这个在物理学里面，在力里面是不现实的，因为推的过程中呢，我们手已经有一个速度了。\n\n那这样它就有可能是到了停不住，然后还可能冲过头，那冲过头来你再反过来，表现出来的机械臂可能就会来回晃，或者是关节它会来回抽动。\n\n这样，所以这个时候就是需要有个弹簧规则，这个是有本书叫 Modern Robotics 里面，也提到的基本所有的控制力都用的这个规则，就是它你理解成目标和实际位置之间有一个弹簧。\n\n然后根据那个虎克定律是吧，它差得远，使劲就越大，然后差得近的话，它的劲就使得小，如果到了话就不使劲。\n\n对吧，我们看这个图，手和目标之间就连了一个弹簧，然后它拉的越长，这个力就会越大。\n\n那拉的多长就是个偏差，弹簧有多硬，你就理解成它是一个刚度，那力就等于偏差乘以刚度，那这个和弹簧的规律是一模一样。\n\n这个机器人里面也叫虚拟弹簧，然后当然机器人里面并没有真的，不是真的有一根弹簧，这个弹簧只是举一个例子，机器人真的。\n\n它是代码里用这个公式来写的模拟这个弹簧的力，然后呢，但是光有弹簧呢，它可能会弹来弹去，所以我需要加一个减震器。\n\n就是动得越快，刹车就会越狠，才就有点像汽车悬挂里面那根减震筒一样，那合起来就是右边这个公式，力等于刚度乘以偏差。\n\n然后再减去阻尼乘以速度，这个就是实际计算的这个力是怎么算的，这个可能大家也知道一下就行。", "然后另外一个知识就是机器人每一毫秒都会来要一次力矩，对吧，这个是比如说弗兰卡的这个官方的规定，这个弗兰卡呢，它每一格就是一毫秒。\n\n机器人发来状态，你算出来七个力矩发回去，这个一秒就有1000格，如果某一拍迟到了，那这个包就会报废。\n\n那机器人就会用上一拍的力矩顶一下，如果连续20拍没回话，也就是20毫秒的话，这个直接会停机，这个就是弗兰卡的官方规定。\n\n那这个约定决定了这一层，所有看起来，我们说的这些比较复杂的这个工程设计，为什么要这样做，比如说为什么底层的伺服翻译。\n\n它一般用 C++ 不用 Python，因为 Python 可能会随机卡顿几秒，比如说它会有一些垃圾回收机制，一卡那就可能会导致这次停机，那同时为什么要装实时内核。\n\n因为普通的Linux调度器，可能会在关键的时候把你给顶出去，然后为什么在循环里面不允许睡眠，不允许打印，不允许申请内存等等。\n\n这个原因就是机器人底层，它要求强烈的实时性，就是每一毫秒，我都需要你底层给我发过来，一个机器人的状态。\n\n一旦超过了这个时限，我马上报错，你就相当于它是一个持续不断，在问你话的一个问题，然后你一旦不回话。\n\n超过了一个限度的话，它马上就断电。", "然后说一下电机和安全。", "简单说一下，因为伺服层里面算出来，有七个力矩发到关节里面，关节里面每个关节，大概就是长这样。\n\n这个是厂商做好，对吧，有一个驱动板，它收到力矩指令，变成线圈里面的电流。\n\n电流环大概有一万赫兹，然后有电机，电机会把电流转化成转矩，但是电机天生转的比较快，力小。\n\n所以我会接一个减速器，然后转速降下来，力放大到几十或者上百倍，等等，如果是力控臂的话。\n\n它的输出端还会有一个力矩传感器，它会量实际出了多大的力，比如像弗兰卡，还有KUKA等等。\n\n每个关节都有，像舵机臂，它就会没有力矩传感器，然后最后就是一个编码器，它就会去量具体转了多少度，等等，然后这个就是最后编码器，很重要，就是输出给我们上游的大脑。\n\n然后返回过去的一个东西，这个就是基本上一个关节里存在的东西，这个可能大家了解一下就可以，然后另外。", "不管什么机械臂，它会都都会做非常安全的，非常多安全的闸门，对吧，比如说第一道是在这个代码里面。\n\n上层发出去之前，我们如果看一些一些基本所有的代码都会先裁掉太大的这个目标，比如说它会限制你每步最多挪几厘米等等，那第二道就是这个控制器也有限位，大家记得控制器是输出这个牛顿的力吗。\n\n然后呢，它会有这个根据关节角啊、速度还有力矩的上限，然后比如说 Franka，它的大关节是 87 牛米，然后腕部是 12 牛米。\n\n然后如果超的话就会直接截断，那第三道就是机器人自己还会有一个碰撞检测，就是力矩传感器一直在量外力，如果超过阈值的话就停止，就反射停止。\n\n然后抱闸，那第四道还有这个急停，就是一般都会有一个急停按钮，人按下去，然后马上就会停。\n\n对吧，所以这个就是作为兜底，就是机器人对安全的控制还是很重要，然后呢。", "我们可以走一遍。\n\n看一下具体，就是一道命令在机器人内部发生了什么，对吧，第一步就是这个决策层，模型看着相机画面。\n\n然后听到指令，比如把杯子放到碗里，然后他会决定下一步怎么走，假如说就是决定手往前挪一厘米，那这个时候他交下去的就是这个空间的目标位置。\n\n像这样的点，他可能每零点一秒就会给一个，那第二步我把这个位置送到这个翻译层，这个基本在上位机上可以接到这个点，那这个翻译层呢。\n\n就是我需要把这个点翻译成每个关节的角度，而且需要是每一毫秒就要给一组，所以呢，翻译层要干两件事，第一件事就是刚刚讲的插帧补中间的点。\n\n那0.1秒就是100个毫秒，我们就把这一厘米拆成100个小步，每一步只挪一点点，然后第二就是做这个逆运动学，把每一步这个小手的位置会翻译成7个关节。\n\n各个应该在几度，所以这个翻译层的输出就是这每一毫秒的7个目标的角度，对吧，那第三层这个伺服层伺服层就是我输入，接住上面给的这个7个目标角度。\n\n但是呢，电机听不懂角度，他只能听懂多大的力，所以伺服层做的就是每一毫秒都拿目标的角度，减去编码器量到的实际角度。\n\n然后看看差多少，然后根据咱刚刚讲的那个弹簧的规则，算出来每个关节应该是多大劲儿，也就是7个力矩，在这1毫秒之内把这个牛顿的力给交出去。\n\n这个伺服层需要强大的实时性，就一定要保证1毫秒之内就把新的这个力算下去，那第四步就是电机层，我们接住前面的这个7个力矩，然后在关节里利用驱动器把力矩转化成电流。\n\n然后电机再转动等等，最后就体现在这个机器人运动，然后呢这样再循环一次，然后电机转，减速器把力放大，关节就转了一点。\n\n然后转完之后呢，编码器会量出新的角度，然后再去送给这个伺服层，然后到下一毫秒，然后再比一次。\n\n就是伺服层和电机层永远是非常快的速度，在交互在循环，基本上以一个整体的流程就是这样。", "然后那那不同机器人，其实有稍微的差距，大家可以看一下，比如说有这个力控臂，就像弗兰卡呀。\n\nKUKA这些，然后实际上中间的就是人形和腿足机器人，比如宇树的 G1、Go2 呢，然后右边是这个舵机臂。\n\n像SO-101，ALOHA等等，就是现在比较火的几千块的那种机器，然后呢，首先我们看决策层。\n\n这个其实差距不大，然后如果像这个力控臂一般，它可能输出末端位置，你需要这个翻译。\n\n然后像可能强化学习这种策略，它会直接输出关节的目标，那可能翻译层就省一点，然后像这个舵机臂呢，像ACT。\n\nπ0等等，它也可以直接给出关节角，就是逆运动学，它并不是必须的，它是根据你上游的模型的输出来决定。\n\n然后差别可能就在这个伺服层，比如说这个，因为弗兰卡，力是你需要自己算的，就是。\n\n实时电脑每一毫秒拿到目标减去实际，算出来力矩，然后那像宇树这样的人形机器人，它的力是电机自己算的，所以你每两毫秒给每个电机发五个数。\n\n比如说就是目标角度目标速度，还有两个弹簧参数，然后再加一个额外的力，那电机拿到以后，它会按照自己的公式去算。\n\n也就是，也就是说弹簧那个公式是电机替你算的，它不像弗兰卡，需要你在伺服层里算好，然后你在这种宇树这样的机器人里。\n\n你只要负责告诉他目标在哪，然后我需要的弹簧有多硬等等，之后传给电机电机会自己算，然后呢，像这种舵机臂呢。\n\n它你只发一个目标角度，呃，它这个弹簧多硬是写在这个舵机芯片里面，所以是一般开机设定一次，它就动不了了。\n\n比如说，LeRobot 给 SO-101 的舵机，它开机的时候就把P设成16之后呢，每一步只发角度是芯片自己，跑这个PID里面去追。\n\n所以这个方法就是最便宜最简单，但是呢，你一般控制不了它的力会多大，而且舵机里面也没有力去传感器。", "然后最后给大家介绍一些这个机器人的相关的一些库，大家可能会经常看到。", "我们看首先这个库也是分层的，我们给它分了不同的层，首先呢，第一层就是这个策略和数据，对应的就是我们决策层。\n\n比如说，呃，让机器人学会一件事，要先录这个演示数据，再拿数据训模型。\n\n最后把模型跑起来，出动作，那这一类库呢，就是这三件事，就是LeRobot。\n\n它就是Hugging Face做的，它还有数据格式呀，机器人的接口啊，现成的策略，包括你怎么训练等等。\n\n这个都有，还有像OpenPi，也是在这一层的，它是专门服务于 π0、π0.5 的官方代码等等，这个就是策略和服务层，那第二行就是我们叫它规划和运动学层，它对应的就是这个翻译层，我们前面讲的这个逆运动学呀。\n\n补中间的插值点，还有包括有些有绕开障碍物，规划一条路等等，就是规划，都是这一层干。\n\n这一层比较重要的一个库，有这个 MoveIt 2，对吧，它是 ROS 2 里面做运动规划的，还有这个。\n\n还有这个 Pinocchio，它是专门算这个正逆运动学和动力学的库，底下很多框架都用它。\n\n那第三个就是比较重要的，就是这个实时的控制框架，它对应的就是这个伺服层，那前面说了我们伺服层，每一毫秒要算一次力。\n\n但是一次都不能晚，那这个循环，如果自己从头写会非常非常麻烦，而且因为它需要实时控制嘛，所以你还不能出错。\n\n所以实时控制这个框架，就是替你把这个循环跑起来，比如说这个ROS 2 Control，对吧，这个可能是现在用的最多的。\n\n一个层，然后呢像还有这个 Polymetis，它是Meta做的，然后像还有这个 Deoxys。\n\n对吧，这个也是 UT Austin 给 Franka 做的一个轻量级的控制库，等等，不过反正这一层，可能现在大家用的最多的还是这个ROS 2 Control。\n\n等等，然后像第四行就是在底层，就是这个厂商的SDK，它就是通往电机层的这个门，一般呢。\n\n厂商会给你一套接口，用来读取关节的状态啊，发命令等等，然后再往下就是厂商自己做的事情，比如说像 Franka。\n\n它会有这个 libfranka，对吧，它是1000赫兹，然后还有这个RTDE，它是这个UR的。\n\n它是500赫兹，还有这个Unitree SDK2，它是这个宇树发的，也就是刚刚我们讲宇树的时候，它会传5个数吗。\n\n包括什么弹簧的力等等，这个就是Unitree，你怎么传呢，就是通过这个 SDK 传给这个电机层，好像包括还有 Feetech 等等。\n\n对吧，然后重点说一下这个ROS 2吧。", "ROS 2 它是这个 Robot Operating System，它现在可能是用的最多的一个机器人的控制库了，虽然它叫这个System，但它其实并不像一个操作系统，它更像一个通信的框架。\n\n就是它让一堆小程序互相传递消息，然后呢，它包含了几千个现成非常好用的功能包，然后它在整个这个这条链条下，就是刚刚我们把它看成是整个链条。\n\n它可能更多是在这个实时控制框架这个里面，在伺服层等等，然后呢，它包含了刚刚讲的 MoveIt 2 运动规划，然后TF2管这个坐标系等等。\n\n然后相机坐标到机器人坐标的换算呀，还有 rviz 可视化等等，然后现在一般的厂商呢，也都会认它，比如说有 Franka、UR、宇树等等。\n\n它都会发布官方的这个 ROS 2 的包，然后现在我们很多工业界和大多数研究团队，其实也用的这个ROS 2，然后呢。", "第二有一个比较重要的库就是LeRobot，它跟ROS 2反过来，ROS 2是专注于底层控制层，那LeRobot可能底下不是很专注，但是它专注于上面策略层。\n\n对吧，它是这个Hugging Face做的，现在 GitHub 上有 2.8 万星，也是非常越来越成为，你就理解成它是 PyTorch 对吧。\n\n机器人领域的 PyTorch，那它会提供几样东西，第一就是数据格式，这个LeRobot dataset，然后现在基本我们在开源VLA等等数据集。\n\n基本都会认这个LeRobot dataset这个格式，然后第二呢，它会对统一机器人，会抽象一些函数，比如说 get_observation、send_action 等等，然后它这个特点就是换机器人，不用换你的训练代码对吧，直接把这个下面的机器人都抽象成统一的接口，那第三呢。\n\n就是它有一堆现成的策略，比如说 Diffusion Policy 啊，π0 啊，π0.5，它也支持。\n\n还有 SmolVLA、GR00T 等等不同的这个训练策略都会放在这个LeRobot里面，所以你很方便就可以通过不同的方式去微调你的模型，最后我们看一下。", "就是一般你做机器人，做具身智能，如果你接触真机的话，一般都会有一个上位机，还有一个下位机。\n\n那这个就是他们的交互，上位机就是指这个策略服务器，一般它都会装一个显卡，然后它会去跑你的一些策略模型，比如VLA啊。\n\n比如世界模型等等，那模型就在这个上位机跑，它可能会推理的比较慢，然后它输出的动作呢，会传到这个下位机。\n\n这个下位机对实时性要求很高，它的比如翻译层呀，包括刚刚讲的伺服层，还有跟电机的那个通信层，基本都在这个下位机里面。\n\n那这个机器一般要离机器人很近，最好最好用线这些连接，那它它就是一般没有显卡，因为这个显卡的操作和底层的这些，有很多都是冲突。\n\n所以大家一般都分下位机和上位机都是分开的，然后呢，它就做的就是，首先读相机呀，读关节读夹爪。\n\n然后把这个观测输给这个上位机，然后呢，另外它还接收到这个动作块，然后刚刚我们讲的一系列进行，进行翻译呀。\n\n进行处理呀，进行转换等等都在这个下位机里面做，对吧，它交给翻译层、伺服层都在这里头，然后整个上位机和下位机通过一个通信模块。\n\n可以是web socket，一般就是大家如果看有个叫rpc的东西，有zero rpc zrpc，这个就是做不管是上位通信，这个rpc就是做通讯的。\n\n就是上位机和下位机的通讯也好，然后还有grpc可能是客户端内部不同程序的短距离的通讯，反正大家如果看见有rpc，你就知道它是做通信的就好，这个就是基本的上下位机的一个基本状态。\n\n然后总结一下。", "我们今天其实讲的是偏底层机器人控制的一些知识吧，就是我们讲了一条指令，对吧，它怎么通过翻译，然后通过伺服。\n\n然后再转化成力，放到这个电机里面，再转化成电流，让它去通过机器人去运动，然后呢。\n\n其实对于我们做机器人智能算法的人来说，可能还是更多的放在更多精力放在这个上层，如何让它有一个很好的大脑，但是我觉得下层的这些知识，你可能不用非常精通。\n\n但是我觉得知道一下是没坏处的，因为比如说，你在跑真机的时候，有一些什么bug的时候，你如果知道它的原理。\n\n它是什么原因，更好的让你去修机器人的一些bug，好。", ""];
+  const stage=document.getElementById('stage');
+  const slides=[...document.querySelectorAll('.slide')];
+  const hud=document.getElementById('hud');
+  const notesEl=document.getElementById('notes'), notesT=document.getElementById('notes-t'), notesH=document.getElementById('notes-h');
+  let cur=-1, showCounter=false, notesOpen=false;
+  function fit(){
+    const reserve=notesEl.classList.contains('open')?notesEl.offsetHeight:0;
+    const availH=innerHeight-reserve;
+    const s=Math.min(innerWidth/1920, availH/1080);
+    stage.style.transform=`translate(-50%,-50%) scale(${s})`;
+    stage.style.top=(availH/2)+'px';
+  }
+  function renderNotes(){ if(cur<0) return; notesH.textContent=`备注 · 第 ${cur+1} / ${slides.length} 页 · ${slides[cur].dataset.title||''}`; notesT.textContent=NOTES[cur]||''; notesEl.scrollTop=0; fit(); }
+  function toggleNotes(force){ notesOpen=(force===undefined)?!notesOpen:force; notesEl.classList.toggle('open',notesOpen); if(notesOpen) renderNotes(); fit(); }
+  function show(n){
+    n=Math.max(0,Math.min(slides.length-1,n)); if(n===cur) return;
+    slides.forEach((s,k)=>s.classList.toggle('active',k===n));
+    cur=n; history.replaceState(null,'','#'+(n+1)); updateHud(); renderNotes(); syncAudience();
+  }
+  const navBtn=document.getElementById('nav-btn'), panel=document.getElementById('nav-panel'), pg=document.getElementById('nb-pg');
+  (function buildNav(){
+    let html='', lastSec=null;
+    slides.forEach((sl,k)=>{
+      const sec=sl.dataset.sec||''; const title=sl.dataset.title||sec;
+      if(sec!==lastSec){ html+=`<div class="sec-title">${sec||'—'}</div>`; lastSec=sec; }
+      html+=`<div class="it" data-k="${k}"><span class="k">${k+1}</span><span>${title}</span></div>`;
+    });
+    panel.innerHTML=html;
+  })();
+  function toggleNav(force){ const on=(force===undefined)?!panel.classList.contains('open'):force; panel.classList.toggle('open',on); navBtn.classList.toggle('open',on); }
+  document.getElementById('nb-list').addEventListener('click',e=>{ e.stopPropagation(); toggleNav(); });
+  document.getElementById('nb-prev').addEventListener('click',e=>{ e.stopPropagation(); prev(); });
+  document.getElementById('nb-next').addEventListener('click',e=>{ e.stopPropagation(); next(); });
+  navBtn.addEventListener('click',e=>{ e.stopPropagation(); });
+  panel.addEventListener('click',e=>{ e.stopPropagation(); const it=e.target.closest('.it'); if(!it) return; show(parseInt(it.dataset.k,10)); toggleNav(false); });
+  function updateHud(){ pg.textContent=`${cur+1} / ${slides.length}`; hud.textContent = showCounter ? `${cur+1} / ${slides.length}` : '← → 翻页 · N 备注 · F 全屏 · C 页码 · 左上角选页'; panel.querySelectorAll('.it').forEach((el,k)=>el.classList.toggle('cur',k===cur)); }
+  function next(){ show(cur+1); } function prev(){ show(cur-1); }
+  let buf='', bt=null;
+  addEventListener('keydown',e=>{
+    if(['ArrowRight','ArrowDown','PageDown',' ','Enter'].includes(e.key)){ e.preventDefault(); next(); }
+    else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(e.key)){ e.preventDefault(); prev(); }
+    else if(e.key==='Escape'){ toggleNav(false); toggleNotes(false); }
+    else if(e.key==='n'||e.key==='N'){ toggleNotes(); }
+    else if(e.key==='g'||e.key==='G'){ toggleNav(); }
+    else if(e.key==='Home'){ show(0); } else if(e.key==='End'){ show(slides.length-1); }
+    else if(e.key==='f'||e.key==='F'){ if(document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(()=>{}); }
+    else if(e.key==='c'||e.key==='C'){ showCounter=!showCounter; hud.classList.toggle('show',showCounter); updateHud(); }
+    else if(/^[0-9]$/.test(e.key)){ buf=(buf+e.key).slice(-2); clearTimeout(bt); bt=setTimeout(()=>{ const k=parseInt(buf,10); if(k>=1&&k<=slides.length) show(k-1); buf=''; },500); }
+  });
+  addEventListener('click',e=>{ if(e.target.closest('a,#nav-panel,#nav-btn,#nav-hot,#notes,#presenterbar')) return; if(panel.classList.contains('open')){ toggleNav(false); return; } const x=e.clientX/innerWidth; if(x<0.2) prev(); else next(); });
+  addEventListener('resize',fit); fit();
+  // ---- 演讲者 / 观众双窗口 ----
+  const q=new URLSearchParams(location.search);
+  const isAudience=q.get('audience')==='1';
+  const isPresenter=q.get('presenter')==='1';
+  let audienceWin=null;
+  function syncAudience(){ if(audienceWin && !audienceWin.closed) audienceWin.postMessage({type:'deck-goto',n:cur},'*'); }
+  if(isAudience){
+    document.body.classList.add('audience');
+    addEventListener('keydown',e=>{ if(e.key==='f'||e.key==='F'||e.key==='Escape') return; e.stopImmediatePropagation(); },true);
+    addEventListener('click',e=>{ e.stopImmediatePropagation(); },true);
+    addEventListener('message',e=>{ const d=e.data||{}; if(d.type==='deck-goto' && typeof d.n==='number') show(d.n); });
+    if(window.opener){ try{ window.opener.postMessage({type:'deck-ready'},'*'); }catch(err){} }
+  }
+  if(!isAudience){
+    const bar=document.getElementById('presenterbar');
+    bar.classList.add('show');
+    document.getElementById('pb-aud').addEventListener('click',()=>{
+      if(audienceWin && !audienceWin.closed){ audienceWin.focus(); syncAudience(); return; }
+      audienceWin=window.open(location.pathname+'?audience=1#'+(cur+1),'deck-audience','width=1280,height=720');
+      setTimeout(syncAudience,700);
+    });
+    document.getElementById('pb-prev').addEventListener('click',prev);
+    document.getElementById('pb-next').addEventListener('click',next);
+    document.getElementById('pb-notes').addEventListener('click',()=>toggleNotes());
+    addEventListener('message',e=>{ if((e.data||{}).type==='deck-ready') syncAudience(); });
+  }
+  if(isPresenter) toggleNotes(true);
+
+  const h=parseInt((location.hash||'#1').slice(1),10); show(isNaN(h)?0:h-1);
+  if(/[?&]nav=1/.test(location.search)) toggleNav(true);
+  if(/[?&]notes=1/.test(location.search)) toggleNotes(true);
+
+  hud.classList.add('show'); setTimeout(()=>{ if(!showCounter) hud.classList.remove('show'); },4000);
+})();
+</script>
+</body>
+</html>
