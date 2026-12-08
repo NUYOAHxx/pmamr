@@ -13,14 +13,14 @@ Isaac Sim 5.1 + ROS 2 Jazzy + Nav2 环境下的窄通道 AMR 可达性验证工�
 │   ├── nav2_fab_narrow_params.yaml   # Nav2 参数 (SmacPlannerHybrid + MPPI + Nvblox + Collision Monitor)
 │   └── fab_narrow_no_spin.xml        # 无 Spin/BackUp 的脱困行为树（禁用原地旋转）
 ├── isaac_scripts/
-│   └── setup_fab_scene.py            # 场景碰撞体加载 + 参数化包络代理盒 + 碰撞监控
+│   └── setup_fab_scene.py            # 旧路线（SimulationApp）：碰撞体 + 包络盒 + 碰撞上报
 ├── ros2_scripts/
 │   ├── run_reachability_benchmark.py # 自动发点、监听碰撞、导出 CSV 报表
 │   └── publish_swept_area.py         # 把质心轨迹扩成车身扫掠带（看车扫过的体积）
 ├── analysis/
 │   └── analyze_fab_aisles.py         # 占据栅格图通道净宽 / 最窄瓶颈分析
 ├── scripts/
-│   ├── 1_start_sim.sh                # 启动仿真场景
+│   ├── 1_start_sim.sh                # 宿主机 kit 直启仿真（headless / keyboard）
 │   ├── 2_start_nav2.sh               # 启动 Nav2（含地图与参数）
 │   ├── 3_run_benchmark.sh            # 运行压测
 │   ├── 4_run_analysis.sh             # 运行净宽分析
@@ -35,8 +35,10 @@ Isaac Sim 5.1 + ROS 2 Jazzy + Nav2 环境下的窄通道 AMR 可达性验证工�
 # 0. 依赖（仅分析脚本需要）
 pip install -r requirements.txt
 
-# 1. 起仿真（先改 setup_fab_scene.py 里的 USD_PATH 与 PROXY_BOX_SIZE）
+# 1. 宿主机起仿真（kit 直启；headless 跑批，keyboard 为 WASD 直控，二者互斥）
 bash scripts/1_start_sim.sh
+# bash scripts/1_start_sim.sh headless
+# bash scripts/1_start_sim.sh keyboard
 
 # 2. 起 Nav2（先改脚本里的地图路径）
 bash scripts/2_start_nav2.sh
