@@ -4,7 +4,7 @@
 
 ## 目录与旧版归档
 
-日常运行、测试和提交只针对本目录。旧版完整快照已冻结在 [legacy/](legacy/)，仅供查阅和对照，不是新版运行依赖，也不随新版更新；旧版入口需在 `legacy/` 内按其自身 README 使用。旧版脚本若访问官方工作区，须显式设置 `ISAAC_ROS_WORKSPACES`。原始 Git 备份仍保留在 `archive/legacy-mobile-robot-platform` 分支。
+日常运行、测试和提交只针对本目录。旧版完整快照已冻结在 [legacy/](legacy/)，仅供查阅和对照，不是新版运行依赖，也不随新版更新；旧版入口需在 `legacy/` 内按其自身 README 使用。旧版本机备份数据（历史 runs、清理前原件）保存在 `legacy/_local_archive_2026-12-13/`，不纳入 Git。旧版脚本若访问官方工作区，须显式设置 `ISAAC_ROS_WORKSPACES`。原始 Git 备份仍保留在 `archive/legacy-mobile-robot-platform` 分支。
 
 ## 正式输入
 

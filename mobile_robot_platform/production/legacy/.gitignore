@@ -3,3 +3,8 @@
 /runs/preview-*/
 /runs/check/
 /runs/**/*.log
+
+# Local-only historical material kept beside the frozen code snapshot.
+/runs/README.md
+/studio/static/gallery/carter.png
+/_local_archive_2026-12-13/
