@@ -4,8 +4,6 @@
   "vehicle": {"model": "differential", "overrides": {}},
   "navigation": {"planner": "navfn", "controller": "dwb"},
   "usd": null,
-  "map_yaml": null,
-  "map_image": null,
   "physics_scene_prim": null,
   "floor_z_m": null,
   "map_from_world": [null, null, null],

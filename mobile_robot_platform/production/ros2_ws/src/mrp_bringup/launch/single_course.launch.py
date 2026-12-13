@@ -59,5 +59,5 @@ def launch_course(context):
 
 def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('run', description='Prepared, unused run directory'),
-                              DeclareLaunchArgument('rviz', default_value='false', description='Open read-only RViz'),
+                              DeclareLaunchArgument('rviz', default_value='true', description='Open read-only RViz'),
                               OpaqueFunction(function=launch_course)])

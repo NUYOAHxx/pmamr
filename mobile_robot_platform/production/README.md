@@ -17,12 +17,14 @@
 
 ### 使用本地 Carter 官方地图
 
-在本地 `IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/` 里选一对同名 YAML 和 PNG：`carter_warehouse_navigation`、`carter_hospital_navigation` 或 `carter_office_navigation`。例如，若正式 course 文件放在 `production/` 根目录，仓库地图的两个字段为：
+新版和旧版官方导航默认使用同一张 Small Warehouse 地图。模板不需填写地图字段：准备程序从本地 `IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/` 读取 `carter_warehouse_navigation.yaml` 和 `.png`，核对 5.1.0 原件的哈希，再将绝对路径冻结进运行目录。官方 checkout 不在项目旁边时，准备前设置 `ISAAC_ROS_WORKSPACES` 指向 checkout 根目录。缺失或哈希不符会拒绝，不回退到示例地图。
+
+若需要其他场景，必须同时显式指定一对匹配的 YAML 和图片。例如正式 course 文件放在 `production/` 根目录时，以下字段显式选择医院地图：
 
 ```json
 {
-  "map_yaml": "../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/carter_warehouse_navigation.yaml",
-  "map_image": "../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/carter_warehouse_navigation.png"
+  "map_yaml": "../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/carter_hospital_navigation.yaml",
+  "map_image": "../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/carter_hospital_navigation.png"
 }
 ```
 
@@ -117,11 +119,11 @@ cd "$MRP"
 
 ```bash
 ros2 launch mrp_bringup single_course.launch.py run:="$RUN"
-# 若同一趟需要可视化，用下列命令替代上一条（需要目标机已有 RViz2 和图形会话）：
-# ros2 launch mrp_bringup single_course.launch.py run:="$RUN" rviz:=true
+# 默认启动 RViz2，需要图形会话；无界面时用下列命令替代：
+# ros2 launch mrp_bringup single_course.launch.py run:="$RUN" rviz:=false
 ```
 
-[RViz 配置](ros2_ws/src/mrp_bringup/rviz/single_course.rviz) 以 `map` 为固定坐标系，订阅共享 `/map` 和当前车辆的 TF、虚拟扫描、路径、代价地图与车体足迹。默认不启 RViz；开启后也不提供发目标或设置初始位姿的工具。`Local plan (if published)` 默认关闭，各控制器的局部路径调试话题不一定相同。
+[RViz 配置](ros2_ws/src/mrp_bringup/rviz/single_course.rviz) 以 `map` 为固定坐标系，订阅共享 `/map` 和当前车辆的 TF、虚拟扫描、路径、代价地图与车体足迹。默认开启 RViz，不提供发目标或设置初始位姿的工具。`Local plan (if published)` 默认关闭，各控制器的局部路径调试话题不一定相同。
 
 在目标机联调时，可从同一 ROS 域观测下列接口。将 `robot01` 换成配置中的实例名。运行时预检会确认静态地图内容、时间和 TF 链、传感器更新、action 与生命周期状态，并检查标准 Jazzy 速度链的实际端点和类型。`controller_server` 与 `behavior_server` 发布 `cmd_vel_nav`，`velocity_smoother` 转发至 `cmd_vel_smoothed`，`collision_monitor` 输出 `cmd_vel`。配置在四个节点显式启用 `enable_stamped_cmd_vel`，入口要求 `geometry_msgs/msg/TwistStamped` 及新鲜非零时间戳。目标机若提供其他接法，预检会失败，应先核对该机的 Jazzy Nav2 安装和公用 launch 接口。
 

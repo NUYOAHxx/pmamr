@@ -1,10 +1,11 @@
-"""Formal inputs, static occupancy map and case preparation (standard library only)."""
+"""Formal inputs, static occupancy map and case preparation."""
 import argparse
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import combinations
 import json
 from math import cos, hypot, isfinite, pi, sin
+import os
 from pathlib import Path
 import re
 import shlex
@@ -236,18 +237,43 @@ class Case:
         return Pose(*self.settings['goal_center_map'])
 
 
+CARTER_MAP_DIR = Path('jazzy_ws/src/navigation/carter_navigation/maps')
+CARTER_MAP_NAME = 'carter_warehouse_navigation'
+CARTER_MAP_HASHES = {
+    'map_yaml': '6898496a872b7831a91e867eb08b67eda07bd91c6f2313053268d7a591e6fd70',
+    'map_image': 'dd2f5e382a5f331866becaeaffb391a7e46b595873bf25c9cbb4e280ec261b8e',
+}
+
+
+def map_assets(settings, base):
+    image_keys = settings.keys() & {'map_image', 'map_pgm'}
+    if 'map_yaml' not in settings and not image_keys:
+        checkout = Path(os.environ.get('ISAAC_ROS_WORKSPACES') or
+                        Path(__file__).resolve().parents[2] / 'IsaacSim-ros_workspaces')
+        folder = checkout / CARTER_MAP_DIR
+        try:
+            files = {key: asset(folder, CARTER_MAP_NAME + suffix, (suffix,))
+                     for key, suffix in (('map_yaml', '.yaml'), ('map_image', '.png'))}
+        except FileNotFoundError as exc:
+            raise ValueError(f'official Small Warehouse map missing under {folder}; set ISAAC_ROS_WORKSPACES') from exc
+        require(all(digest(files[key]) == expected for key, expected in CARTER_MAP_HASHES.items()),
+                'official Small Warehouse map differs from Isaac Sim 5.1.0')
+        return files
+    require('map_yaml' in settings and len(image_keys) == 1,
+            'provide map_yaml and exactly one map_image (or legacy map_pgm), or omit all map fields')
+    image_key = next(iter(image_keys))
+    return {'map_yaml': asset(base, settings['map_yaml'], ('.yaml', '.yml')),
+            image_key: asset(base, settings[image_key], ('.pgm', '.png') if image_key == 'map_image' else ('.pgm',))}
+
+
 def load_case(path):
     settings = read_json(path)
     require(settings['mode'] == 'production', 'formal inputs must explicitly set mode=production')
     robot = settings['robot']
     require(isinstance(robot, str) and re.fullmatch('[a-z][a-z0-9_]*', robot), 'invalid robot namespace')
-    image_keys = settings.keys() & {'map_image', 'map_pgm'}
-    require(len(image_keys) == 1, 'provide exactly one map_image (or legacy map_pgm)')
-    image_key = next(iter(image_keys))
-    assets = {key: asset(path.parent, settings[key], extensions) for key, extensions in (
-        ('usd', ('.usd', '.usda', '.usdc')), ('map_yaml', ('.yaml', '.yml')),
-        (image_key, ('.pgm', '.png') if image_key == 'map_image' else ('.pgm',)))}
-    grid = load_grid(assets['map_yaml'], assets[image_key])
+    assets = {'usd': asset(path.parent, settings['usd'], ('.usd', '.usda', '.usdc'))}
+    assets.update(map_assets(settings, path.parent))
+    grid = load_grid(assets['map_yaml'], assets.get('map_image', assets.get('map_pgm')))
     model = load_model(settings.get('vehicle'))
     if model.name == 'carter':
         from vehicle_core.carter import asset_files

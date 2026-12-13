@@ -1,12 +1,37 @@
+import os
 import unittest
+from unittest.mock import patch
 
 from test_production import Files, FIXTURES, ROOT
-from vehicle_core.course import load_grid, prepare, read_json, read_pgm, verify_run, write_json
+from vehicle_core.course import (CARTER_MAP_DIR, CARTER_MAP_NAME, digest, load_grid, map_assets, prepare,
+                                 read_json, read_pgm, verify_run, write_json)
 
 try:
     from PIL import Image
 except ImportError:
     Image = None
+
+
+class DefaultWarehouseMap(Files):
+    def test_uses_pinned_checkout_and_never_falls_back(self):
+        with patch.dict(os.environ, {'ISAAC_ROS_WORKSPACES': str(self.work)}):
+            with self.assertRaisesRegex(ValueError, 'official Small Warehouse map missing'):
+                map_assets({}, self.work)
+            folder = self.work / CARTER_MAP_DIR
+            folder.mkdir(parents=True)
+            yaml = folder / (CARTER_MAP_NAME + '.yaml')
+            image = folder / (CARTER_MAP_NAME + '.png')
+            yaml.write_text('test YAML')
+            image.write_bytes(b'test PNG')
+            with self.assertRaisesRegex(ValueError, 'map differs'):
+                map_assets({}, self.work)
+            with patch.dict('vehicle_core.course.CARTER_MAP_HASHES', {'map_yaml': digest(yaml), 'map_image': digest(image)}):
+                self.assertEqual(map_assets({}, self.work), {'map_yaml': yaml, 'map_image': image})
+
+    def test_partial_override_does_not_use_official_defaults(self):
+        for partial in ({'map_yaml': 'map.yaml'}, {'map_image': 'map.png'}):
+            with self.subTest(partial=partial), self.assertRaisesRegex(ValueError, 'omit all map fields'):
+                map_assets(partial, self.work)
 
 
 @unittest.skipIf(Image is None, 'PNG suite requires Pillow (optional for PGM)')
@@ -51,6 +76,6 @@ class RvizProfile(unittest.TestCase):
             self.assertNotIn(unimplemented, profile)
         self.assertIn('rviz/single_course.rviz', (package / 'setup.py').read_text())
         launch = (package / 'launch/single_course.launch.py').read_text()
-        self.assertIn("DeclareLaunchArgument('rviz', default_value='false'", launch)
+        self.assertIn("DeclareLaunchArgument('rviz', default_value='true'", launch)
         self.assertIn("namespace=case.robot", launch)
         self.assertIn("('/tf_static', 'tf_static')", launch)
