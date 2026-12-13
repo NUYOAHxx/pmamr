@@ -14,7 +14,7 @@ esac
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 expected_commit=50de00358f220d790d17050c6368cfe9a9cb9f51
 
-if [ "$command_name" = check ] || [ "$command_name" = build ]; then
+verify_official_source() {
     bundled_repo="$script_dir/../IsaacSim-ros_workspaces"
     if [ -n "${ISAAC_ROS_WORKSPACES:-}" ]; then
         official_repo="$ISAAC_ROS_WORKSPACES"
@@ -43,10 +43,14 @@ if [ "$command_name" = check ] || [ "$command_name" = build ]; then
         git -C "$official_repo" diff --quiet HEAD -- "jazzy_ws/src/$relative_path" ||
             fail "Official file differs from the pinned revision: $relative_path"
     done
-    if [ "$command_name" = check ]; then
-        printf 'NVIDIA IsaacSim 5.1.0 Jazzy source verified at %s\n' "$official_repo"
-        exit 0
-    fi
+    official_package="$official_src/navigation/carter_navigation"
+    official_map="$official_package/maps/carter_warehouse_navigation.yaml"
+}
+
+verify_official_source
+if [ "$command_name" = check ]; then
+    printf 'NVIDIA IsaacSim 5.1.0 Jazzy source verified at %s\n' "$official_repo"
+    exit 0
 fi
 
 [ "$(uname -s)" = Linux ] || fail 'This baseline requires Linux with Isaac Sim 5.1.0 and ROS 2 Jazzy.'
@@ -73,10 +77,18 @@ case "$command_name" in
         [ -r "$build_workspace/install/setup.bash" ] || fail 'Build the three official packages first.'
         build_workspace="$(cd -- "$build_workspace" && pwd -P)"
         source "$build_workspace/install/setup.bash"
+        for arg in "$@"; do
+            case "$arg" in map:=*) fail 'This baseline uses the official Small Warehouse map; remove map:=.' ;; esac
+        done
+        installed_package="$(ros2 pkg prefix --share carter_navigation)" || fail 'Official carter_navigation is not installed.'
+        for relative_path in launch/carter_navigation.launch.py launch/carter_navigation_isaacsim.launch.py rviz2/carter_navigation.rviz; do
+            cmp -s "$official_package/$relative_path" "$installed_package/$relative_path" ||
+                fail "Installed official file differs from the pinned checkout; rebuild: $relative_path"
+        done
         if [ "$command_name" = nav ]; then
-            exec ros2 launch carter_navigation carter_navigation.launch.py "$@"
+            exec ros2 launch carter_navigation carter_navigation.launch.py "map:=$official_map" "$@"
         fi
         exec ros2 launch carter_navigation carter_navigation_isaacsim.launch.py \
-            "exclude_install_path:=$build_workspace/install" "$@"
+            "exclude_install_path:=$build_workspace/install" "map:=$official_map" "$@"
         ;;
 esac

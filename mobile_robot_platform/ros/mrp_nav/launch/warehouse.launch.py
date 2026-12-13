@@ -17,6 +17,9 @@ def remove_params(context, path):
 
 
 def setup(context):
+    if LaunchConfiguration("historical_fixture").perform(context) != "true":
+        raise RuntimeError("Use ros/carter_baseline.sh nav for the official Small Warehouse map and RViz. "
+                           "The old nine-point scene requires historical_fixture:=true.")
     root = Path(LaunchConfiguration("root").perform(context)).resolve()
     model = LaunchConfiguration("model").perform(context)
     sys.path.insert(0, str(root))
@@ -69,6 +72,7 @@ def setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("root"),
+        DeclareLaunchArgument("historical_fixture", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("model", default_value="diff",
                               choices=["diff", "carter", "mecanum", "omni4", "dual_steer"]),
         OpaqueFunction(function=setup)])

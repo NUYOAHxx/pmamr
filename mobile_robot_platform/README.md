@@ -2,7 +2,7 @@
 
 从 `mobile_robot_platform/` 根目录使用下列入口。
 
-- **NVIDIA Carter Jazzy 基线**。`bash ros/carter_baseline.sh check` 核对项目内的官方工作区，Linux 上由同一脚本构建和启动 ROS 侧。 [基线说明](ros/mrp_nav/README.md#nvidia-carter-仓库基线)
+- **默认导航：NVIDIA Carter Small Warehouse 与官方 RViz**。`bash ros/carter_baseline.sh check` 核对项目内的官方工作区，Linux 上由同一脚本构建和启动 ROS 侧。 [基线说明](ros/mrp_nav/README.md#nvidia-carter-仓库基线)
 - **自建仓库五车九点**。`sim.warehouse_loop` 搭配 `ros/mrp_nav` 的 launch、桥接和任务机，车型及目标位于 `config/warehouse_01/`。历史 45 条路径来自离线几何复核，Nav2 闭环待实测。 [九点试验](ros/mrp_nav/README.md#自建仓库九点试验) · [历史产物索引](runs/README.md)
 - **Mac 选型工作台与预览**。`python3 -B -m studio` 启动工作台，`python3 -B -m preview --manifest config/fixture.json` 生成平面预览。 [工作台](studio/README.md) · [预览](preview/README.md)
 

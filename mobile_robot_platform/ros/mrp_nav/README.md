@@ -40,6 +40,8 @@ ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
 
 ## 自建仓库九点试验
 
+日常导航用上面的官方 Small Warehouse 地图和 RViz。旧九点任务的 USD、栅格、配准和目标是一套合成夹具，不能用官方 PNG 替换其中一项。仅复查历史夹具时显式传 `historical_fixture:=true`。
+
 自建仓库保留整个 mobile_robot_platform，ROS 包通过显式 root 使用同一份源码和资产。无需父项目脚本。
 
 ### 来源和输入
@@ -68,7 +70,7 @@ mkdir -p "$HOME/mrp_ws"
 cd "$HOME/mrp_ws"
 colcon build --base-paths "$ROOT/ros/mrp_nav" --packages-select mrp_nav
 source install/setup.bash
-ros2 launch mrp_nav warehouse.launch.py root:="$ROOT" model:=diff
+ros2 launch mrp_nav warehouse.launch.py root:="$ROOT" model:=diff historical_fixture:=true
 ```
 
 终端三在生命周期节点全部 active 后运行。结果按批次存入 runs/nav2，逐点 JSON 给出判定，JSONL 保留帧序号、仿真时间、原始基座 GT、实测速度、命令、轮速、舵角和碰撞。更换车型需重启前两端。单个任务机独占该域，超时按目标 ID 取消。若受理回执丢失、目标 ID 未知，取消该域全部 NavigateToPose 目标并中止。
