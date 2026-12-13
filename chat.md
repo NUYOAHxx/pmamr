@@ -1947,3 +1947,16 @@ Code-programs/
 ---
 
 **当前阶段 0 已经完成。** 我建议下一步先启动阶段 1，让 Agent 输出正式的需求规格说明书、架构设计、接口定义和验收标准。等我们确认设计合理之后，再并行安排开发工作，避免后续大量返工。
+
+
+
+原来的参数化小车建模还在 `mobile_robot_platform/` 下，没有移到新版 `production/`，也没有被替换。**建模本体在 `sim/`，不是工作台页面。**
+
+| 想找什么 | 位置 |
+|---|---|
+| **改车身尺寸、轮径、轮位** | `mobile_robot_platform/config/vehicles/`：`diff.json`（差速）、`mecanum.json`（麦克纳姆）、`omni4.json`（四角全向）、`dual_steer.json`（双舵轮）。`carter.json` 是官方资产的对照配置，不是用这套生成器重建的车。 |
+| **看底盘、车轮、脚轮和支架怎么生成** | `mobile_robot_platform/sim/chassis.py:64` |
+| **看怎么把车辆参数生成 USD** | `mobile_robot_platform/sim/vehicle_usd.py:145` 的 `build_stage()`，以及 `mobile_robot_platform/sim/vehicle_usd.py:200` 的 `export_vehicle()` |
+| **看参数定义、轮速和舵角怎么算** | `mobile_robot_platform/core/models.py:76` 定义车辆模型；`mobile_robot_platform/core/kinematics.py` 实现运动学。 |
+
+如果只是想**打开看模型**，在原 `mobile_robot_platform/` 下运行 `python3 -m studio`；如果想**看建模源码**，先打开 `sim/chassis.py` 和 `sim/vehicle_usd.py`。新版单车单点闭环在 `production/` 独立编写，不依赖这套旧建模代码。
