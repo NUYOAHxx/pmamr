@@ -1,0 +1,20 @@
+{
+  "model": "carter",
+  "official_asset": {
+    "usd": null,
+    "sha256": "03f25402bd9877c899f60c23cb3b578027219841463947d3ebdbe788a0c80d01",
+    "variants": {"Configuration": "No_Internals", "Physics": "Physics_Base", "Sensors": "All_Sensors"},
+    "root_prim": "/nova_carter",
+    "control_calibration": {
+      "base_origin_in_usd": [0, 0, 0],
+      "bounds_in_usd": [[-0.587710591, -0.249498708, -0.000122034], [0.140125447, 0.249498708, 0.554299998]],
+      "radius_m": 0.140,
+      "tire_width_m": 0.069693526,
+      "axle_y_m": 0.2066
+    },
+    "drive_map": {
+      "Left": {"joint": "joint_wheel_left", "link": "wheel_left", "axis": "Z", "sign": 1},
+      "Right": {"joint": "joint_wheel_right", "link": "wheel_right", "axis": "Z", "sign": 1}
+    }
+  }
+}

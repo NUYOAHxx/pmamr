@@ -1,0 +1,31 @@
+{
+  "mode": "unit_test_only",
+  "robot": "robot01",
+  "vehicle": {"model": "differential"},
+  "usd": "parse-only.usda",
+  "map_yaml": "map.yaml",
+  "map_pgm": "map.pgm",
+  "physics_scene_prim": "/World/Physics",
+  "floor_z_m": 0.0,
+  "map_from_world": [0.3, -0.4, 0.6],
+  "start_center_map": [-0.95, 0.0, 0.0],
+  "goal_center_map": [0.75, 0.20, 3.141],
+  "registration_anchors": [
+    {"prim": "/Calibration/A", "map_xy": [-1, -1]},
+    {"prim": "/Calibration/B", "map_xy": [1, -1]},
+    {"prim": "/Calibration/C", "map_xy": [-1, 1]}
+  ],
+  "coverage": {
+    "review": "Unit test configuration data only",
+    "floor_colliders": ["/World/Floor"],
+    "obstacle_roots": ["/World/Wall"],
+    "nonblocking_visual_roots": [],
+    "overlap_probes": [
+      {"map_xyz": [-0.95, 0, 0.35], "half_extents_m": [0.05, 0.05, 0.05], "expected_obstacle_root": null},
+      {"map_xyz": [1.875, 0, 0.35], "half_extents_m": [0.05, 0.05, 0.05], "expected_obstacle_root": "/World/Wall"}
+    ],
+    "ray_probe": {
+      "map_xy": [0, 0], "map_yaw": 0.0, "hit_distance_m": [1.73, 1.77], "expected_obstacle_root": "/World/Wall"
+    }
+  }
+}

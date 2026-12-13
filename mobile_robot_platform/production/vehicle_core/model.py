@@ -1,0 +1,302 @@
+"""Vehicle geometry, wheel conventions, and body/motor velocity maps (SI, X forward/Y left)."""
+from dataclasses import asdict, dataclass, fields, replace
+from math import atan2, cos, hypot, isfinite, pi, radians, sin, tan
+
+
+@dataclass(frozen=True)
+class Pose:
+    x: float
+    y: float
+    yaw: float
+
+    def compose(self, child):
+        c, s = cos(self.yaw), sin(self.yaw)
+        return Pose(self.x + c * child.x - s * child.y,
+                    self.y + s * child.x + c * child.y, wrap(self.yaw + child.yaw))
+
+    def inverse(self):
+        c, s = cos(self.yaw), sin(self.yaw)
+        return Pose(-c * self.x - s * self.y, s * self.x - c * self.y, -self.yaw)
+
+
+@dataclass(frozen=True)
+class Twist:
+    # Keep the differential (forward, yaw) constructor; on the wire use (x, y, yaw).
+    v: float = 0.0
+    w: float = 0.0
+    vy: float = 0.0
+
+    @classmethod
+    def from_vector(cls, vector):
+        x, y, yaw = vector
+        return cls(x, yaw, y)
+
+    @property
+    def vector(self):
+        return (self.v, self.vy, self.w)
+
+    @property
+    def speed(self):
+        return hypot(self.v, self.vy)
+
+    def scale(self, factor):
+        return Twist(self.v * factor, self.w * factor, self.vy * factor)
+
+    def components(self):
+        return [self.v, self.vy, 0.0, 0.0, 0.0, self.w]
+
+
+STOP = Twist()
+
+
+def wrap(angle):
+    return atan2(sin(angle), cos(angle))
+
+
+def clamp(value, lo, hi):
+    return min(hi, max(lo, value))
+
+
+def solve(rows, values):
+    """Least-squares body twist from the rolling constraints; fail on deficient rank."""
+    matrix = [[sum(row[i] * row[j] for row in rows) for j in range(3)] +
+              [sum(row[i] * value for row, value in zip(rows, values))] for i in range(3)]
+    for i in range(3):
+        pivot = max(range(i, 3), key=lambda j: abs(matrix[j][i]))
+        matrix[i], matrix[pivot] = matrix[pivot], matrix[i]
+        scale = matrix[i][i]
+        if abs(scale) < 1e-9:
+            raise ValueError('wheel geometry cannot resolve all body axes')
+        matrix[i] = [entry / scale for entry in matrix[i]]
+        for j in range(3):
+            if j != i:
+                scale = matrix[j][i]
+                matrix[j] = [entry - scale * ref for entry, ref in zip(matrix[j], matrix[i])]
+    return tuple(row[3] for row in matrix)
+
+
+@dataclass(frozen=True)
+class Wheel:
+    name: str
+    x: float                         # Kingpin/wheel centre on the body, zero scrub radius.
+    y: float
+    yaw: float = 0.0                  # Forward rolling axis at zero steer, radians.
+    radius: float = 0.075
+    width: float = 0.040
+    motor_sign: int = 1                # Motor-positive rotation maps to rolling +axis if +1.
+    max_rad_s: float = 18.0
+    roller_hand: int = 0               # Signed lateral term in the Mecanum rolling row.
+    roller_angle: float = 0.0
+    steer_min: float = 0.0             # Limits relative to the zero rolling axis.
+    steer_max: float = 0.0
+    steer_rate: float = 0.0
+    joint_radius: float = 0.0          # Steering housing radius in the horizontal plane.
+
+    def bounds(self):
+        if self.steer_rate:
+            x = y = max(hypot(self.radius, self.width / 2), self.joint_radius)
+        else:
+            x = abs(cos(self.yaw)) * self.radius + abs(sin(self.yaw)) * self.width / 2
+            y = abs(sin(self.yaw)) * self.radius + abs(cos(self.yaw)) * self.width / 2
+        return self.x - x, self.y - y, self.x + x, self.y + y
+
+
+@dataclass(frozen=True)
+class Vehicle:
+    name: str
+    wheels: tuple
+    length: float = 0.810
+    width: float = 0.510
+    height: float = 0.650
+    bottom_z: float = 0.0
+    center_x: float = 0.120
+    center_y: float = 0.0
+    scan_height: float = 0.350
+    forward: float = 0.800
+    reverse: float = 0.500
+    lateral: float = 0.500
+    yaw_rate: float = pi / 3
+    linear_accel: float = 0.500
+    angular_accel: float = 2.0
+    fine_speed: float = 0.050
+
+    @property
+    def holonomic(self):
+        return self.name not in ('differential', 'carter')
+
+    @property
+    def steering(self):
+        return self.name == 'dual_steer'
+
+    @property
+    def envelope(self):
+        # Chassis rectangle union the wheel/kingpin travel, including all steering angles.
+        boxes = [(self.center_x - self.length / 2, self.center_y - self.width / 2,
+                  self.center_x + self.length / 2, self.center_y + self.width / 2)]
+        boxes.extend(wheel.bounds() for wheel in self.wheels)
+        return (min(box[0] for box in boxes), min(box[1] for box in boxes),
+                max(box[2] for box in boxes), max(box[3] for box in boxes))
+
+    @property
+    def footprint(self):
+        x0, y0, x1, y1 = self.envelope
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+    @property
+    def track(self):
+        return max(wheel.y for wheel in self.wheels) - min(wheel.y for wheel in self.wheels)
+
+    def envelope_pose(self, base):
+        x0, y0, x1, y1 = self.envelope
+        return base.compose(Pose((x0 + x1) / 2, (y0 + y1) / 2, 0)), (x1 - x0) / 2, (y1 - y0) / 2
+
+    def center(self, base):
+        return base.compose(Pose(self.center_x, self.center_y, 0))
+
+    def base(self, center):
+        return center.compose(Pose(-self.center_x, -self.center_y, 0))
+
+    def snapshot(self):
+        result = asdict(self)
+        result['wheels'] = [asdict(wheel) for wheel in self.wheels]
+        return result
+
+    def twist(self, values, fine=False):
+        if len(values) != 6 or not all(type(v) in (int, float) and isfinite(v) for v in values):
+            raise ValueError('expected six finite Twist components')
+        vx, vy, vz, wx, wy, wz = values
+        if any((vz, wx, wy)) or (not self.holonomic and vy):
+            raise ValueError('vehicle rejects unsupported lateral or out-of-plane commands')
+        forward = self.fine_speed if fine else self.forward
+        reverse = self.fine_speed if fine else self.reverse
+        lateral = min(self.fine_speed, self.lateral) if fine else self.lateral
+        x, y = clamp(vx, -reverse, forward), clamp(vy, -lateral, lateral)
+        length = hypot(x, y)
+        limit = self.fine_speed if fine else max(self.forward, self.reverse, self.lateral)
+        factor = min(1.0, limit / length) if length else 1.0
+        return Twist(x * factor, clamp(wz, -self.yaw_rate, self.yaw_rate), y * factor)
+
+    def fixed_rows(self):
+        for wheel in self.wheels:
+            if self.name == 'mecanum':
+                x, y = 1.0, wheel.roller_hand * tan(wheel.roller_angle)
+            else:
+                x, y = cos(wheel.yaw), sin(wheel.yaw)
+            yield x, y, -x * wheel.y + y * wheel.x
+
+    def wheel_rates(self, twist):
+        """Fixed-wheel inverse: row⋅body twist / R, with signed motor polarity."""
+        if self.steering:
+            raise ValueError('steering inverse requires a wheel angle state')
+        return tuple(sum(v * gain for v, gain in zip(twist.vector, row)) * wheel.motor_sign / wheel.radius
+                     for wheel, row in zip(self.wheels, self.fixed_rows()))
+
+    def forward_map(self, rates, angles):
+        if len(rates) != len(self.wheels) or len(angles) != len(self.wheels):
+            raise ValueError('wheel feedback count does not match the vehicle')
+        speeds = [rate * wheel.radius * wheel.motor_sign for rate, wheel in zip(rates, self.wheels)]
+        if not self.holonomic:
+            a, b = self.wheels
+            turn = (speeds[1] - speeds[0]) / (a.y - b.y)
+            return Twist(speeds[0] + turn * a.y, turn)
+        if not self.steering:
+            return Twist.from_vector(solve(list(self.fixed_rows()), speeds))
+        rows, observations = [], []
+        for wheel, speed, steering in zip(self.wheels, speeds, angles):
+            yaw = wheel.yaw + steering
+            rows.extend(((1, 0, -wheel.y), (0, 1, wheel.x)))
+            observations.extend((cos(yaw) * speed, sin(yaw) * speed))
+        return Twist.from_vector(solve(rows, observations))
+
+
+def _corners(name):
+    for label, sx, sy in (('FrontLeft', 1, 1), ('FrontRight', 1, -1),
+                          ('RearLeft', -1, 1), ('RearRight', -1, -1)):
+        hand = -sx * sy
+        if name == 'mecanum':
+            yield Wheel(label, sx * 0.270, sy * 0.205, width=0.050, roller_hand=hand, roller_angle=pi / 4)
+        else:
+            yield Wheel(label, sx * 0.250, sy * 0.185, yaw=hand * pi / 4)
+
+
+MODELS = {
+    'differential': Vehicle('differential', (Wheel('Left', 0, 0.210), Wheel('Right', 0, -0.210)), lateral=0),
+    'mecanum': Vehicle('mecanum', tuple(_corners('mecanum')), center_x=0.0),
+    'orthogonal_omni': Vehicle('orthogonal_omni', tuple(_corners('omni')), center_x=0.0),
+    'dual_steer': Vehicle('dual_steer', tuple(
+        Wheel(label, sign * 0.245, sign * 0.200, width=0.048,
+              steer_min=radians(-105), steer_max=radians(105), steer_rate=pi / 2, joint_radius=0.038)
+        for label, sign in (('FrontLeft', 1), ('RearRight', -1))), center_x=0.0),
+}
+MODEL = MODELS['differential']
+
+
+def _overrides(value, obj, exclusions):
+    allowed = {field.name for field in fields(obj)} - exclusions
+    if not isinstance(value, dict) or value.keys() - allowed:
+        raise ValueError(f'invalid parameter override for {obj.name}')
+    for key, item in value.items():
+        if type(item) not in (int, float) or not isfinite(item):
+            raise ValueError(f'{obj.name}.{key} must be a finite number')
+    return value
+
+
+def load_model(selection):
+    if isinstance(selection, dict) and selection.get('model') == 'carter':
+        from vehicle_core.carter import calibrated_model
+        return calibrated_model(selection)
+    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides'}
+            or not isinstance(selection.get('model'), str) or selection['model'] not in MODELS):
+        raise ValueError(f'choose a vehicle.model from {", ".join(MODELS)}')
+    base = MODELS[selection['model']]
+    overrides = selection.get('overrides', {})
+    if not isinstance(overrides, dict):
+        raise ValueError('vehicle.overrides must be an object')
+    wheel_overrides = overrides.get('wheels', {})
+    if not isinstance(wheel_overrides, dict) or wheel_overrides.keys() - {wheel.name for wheel in base.wheels}:
+        raise ValueError('wheel overrides must name a wheel of the chosen vehicle')
+    wheels = tuple(replace(wheel, **_overrides(wheel_overrides.get(wheel.name, {}), wheel, {'name'}))
+                   for wheel in base.wheels)
+    body = _overrides({key: value for key, value in overrides.items() if key != 'wheels'}, base, {'name', 'wheels', 'bottom_z'})
+    model = replace(base, wheels=wheels, **body)
+    if (min(model.length, model.width, model.height, model.forward, model.reverse,
+            model.yaw_rate, model.linear_accel, model.angular_accel, model.fine_speed) <= 0
+            or not 0 < model.scan_height < model.height or not 0 <= model.lateral <= 0.5
+            or model.holonomic != (model.lateral > 0) or model.fine_speed > min(model.forward, model.reverse, 0.05)):
+        raise ValueError('vehicle dimensions, scan mount or speed limits are invalid')
+    for wheel in wheels:
+        if (min(wheel.radius, wheel.width, wheel.max_rad_s) <= 0 or wheel.radius * 2 > model.height
+                or wheel.motor_sign not in (-1, 1) or abs(wheel.yaw) > pi or wheel.joint_radius < 0):
+            raise ValueError(f'invalid motor or joint geometry: {wheel.name}')
+        if model.steering:
+            if not -pi <= wheel.steer_min < 0 < wheel.steer_max <= pi or wheel.steer_rate <= 0 or wheel.joint_radius <= 0:
+                raise ValueError(f'invalid steering travel, rate or housing: {wheel.name}')
+        elif any((wheel.steer_min, wheel.steer_max, wheel.steer_rate, wheel.joint_radius)):
+            raise ValueError(f'fixed-wheel vehicle cannot have a steer joint: {wheel.name}')
+        if model.name == 'mecanum':
+            if wheel.roller_hand not in (-1, 1) or not 0 < wheel.roller_angle < pi / 2 or wheel.yaw != 0:
+                raise ValueError(f'Mecanum wheel needs aligned axle and valid signed rollers: {wheel.name}')
+        elif wheel.roller_hand or wheel.roller_angle:
+            raise ValueError(f'Mecanum roller parameters are not used by {model.name}')
+    if not model.holonomic:
+        left, right = wheels
+        if not left.y > 0 > right.y or any(wheel.x or wheel.yaw for wheel in wheels):
+            raise ValueError('differential wheels must straddle the base on its fixed y axle')
+    else:
+        for wheel in wheels:
+            if not ((wheel.x > 0 if wheel.name.startswith('Front') else wheel.x < 0) and
+                    (wheel.y > 0 if wheel.name.endswith('Left') else wheel.y < 0)):
+                raise ValueError(f'wheel left the configured corner: {wheel.name}')
+        if model.name == 'orthogonal_omni':
+            fl, fr, rl, rr = (wheel.yaw for wheel in wheels)
+            if max(abs(sin(fl - rr)), abs(sin(fr - rl)), abs(cos(fl - fr))) > 1e-6:
+                raise ValueError('orthogonal-omni drive axes must be parallel across opposite corners and mutually orthogonal')
+        model.forward_map([0.] * len(wheels), [0.] * len(wheels))
+    return model
+
+
+def raw_pose(sample):
+    """Read the captured USD world translation and XYZW orientation."""
+    x, y, _ = sample['xyz']
+    qx, qy, qz, qw = sample['xyzw']
+    return Pose(x, y, atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)))

@@ -1,0 +1,29 @@
+{
+  "mode": "production",
+  "robot": "robot01",
+  "vehicle": {"model": "differential", "overrides": {}},
+  "usd": null,
+  "map_yaml": null,
+  "map_pgm": null,
+  "physics_scene_prim": null,
+  "floor_z_m": null,
+  "map_from_world": [null, null, null],
+  "start_center_map": [null, null, null],
+  "goal_center_map": [null, null, null],
+  "registration_anchors": [
+    {"prim": null, "map_xy": [null, null]},
+    {"prim": null, "map_xy": [null, null]},
+    {"prim": null, "map_xy": [null, null]}
+  ],
+  "coverage": {
+    "review": null,
+    "floor_colliders": [],
+    "obstacle_roots": [],
+    "nonblocking_visual_roots": [],
+    "overlap_probes": [
+      {"map_xyz": [null, null, null], "half_extents_m": [null, null, null], "expected_obstacle_root": null},
+      {"map_xyz": [null, null, null], "half_extents_m": [null, null, null], "expected_obstacle_root": "填入已审核阻挡组的 USD prim 路径"}
+    ],
+    "ray_probe": {"map_xy": [null, null], "map_yaw": null, "hit_distance_m": [null, null], "expected_obstacle_root": null}
+  }
+}
