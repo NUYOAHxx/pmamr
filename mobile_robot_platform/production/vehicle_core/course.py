@@ -172,9 +172,25 @@ class Grid:
         return True
 
 
-def load_grid(yaml_file, pgm_file):
+def read_map_image(path):
+    if path.suffix.lower() == '.pgm':
+        return read_pgm(path)
+    try:
+        from PIL import Image, ImageChops
+    except ImportError as exc:
+        raise ValueError('PNG maps require Pillow in the Python environment; PGM needs no extra package') from exc
+    with Image.open(path) as source:
+        require(source.format == 'PNG' and not getattr(source, 'is_animated', False)
+                and source.mode in ('L', 'LA', 'RGB', 'RGBA'), 'expected a static 8-bit grayscale PNG map')
+        red, green, blue, alpha = source.convert('RGBA').split()
+        require(alpha.getextrema() == (255, 255) and not ImageChops.difference(red, green).getbbox()
+                and not ImageChops.difference(red, blue).getbbox(), 'PNG map must be opaque and grayscale')
+        return source.width, source.height, red.tobytes()
+
+
+def load_grid(yaml_file, image_file):
     params = map_yaml(yaml_file)
-    require(asset(yaml_file.parent, params['image'], ('.pgm',)) == pgm_file, 'map YAML and configured PGM differ')
+    require(asset(yaml_file.parent, params['image'], ('.png', '.pgm')) == image_file, 'map YAML and configured image differ')
     require(params.get('mode', 'trinary') == 'trinary', 'only trinary occupancy maps are supported')
     r = finite(params['resolution'], 'map resolution')
     origin = vector(params['origin'], 3, 'map origin')
@@ -183,7 +199,7 @@ def load_grid(yaml_file, pgm_file):
     negate = params['negate']
     require(0 < r and origin[2] == 0 and 0 <= free < occupied <= 1 and negate in (0, 1),
             'invalid map resolution, thresholds, negate, or rotated ROS grid origin')
-    width, height, pixels = read_pgm(pgm_file)
+    width, height, pixels = read_map_image(image_file)
     # Nav2 map_io classifies trinary pixels with inclusive thresholds.
     def occupancy(pixel):
         p = (pixel if negate else 255 - pixel) / 255
@@ -225,9 +241,13 @@ def load_case(path):
     require(settings['mode'] == 'production', 'formal inputs must explicitly set mode=production')
     robot = settings['robot']
     require(isinstance(robot, str) and re.fullmatch('[a-z][a-z0-9_]*', robot), 'invalid robot namespace')
+    image_keys = settings.keys() & {'map_image', 'map_pgm'}
+    require(len(image_keys) == 1, 'provide exactly one map_image (or legacy map_pgm)')
+    image_key = next(iter(image_keys))
     assets = {key: asset(path.parent, settings[key], extensions) for key, extensions in (
-        ('usd', ('.usd', '.usda', '.usdc')), ('map_yaml', ('.yaml', '.yml')), ('map_pgm', ('.pgm',)))}
-    grid = load_grid(assets['map_yaml'], assets['map_pgm'])
+        ('usd', ('.usd', '.usda', '.usdc')), ('map_yaml', ('.yaml', '.yml')),
+        (image_key, ('.pgm', '.png') if image_key == 'map_image' else ('.pgm',)))}
+    grid = load_grid(assets['map_yaml'], assets[image_key])
     model = load_model(settings.get('vehicle'))
     if model.name == 'carter':
         from vehicle_core.carter import asset_files
@@ -283,15 +303,17 @@ def load_case(path):
 
 
 def prepare(case_path, run_dir):
-    from vehicle_core.nav_config import nav_parameters
+    from vehicle_core.nav_config import nav_parameters, navigation_selection
     case = load_case(case_path)
+    case.settings['navigation'] = navigation_selection(case.settings, case.model)
+    params = nav_parameters(case)
     require(len(str(run_dir / 'io.sock').encode()) < 100, 'choose a shorter absolute run path for the Unix socket')
     assets = {name: digest(path) for name, path in case.assets.items()}
     case.settings.update({name: str(path) for name, path in case.assets.items()})
     case.settings['vehicle_model'] = case.model.snapshot()
     run_dir.mkdir(mode=0o700)
     write_json(run_dir / CASE_NAME, case.settings)
-    write_json(run_dir / PARAMS_NAME, nav_parameters(case))
+    write_json(run_dir / PARAMS_NAME, params)
     write_json(run_dir / 'manifest.json', {
         'reference': REFERENCE, 'evidence_schema': EVIDENCE_SCHEMA,
         'inputs_sha256': assets, 'case_sha256': digest(run_dir / CASE_NAME),

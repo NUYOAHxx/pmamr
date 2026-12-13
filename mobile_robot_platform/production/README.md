@@ -4,16 +4,29 @@
 
 ## 正式输入
 
-复制 [course.example.json](configs/course.example.json) 到目标机的试验配置路径并填写全部值。准备程序会拒绝缺字段、空路径、不可读资产、无效地图、缺配准或缺覆盖配置。相对路径相对于配置文件解析，地图 YAML 中的 `image` 相对于地图 YAML 解析，且必须指向填写的同一张 PGM。`tests/fixtures/` 只用于本机测试。
+复制 [course.example.json](configs/course.example.json) 到目标机的试验配置路径并填写全部值。准备程序会拒绝缺字段、空路径、不可读资产、无效地图、缺配准或缺覆盖配置。相对路径相对于配置文件解析，地图 YAML 中的 `image` 相对于地图 YAML 解析，且必须指向 `map_image`（或旧 `map_pgm`）指定的同一张图片。`tests/fixtures/` 只用于本机测试。
 
 | 配置 | 填写与验证 |
 | --- | --- |
 | `usd`、`physics_scene_prim`、`floor_z_m` | 本地、已审阅的正式 USD 及所有依赖。场景为 Z-up，单位为米，包含一个指定的 `PhysicsScene`。`floor_z_m` 是统一地坪的 USD 世界 Z。碰撞场景须静态、完全加载、无刚体运动或可执行 OmniGraph。实例化碰撞几何需先在正式输入的交付件中展开。 |
-| `map_yaml`、`map_pgm` | Jazzy 静态 trinary 地图。使用平铺 YAML 字段、三元内联 `origin` 和 8 位 P2/P5 PGM。地图栅格的 `origin` 偏航为零，坐标配准的旋转由下一项提供。起终点完整矩形足迹均须落在自由栅格内。 |
+| `map_yaml`、`map_image` | Jazzy 静态 trinary 地图，使用平铺 YAML 字段、三元内联 `origin`，图片支持 8 位 PGM 或不透明灰度 PNG（含 RGB/RGBA 存储的灰度 PNG）。旧 PGM 配置仍可只用 `map_pgm`，与 `map_image` 互斥。地图栅格的 `origin` 偏航为零，坐标配准的旋转由下一项提供。起终点完整矩形足迹均须落在自由栅格内。 |
 | `map_from_world`、`registration_anchors` | `[x, y, yaw]` 把 USD 世界平面坐标旋转后平移到 `map`。提供至少三处非共线、有独立实测地图坐标的 USD 锚点 prim。运行时逐点读取 USD 世界坐标并检查残差 ≤2 mm。锚点需要覆盖路线所在区域。 |
 | `start_center_map`、`goal_center_map` | `[x, y, yaw]` 为几何中心的 `map` 位姿，长度单位米，角度单位弧度。间距大于 0.20 m。Nav2 和精停从同一个车型模型换算 `base_link` 目标。 |
 | `coverage.review`、`floor_colliders`、`obstacle_roots`、`nonblocking_visual_roots` | 填写可追溯的场景覆盖审核记录。地坪使用碰撞 prim 的精确路径，只从车体碰撞查询中排除已审核地坪。其余启用的 collider 都归属障碍组，所有可见几何都须明确归类。对高度范围内的阻挡物，检查可见网格具有碰撞 API 或有同组代理包住其盒边界。只将确认可穿过或不影响车体的装饰归入非阻挡视觉组。 |
 | `coverage.overlap_probes`、`ray_probe` | 碰撞探针的 XY 用地图坐标，Z 用 USD 世界高度，`half_extents_m` 为三轴半长。至少一个自由栅格空探针，每个障碍组至少在占用格布一个阻挡探针，合计必须命中每个启用的障碍 collider。激光探针在车型扫描高度水平发射，检查 collider 路径和实测距离区间。另由程序验证起终点地坪命中与车体空箱。 |
+
+### 使用本地 Carter 官方地图
+
+在本地 `IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/` 里选一对同名 YAML 和 PNG：`carter_warehouse_navigation`、`carter_hospital_navigation` 或 `carter_office_navigation`。例如，若正式 course 文件放在 `production/` 根目录，仓库地图的两个字段为：
+
+```json
+{
+  "map_yaml": "../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/carter_warehouse_navigation.yaml",
+  "map_image": "../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/carter_warehouse_navigation.png"
+}
+```
+
+如果 course 存放在别处，请填写相对于它的路径或绝对路径。准备、Isaac 和 Jazzy 环境都须能读取原件；读取 PNG 的 Python 环境都须已有 Pillow（PGM 无此依赖）。程序不复制/改写地图，也不自动下载。地图选择与车型独立；使用某张地图时仍需提供相匹配的本地 USD 场景、实际配准锚点和安全起终点。预检会逐栅格核对 Jazzy 发布的 `/map`，不一致不发目标。
 
 ## 车型选择与试验参数
 
@@ -33,6 +46,25 @@
 ```
 
 轮位、挂点、USD 几何、地图预检、Nav2 多边形足迹、扫掠、精停和验收都使用同一冻结参数。默认前进 0.8 m/s、后退 0.5 m/s、偏航 60°/s、线加减速 0.5 m/s²、角加减速 2 rad/s²，精停平面合速度 ≤0.05 m/s，三款全向车型横移上限 ≤0.5 m/s。任一轮触及轮速上限时按同一比例缩放车体指令，保留运动方向；所有车型都拒绝出平面命令。
+
+## 选择 Nav2 规划器和控制器
+
+在正式 course 的顶层 `navigation` 字段分别选择全局规划器和局部控制器：
+
+```json
+{"navigation": {"planner": "smac", "controller": "mppi"}}
+```
+
+| 字段 | 可选值 | 车型与行为 |
+| --- | --- | --- |
+| `planner` | `navfn`（默认）、`smac` | `smac` 对差速和 Carter 使用 Hybrid-A*，对全向车型使用 Smac 2D；2D 路径不保证转舵可行。 |
+| `controller` | `dwb`（默认）、`mppi`、`rpp` | MPPI 对差速和 Carter 使用 `DiffDrive`，对全向车型使用 `Omni`。RPP 只允许用于差速和 Carter，因为它不发横移命令。 |
+
+可以选 `smac + mppi`、`smac + rpp`、`navfn + rpp` 等兼容组合。RPP 的路径跟踪仅前进：与 Smac 配对时采用 `DUBIN`；Smac + MPPI/DWB 的差速路径允许 `REEDS_SHEPP` 倒车。Hybrid-A* 最小转弯半径初值是 0.40 m，需要现场调参，不代表实车最小半径。MPPI 的 `Omni` 不预测双舵轮对舵所需时间，执行器仍可能先停车对舵。
+
+默认 NavFn 和 DWB 参考同一官方包的 `params/carter_navigation_params.yaml`：沿用 NavFn 的 10 Hz 期望频率、DWB 的 20 Hz 控制频率、1.7 s 默认预测窗口及路径对齐和终点转向设置。`production` 保留更严格的未知区策略、实际多边形足迹和车型速度上限，不直接加载官方整份 YAML（其中含 AMCL、原生传感器话题及其他专用节点）。Smac、MPPI 和 RPP 是独立可选配置，并非原官方 YAML 的默认组合。
+
+每次更换组合要准备新的 `RUN`；生效配置与插件参数冻结在 `case.json` 和 `nav2.yaml`，不改变速度链、碰撞锁停和独立精停验收。目标 Jazzy 环境须具备所选插件包（例如 `nav2_smac_planner`、`nav2_mppi_controller` 或 `nav2_regulated_pure_pursuit_controller`）；启动会检查包是否可见。选型和参数已做本机静态检查，插件加载、控制周期及路线效果须在目标 Linux 实测。
 
 ## 官方 Nova Carter（`carter`）
 
@@ -85,7 +117,11 @@ cd "$MRP"
 
 ```bash
 ros2 launch mrp_bringup single_course.launch.py run:="$RUN"
+# 若同一趟需要可视化，用下列命令替代上一条（需要目标机已有 RViz2 和图形会话）：
+# ros2 launch mrp_bringup single_course.launch.py run:="$RUN" rviz:=true
 ```
+
+[RViz 配置](ros2_ws/src/mrp_bringup/rviz/single_course.rviz) 以 `map` 为固定坐标系，订阅共享 `/map` 和当前车辆的 TF、虚拟扫描、路径、代价地图与车体足迹。默认不启 RViz；开启后也不提供发目标或设置初始位姿的工具。`Local plan (if published)` 默认关闭，各控制器的局部路径调试话题不一定相同。
 
 在目标机联调时，可从同一 ROS 域观测下列接口。将 `robot01` 换成配置中的实例名。运行时预检会确认静态地图内容、时间和 TF 链、传感器更新、action 与生命周期状态，并检查标准 Jazzy 速度链的实际端点和类型。`controller_server` 与 `behavior_server` 发布 `cmd_vel_nav`，`velocity_smoother` 转发至 `cmd_vel_smoothed`，`collision_monitor` 输出 `cmd_vel`。配置在四个节点显式启用 `enable_stamped_cmd_vel`，入口要求 `geometry_msgs/msg/TwistStamped` 及新鲜非零时间戳。目标机若提供其他接法，预检会失败，应先核对该机的 Jazzy Nav2 安装和公用 launch 接口。
 

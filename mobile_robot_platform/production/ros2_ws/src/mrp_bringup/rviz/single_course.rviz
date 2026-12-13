@@ -1,0 +1,100 @@
+# Read-only adaptation of the Isaac 5.1.0 Carter navigation displays.
+# Relative topics resolve in the selected vehicle namespace; /map is shared.
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Name: root
+  Enabled: true
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Shared map
+      Enabled: true
+      Value: true
+      Alpha: 0.85
+      Color Scheme: map
+      Topic:
+        Value: /map
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/TF
+      Name: Vehicle TF
+      Enabled: true
+      Value: true
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: Virtual laser
+      Enabled: true
+      Value: true
+      Style: Points
+      Size (Pixels): 3
+      Topic:
+        Value: scan
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Path
+      Name: Global plan
+      Enabled: true
+      Value: true
+      Color: 0; 190; 255
+      Topic:
+        Value: plan
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Map
+      Name: Global costmap
+      Enabled: false
+      Value: false
+      Alpha: 0.40
+      Color Scheme: costmap
+      Topic:
+        Value: global_costmap/costmap
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Map
+      Name: Local costmap
+      Enabled: true
+      Value: true
+      Alpha: 0.45
+      Color Scheme: costmap
+      Topic:
+        Value: local_costmap/costmap
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Polygon
+      Name: Vehicle footprint
+      Enabled: true
+      Value: true
+      Color: 255; 170; 0
+      Topic:
+        Value: local_costmap/published_footprint
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Path
+      Name: Local plan (if published)
+      Enabled: false
+      Value: false
+      Color: 120; 255; 70
+      Topic:
+        Value: local_plan
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+  Global Options:
+    Fixed Frame: map
+    Background Color: 44; 44; 44
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 30

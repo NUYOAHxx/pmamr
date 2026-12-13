@@ -2,10 +2,11 @@
 import os
 from pathlib import Path
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, EmitEvent, GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.actions import RegisterEventHandler
+from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -13,12 +14,19 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace
 
 from vehicle_core.course import PARAMS_NAME, require, verify_run
+from vehicle_core.nav_config import CONTROLLER_PACKAGES, PLANNER_PACKAGES, navigation_selection
 
 
 def launch_course(context):
     require(os.environ.get('ROS_DISTRO') == 'jazzy', 'source the installed ROS 2 Jazzy environment')
     run = Path(LaunchConfiguration('run').perform(context)).resolve()
     case = verify_run(run)
+    choice = navigation_selection(case.settings, case.model)
+    for package in (PLANNER_PACKAGES[choice['planner']], CONTROLLER_PACKAGES[choice['controller']]):
+        try:
+            get_package_share_directory(package)
+        except PackageNotFoundError as exc:
+            raise RuntimeError(f'Selected Nav2 plugin package is absent from Jazzy: {package}') from exc
     nav_launch = Path(get_package_share_directory('nav2_bringup')) / 'launch' / 'navigation_launch.py'
     map_server = Node(
         package='nav2_map_server', executable='map_server', name='map_server', namespace='/',
@@ -40,9 +48,16 @@ def launch_course(context):
     finish = RegisterEventHandler(OnProcessExit(target_action=trial, on_exit=[
         EmitEvent(event=Shutdown(reason='single trial process exited; inspect ros_trial.json and run evaluation')),
     ]))
-    return [finish, map_server, map_manager, robot_group]
+    actions = [finish, map_server, map_manager, robot_group]
+    if IfCondition(LaunchConfiguration('rviz')).evaluate(context):
+        profile = Path(get_package_share_directory('mrp_bringup')) / 'rviz' / 'single_course.rviz'
+        actions.append(Node(package='rviz2', executable='rviz2', name='observer', namespace=case.robot,
+                            arguments=['-d', str(profile)], parameters=[{'use_sim_time': True}],
+                            remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')], output='screen'))
+    return actions
 
 
 def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('run', description='Prepared, unused run directory'),
+                              DeclareLaunchArgument('rviz', default_value='false', description='Open read-only RViz'),
                               OpaqueFunction(function=launch_course)])
