@@ -1,0 +1,5 @@
+# Generated run outputs only. Keep offline validation inputs visible to Git.
+/runs/nav2/
+/runs/preview-*/
+/runs/check/
+/runs/**/*.log

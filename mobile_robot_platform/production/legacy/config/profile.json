@@ -1,0 +1,15 @@
+{
+  "mode": "kinematic",
+  "dt_s": 0.016666666666666666,
+  "command_ttl_s": 0.2,
+  "reset_tolerance_mm": 1,
+  "reset_yaw_deg": 0.1,
+  "settle_s": 0.5,
+  "settle_mps": 0.002,
+  "settle_degps": 0.2,
+  "reset_timeout_s": 5,
+  "goal_timeout_s": 120,
+  "repeats": 3,
+  "robot_count": 1,
+  "arrival": "keep"
+}

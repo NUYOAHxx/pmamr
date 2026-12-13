@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>移动机器人 · 底盘工作台</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+ <div class="brand">
+  <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#087d75"/><path d="m20 7 12 7-12 7-12-7zM8 20l12 7 12-7M8 26l12 7 12-7" fill="none" stroke="white" stroke-width="2.3" stroke-linejoin="round"/></svg>
+  <h1>移动机器人 <span>底盘工作台</span></h1><small>合成试验</small>
+ </div>
+ <div class="tools">
+  <a href="/gallery.html" target="_blank" style="color:#08786f">五车同尺度 ↗</a><button id="load">载入配置</button><input type="file" id="file" accept=".json,application/json" hidden>
+  <button id="save">保存配置</button><button id="usd">导出 USD ↗</button>
+ </div>
+</header>
+<div id="notice" role="status" hidden></div>
+<main class="desk">
+ <aside class="panel params">
+  <div class="bar"><h2>车辆参数</h2><button id="reset">恢复预设</button></div>
+  <div id="presets" aria-label="底盘预设"></div>
+  <div id="modes"><button data-mode="auto">智能联动</button><button data-mode="fixed">固定轮位</button><button data-mode="custom">专业自定义</button></div>
+  <div id="feedback" role="status">正在读取预设…</div>
+  <button hidden id="revert">撤销未生效输入</button>
+  <form id="editor" autocomplete="off"></form>
+ </aside>
+ <div class="workspace">
+  <section class="panel">
+   <div class="bar"><h2>驾驶视图</h2><span id="spec"></span></div>
+   <div id="drive"></div>
+  </section>
+  <section class="panel">
+   <nav class="tabs" aria-label="分析视图">
+    <button data-view="model3d" aria-pressed="true">三维模型</button>
+    <button data-view="compare" aria-pressed="false">底盘对比</button>
+   </nav>
+   <div id="model3d"></div><div id="compare" hidden></div>
+  </section>
+ </div>
+ <aside class="panel telemetry">
+  <div class="bar"><h2>实时遥测</h2><span id="mode">待命</span></div>
+  <div class="distance"><div>最近净距 · mm</div><strong id="clearance">—</strong><div id="gapHint">等待采样</div></div>
+  <div id="readings"></div>
+  <section class="group"><h3>轮组反馈</h3><div id="wheelData"></div></section>
+  <p class="footnote">车体坐标系 · X 向前，Y 向左，逆时针为正。仅供合成运动学筛查，不能证明实际可达性。</p>
+ </aside>
+</main>
+<noscript>请启用 JavaScript 以使用工作台。</noscript>
+</body>
+</html>

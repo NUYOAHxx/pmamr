@@ -2,6 +2,10 @@
 
 目标环境为 Linux 上的 Isaac Sim 5.1.0 独立安装和 ROS 2 Jazzy。每趟从四款参数化底盘或官方 Nova Carter USD 运动学对照中选择一款，只运行一台车、一趟 `NavigateToPose` 和随后独占控制的精停。Nav2 使用 Jazzy 已安装的公用 `navigation_launch.py`，不依赖 Carter ROS 应用包或旧项目。共享生命周期地图服务器发布 `/map`，Isaac 仿真步发布 `/clock`，实例按车辆名隔离其 TF、里程计、扫描、轮关节、速度和 action。GT 直接来自车辆 USD prim 的世界变换。
 
+## 目录与旧版归档
+
+日常运行、测试和提交只针对本目录。旧版完整快照已冻结在 [legacy/](legacy/)，仅供查阅和对照，不是新版运行依赖，也不随新版更新；旧版入口需在 `legacy/` 内按其自身 README 使用。旧版脚本若访问官方工作区，须显式设置 `ISAAC_ROS_WORKSPACES`。原始 Git 备份仍保留在 `archive/legacy-mobile-robot-platform` 分支。
+
 ## 正式输入
 
 复制 [course.example.json](configs/course.example.json) 到目标机的试验配置路径并填写全部值。准备程序会拒绝缺字段、空路径、不可读资产、无效地图、缺配准或缺覆盖配置。相对路径相对于配置文件解析，地图 YAML 中的 `image` 相对于地图 YAML 解析，且必须指向 `map_image`（或旧 `map_pgm`）指定的同一张图片。`tests/fixtures/` 只用于本机测试。

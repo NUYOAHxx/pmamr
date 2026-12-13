@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>五车同尺度 · 移动机器人工作台</title>
+<style>
+body{margin:0;background:#f3f6f7;color:#17354a;font:15px/1.65 system-ui,"PingFang SC",sans-serif}main{max-width:2050px;margin:auto;padding:4vh 3vw}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:1em}h1{font-size:clamp(26px,2.3vw,48px);margin:.2em 0}h2{font-size:clamp(16px,1.3vw,28px);margin:0}p{margin:0;color:#546d80}
+a,b{color:#00766b}b{letter-spacing:.1em;font-size:14px}
+section{display:grid;grid-template-columns:repeat(5,1fr);margin:3vh 0 2vh;border:1px solid #d2dee3;background:white;border-radius:16px;overflow:hidden}
+article{text-align:center;padding:1.6vw 0;border-right:1px solid #dbe4e8;font-size:clamp(12px,1vw,19px)}
+article:last-child{background:#eff9f5;border:none}
+figure{position:relative;margin:0;background:linear-gradient(transparent 63%,#d7e4e9 63.3%,#e6eef2 63.6%,transparent)}
+figure:before{content:"";position:absolute;top:73%;left:14%;width:72%;height:12%;background:#1029382e;filter:blur(12px);border-radius:50%}
+img{position:relative;display:block;width:100%}small{display:block;color:#547183}strong{font-weight:570;font-variant-numeric:tabular-nums}
+button,a{font:inherit;padding:9px 16px;background:white;color:#00766b;border:1px solid #b5cdc9;border-radius:8px;cursor:pointer;text-decoration:none}
+footer{align-items:flex-start;font-size:14px}aside{white-space:nowrap}
+@media(max-width:850px){main{min-width:800px}}
+</style><main><header><div><b>移动机器人工作台　 / 　尺寸参考</b><h1>五款移动机器人同尺度对照</h1>
+<p>正交轴测 · 同一地面与比例尺 · 长 × 宽 × 高，单位 mm</p></div><aside><button>查看自建车轮系</button>　<a href="/">返回工作台</a></aside></header><section><article><small>01　项目自建</small><h2>左右差速</h2><figure><img alt="左右差速" src="/gallery/diff.png"></figure><strong>810 × 510 × 650</strong><small>中置驱动 · 四脚轮</small></article><article><small>02　项目自建</small><h2>双舵轮</h2><figure><img alt="双舵轮" src="/gallery/dual_steer.png"></figure><strong>810 × 510 × 650</strong><small>对角转向 · 双脚轮</small></article><article><small>03　项目自建</small><h2>正交全向</h2><figure><img alt="正交全向" src="/gallery/omni4.png"></figure><strong>810 × 510 × 650</strong><small>四角 45° · 双排滚子</small></article><article><small>04　项目自建</small><h2>麦克纳姆</h2><figure><img alt="麦克纳姆" src="/gallery/mecanum.png"></figure><strong>810 × 510 × 650</strong><small>斜滚子 · 左右配对</small></article><article><small>05　NVIDIA 官方 USD</small><h2>Nova Carter</h2><figure><img alt="Nova Carter" src="/gallery/carter.png"></figure><strong>727.8 × 499.0 × 554.4</strong><small>Isaac Sim 5.1 · 原尺寸</small></article></section>
+<footer><p>自建车展示基准预设，尺寸取整车包络。切换轮系视图仅隐藏自建车上装，标注仍为整车尺寸。<br>
+Nova Carter 取官方默认变体的可见网格外廓。统一采用简化着色，仅作静态尺寸参照，不参与驾驶与改参。</p><b>OpenUSD　/　静态零位</b></footer></main><script src="/gallery.js"></script></html>

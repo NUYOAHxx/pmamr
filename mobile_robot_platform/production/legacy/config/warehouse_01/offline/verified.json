@@ -1,0 +1,942 @@
+{
+  "dataset": "fixture",
+  "scope": "offline_geometry",
+  "seed": 20261213,
+  "scene": {
+    "collision_boxes": 14,
+    "visible_boxes": 303,
+    "checked_pixels": 112000,
+    "occupied_pixels": 26096,
+    "mismatches": 0
+  },
+  "min_goal_separation_m": 4.063409898102824,
+  "results": [
+    {
+      "id": "G01",
+      "x_m": 5.84,
+      "y_m": 0.98,
+      "yaw_deg": 145.0,
+      "length_m": 4.459820624195551,
+      "clearance_lower_m": 0.30098068714386345,
+      "nearest": "South",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": -5.4037913602497145,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7726524731848976,
+          "nearest": "West",
+          "covers": 2
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            5.84,
+            0.98
+          ],
+          "heading_deg": -5.403791360249714,
+          "turn_deg": 0.0,
+          "distance_m": 4.459820624195551,
+          "clearance_lower_m": 0.4879927401262007,
+          "nearest": "South",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            5.84,
+            0.98
+          ],
+          "end_m": [
+            5.84,
+            0.98
+          ],
+          "heading_deg": -5.403791360249714,
+          "turn_deg": 150.40379136024973,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.30098068714386345,
+          "nearest": "South",
+          "covers": 31
+        }
+      ]
+    },
+    {
+      "id": "G02",
+      "x_m": 12.9,
+      "y_m": 1.21,
+      "yaw_deg": -80.0,
+      "length_m": 11.501569458121791,
+      "clearance_lower_m": 0.5313946522031361,
+      "nearest": "South",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": -0.9465398036755533,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7908264690477544,
+          "nearest": "West",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            12.9,
+            1.21
+          ],
+          "heading_deg": -0.9465398036755533,
+          "turn_deg": 0.0,
+          "distance_m": 11.501569458121791,
+          "clearance_lower_m": 0.6597447257791969,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            12.9,
+            1.21
+          ],
+          "end_m": [
+            12.9,
+            1.21
+          ],
+          "heading_deg": -0.9465398036755533,
+          "turn_deg": -79.05346019632444,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5313946522031361,
+          "nearest": "South",
+          "covers": 16
+        }
+      ]
+    },
+    {
+      "id": "G03",
+      "x_m": 18.78,
+      "y_m": 1.11,
+      "yaw_deg": 65.0,
+      "length_m": 17.382419279260297,
+      "clearance_lower_m": 0.4313651748940008,
+      "nearest": "South",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": -0.9559398317419031,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7907854163352515,
+          "nearest": "West",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            18.78,
+            1.11
+          ],
+          "heading_deg": -0.9559398317419031,
+          "turn_deg": 0.0,
+          "distance_m": 17.382419279260297,
+          "clearance_lower_m": 0.6108020692788898,
+          "nearest": "East",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            18.78,
+            1.11
+          ],
+          "end_m": [
+            18.78,
+            1.11
+          ],
+          "heading_deg": -0.9559398317419031,
+          "turn_deg": 65.95593983174192,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.4313651748940008,
+          "nearest": "South",
+          "covers": 14
+        }
+      ]
+    },
+    {
+      "id": "G04",
+      "x_m": 1.76,
+      "y_m": 6.88,
+      "yaw_deg": 55.0,
+      "length_m": 5.58482403726454,
+      "clearance_lower_m": 0.5055749045690089,
+      "nearest": "Rack_01",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": 88.26823262092549,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7210491194979367,
+          "nearest": "South",
+          "covers": 18
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.5614083159936853,
+            6.738591684006314
+          ],
+          "heading_deg": 88.26823262092549,
+          "turn_deg": 0.0,
+          "distance_m": 5.341031156341749,
+          "clearance_lower_m": 0.5055749045690089,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.5614083159936853,
+            6.738591684006314
+          ],
+          "end_m": [
+            1.5614083159936853,
+            6.738591684006314
+          ],
+          "heading_deg": 88.26823262092549,
+          "turn_deg": -52.815253530873676,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.592954864587028,
+          "nearest": "Rack_01",
+          "covers": 11
+        },
+        {
+          "start_m": [
+            1.5614083159936853,
+            6.738591684006314
+          ],
+          "end_m": [
+            1.76,
+            6.88
+          ],
+          "heading_deg": 35.45297909005181,
+          "turn_deg": 0.0,
+          "distance_m": 0.24379288092279067,
+          "clearance_lower_m": 0.7661506478684187,
+          "nearest": "Rack_06",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.76,
+            6.88
+          ],
+          "end_m": [
+            1.76,
+            6.88
+          ],
+          "heading_deg": 35.45297909005181,
+          "turn_deg": 19.54702090994819,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.6911110684032071,
+          "nearest": "Rack_01",
+          "covers": 4
+        }
+      ]
+    },
+    {
+      "id": "G05",
+      "x_m": 10.24,
+      "y_m": 6.78,
+      "yaw_deg": -65.0,
+      "length_m": 13.434197256735223,
+      "clearance_lower_m": 0.3013810536232322,
+      "nearest": "Rack_03",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": 1.4140869961677265,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7887940194318317,
+          "nearest": "West",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            7.938591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 1.4140869961677265,
+          "turn_deg": 0.0,
+          "distance_m": 6.540583601990609,
+          "clearance_lower_m": 0.5015936901007162,
+          "nearest": "Rack_02",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            7.938591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            7.938591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 1.4140869961677265,
+          "turn_deg": 81.7261793961865,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5917922378981865,
+          "nearest": "Rack_02",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            7.938591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            8.561408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.14026639235422,
+          "turn_deg": 0.0,
+          "distance_m": 5.214511308177084,
+          "clearance_lower_m": 0.5665212345055181,
+          "nearest": "Rack_02",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            8.561408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            8.561408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.14026639235422,
+          "turn_deg": -81.72715283539551,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5917887010901508,
+          "nearest": "Rack_03",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            8.561408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            10.24,
+            6.78
+          ],
+          "heading_deg": 1.4131135569587057,
+          "turn_deg": 0.0,
+          "distance_m": 1.6791023465675299,
+          "clearance_lower_m": 0.5015814550183928,
+          "nearest": "Rack_03",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            10.24,
+            6.78
+          ],
+          "end_m": [
+            10.24,
+            6.78
+          ],
+          "heading_deg": 1.4131135569587057,
+          "turn_deg": -66.4131135569587,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.3013810536232322,
+          "nearest": "Rack_03",
+          "covers": 14
+        }
+      ]
+    },
+    {
+      "id": "G06",
+      "x_m": 18.18,
+      "y_m": 6.82,
+      "yaw_deg": -125.0,
+      "length_m": 21.37353376467916,
+      "clearance_lower_m": 0.4713598161882955,
+      "nearest": "Rack_05",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": 0.9211669071669494,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7909373189187856,
+          "nearest": "West",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            11.438591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 0.9211669071669494,
+          "turn_deg": 0.0,
+          "distance_m": 10.039889224621586,
+          "clearance_lower_m": 0.49537034854817946,
+          "nearest": "Rack_03",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            11.438591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            11.438591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 0.9211669071669494,
+          "turn_deg": 82.21909948518726,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5900289222865134,
+          "nearest": "Rack_03",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            11.438591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            12.061408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.1402663923542,
+          "turn_deg": 0.0,
+          "distance_m": 5.214511308177084,
+          "clearance_lower_m": 0.5665212345055188,
+          "nearest": "Rack_04",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            12.061408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            12.061408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.1402663923542,
+          "turn_deg": -82.37798677669709,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.589472390394747,
+          "nearest": "Rack_04",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            12.061408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            18.18,
+            6.82
+          ],
+          "heading_deg": 0.7622796156571222,
+          "turn_deg": 0.0,
+          "distance_m": 6.119133231880488,
+          "clearance_lower_m": 0.49335246550627543,
+          "nearest": "Rack_04",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            18.18,
+            6.82
+          ],
+          "end_m": [
+            18.18,
+            6.82
+          ],
+          "heading_deg": 0.7622796156571222,
+          "turn_deg": -125.76227961565714,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.4713598161882955,
+          "nearest": "Rack_05",
+          "covers": 26
+        }
+      ]
+    },
+    {
+      "id": "G07",
+      "x_m": 1.24,
+      "y_m": 10.91,
+      "yaw_deg": -135.0,
+      "length_m": 9.51134585639698,
+      "clearance_lower_m": 0.5612771692523277,
+      "nearest": "West",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": 90.96387590961794,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7209997233385255,
+          "nearest": "South",
+          "covers": 19
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.24,
+            10.91
+          ],
+          "heading_deg": 90.96387590961794,
+          "turn_deg": 0.0,
+          "distance_m": 9.51134585639698,
+          "clearance_lower_m": 0.6600124631570076,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.24,
+            10.91
+          ],
+          "end_m": [
+            1.24,
+            10.91
+          ],
+          "heading_deg": 90.96387590961794,
+          "turn_deg": 134.0361240903821,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5612771692523277,
+          "nearest": "West",
+          "covers": 27
+        }
+      ]
+    },
+    {
+      "id": "G08",
+      "x_m": 12.08,
+      "y_m": 12.7,
+      "yaw_deg": -95.0,
+      "length_m": 19.924485464965304,
+      "clearance_lower_m": 0.5217301988087341,
+      "nearest": "Rack_01",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": 3.040662465292069,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7818753066258715,
+          "nearest": "West",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 3.040662465292069,
+          "turn_deg": 0.0,
+          "distance_m": 3.042875624567039,
+          "clearance_lower_m": 0.5217301988087341,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 3.040662465292069,
+          "turn_deg": 80.09960392706215,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5979986083767588,
+          "nearest": "Rack_01",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.14026639235422,
+          "turn_deg": 0.0,
+          "distance_m": 5.214511308177084,
+          "clearance_lower_m": 0.5665212345055176,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.14026639235422,
+          "turn_deg": -72.84134984022126,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.6147088751707582,
+          "nearest": "Rack_02",
+          "covers": 15
+        },
+        {
+          "start_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            7.938591684006314,
+            7.261408315993686
+          ],
+          "heading_deg": 10.29891655213297,
+          "turn_deg": 0.0,
+          "distance_m": 2.924298439600704,
+          "clearance_lower_m": 0.6037398918026844,
+          "nearest": "Rack_02",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            7.938591684006314,
+            7.261408315993686
+          ],
+          "end_m": [
+            7.938591684006314,
+            7.261408315993686
+          ],
+          "heading_deg": 10.29891655213297,
+          "turn_deg": 72.84134984022124,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.6147088751707585,
+          "nearest": "Rack_07",
+          "covers": 15
+        },
+        {
+          "start_m": [
+            7.938591684006314,
+            7.261408315993686
+          ],
+          "end_m": [
+            8.561408315993686,
+            12.438591684006314
+          ],
+          "heading_deg": 83.1402663923542,
+          "turn_deg": 0.0,
+          "distance_m": 5.214511308177083,
+          "clearance_lower_m": 0.566521234505518,
+          "nearest": "Rack_07",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            8.561408315993686,
+            12.438591684006314
+          ],
+          "end_m": [
+            8.561408315993686,
+            12.438591684006314
+          ],
+          "heading_deg": 83.1402663923542,
+          "turn_deg": -78.89137106142664,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.6029139200645729,
+          "nearest": "Rack_08",
+          "covers": 16
+        },
+        {
+          "start_m": [
+            8.561408315993686,
+            12.438591684006314
+          ],
+          "end_m": [
+            12.08,
+            12.7
+          ],
+          "heading_deg": 4.248895330927569,
+          "turn_deg": 0.0,
+          "distance_m": 3.5282887844433937,
+          "clearance_lower_m": 0.5362834623553357,
+          "nearest": "Rack_08",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            12.08,
+            12.7
+          ],
+          "end_m": [
+            12.08,
+            12.7
+          ],
+          "heading_deg": 4.248895330927569,
+          "turn_deg": -99.24889533092757,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.621400109848123,
+          "nearest": "North",
+          "covers": 20
+        }
+      ]
+    },
+    {
+      "id": "G09",
+      "x_m": 18.99,
+      "y_m": 12.14,
+      "yaw_deg": 105.0,
+      "length_m": 26.554437514115037,
+      "clearance_lower_m": 0.458531860624678,
+      "nearest": "East",
+      "actions": [
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            1.4,
+            1.4
+          ],
+          "heading_deg": 0.0,
+          "turn_deg": 3.040662465292069,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.7818753066258715,
+          "nearest": "West",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            1.4,
+            1.4
+          ],
+          "end_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 3.040662465292069,
+          "turn_deg": 0.0,
+          "distance_m": 3.042875624567039,
+          "clearance_lower_m": 0.5217301988087341,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "heading_deg": 3.040662465292069,
+          "turn_deg": 80.09960392706215,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5979986083767588,
+          "nearest": "Rack_01",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            4.438591684006314,
+            1.5614083159936853
+          ],
+          "end_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.14026639235422,
+          "turn_deg": 0.0,
+          "distance_m": 5.214511308177084,
+          "clearance_lower_m": 0.5665212345055176,
+          "nearest": "Rack_01",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "heading_deg": 83.14026639235422,
+          "turn_deg": -80.90213091624726,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5948629010231254,
+          "nearest": "Rack_02",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            5.061408315993686,
+            6.738591684006314
+          ],
+          "end_m": [
+            18.438591684006315,
+            7.261408315993686
+          ],
+          "heading_deg": 2.238135476106951,
+          "turn_deg": 0.0,
+          "distance_m": 13.387396016108449,
+          "clearance_lower_m": 0.5118723921616004,
+          "nearest": "Rack_02",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            18.438591684006315,
+            7.261408315993686
+          ],
+          "end_m": [
+            18.438591684006315,
+            7.261408315993686
+          ],
+          "heading_deg": 2.238135476106951,
+          "turn_deg": 81.3133115163753,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.5948570841231303,
+          "nearest": "Rack_10",
+          "covers": 17
+        },
+        {
+          "start_m": [
+            18.438591684006315,
+            7.261408315993686
+          ],
+          "end_m": [
+            18.99,
+            12.14
+          ],
+          "heading_deg": 83.55144699248225,
+          "turn_deg": 0.0,
+          "distance_m": 4.909654565262465,
+          "clearance_lower_m": 0.5111273954422053,
+          "nearest": "East",
+          "covers": 1
+        },
+        {
+          "start_m": [
+            18.99,
+            12.14
+          ],
+          "end_m": [
+            18.99,
+            12.14
+          ],
+          "heading_deg": 83.55144699248225,
+          "turn_deg": 21.448553007517756,
+          "distance_m": 0.0,
+          "clearance_lower_m": 0.458531860624678,
+          "nearest": "East",
+          "covers": 5
+        }
+      ]
+    }
+  ],
+  "sha256": {
+    "assets/scenes/warehouse_01/warehouse.usda": "d1eeabb071fe49c740eac8bfa30f9bf7efe5e35e0cb4243067899825f2f6dff6",
+    "assets/scenes/warehouse_01/warehouse.yaml": "1b17068575778fdaf304ec1868b464aba8e000e0f744f5aef412ec75c1868933",
+    "assets/scenes/warehouse_01/warehouse.pgm": "faa51ed47747f061e01dc0d78b1d54a8db2d5d6668bc7daa7522f8ac454bc930",
+    "config/warehouse_01/diff.json": "f41273410198e2b523e7c4da6a1fc542acb26bb0eba47291a3f07698d3cee85f",
+    "config/warehouse_01/scene.json": "ece3d8f61a99d4c89981ca99a62de2805b646c4c29f4105d0f62af4aeba6f782",
+    "config/warehouse_01/mission.json": "6a1eabd655689ef3f6a2a5e6583b32819ef6cce71aeec4992a459c818de3be98",
+    "config/warehouse_01/offline/paths.json": "e0f68710cc4cf30c0cf321ce936d635fffae9bac68d5edbcd469fd195dc45116",
+    "config/vehicles/diff.json": "d545452c364f58e904a1ee191f4ed5858f41b791dc65bbd66690cb466bbd250f",
+    "config/profile.json": "348b451f126a4c3509ed862f90592c072978259bd23a549cf3759e8bc78e5509",
+    "config/limits.json": "ebf2d58e879f6f7f7b0c34a195d174ca5e65ea6d515be69b3ecb6e99ce0ebea2"
+  }
+}
