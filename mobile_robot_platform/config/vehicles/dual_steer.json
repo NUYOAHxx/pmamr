@@ -1,0 +1,82 @@
+{
+  "source": "parametric",
+  "drive": "dual_steer",
+  "envelope_mm": {
+    "length": 810,
+    "width": 510,
+    "height": 650
+  },
+  "padding_mm": 0,
+  "base_T_center": {
+    "x_m": 0,
+    "y_m": 0,
+    "yaw_deg": 0,
+    "z_m": 0
+  },
+  "wheels": {
+    "count": 2,
+    "wheelbase_mm": null,
+    "track_mm": null,
+    "wheelbase_pair": null,
+    "track_pair": null,
+    "items": [
+      {
+        "id": "front_left",
+        "xyz_mm": [
+          250,
+          140,
+          -245
+        ],
+        "diameter_mm": 160,
+        "width_mm": 50,
+        "yaw_deg": 0,
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "roller_angle_deg": null,
+        "handedness": null,
+        "drive_joint": "front_left_drive",
+        "drive_sign": 1,
+        "drive_max_radps": 30,
+        "steer_joint": "front_left_steer",
+        "steer_sign": 1,
+        "steer_zero_deg": 0,
+        "steer_min_deg": -180,
+        "steer_max_deg": 180,
+        "steer_max_degps": 90
+      },
+      {
+        "id": "rear_right",
+        "xyz_mm": [
+          -250,
+          -140,
+          -245
+        ],
+        "diameter_mm": 160,
+        "width_mm": 50,
+        "yaw_deg": 0,
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "roller_angle_deg": null,
+        "handedness": null,
+        "drive_joint": "rear_right_drive",
+        "drive_sign": 1,
+        "drive_max_radps": 30,
+        "steer_joint": "rear_right_steer",
+        "steer_sign": 1,
+        "steer_zero_deg": 0,
+        "steer_min_deg": -180,
+        "steer_max_deg": 180,
+        "steer_max_degps": 90
+      }
+    ]
+  },
+  "dynamics": null,
+  "sensors": [],
+  "payload": []
+}

@@ -1,0 +1,44 @@
+{
+  "dataset": "fixture",
+  "usd": "assets/fixtures/empty.usda",
+  "map_yaml": "assets/fixtures/grid.yaml",
+  "map_pgm": "assets/fixtures/grid.pgm",
+  "world_T_map": {
+    "x_m": 0,
+    "y_m": 0,
+    "yaw_deg": 0
+  },
+  "ground_z_m": 0,
+  "control_points": [
+    {
+      "map_xy_m": [
+        0,
+        0
+      ],
+      "world_xy_m": [
+        0,
+        0
+      ]
+    },
+    {
+      "map_xy_m": [
+        1,
+        0
+      ],
+      "world_xy_m": [
+        1,
+        0
+      ]
+    },
+    {
+      "map_xy_m": [
+        0,
+        1
+      ],
+      "world_xy_m": [
+        0,
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "dataset": "fixture",
+  "scene": "config/scene.json",
+  "vehicle": "config/vehicles/dual_steer.json",
+  "mission": "config/mission.json",
+  "profile": "config/profile.json",
+  "limits": "config/limits.json",
+  "seed": 42,
+  "run_id": "fixture_dual_steer"
+}

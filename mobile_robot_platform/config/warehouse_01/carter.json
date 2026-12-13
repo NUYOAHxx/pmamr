@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "dataset": "fixture",
+  "scene": "config/warehouse_01/scene.json",
+  "mission": "config/warehouse_01/mission.json",
+  "vehicle": "config/vehicles/carter.json",
+  "profile": "config/profile.json",
+  "limits": "config/limits.json",
+  "seed": 20261213,
+  "run_id": "warehouse_carter"
+}

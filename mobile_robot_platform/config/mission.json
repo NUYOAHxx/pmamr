@@ -1,0 +1,65 @@
+{
+  "dataset": "fixture",
+  "mode": "independent",
+  "start": {
+    "x_m": 0,
+    "y_m": 0,
+    "yaw_deg": 0
+  },
+  "goals": [
+    {
+      "id": "synthetic_1",
+      "x_m": 1,
+      "y_m": -1,
+      "yaw_deg": 0
+    },
+    {
+      "id": "synthetic_2",
+      "x_m": 2,
+      "y_m": -1,
+      "yaw_deg": 90
+    },
+    {
+      "id": "synthetic_3",
+      "x_m": 3,
+      "y_m": -1,
+      "yaw_deg": 180
+    },
+    {
+      "id": "synthetic_4",
+      "x_m": 1,
+      "y_m": 0,
+      "yaw_deg": 270
+    },
+    {
+      "id": "synthetic_5",
+      "x_m": 2,
+      "y_m": 0,
+      "yaw_deg": 0
+    },
+    {
+      "id": "synthetic_6",
+      "x_m": 3,
+      "y_m": 0,
+      "yaw_deg": 90
+    },
+    {
+      "id": "synthetic_7",
+      "x_m": 1,
+      "y_m": 1,
+      "yaw_deg": 180
+    },
+    {
+      "id": "synthetic_8",
+      "x_m": 2,
+      "y_m": 1,
+      "yaw_deg": 270
+    },
+    {
+      "id": "synthetic_9",
+      "x_m": 3,
+      "y_m": 1,
+      "yaw_deg": 0
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "dataset": "fixture",
+  "usd": "assets/scenes/warehouse_01/warehouse.usda",
+  "map_yaml": "assets/scenes/warehouse_01/warehouse.yaml",
+  "map_pgm": "assets/scenes/warehouse_01/warehouse.pgm",
+  "ground_z_m": 0,
+  "world_T_map": {
+    "x_m": 0,
+    "y_m": 0,
+    "yaw_deg": 0
+  },
+  "control_points": [
+    {
+      "map_xy_m": [
+        0,
+        0
+      ],
+      "world_xy_m": [
+        0,
+        0
+      ]
+    },
+    {
+      "map_xy_m": [
+        20,
+        0
+      ],
+      "world_xy_m": [
+        20,
+        0
+      ]
+    },
+    {
+      "map_xy_m": [
+        0,
+        14
+      ],
+      "world_xy_m": [
+        0,
+        14
+      ]
+    },
+    {
+      "map_xy_m": [
+        20,
+        14
+      ],
+      "world_xy_m": [
+        20,
+        14
+      ]
+    }
+  ]
+}

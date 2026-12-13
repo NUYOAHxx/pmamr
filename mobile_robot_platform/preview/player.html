@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>底盘选型 · 平面扫掠</title>
+<style>
+*{box-sizing:border-box}
+body{margin:3% auto;padding:0 4%;max-width:1200px;font:16px/1.6 system-ui;color:#163047;background:#f5f7f8}
+header,section,footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{font-size:1.5rem;margin:0}
+p,footer{font-size:.9rem;color:#4a6272}
+select,button{background:white;border:1px solid #bbcdd7;border-radius:6px;font:inherit;padding:.35rem .8rem;cursor:pointer;max-width:100%}
+button:first-child{background:#163047;color:white}
+canvas{display:block;width:100%;border:1px solid #d2dfe5;background:white;border-radius:12px}
+section{margin:1rem 0}
+input{flex:1;accent-color:#087e76}
+strong{font-size:1.15rem}
+output,section{font-variant-numeric:tabular-nums}
+#state{color:#087269}
+</style>
+<header><h1>底盘选型 · 平面扫掠</h1><select id="choice" aria-label="切换配置"></select></header>
+<p id="info"></p>
+<div id="travel"></div>
+<section><strong id="result"></strong><span id="span"></span><button id="jump">定位最窄区间</button></section>
+<canvas width="1800" height="820" id="plot" aria-label="车身、轮位、轨迹与扫掠"></canvas>
+<section><button id="play">播放</button><input id="slider" type="range" aria-label="时间" min="0" value="0"><output id="clock"></output></section>
+<div id="state"></div>
+<p id="wheels"></p>
+<footer>浅蓝为全程扫掠上界，虚线为中心轨迹，箭头指车头，橙线为轮子滚动方向。红线为通道边界。仅合成直通道，不使用地图或高度判定，不代表正式通行结果。</footer>
+<script type="application/json" id="data">__PREVIEW_DATA__</script>
+<script>
+"use strict";
+const get=id=>document.getElementById(id), cases=JSON.parse(get("data").textContent);
+const choice=get("choice"), slider=get("slider"), play=get("play"), ctx=get("plot").getContext("2d");
+const fixed=(value,digits)=>value.toFixed(digits).replace(/^-0(?=\.0+$)/,"0");
+const mm=m=>fixed(m*1000,2), deg=a=>fixed(a*180/Math.PI,1);
+let run, frames, scale, ox, oy, request;
+cases.forEach((r,i)=>choice.add(new Option(r.drive+" · "+r.manifest,i)));
+function path(points,color,width=0){
+  ctx.beginPath();
+  for(const [x,y] of points) ctx.lineTo(x,y);
+  if(width){ctx.lineWidth=width/scale;ctx.strokeStyle=color;ctx.stroke()}
+  else {ctx.fillStyle=color;ctx.fill()}
+}
+function draw(){
+  const f=frames[+slider.value], half=run.aisle_m/2;
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,1800,820);
+  ctx.setTransform(scale,0,0,-scale,ox,oy);
+  for(const a of frames) path(a.sweep,"#cde8f5");
+  for(const y of [half,-half]) path([[-ox/scale,y],[(1800-ox)/scale,y]],"#cf533e",4);
+  ctx.setLineDash([12/scale,8/scale]);
+  path(frames.map(a=>a.center.slice(0,2)),"#296487",4);
+  ctx.setLineDash([]);
+  path(f.body,"#12766eac");
+  path([...f.body,f.body[0]],"#09514e",4);
+  ctx.save();ctx.translate(...f.center.slice(0,2));ctx.rotate(f.center[2]);
+  const k=run.size_mm[0]/1000;
+  path([[-.08*k,-.06*k],[.12*k,0],[-.08*k,.06*k]],"white");
+  ctx.restore();
+  run.wheels.forEach((w,i)=>{
+    ctx.save();ctx.translate(...f.base.slice(0,2));ctx.rotate(f.base[2]);
+    ctx.translate(...w.xy_m);ctx.rotate(w.yaw_rad+f.steer_rad[i]);
+    const d=w.diameter_m,b=w.width_m;
+    ctx.fillStyle="#102e44";ctx.fillRect(-d/2,-b/2,d,b);
+    path([[-d*.35,0],[d*.45,0]],"#ffb448",4);
+    ctx.restore();
+  });
+  get("clock").textContent=f.t_s.toFixed(2)+" / "+frames.at(-1).t_s.toFixed(2)+" s";
+  get("state").textContent=f.phase+" · "+f.status+"　中心 ("+f.center.slice(0,2).map(mm).join(", ")+") mm　偏航 "+deg(f.center[2])+"°　左 / 右净距 "+mm(f.left_m)+" / "+mm(f.right_m)+" mm";
+  get("wheels").textContent=run.wheels.map((w,i)=>w.id+"　"+fixed(f.wheel_radps[i],2)+" rad/s　舵角 "+deg(f.steer_rad[i])+"°").join("　 |　 ");
+}
+function pause(){cancelAnimationFrame(request);request=null;play.textContent="播放"}
+function select(){
+  pause();run=cases[choice.value];frames=run.frames;
+  slider.max=frames.length-1;slider.value=0;
+  const s=run.summary;
+  get("travel").textContent=run.motion+" · 实际中心路程 "+mm(s.center_path_m)+" mm　累计转角 "+s.turn_deg.toFixed(1)+"°　对舵等待 "+s.steering_s.toFixed(2)+" s。定时指令下各车实际动作可能不同。";
+  get("info").textContent=run.size_mm.join(" × ")+" mm　通道 "+mm(run.aisle_m)+" mm　合成演示 · 起始车头向右";
+  get("result").textContent=(s.sample_contact?"采样触边或越界":s.clearance_lower_m<=0?"需复核":"有余量")+"　最小净距下界 "+mm(s.clearance_lower_m)+" mm";
+  get("span").textContent="扫掠横宽上界 "+mm(s.span_upper_m)+" mm　"+(s.side==="left"?"左":"右")+"侧 "+s.interval_s.map(t=>t.toFixed(3)).join(" – ")+" s";
+  let lo=0,hi=0,h=run.aisle_m/2;
+  for(const f of frames) for(const [x,y] of f.sweep){lo=Math.min(lo,x);hi=Math.max(hi,x);h=Math.max(h,Math.abs(y))}
+  scale=Math.min(1680/(hi-lo),360/h);ox=900-(lo+hi)*scale/2;oy=410;
+  draw();
+}
+choice.onchange=select;
+slider.oninput=()=>{pause();draw()};
+get("jump").onclick=()=>{pause();slider.value=run.summary.frame;draw()};
+play.onclick=()=>{
+  if(request)return pause();
+  if(slider.value===slider.max)slider.value=0;
+  const start=performance.now()-frames[+slider.value].t_s*1000;
+  function tick(now){
+    let i=+slider.value;
+    while(i+1<frames.length && frames[i+1].t_s<=(now-start)/1000)i++;
+    slider.value=i;draw();
+    if(i===frames.length-1)pause();else request=requestAnimationFrame(tick);
+  }
+  play.textContent="暂停";request=requestAnimationFrame(tick);
+};
+select();
+</script>
+</html>

@@ -1,0 +1,9 @@
+{
+  "forward_mps": 0.8,
+  "reverse_mps": 0.5,
+  "lateral_mps": 0.5,
+  "fine_mps": 0.05,
+  "yaw_degps": 60,
+  "accel_mps2": 0.5,
+  "steer_degps": 90
+}
