@@ -1,5 +1,7 @@
 # 移动机器人单车与多车导航验收
 
+**查看三维装配**　在本目录运行 `python3 -B -m vehicle_core.design --out design-review`，用浏览器打开生成的 `design-review/index.html`。支持旋转、分解、去外壳、底盘和正侧底视图。[参数化建模与 CAD 交接](DESIGN.md)说明了 GLB、DXF、FreeCAD 宏、尺寸表及其验证边界。
+
 选型与评审请读 [参数化 AMR 仿真与实车差距分析及验证方案](SIM_TO_REAL.md)，包含四款底盘误差对比、3 mm 停靠算例、低 RTF 排查和现场验证表。
 
 MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的 `$MRP` 指向本版 production 目录。
@@ -72,7 +74,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名单生成一套显示项，各车发布 map 坐标下的 `/<实例名>/vehicle_model`，最多每仿真秒更新 10 次。车顶彩条标出前端。Views 中选择 `Vehicle 3D` 跟随选中的车辆，或保留俯视地图。每辆车的模型及误差、规划、轨迹和预测均可单独开关。RViz 随任务退出。
 
-四种参数化车在 RViz 和 Isaac 共享 [车身与轮组几何](vehicle_core/visual.py)，包含驱动轮、适用的滚子和舵轮支座。简模未包含被动脚轮或完整机械装配。Carter 在 RViz 仅显示标定尺寸的简模，在 Isaac 中仍需官方 USD 及完整依赖。导航与碰撞使用包含轮组转动范围的保守包络。
+四种参数化车在 RViz 和 Isaac 共享 [车身与轮组几何](vehicle_core/visual.py)，包含驱动轮、适用的滚子和舵轮支座。差速车有四角偏心脚轮，双舵车保留两只对角脚轮。麦轮和正交全向轮使用鼓形滚子。详见[轮组与装配检查](DESIGN.md)。Carter 在 RViz 仅显示标定尺寸的简模，在 Isaac 中仍需官方 USD 及完整依赖。导航与碰撞使用包含轮组转动范围的保守包络。
 
 目标机先用差速车验证地图配准、TF、模型朝向、轮位和足迹，再在同一条可通行路线逐车比较控制周期、耗时、最小间隙和停稳误差。检查 20 Hz 控制是否超时，尤其关注全向采样开销与双舵对舵延迟。以上参数尚未经实跑寻优。
 

@@ -15,7 +15,9 @@ from vehicle_core.course import DT, digest, require, under
 from vehicle_core.clearance import chassis_probes, floor_matches, validate_machines
 from vehicle_core.model import Pose, raw_pose
 from vehicle_core.perception import SCAN_RANGE_MIN, SCAN_RANGE_MAX, sample_rings, scan_heights
-from vehicle_core.visual import body_parts, housing, wheel_parts
+from vehicle_core.visual import body_parts, housing, wheel_parts, fork_parts, frame_bottom
+from vehicle_core.geometry import surface
+from vehicle_core.casters import layout, modules
 from vehicle_core.traffic import parked_vehicles
 
 
@@ -250,17 +252,35 @@ class Scene:
             return
         for part in body_parts(self.model):
             self.add_visual(self.robot_path, part)
+        self.caster_ops = []
+        for c in layout(self.model):
+            base = self.robot_path+'/'+c.name
+            mount = UsdGeom.Xform.Define(self.stage,base)
+            mount.AddTranslateOp().Set(Gf.Vec3d(c.x,c.y,0.))
+            fork = UsdGeom.Xform.Define(self.stage,base+'/Swivel')
+            yaw = fork.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble)
+            rotor = UsdGeom.Xform.Define(self.stage,base+'/Swivel/Roll')
+            rotor.AddTranslateOp().Set(Gf.Vec3d(-c.trail,0.,c.radius))
+            roll = rotor.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble)
+            yaw.Set(0.)
+            roll.Set(0.)
+            self.caster_ops.append((yaw,roll))
+            for parent,parts in zip((base,base+'/Swivel',base+'/Swivel/Roll'),modules(c)):
+                for part in parts:
+                    self.add_visual(parent,part)
         self.wheel_ops = []
         for wheel in self.model.wheels:
             path = self.robot_path + '/' + wheel.name
             mount = UsdGeom.Xform.Define(self.stage, path)
             mount.AddTranslateOp().Set(Gf.Vec3d(wheel.x, wheel.y, wheel.radius))
             mount.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble).Set(degrees(wheel.yaw))
-            if wheel.steer_rate:
-                self.add_visual(path, housing(wheel))
+            if wheel.steer_rate and frame_bottom(self.model)>2*wheel.radius:
+                self.add_visual(path, housing(wheel,self.model))
             joint = UsdGeom.Xform.Define(self.stage, path + '/Steer')
             steer = joint.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble)
             steer.Set(0.0)
+            for part in fork_parts(wheel,self.model):
+                self.add_visual(path+'/Steer',part)
             spin_path = path + '/Steer/Spin'
             rotor = UsdGeom.Xform.Define(self.stage, spin_path)
             spin = rotor.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble)
@@ -271,7 +291,17 @@ class Scene:
 
     def add_visual(self, parent, part):
         path = parent + '/' + part.name
-        if part.cylinder:
+        if part.corner or part.pattern:
+            geom = UsdGeom.Mesh.Define(self.stage,path)
+            points,faces = surface(part.size,cylinder=part.cylinder,corner=part.corner,wall=part.wall,pattern=part.pattern)
+            geom.CreatePointsAttr([Gf.Vec3f(*v) for v in points])
+            geom.CreateFaceVertexCountsAttr([len(f) for f in faces])
+            geom.CreateFaceVertexIndicesAttr([i for f in faces for i in f])
+            geom.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+        elif part.sphere:
+            geom = UsdGeom.Sphere.Define(self.stage,path)
+            geom.CreateRadiusAttr(part.size[0]/2)
+        elif part.cylinder:
             geom = UsdGeom.Cylinder.Define(self.stage, path)
             geom.CreateAxisAttr(UsdGeom.Tokens.z)
             geom.CreateRadiusAttr(part.size[0] / 2)
@@ -282,7 +312,7 @@ class Scene:
         geom.AddTranslateOp().Set(Gf.Vec3d(*part.position))
         geom.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(
             Gf.Quatd(part.rotation[3], Gf.Vec3d(*part.rotation[:3])))
-        if not part.cylinder:
+        if not (part.cylinder or part.sphere or part.corner):
             geom.AddScaleOp().Set(Gf.Vec3f(*part.size))
         geom.CreateDisplayColorAttr([Gf.Vec3f(*part.color)])
 
@@ -299,6 +329,13 @@ class Scene:
             angles.append(got_steer)
             rotations.append(got_spin)
         return angles, rotations
+
+    def set_casters(self, angles):
+        require(len(angles)==len(self.caster_ops),'wrong caster count')
+        for ops,pair in zip(self.caster_ops,angles):
+            for op,value in zip(ops,pair):
+                require(op.Set(degrees(value)) and abs(radians(op.Get())-value)<1e-8,
+                        'passive caster transform failed')
 
     def set_pose(self, pose):
         self.translate.Set(Gf.Vec3d(pose.x, pose.y, self.floor_z))

@@ -356,6 +356,7 @@ class FleetPreparation(Files):
                 scene.raw = lambda vehicle=scene: dict(xyz=[vehicle.current.x, vehicle.current.y, 0],
                     xyzw=[0, 0, sin(vehicle.current.yaw/2), cos(vehicle.current.yaw/2)])
                 scene.chassis_hits = lambda pose, expansion=0.: []
+                scene.set_casters = lambda angles, vehicle=scene: setattr(vehicle, 'caster_angles', angles)
                 scene.set_wheels = lambda state, spins: (state.steers, spins)
                 scene.scan = lambda pose: [[None]*SCAN_COUNT for _ in range(3)]
                 channels[name] = Channel(stack, scene, folder, 'test')

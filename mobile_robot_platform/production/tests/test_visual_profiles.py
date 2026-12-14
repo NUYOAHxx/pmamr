@@ -93,7 +93,8 @@ class VehicleProfiles(TestCase):
             geometry = parts(model)
             self.assertEqual(geometry['Chassis'].position[:2], (model.center_x, model.center_y))
             self.assertEqual(geometry['Chassis'].size[:2], (model.length, model.width))
-            self.assertAlmostEqual(geometry['Deck'].position[2] + geometry['Deck'].size[2]/2,
+            top = geometry['Deck' if model.name=='carter' else 'Grip0']
+            self.assertAlmostEqual(top.position[2] + top.size[2]/2,
                                    model.height + model.bottom_z)
             for wheel in model.wheels:
                 tire = geometry[wheel.name + '/Tire']
@@ -105,7 +106,8 @@ class VehicleProfiles(TestCase):
         for name in ('mecanum', 'orthogonal_omni'):
             model = MODELS[name]
             geometry = parts(model)
-            self.assertEqual(sum('/Roller' in key for key in geometry), 32)
+            rows = 2 if name=='orthogonal_omni' else 1
+            self.assertEqual(sum('/Roller' in key for key in geometry), 4*rows*model.design.roller_count)
             for wheel in model.wheels:
                 key = wheel.name + '/Roller0'
                 self.assertAlmostEqual(axis(geometry[key])[2], sin(wheel.roller_hand * wheel.roller_angle)

@@ -8,7 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = (
-    'README.md', 'GUIDE.md', 'SIM_TO_REAL.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
+    'README.md', 'GUIDE.md', 'DESIGN.md', 'SIM_TO_REAL.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
     'tools/sim2real_examples.py',
     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
     'vehicle_core/*.py', 'evaluation/*.py', 'isaac_runtime/*.py', 'tests/test_*.py',

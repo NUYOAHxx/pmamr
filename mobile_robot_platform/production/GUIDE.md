@@ -677,7 +677,7 @@ cp -n configs/dynamics.example.json "$INPUT/dynamics.json"
 python3 -B -m isaac_runtime.dynamics --config "$INPUT/dynamics.json" --root /work/mrp/runs/d01
 ```
 
-在原场景 Stop、Attach 新目录、Play。无需启动 ROS。程序用 PhysX 刚体、质量、车轮摩擦材质、旋转驱动关节、双舵转向关节和固定货物关节，按上一趟记录的轮速和转角驱动。差速与双舵使用试验支撑球。全向轮的被动滚子用带单自由度的球形接触体近似。车身位置只在初始装配时写入，运行中读回 PhysX 位姿及轮体旋转。physx.jsonl 中记录参考序号、位置误差、轮速和接触滑移估计。bench_result.json 的 recorded 仅代表记录成功。该实验属于开环动力学对照，未把真实动力学反馈接入 Nav2，也不使用它替代正式的碰撞和 3 mm 验收。需要目标机验证关节轴、材质绑定、质量惯量、地面接触、求解稳定性、轮转方向及 PhysX 接口。
+在原场景 Stop、Attach 新目录、Play。无需启动 ROS。程序用 PhysX 刚体、质量、车轮摩擦材质、旋转驱动关节、双舵转向关节和固定货物关节，按上一趟记录的轮速和转角驱动。差速用四只、双舵用两只带偏距的被动脚轮，分别设置无驱动的回转和滚动关节。全向轮的被动滚子用带单自由度的球形接触体近似。车身位置只在初始装配时写入，运行中读回 PhysX 位姿及轮体旋转。physx.jsonl 中记录参考序号、位置误差、轮速和接触滑移估计。bench_result.json 的 recorded 仅代表记录成功。该实验属于开环动力学对照，未把真实动力学反馈接入 Nav2，也不使用它替代正式的碰撞和 3 mm 验收。需要目标机验证关节轴、材质绑定、质量惯量、地面接触、求解稳定性、轮转方向及 PhysX 接口。
 
 #### 仅本地独立测试时使用的替代入口
 

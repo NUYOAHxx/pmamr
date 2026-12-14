@@ -1,12 +1,13 @@
 """ROS 2 Jazzy messages and live preflight for the single local instance."""
 from hashlib import sha256
+from functools import lru_cache
 from math import atan2, cos, hypot, pi, sin
 import socket
 import time
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from action_msgs.srv import CancelGoal
-from geometry_msgs.msg import PoseStamped, TransformStamped, TwistStamped
+from geometry_msgs.msg import Point, PoseStamped, TransformStamped, TwistStamped
 from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import rclpy
@@ -29,10 +30,21 @@ from vehicle_core.traffic import forecast, vehicle_ranges
 from vehicle_core.perception import SCAN_PERIOD_STEPS, SCAN_RANGE_MAX, SCAN_RANGE_MIN, project_rings
 from vehicle_core.protocol import NANO, Wire, validate_sample
 from vehicle_core.stability import DirectionGuard
+from vehicle_core.geometry import triangles
 from vehicle_core.visual import goal_errors, map_parts, vehicle_color
 
 
 LIVE_ACTION_STATES = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING, GoalStatus.STATUS_CANCELING)
+
+
+@lru_cache(maxsize=128)
+def panel_points(size,corner,wall,pattern,cylinder=False):
+    if cylinder and not pattern:
+        from vehicle_core.geometry import surface
+        pts,faces = surface(size,True,corner,segments=8)
+        return [Point(x=pts[k][0],y=pts[k][1],z=pts[k][2])
+                for f in faces for j in range(1,len(f)-1) for k in (f[0],f[j],f[j+1])]
+    return [Point(x=x,y=y,z=z) for x,y,z in triangles(size,cylinder=cylinder,corner=corner,wall=wall,pattern=pattern)]
 
 
 def stamp_ns(stamp):
@@ -282,20 +294,24 @@ class Bridge(Node):
     def _publish_model(self, sample, stamp):
         array = MarkerArray()
         pose = self.case.map_from_world.compose(raw_pose(sample))
-        for part in map_parts(self.model, sample['wheel_position_rad'], sample['steer_rad'], pose, self.tint):
+        for part in map_parts(self.model, sample['wheel_position_rad'], sample['steer_rad'], pose, self.tint, sample['caster_angles']):
             marker = Marker()
             marker.header.frame_id = 'map'
             marker.header.stamp = stamp_at(stamp)
             marker.ns = self.case.robot + '/' + self.model.name
             marker.id = len(array.markers)
             marker.lifetime.nanosec = 500000000
-            marker.type = Marker.CYLINDER if part.cylinder else Marker.CUBE
+            marker.type = Marker.SPHERE if part.sphere else Marker.CYLINDER if part.cylinder else Marker.CUBE
             point, orientation = marker.pose.position, marker.pose.orientation
             point.x, point.y, point.z = map(float, part.position)
             orientation.x, orientation.y, orientation.z, orientation.w = part.rotation
             marker.scale.x, marker.scale.y, marker.scale.z = map(float, part.size)
+            if part.corner or part.pattern:
+                marker.type = Marker.TRIANGLE_LIST
+                marker.scale.x = marker.scale.y = marker.scale.z = 1.
+                marker.points = panel_points(part.size,part.corner,part.wall,part.pattern,part.cylinder)
             marker.color.r, marker.color.g, marker.color.b = part.color
-            marker.color.a = 0.7 if not part.cylinder else 1.0
+            marker.color.a = 1.0
             array.markers.append(marker)
         mm, deg = goal_errors(self.model, pose, self.case.goal)
         center = self.model.center(pose)

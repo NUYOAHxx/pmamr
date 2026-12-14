@@ -92,6 +92,11 @@ class Wheel:
     steer_rate: float = 0.0
     joint_radius: float = 0.0          # Steering housing radius in the horizontal plane.
 
+    @property
+    def roller_inclination(self):
+        # At the ground, the projected shaft must be parallel to (1, hand*tan(angle)).
+        return self.roller_hand*(pi/2-self.roller_angle) if self.roller_hand else pi/2
+
     def bounds(self):
         if self.steer_rate:
             x = y = max(hypot(self.radius, self.width / 2), self.joint_radius)
@@ -99,6 +104,43 @@ class Wheel:
             x = abs(cos(self.yaw)) * self.radius + abs(sin(self.yaw)) * self.width / 2
             y = abs(sin(self.yaw)) * self.radius + abs(cos(self.yaw)) * self.width / 2
         return self.x - x, self.y - y, self.x + x, self.y + y
+
+
+@dataclass(frozen=True)
+class Design:
+    corner_mm: float = 45.
+    emergency_mm: float = 40.
+    vent_count: int = 6
+    light_segments: int = 5
+    hub_bolts: int = 6
+    grip_count: int = 5
+    roller_count: int = 12
+    hole_mm: float = 9.
+    optical_windows: bool = True
+    battery_fraction: float = .38
+    wall_mm: float = 2.
+    caster_diameter_mm: float = 125.
+    caster_width_mm: float = 36.
+    caster_trail_mm: float = 30.
+    caster_wheelbase_mm: float = 0.  # Differential pivot spacings. Zero selects automatic placement.
+    caster_track_mm: float = 0.
+
+
+def design_options(raw):
+    if not isinstance(raw,dict) or set(raw)-{f.name for f in fields(Design)}:
+        raise ValueError('unknown vehicle design option')
+    d = Design(**raw)
+    for n,lo,hi in ((d.vent_count,1,12),(d.light_segments,1,12),(d.hub_bolts,3,10),(d.grip_count,3,9),(d.roller_count,8,14)):
+        if type(n) is not int or not lo <= n <= hi:
+            raise ValueError('invalid hardware count')
+    for v,lo,hi in ((d.corner_mm,5,100),(d.emergency_mm,15,70),(d.hole_mm,3,20),(d.battery_fraction,.20,.40),(d.wall_mm,.8,4.),
+                    (d.caster_diameter_mm,80,180),(d.caster_width_mm,24,50),(d.caster_trail_mm,18,50),
+                    (d.caster_wheelbase_mm,0,10000),(d.caster_track_mm,0,10000)):
+        if type(v) not in (int,float) or not lo <= v <= hi:
+            raise ValueError('invalid design dimension in mm')
+    if type(d.optical_windows) is not bool:
+        raise ValueError('optical_windows requires a boolean')
+    return d
 
 
 @dataclass(frozen=True)
@@ -119,6 +161,7 @@ class Vehicle:
     linear_accel: float = 0.500
     angular_accel: float = 2.0
     fine_speed: float = 0.050
+    design: Design = Design()
     payload: tuple = ()  # length, width, height, x, y (relative to deck centre), metres
 
     @property
@@ -168,6 +211,8 @@ class Vehicle:
     def snapshot(self):
         result = asdict(self)
         result['wheels'] = [asdict(wheel) for wheel in self.wheels]
+        if self.design == Design():
+            result.pop('design')
         if self.payload:
             result['payload'] = list(self.payload)
         else:
@@ -258,7 +303,7 @@ def load_model(selection):
     if isinstance(selection, dict) and selection.get('model') == 'carter':
         from vehicle_core.carter import calibrated_model
         return calibrated_model(selection)
-    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides', 'load'}
+    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides', 'load', 'design'}
             or not isinstance(selection.get('model'), str) or selection['model'] not in MODELS):
         raise ValueError(f'choose a vehicle.model from {", ".join(MODELS)}')
     base = MODELS[selection['model']]
@@ -271,8 +316,8 @@ def load_model(selection):
     wheels = tuple(replace(wheel, **_overrides(wheel_overrides.get(wheel.name, {}), wheel, {'name'}))
                    for wheel in base.wheels)
     body = _overrides({key: value for key, value in overrides.items() if key != 'wheels'}, base,
-                      {'name', 'wheels', 'bottom_z', 'payload'})
-    model = replace(base, wheels=wheels, **body)
+                      {'name', 'wheels', 'bottom_z', 'payload', 'design'})
+    model = replace(base, wheels=wheels, design=design_options(selection.get('design',{})), **body)
     if 'load' in selection:
         load = selection['load']
         if not isinstance(load, dict) or set(load) - {'size_mm', 'offset_mm', 'limits'}:
@@ -321,6 +366,8 @@ def load_model(selection):
             if max(abs(sin(fl - rr)), abs(sin(fr - rl)), abs(cos(fl - fr))) > 1e-6:
                 raise ValueError('orthogonal-omni drive axes must be parallel across opposite corners and mutually orthogonal')
         model.forward_map([0.] * len(wheels), [0.] * len(wheels))
+    from vehicle_core.casters import layout
+    layout(model)  # Reject an unbuildable caster sweep before preparing a run.
     return model
 
 

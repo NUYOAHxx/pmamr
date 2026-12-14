@@ -7,6 +7,8 @@ from pathlib import Path
 
 from vehicle_core.course import digest,read_json,require,verify_run,write_json
 from vehicle_core.model import Pose,raw_pose,wrap
+from vehicle_core.casters import layout
+from vehicle_core.visual import frame_bottom
 
 
 def parameters(model,settings):
@@ -110,7 +112,7 @@ def build(stage,case,p):
             j.CreateAxisAttr(axis)
         return j
     body = rigid('Base',0,0,0,0,p['body_kg'])
-    bottom = max(w.radius for w in m.wheels)*1.5
+    bottom = frame_bottom(m)
     shape(body,UsdGeom.Cube,(m.length,m.width,m.height-bottom),(m.center_x,m.center_y,(m.height+bottom)/2))
     if m.payload:
         l,w,h,dx,dy = m.payload
@@ -153,17 +155,21 @@ def build(stage,case,p):
                                wheel.yaw,p['wheel_kg']*.2/16)
                 shape(roller,UsdGeom.Sphere,(contact,),rubber=True)
                 j = joint(P.RevoluteJoint,label,rotor,roller,(dx,0,dz),axis='Y')
-                angle = wheel.roller_angle*wheel.roller_hand if wheel.roller_hand else pi/2
-                q = Gf.Rotation(Gf.Vec3d(0,1,0),-degrees(theta))*Gf.Rotation(Gf.Vec3d(1,0,0),degrees(angle))
+                angle = wheel.roller_inclination
+                axis = Gf.Vec3d(-sin(theta)*sin(angle),cos(angle),cos(theta)*sin(angle))
+                q = Gf.Rotation(Gf.Vec3d(0,1,0),axis)
                 frame = Gf.Quatf(q.GetQuat())
                 j.GetLocalRot0Attr().Set(frame)
                 j.CreateLocalRot1Attr(frame)
-    if len(m.wheels)==2:
-        for i,sign in enumerate((-1,1)):
-            xyz = m.center_x+sign*.38*m.length,m.center_y-sign*.32*m.width if m.steering else m.center_y,.03
-            ball = rigid('Ball'+str(i),*xyz,0,.1)
-            shape(ball,UsdGeom.Sphere,(.03,))
-            joint(P.SphericalJoint,'Ball'+str(i),body,ball,xyz)
+    for c in layout(m):
+        # No motor or position target on either passive degree of freedom.
+        pivot = (c.x,c.y,c.height-.016)
+        fork = rigid(c.name+'Fork',*pivot,0.,.35)
+        shape(fork,UsdGeom.Cube,(.062,c.width+.018,.008),(0.,0.,-.013))
+        joint(P.RevoluteJoint,c.name+'Swivel',body,fork,pivot,axis='Z')
+        rotor = rigid(c.name+'Wheel',c.x-c.trail,c.y,c.radius,0.,.45)
+        shape(rotor,UsdGeom.Cylinder,(c.radius,c.width-.004),rubber=True)
+        joint(P.RevoluteJoint,c.name+'Roll',fork,rotor,(-c.trail,0.,c.radius-pivot[2]),axis='Y')
     return str(body.GetPath()),controls
 
 

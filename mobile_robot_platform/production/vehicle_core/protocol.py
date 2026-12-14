@@ -212,6 +212,13 @@ def validate_sample(sample, model):
     for key in ('seq', 'stamp_ns', 'phase_stamp_ns', 'collision_count'):
         if type(sample[key]) is not int or sample[key] < 0:
             raise ValueError(f'invalid sample {key}')
+    if 'caster_angles' in sample:
+        from vehicle_core.casters import layout
+        angles = sample['caster_angles']
+        if not (isinstance(angles,list) and len(angles)==len(layout(model)) and
+                all(isinstance(row,(list,tuple)) and len(row)==2 and
+                    all(type(v) in (float,int) and isfinite(v) for v in row) for row in angles)):
+            raise ValueError('invalid passive wheel feedback')
     wheel_count = len(model.wheels)
     for key, size in (('xyz', 3), ('xyzw', 4), ('drive_vxyw', 3), ('measured_vxyw', 3),
                       ('wheel_rad_s', wheel_count), ('wheel_position_rad', wheel_count),

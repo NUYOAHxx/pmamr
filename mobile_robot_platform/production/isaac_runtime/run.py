@@ -10,6 +10,7 @@ import time
 
 from vehicle_core.course import DT, digest, require, verify_run, write_json
 from vehicle_core.clearance import capture
+from vehicle_core.casters import layout, advance
 from vehicle_core.drive import Actuation, motion_step, measured_twist
 from vehicle_core.fleet import load_fleet
 from vehicle_core.departure import DepartureQueue
@@ -50,6 +51,7 @@ class Channel:
         self.deadline = time.monotonic() + 180
         self.actual = Actuation.stopped(self.model)
         self.spins = [0.] * len(self.model.wheels)
+        self.caster_angles = [(0.,0.) for _ in layout(self.model)]
         self.sequence = self.collisions = 0
         self.last_scan = None
         self.scan_offset = 0
@@ -63,6 +65,7 @@ class Channel:
         self.previous = self.scene.pose()
         self.actual = Actuation.stopped(self.model)
         self.spins = [0.] * len(self.model.wheels)
+        self.caster_angles = [(0.,0.) for _ in layout(self.model)]
         self.reset = True
 
     def receive(self, stamp, wall):
@@ -129,6 +132,12 @@ class Channel:
             self.scene.set_pose(self.candidate)
         raw = self.scene.raw()
         self.pose = raw_pose(raw)
+        if self.caster_angles:
+            angles = [advance(c,q,self.previous,self.pose)
+                      for c,q in zip(layout(self.model),self.caster_angles)]
+            if self.reset or angles != self.caster_angles:
+                self.scene.set_casters(angles)
+            self.caster_angles = angles
         measured = measured_twist(self.previous, self.pose, self.dt)
         require(abs(raw['xyz'][2] - self.scene.floor_z) <= 1e-6 and max(abs(value) for value in raw['xyzw'][:2]) <= 1e-6,
                 'vehicle USD world pose left the planar model')
@@ -140,7 +149,7 @@ class Channel:
             self.alignment = alignment_box(self.model, self.pose, self.scene.goal, control.phase,
                                            actual.twist, self.demand, self.alignment is not None)
         self.sample = dict(raw, kind='sample', seq=self.sequence, stamp_ns=control.stamp, phase=control.phase,
-                           phase_stamp_ns=control.phase_stamp, reset=self.reset, coverage_ok=True,
+                           caster_angles=self.caster_angles, phase_stamp_ns=control.phase_stamp, reset=self.reset, coverage_ok=True,
                            collision_count=0, current_hits=[], sweep_hits=[], fault=None,
                            source_ns=control.command_stamp, model=self.model.name,
                            actuation=actual.mode, demand_vxyw=list(self.demand.vector),
