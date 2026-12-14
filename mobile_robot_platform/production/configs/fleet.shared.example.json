@@ -1,0 +1,22 @@
+{
+  "course": "warehouse.json",
+  "shared_start": {
+    "center_map": [null, null, null],
+    "interval_s": 5.0,
+    "min_distance_m": 2.0,
+    "rule": "any"
+  },
+  "zones": {},
+  "robots": [
+    {"robot": "robot01", "vehicle": {"model": "differential"}, "parking_center_map": [null, null, null],
+     "navigation": {"planner": "navfn", "controller": "dwb"}},
+    {"robot": "robot02", "vehicle": {"model": "mecanum"}, "parking_center_map": [null, null, null],
+     "navigation": {"planner": "smac", "controller": "mppi"}}
+  ],
+  "tasks": [
+    {"id": "deliver_a", "goal_center_map": [null, null, null], "priority": 20,
+     "eligible": ["robot01"], "resources": []},
+    {"id": "deliver_b", "goal_center_map": [null, null, null], "priority": 10,
+     "eligible": ["robot02"], "resources": []}
+  ]
+}

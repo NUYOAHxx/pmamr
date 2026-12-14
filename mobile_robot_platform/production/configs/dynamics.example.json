@@ -1,0 +1,12 @@
+{
+  "run":"../runs/solo01",
+  "physics":{
+    "body_kg":80,
+    "wheel_kg":2,
+    "cargo_kg":0,
+    "static_mu":0.8,
+    "dynamic_mu":0.65,
+    "torque_nm":12,
+    "drive_damping":20
+  }
+}

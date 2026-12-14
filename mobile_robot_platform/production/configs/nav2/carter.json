@@ -1,0 +1,10 @@
+{
+  "model": "carter",
+  "local_inflation_m": 0.8,
+  "global_inflation_m": 1,
+  "progress_timeout_s": 12,
+  "dwb_samples": [21, 1, 23],
+  "dwb_sim_time_s": 1.7,
+  "mppi_time_steps": 40,
+  "rpp_lookahead_m": 0.55
+}

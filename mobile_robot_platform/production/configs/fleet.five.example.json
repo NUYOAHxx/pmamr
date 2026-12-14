@@ -1,0 +1,194 @@
+{
+  "course": "course.example.json",
+  "zones": {},
+  "robots": [
+    {
+      "robot": "robot01",
+      "vehicle": {
+        "model": "differential"
+      },
+      "start_center_map": [
+        null,
+        null,
+        null
+      ],
+      "navigation": {
+        "planner": "smac",
+        "controller": "mppi"
+      }
+    },
+    {
+      "robot": "robot02",
+      "vehicle": {
+        "model": "mecanum"
+      },
+      "start_center_map": [
+        null,
+        null,
+        null
+      ],
+      "navigation": {
+        "planner": "smac",
+        "controller": "mppi"
+      }
+    },
+    {
+      "robot": "robot03",
+      "vehicle": {
+        "model": "orthogonal_omni"
+      },
+      "start_center_map": [
+        null,
+        null,
+        null
+      ],
+      "navigation": {
+        "planner": "smac",
+        "controller": "mppi"
+      }
+    },
+    {
+      "robot": "robot04",
+      "vehicle": {
+        "model": "dual_steer"
+      },
+      "start_center_map": [
+        null,
+        null,
+        null
+      ],
+      "navigation": {
+        "planner": "smac",
+        "controller": "mppi"
+      }
+    },
+    {
+      "robot": "robot05",
+      "vehicle": {
+        "model": "carter",
+        "official_asset": {
+          "usd": null,
+          "sha256": "03f25402bd9877c899f60c23cb3b578027219841463947d3ebdbe788a0c80d01",
+          "variants": {
+            "Configuration": "No_Internals",
+            "Physics": "Physics_Base",
+            "Sensors": "All_Sensors"
+          },
+          "root_prim": "/nova_carter",
+          "control_calibration": {
+            "base_origin_in_usd": [
+              0,
+              0,
+              0
+            ],
+            "bounds_in_usd": [
+              [
+                -0.587710591,
+                -0.249498708,
+                -0.000122034
+              ],
+              [
+                0.140125447,
+                0.249498708,
+                0.554299998
+              ]
+            ],
+            "radius_m": 0.14,
+            "tire_width_m": 0.069693526,
+            "axle_y_m": 0.2066
+          },
+          "drive_map": {
+            "Left": {
+              "joint": "joint_wheel_left",
+              "link": "wheel_left",
+              "axis": "Z",
+              "sign": 1
+            },
+            "Right": {
+              "joint": "joint_wheel_right",
+              "link": "wheel_right",
+              "axis": "Z",
+              "sign": 1
+            }
+          }
+        }
+      },
+      "start_center_map": [
+        null,
+        null,
+        null
+      ],
+      "navigation": {
+        "planner": "navfn",
+        "controller": "dwb"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "delivery_1",
+      "goal_center_map": [
+        null,
+        null,
+        null
+      ],
+      "priority": 5,
+      "eligible": [
+        "robot01"
+      ],
+      "resources": []
+    },
+    {
+      "id": "delivery_2",
+      "goal_center_map": [
+        null,
+        null,
+        null
+      ],
+      "priority": 4,
+      "eligible": [
+        "robot02"
+      ],
+      "resources": []
+    },
+    {
+      "id": "delivery_3",
+      "goal_center_map": [
+        null,
+        null,
+        null
+      ],
+      "priority": 3,
+      "eligible": [
+        "robot03"
+      ],
+      "resources": []
+    },
+    {
+      "id": "delivery_4",
+      "goal_center_map": [
+        null,
+        null,
+        null
+      ],
+      "priority": 2,
+      "eligible": [
+        "robot04"
+      ],
+      "resources": []
+    },
+    {
+      "id": "delivery_5",
+      "goal_center_map": [
+        null,
+        null,
+        null
+      ],
+      "priority": 1,
+      "eligible": [
+        "robot05"
+      ],
+      "resources": []
+    }
+  ]
+}

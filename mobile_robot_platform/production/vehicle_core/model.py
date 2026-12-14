@@ -119,6 +119,11 @@ class Vehicle:
     linear_accel: float = 0.500
     angular_accel: float = 2.0
     fine_speed: float = 0.050
+    payload: tuple = ()  # length, width, height, x, y (relative to deck centre), metres
+
+    @property
+    def envelope_height(self):
+        return self.height + (self.payload[2] if self.payload else 0.)
 
     @property
     def holonomic(self):
@@ -134,6 +139,10 @@ class Vehicle:
         boxes = [(self.center_x - self.length / 2, self.center_y - self.width / 2,
                   self.center_x + self.length / 2, self.center_y + self.width / 2)]
         boxes.extend(wheel.bounds() for wheel in self.wheels)
+        if self.payload:
+            length, width, _, dx, dy = self.payload
+            x, y = self.center_x+dx, self.center_y+dy
+            boxes.append((x-length/2, y-width/2, x+length/2, y+width/2))
         return (min(box[0] for box in boxes), min(box[1] for box in boxes),
                 max(box[2] for box in boxes), max(box[3] for box in boxes))
 
@@ -159,6 +168,10 @@ class Vehicle:
     def snapshot(self):
         result = asdict(self)
         result['wheels'] = [asdict(wheel) for wheel in self.wheels]
+        if self.payload:
+            result['payload'] = list(self.payload)
+        else:
+            result.pop('payload')
         return result
 
     def twist(self, values, fine=False):
@@ -245,7 +258,7 @@ def load_model(selection):
     if isinstance(selection, dict) and selection.get('model') == 'carter':
         from vehicle_core.carter import calibrated_model
         return calibrated_model(selection)
-    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides'}
+    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides', 'load'}
             or not isinstance(selection.get('model'), str) or selection['model'] not in MODELS):
         raise ValueError(f'choose a vehicle.model from {", ".join(MODELS)}')
     base = MODELS[selection['model']]
@@ -257,8 +270,24 @@ def load_model(selection):
         raise ValueError('wheel overrides must name a wheel of the chosen vehicle')
     wheels = tuple(replace(wheel, **_overrides(wheel_overrides.get(wheel.name, {}), wheel, {'name'}))
                    for wheel in base.wheels)
-    body = _overrides({key: value for key, value in overrides.items() if key != 'wheels'}, base, {'name', 'wheels', 'bottom_z'})
+    body = _overrides({key: value for key, value in overrides.items() if key != 'wheels'}, base,
+                      {'name', 'wheels', 'bottom_z', 'payload'})
     model = replace(base, wheels=wheels, **body)
+    if 'load' in selection:
+        load = selection['load']
+        if not isinstance(load, dict) or set(load) - {'size_mm', 'offset_mm', 'limits'}:
+            raise ValueError('invalid load fields')
+        size, offset = load.get('size_mm'), load.get('offset_mm', [0, 0])
+        if not (isinstance(size, list) and len(size) == 3 and isinstance(offset, list) and len(offset) == 2
+                and all(type(v) in (int, float) and isfinite(v) for v in size+offset) and min(size) > 0
+                and abs(offset[0]) < model.length*500 and abs(offset[1]) < model.width*500):
+            raise ValueError('expected positive load dimensions and cargo centre above deck')
+        limits = load.get('limits', {})
+        if (not isinstance(limits, dict) or limits.keys() - {'forward','reverse','lateral','yaw_rate',
+                                                            'linear_accel','angular_accel','fine_speed'}
+                or any(type(v) not in (int,float) or not 0 < v <= getattr(model,k) for k,v in limits.items())):
+            raise ValueError('loaded limits must be positive and cannot exceed unloaded limits')
+        model = replace(model, payload=tuple(v/1000 for v in size+offset), **limits)
     if (min(model.length, model.width, model.height, model.forward, model.reverse,
             model.yaw_rate, model.linear_accel, model.angular_accel, model.fine_speed) <= 0
             or not 0 < model.scan_height < model.height or not 0 <= model.lateral <= 0.5

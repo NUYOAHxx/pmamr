@@ -1,7 +1,17 @@
 """Generate the Nav2 Jazzy parameter snapshot from the vehicle instance."""
 import json
+from copy import deepcopy
+from math import isfinite
+from pathlib import Path
 
 NAV_TOPIC = 'cmd_vel'
+NAV_XY_M = 0.10
+PLANNING_SCAN = 'planning_scan'
+SCENE_SCAN = 'scene_scan'
+
+
+def separate_obstacles(settings):
+    return 'fleet' in settings or bool(settings.get('parked'))
 NAV_PUBLISHER = 'collision_monitor'
 NAV_TYPE = 'geometry_msgs/msg/TwistStamped'
 
@@ -35,10 +45,30 @@ def planner_parameters(model, choice):
                 motion_model_for_search='DUBIN' if choice['controller'] == 'rpp' else 'REEDS_SHEPP')
 
 
-def alternative_controller(model, choice, top, bottom, accel):
+def vehicle_profile(model):
+    path = Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / (model.name + '.json')
+    profile = json.loads(path.read_text())
+    lengths = ['local_inflation_m', 'global_inflation_m', 'progress_timeout_s', 'dwb_sim_time_s']
+    if not model.holonomic:
+        lengths.append('rpp_lookahead_m')
+    if (not isinstance(profile, dict) or profile.keys() != {*lengths, 'model', 'dwb_samples', 'mppi_time_steps'}
+            or profile['model'] != model.name
+            or any(type(profile[key]) not in (float, int) or not isfinite(profile[key]) or profile[key] <= 0
+                   for key in lengths)):
+        raise ValueError(f'invalid Nav2 profile: {path}')
+    samples = profile['dwb_samples']
+    if (not isinstance(samples, list) or len(samples) != 3
+            or any(type(count) is not int or not 1 <= count <= 100 for count in samples)
+            or min(samples[0], samples[2]) < 2 or (samples[1] > 1) != model.holonomic
+            or type(profile['mppi_time_steps']) is not int or not 2 <= profile['mppi_time_steps'] <= 200):
+        raise ValueError(f'invalid trajectory sampling for {model.name}')
+    return profile
+
+
+def alternative_controller(model, choice, top, bottom, accel, profile):
     if choice['controller'] == 'rpp':
         return {'plugin': 'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController',
-                'desired_linear_vel': min(top[0], 0.4), 'lookahead_dist': 0.5,
+                'desired_linear_vel': min(top[0], 0.4), 'lookahead_dist': float(profile['rpp_lookahead_m']),
                 'use_rotate_to_heading': True, 'rotate_to_heading_angular_vel': min(top[2], 0.6),
                 'max_angular_accel': accel[2], 'allow_reversing': False, 'transform_tolerance': 0.3,
                 'use_collision_detection': True, 'max_allowed_time_to_collision_up_to_carrot': 1.0,
@@ -47,7 +77,7 @@ def alternative_controller(model, choice, top, bottom, accel):
     if choice['controller'] == 'mppi':
         return {'plugin': 'nav2_mppi_controller::MPPIController',
                 'motion_model': 'Omni' if model.holonomic else 'DiffDrive',
-                'time_steps': 40, 'model_dt': 0.05, 'batch_size': 1000, 'iteration_count': 1,
+                'time_steps': profile['mppi_time_steps'], 'model_dt': 0.05, 'batch_size': 1000, 'iteration_count': 1,
                 'vx_max': top[0], 'vx_min': bottom[0], 'vy_max': top[1], 'wz_max': top[2],
                 'ax_max': accel[0], 'ax_min': -accel[0], 'ay_max': accel[1], 'ay_min': -accel[1],
                 'az_max': accel[2], 'vx_std': 0.20, 'vy_std': 0.20 if model.holonomic else 0.0,
@@ -58,6 +88,21 @@ def alternative_controller(model, choice, top, bottom, accel):
     return None
 
 
+def parameter_yaml(parameters, indent=''):
+    """Emit ROS parameter mappings with JSON-quoted scalars and flow sequences."""
+    lines = []
+    for key, value in parameters.items():
+        if isinstance(value, dict):
+            lines.append(f'{indent}{key}:\n')
+            lines.append(parameter_yaml(value, indent + '  '))
+        else:
+            scalar = json.dumps(value, allow_nan=False)
+            if isinstance(value, float) and 'e' in scalar and '.' not in scalar:
+                scalar = scalar.replace('e', '.0e')
+            lines.append(f'{indent}{key}: {scalar}\n')
+    return ''.join(lines)
+
+
 def nav_parameters(case):
     base, odom = case.frame('base_link'), case.frame('odom')
     model = case.model
@@ -65,42 +110,66 @@ def nav_parameters(case):
     bottom = [-float(model.reverse), -float(model.lateral), -float(model.yaw_rate)]
     accel = [float(model.linear_accel), float(model.linear_accel) if model.holonomic else 0.0, float(model.angular_accel)]
     choice = navigation_selection(case.settings, model)
-    controller = alternative_controller(model, choice, top, bottom, accel)
+    profile = vehicle_profile(model)
+    if case.settings.get('fleet', {}).get('pullouts'):
+        # The winning vehicle may have to wait through a 45 s retreat.
+        profile['progress_timeout_s'] = max(50., profile['progress_timeout_s'])
+    vx_samples, vy_samples, yaw_samples = profile['dwb_samples']
+    controller = alternative_controller(model, choice, top, bottom, accel, profile)
+    slow = case.settings.get('low_rtf',False)
+    if slow:
+        vx_samples,vy_samples,yaw_samples = min(vx_samples,15),min(vy_samples,7),min(yaw_samples,13)
+        if choice['controller']=='mppi':
+            controller['batch_size'] = 512
 
     def node(**parameters):
         return {'ros__parameters': dict(use_sim_time=True, **parameters)}
 
     def costmap(local):
-        layers = ['obstacle_layer', 'inflation_layer'] if local else ['static_layer', 'obstacle_layer', 'inflation_layer']
+        layers = ['static_layer', 'obstacle_layer', 'inflation_layer']
         params = dict(global_frame=odom if local else 'map', robot_base_frame=base,
                       update_frequency=10.0 if local else 3.0, publish_frequency=5.0 if local else 2.0,
                       resolution=0.05, transform_tolerance=0.3, footprint=json.dumps(model.footprint),
-                      footprint_padding=0.01, track_unknown_space=not local, plugins=layers,
+                      footprint_padding=case.settings.get('clearance_m', {}).get('static', .01),
+                      track_unknown_space=not local, plugins=layers,
+                      always_send_full_costmap=True,
+                      static_layer={'plugin': 'nav2_costmap_2d::StaticLayer', 'map_topic': '/map',
+                                    'map_subscribe_transient_local': True, 'enabled': True},
                       obstacle_layer={'plugin': 'nav2_costmap_2d::ObstacleLayer', 'observation_sources': 'scan',
-                                      'scan': {'topic': 'scan', 'data_type': 'LaserScan', 'marking': True,
-                                               'clearing': True, 'inf_is_valid': True, 'max_obstacle_height': 0.65,
+                                      'enabled': True, 'combination_method': 1,
+                                      'scan': {'topic': 'scan',
+                                               'data_type': 'LaserScan', 'marking': True,
+                                               'clearing': True, 'inf_is_valid': True, 'max_obstacle_height': float(model.envelope_height),
+                                               'obstacle_min_range': 0.0, 'raytrace_min_range': 0.0,
                                                'obstacle_max_range': 10.0, 'raytrace_max_range': 11.5}},
-                      inflation_layer={'plugin': 'nav2_costmap_2d::InflationLayer', 'inflation_radius': 0.45,
+                      inflation_layer={'plugin': 'nav2_costmap_2d::InflationLayer',
+                                       'inflation_radius': float(profile['local_inflation_m' if local else 'global_inflation_m']),
                                        'cost_scaling_factor': 4.0})
+        if separate_obstacles(case.settings):
+            layers.insert(-1, 'vehicle_layer')
+            params['obstacle_layer']['scan']['topic'] = SCENE_SCAN
+            params['vehicle_layer'] = deepcopy(params['obstacle_layer'])
+            params['vehicle_layer']['scan']['topic'] = PLANNING_SCAN
         if local:
             params.update(rolling_window=True, width=5, height=5)
-        else:
-            params['static_layer'] = {'plugin': 'nav2_costmap_2d::StaticLayer', 'map_topic': '/map',
-                                      'map_subscribe_transient_local': True}
+        if slow:
+            params['publish_frequency'] = 2.0 if local else 1.0
         return node(**params)
 
     return {
         'bt_navigator': node(global_frame='map', robot_base_frame=base, odom_topic='odom',
+                             bt_loop_duration=10, default_server_timeout=20, wait_for_service_timeout=1000,
                              navigators=['navigate_to_pose'], navigate_to_pose={
                                  'plugin': 'nav2_bt_navigator::NavigateToPoseNavigator'}),
         'controller_server': node(
             controller_frequency=20.0, enable_stamped_cmd_vel=True, odom_topic='odom',
+            costmap_update_timeout=0.3, failure_tolerance=0.3, use_realtime_priority=False,
             min_x_velocity_threshold=0.0001, min_y_velocity_threshold=0.001, min_theta_velocity_threshold=0.0001,
             progress_checker_plugins=['progress_checker'], goal_checker_plugins=['goal_checker'],
             controller_plugins=['FollowPath'], progress_checker={
                 'plugin': 'nav2_controller::SimpleProgressChecker', 'required_movement_radius': 0.12,
-                'movement_time_allowance': 18.0 if model.steering else 12.0}, goal_checker={
-                'plugin': 'nav2_controller::SimpleGoalChecker', 'xy_goal_tolerance': 0.10,
+                'movement_time_allowance': float(profile['progress_timeout_s'])}, goal_checker={
+                'plugin': 'nav2_controller::SimpleGoalChecker', 'xy_goal_tolerance': NAV_XY_M,
                 'yaw_goal_tolerance': 0.12, 'stateful': True},
             FollowPath=controller if controller is not None else {
                 'plugin': 'dwb_core::DWBLocalPlanner', 'min_vel_x': bottom[0], 'max_vel_x': top[0],
@@ -108,8 +177,8 @@ def nav_parameters(case):
                 'min_speed_xy': 0.0, 'max_speed_xy': max(top[0], top[1], -bottom[0]), 'min_speed_theta': 0.0,
                 'acc_lim_x': accel[0], 'acc_lim_y': accel[1], 'acc_lim_theta': accel[2],
                 'decel_lim_x': -accel[0], 'decel_lim_y': -accel[1], 'decel_lim_theta': -accel[2],
-                'vx_samples': 21 if model.holonomic else 25, 'vy_samples': 9 if model.holonomic else 1,
-                'vtheta_samples': 17 if model.holonomic else 21, 'sim_time': 2.0 if model.steering else 1.7,
+                'vx_samples': vx_samples, 'vy_samples': vy_samples,
+                'vtheta_samples': yaw_samples, 'sim_time': float(profile['dwb_sim_time_s']),
                 'linear_granularity': 0.025, 'angular_granularity': 0.025, 'transform_tolerance': 0.3,
                 'xy_goal_tolerance': 0.10, 'trans_stopped_velocity': 0.03,
                 'critics': ['RotateToGoal', 'Oscillation', 'ObstacleFootprint', 'GoalAlign', 'PathAlign',
@@ -119,31 +188,35 @@ def nav_parameters(case):
                 'ObstacleFootprint.scale': 0.02, 'PathAlign.scale': 24.0, 'GoalAlign.scale': 20.0,
                 'PathAlign.forward_point_distance': 0.1, 'GoalAlign.forward_point_distance': 0.1,
                 'PathDist.scale': 28.0, 'GoalDist.scale': 20.0, 'RotateToGoal.scale': 24.0,
-                'RotateToGoal.slowing_factor': 5.0, 'short_circuit_trajectory_evaluation': True}),
+                'RotateToGoal.slowing_factor': 5.0, 'RotateToGoal.lookahead_time': -1.0,
+                'debug_trajectory_details': False, 'stateful': True, 'short_circuit_trajectory_evaluation': True}),
         'local_costmap': {'local_costmap': costmap(True)},
         'global_costmap': {'global_costmap': costmap(False)},
         'planner_server': node(expected_planner_frequency=10.0 if choice['planner'] == 'navfn' else 2.0,
                                planner_plugins=['GridBased'], GridBased=planner_parameters(model, choice)),
         'smoother_server': node(smoother_plugins=['simple_smoother'], simple_smoother={
-            'plugin': 'nav2_smoother::SimpleSmoother'}),
+            'plugin': 'nav2_smoother::SimpleSmoother', 'max_its': 1000, 'do_refinement': True, 'tolerance': 1.0e-10}),
         'behavior_server': node(
             enable_stamped_cmd_vel=True, local_frame=odom, global_frame='map', robot_base_frame=base,
+            cycle_frequency=5.0, transform_tolerance=0.3, simulate_ahead_time=2.0,
             local_costmap_topic='local_costmap/costmap_raw', local_footprint_topic='local_costmap/published_footprint',
             behavior_plugins=['spin', 'backup', 'drive_on_heading', 'wait'],
             spin={'plugin': 'nav2_behaviors::Spin'}, backup={'plugin': 'nav2_behaviors::BackUp'},
             drive_on_heading={'plugin': 'nav2_behaviors::DriveOnHeading'}, wait={'plugin': 'nav2_behaviors::Wait'},
-            max_rotational_vel=model.yaw_rate, min_rotational_vel=0.15, rotational_acc_lim=model.angular_accel),
+            max_rotational_vel=float(model.yaw_rate), min_rotational_vel=min(0.15,float(model.yaw_rate)),
+            rotational_acc_lim=float(model.angular_accel)),
         'velocity_smoother': node(
             enable_stamped_cmd_vel=True, smoothing_frequency=30.0, odom_topic='odom', feedback='OPEN_LOOP',
-            scale_velocities=model.holonomic,
+            scale_velocities=model.holonomic, odom_duration=0.1,
             max_velocity=top, min_velocity=bottom, max_accel=accel, max_decel=[-x for x in accel],
             deadband_velocity=[0.0, 0.0, 0.0], velocity_timeout=0.35),
         'collision_monitor': node(
             enable_stamped_cmd_vel=True, base_frame_id=base, odom_frame_id=odom,
+            state_topic='collision_monitor_state', base_shift_correction=True,
             cmd_vel_in_topic='cmd_vel_smoothed', cmd_vel_out_topic=NAV_TOPIC, source_timeout=0.5,
             transform_tolerance=0.3, stop_pub_timeout=0.4, polygons=['FootprintApproach'],
             FootprintApproach={'type': 'polygon', 'action_type': 'approach',
                                'footprint_topic': 'local_costmap/published_footprint', 'min_points': 1,
-                               'time_before_collision': 0.6, 'simulation_time_step': 0.05, 'enabled': True},
+                               'time_before_collision': 1.0, 'simulation_time_step': 0.05, 'enabled': True},
             observation_sources=['scan'], scan={'type': 'scan', 'topic': 'scan', 'enabled': True}),
     }

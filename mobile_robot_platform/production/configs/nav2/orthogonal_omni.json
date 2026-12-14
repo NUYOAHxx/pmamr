@@ -1,0 +1,9 @@
+{
+  "model": "orthogonal_omni",
+  "local_inflation_m": 0.8,
+  "global_inflation_m": 0.95,
+  "progress_timeout_s": 12,
+  "dwb_samples": [19, 13, 17],
+  "dwb_sim_time_s": 1.6,
+  "mppi_time_steps": 34
+}

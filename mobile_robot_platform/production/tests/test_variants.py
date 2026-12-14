@@ -6,7 +6,7 @@ from test_production import Files
 from vehicle_core.course import DT, load_case, prepare, read_json, verify_run, write_json
 from vehicle_core.drive import Actuation, actuate, checked_step, contacts, fine_command, motion_step, target_heading
 from vehicle_core.model import MODEL, MODELS, STOP, Pose, Twist, load_model, wrap
-from vehicle_core.nav_config import nav_parameters
+from vehicle_core.nav_config import nav_parameters, parameter_yaml
 from vehicle_core.protocol import NANO, Ownership
 
 
@@ -201,10 +201,10 @@ class VariantConfiguration(Files):
                 run = self.work / str(index)
                 prepare(self.course, run)
                 case = verify_run(run)
-                configured = read_json(run / 'nav2.yaml')
+                configured = nav_parameters(case)
                 self.assertEqual(case.model.name, name)
                 self.assertEqual(case.settings['vehicle_model'], case.model.snapshot())
-                self.assertEqual(configured, nav_parameters(case))
+                self.assertEqual((run / 'nav2.yaml').read_text(), parameter_yaml(configured))
                 dwb = configured['controller_server']['ros__parameters']['FollowPath']
                 self.assertEqual(dwb['max_vel_y'], case.model.lateral)
                 self.assertEqual(dwb['min_vel_y'], -case.model.lateral)

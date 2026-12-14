@@ -1,0 +1,15 @@
+{
+  "course": "warehouse.json",
+  "zones": {},
+  "pullouts": {},
+  "robots": [
+    {"robot":"robot01","vehicle":{"model":"differential"},"start_center_map":[null,null,null]},
+    {"robot":"robot02","vehicle":{"model":"mecanum"},"start_center_map":[null,null,null]}
+  ],
+  "tasks": [
+    {"id":"load_a","goal_center_map":[null,null,null],"priority":20,"eligible":["robot01"],"resources":[]},
+    {"id":"load_b","goal_center_map":[null,null,null],"priority":10,"eligible":["robot02"],"resources":[]},
+    {"id":"deliver_a","goal_center_map":[null,null,null],"priority":20,"eligible":["robot01"],"resources":[],"after":["load_a"]},
+    {"id":"deliver_b","goal_center_map":[null,null,null],"priority":10,"eligible":["robot02"],"resources":[],"after":["load_b"]}
+  ]
+}

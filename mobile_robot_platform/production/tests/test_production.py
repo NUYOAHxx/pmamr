@@ -8,10 +8,12 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from evaluation.verify import evaluate, errors
-from vehicle_core.course import DT, load_case, load_grid, prepare, read_json, read_pgm, verify_run, write_json
+from vehicle_core.course import DT, digest, load_case, load_grid, prepare, read_json, read_pgm, verify_run, write_json
 from vehicle_core.drive import Actuation, checked_step, fine_command, measured_twist, motion_step
-from vehicle_core.model import MODEL, STOP, Pose, Twist, wrap
-from vehicle_core.nav_config import NAV_TYPE, nav_parameters
+from vehicle_core.model import MODEL, MODELS, STOP, Pose, Twist, wrap
+from vehicle_core.carter import navigation_model
+from vehicle_core.clearance import capture
+from vehicle_core.nav_config import NAV_TYPE, nav_parameters, parameter_yaml
 from vehicle_core.protocol import NANO, Ownership, Wire
 
 
@@ -68,8 +70,8 @@ class MapAndConfiguration(Files):
     def test_prepared_snapshot_and_tamper_check(self):
         prepare(self.course, self.run_dir)
         case = verify_run(self.run_dir)
-        params = read_json(self.run_dir / 'nav2.yaml')
-        self.assertEqual(params, nav_parameters(case))
+        params = nav_parameters(case)
+        self.assertEqual((self.run_dir / 'nav2.yaml').read_text(), parameter_yaml(params))
         with self.assertRaises(FileExistsError):
             prepare(self.course, self.run_dir)
         params['controller_server']['ros__parameters']['enable_stamped_cmd_vel'] = False
@@ -160,6 +162,39 @@ class DifferentialDrive(unittest.TestCase):
                 got, wanted = MODEL.center(pose), MODEL.center(goal)
                 self.assertLessEqual(math.hypot(got.x - wanted.x, got.y - wanted.y), 0.003)
                 self.assertLessEqual(abs(wrap(got.yaw - wanted.yaw)), math.pi / 60)
+
+
+class PrecisionTarget(unittest.TestCase):
+    def test_zero_target_with_periodic_command_updates(self):
+        goal = Pose(0., 0., 0.)
+        for model in (*MODELS.values(), navigation_model()):
+            for period in (1, 3, 6):
+                for start in ((.12, .08, 2.94), (.0004, 0., .004), (-.04, -.15, -2.7),
+                              (.001, .001, .02), (0., 0., .004)):
+                    with self.subTest(model=model.name, period=period, start=start):
+                        pose, state = Pose(*start), Actuation.stopped(model)
+                        for tick in range(int(39/DT)):
+                            if tick % period == 0:
+                                demand, done = fine_command(model, pose, goal, state.twist)
+                                if done:
+                                    break
+                            pose, state, _ = motion_step(model, pose, state, demand, DT)
+                        self.assertTrue(done)
+                        self.assertEqual(state.twist, STOP)
+                        center, target = model.center(pose), model.center(goal)
+                        self.assertLess(math.hypot(center.x-target.x, center.y-target.y), .0001)
+                        self.assertLessEqual(abs(math.degrees(wrap(center.yaw-target.yaw))), .01)
+
+    def test_final_braking_requires_actual_center_yaw_and_stop(self):
+        goal = Pose(0., 0., 0.)
+        near = Pose(.002, 0., 0.)
+        self.assertFalse(fine_command(MODEL, near, goal, STOP)[1])
+        self.assertEqual(fine_command(MODEL, near, goal, Twist(.001), finishing=True), (STOP, False))
+        self.assertEqual(fine_command(MODEL, near, goal, STOP, finishing=True), (STOP, True))
+        # Although the axle is at the target, this yaw moves the offset centre beyond 3 mm.
+        self.assertFalse(fine_command(MODEL, Pose(0., 0., .04), goal, STOP, finishing=True)[1])
+        rotated = MODEL.base(Pose(MODEL.center_x, MODEL.center_y, .06))
+        self.assertFalse(fine_command(MODEL, rotated, goal, STOP, finishing=True)[1])
 
 
 class CommandOwnership(unittest.TestCase):
@@ -302,6 +337,10 @@ class OfflineAcceptance(Files):
             stop_seq = sample('settle')
         sample('done')
         event('done')
+        arrival = capture(case.settings, model, samples[-1], {'/World/Wall': ['/World/Wall']},
+                          lambda xyz, half, yaw: [])
+        write_json(self.run_dir / 'arrival.json', arrival)
+        samples[-1]['arrival_sha256'] = digest(self.run_dir / 'arrival.json')
         (self.run_dir / 'raw_gt.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in samples))
         write_json(self.run_dir / 'isaac_result.json', {'status': 'done', 'collision_count': 0, 'last_seq': len(samples),
                                                        'case_sha256': case_hash})
@@ -319,15 +358,31 @@ class OfflineAcceptance(Files):
             anchors.append({'prim': anchor['prim'], 'world_xyz': [world.x, world.y, 0.0]})
         write_json(self.run_dir / 'isaac_preflight.json', {
             'coverage_ok': True, 'query_backend': 'omni.physx', 'physics_scene': case.settings['physics_scene_prim'],
+            'floor_clearance_m': case.settings['floor_clearance_m'],
             'case_sha256': case_hash, 'dependencies_sha256': {str(case.assets['usd']): manifest['inputs_sha256']['usd']},
-            'colliders': {'floors': ['/World/Floor'], 'obstacles': {'/World/Wall': ['/World/Wall']}},
+            'colliders': {'floors': ['/World/Floor'], 'floor_tops_m': {'/World/Floor': case.settings['floor_z_m']},
+                          'obstacles': {'/World/Wall': ['/World/Wall']}},
             'probes': probes, 'anchors': anchors})
+
+    def test_floor_height_evidence_and_batch_metrics(self):
+        from vehicle_core.batch import metrics
+        self.write_observations()
+        data = metrics(self.run_dir, read_json(self.run_dir/'case.json'))
+        self.assertGreater(data['path_m'], 0.)
+        self.assertGreater(data['sim_s'], 0.)
+        path = self.run_dir/'isaac_preflight.json'
+        proof = read_json(path)
+        for delta, status in ((.01, 'passed'), (.011, 'invalid')):
+            proof['colliders']['floor_tops_m']['/World/Floor'] = self.settings['floor_z_m'] + delta
+            write_json(path, proof)
+            self.assertEqual(evaluate(self.run_dir)['status'], status)
 
     def test_recomputes_world_registration_center_and_shortest_yaw(self):
         self.write_observations(0.001)
         result = evaluate(self.run_dir)
         self.assertEqual(result['status'], 'passed', result)
         self.assertLess(result['position_error_m'], 0.003)
+        self.assertAlmostEqual(result['position_error_mm'], 1000 * result['position_error_m'])
         self.assertLess(result['shortest_yaw_error_deg'], 0.5)
         self.assertAlmostEqual(errors((0, 0, math.pi), (0, 0, -math.pi))[1], 0)
 
@@ -357,6 +412,15 @@ class OfflineAcceptance(Files):
         result = evaluate(self.run_dir)
         self.assertEqual(result['status'], 'failed', result)
         self.assertGreater(result['position_error_m'], 0.003)
+
+    def test_missing_or_edited_arrival_is_invalid(self):
+        self.write_observations()
+        path = self.run_dir / 'arrival.json'
+        self.assertIsNone(evaluate(self.run_dir)['arrival']['faces']['front']['gap_mm'])
+        write_json(path, {})
+        self.assertEqual(evaluate(self.run_dir)['status'], 'invalid')
+        path.unlink()
+        self.assertEqual(evaluate(self.run_dir)['status'], 'invalid')
 
     def test_missing_coverage_is_invalid(self):
         self.write_observations()

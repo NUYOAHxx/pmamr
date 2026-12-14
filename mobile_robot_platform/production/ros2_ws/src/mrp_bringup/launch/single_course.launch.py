@@ -14,13 +14,30 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace
 
 from vehicle_core.course import PARAMS_NAME, require, verify_run
+from vehicle_core.fleet import load_fleet
+from vehicle_core.visual import observer_profile
 from vehicle_core.nav_config import CONTROLLER_PACKAGES, PLANNER_PACKAGES, navigation_selection
 
 
 def launch_course(context):
     require(os.environ.get('ROS_DISTRO') == 'jazzy', 'source the installed ROS 2 Jazzy environment')
     run = Path(LaunchConfiguration('run').perform(context)).resolve()
-    case = verify_run(run)
+    fleet = (run / 'fleet.json').is_file()
+    if fleet:
+        cases = load_fleet(run)
+    else:
+        case = verify_run(run)
+        require('fleet' not in case.settings, 'use fleet root')
+        cases = {case.robot: case}
+    pending = set(cases)
+    actions = []
+    for name, case in cases.items():
+        folder = run / name if fleet else run
+        actions.extend(instance(context, folder, case, pending, name == min(cases)))
+    return actions
+
+
+def instance(context, run, case, pending, leader):
     choice = navigation_selection(case.settings, case.model)
     for package in (PLANNER_PACKAGES[choice['planner']], CONTROLLER_PACKAGES[choice['controller']]):
         try:
@@ -45,14 +62,22 @@ def launch_course(context):
                  arguments=['--run', str(run)], parameters=[{'use_sim_time': True}],
                  remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')])
     robot_group = GroupAction([PushROSNamespace(case.robot), nav, trial])
-    finish = RegisterEventHandler(OnProcessExit(target_action=trial, on_exit=[
-        EmitEvent(event=Shutdown(reason='single trial process exited; inspect ros_trial.json and run evaluation')),
-    ]))
-    actions = [finish, map_server, map_manager, robot_group]
-    if IfCondition(LaunchConfiguration('rviz')).evaluate(context):
+    def exited(event, context):
+        pending.discard(case.robot)
+        if event.returncode or not pending:
+            return [EmitEvent(event=Shutdown(reason=f'{case.robot} exited ({event.returncode}); inspect trial evidence'))]
+        return []
+
+    finish = RegisterEventHandler(OnProcessExit(target_action=trial, on_exit=exited))
+    actions = [finish, map_server, map_manager, robot_group] if leader else [finish, robot_group]
+    selected = LaunchConfiguration('observe').perform(context)
+    if IfCondition(LaunchConfiguration('rviz')).evaluate(context) and (
+            selected in ('all', case.robot) or (leader and not selected)):
         profile = Path(get_package_share_directory('mrp_bringup')) / 'rviz' / 'single_course.rviz'
+        observer = run / 'observer.rviz'
+        observer.write_text(observer_profile(profile.read_text(), case))
         actions.append(Node(package='rviz2', executable='rviz2', name='observer', namespace=case.robot,
-                            arguments=['-d', str(profile)], parameters=[{'use_sim_time': True}],
+                            arguments=['-d', str(observer)], parameters=[{'use_sim_time': True}],
                             remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')], output='screen'))
     return actions
 
@@ -60,4 +85,5 @@ def launch_course(context):
 def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('run', description='Prepared, unused run directory'),
                               DeclareLaunchArgument('rviz', default_value='true', description='Open read-only RViz'),
+                              DeclareLaunchArgument('observe', default_value='', description='Robot name, all, or first by default'),
                               OpaqueFunction(function=launch_course)])

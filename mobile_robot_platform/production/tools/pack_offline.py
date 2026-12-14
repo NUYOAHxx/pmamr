@@ -1,0 +1,124 @@
+"""Build reproducible ZIP and a pasteable Python file, locally and offline."""
+import base64
+from hashlib import sha256
+import io
+import lzma
+from pathlib import Path
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PATTERNS = (
+    'README.md', 'GUIDE.md', 'SIM_TO_REAL.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
+    'tools/sim2real_examples.py',
+    'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
+    'vehicle_core/*.py', 'evaluation/*.py', 'isaac_runtime/*.py', 'tests/test_*.py',
+    'exts/mrp.fullkit/config/extension.toml', 'exts/mrp.fullkit/mrp_fullkit/*.py',
+    'tests/fixtures/course.unit.json', 'tests/fixtures/map.yaml', 'tests/fixtures/map.pgm',
+    'tests/fixtures/parse-only.usda', 'ros2_ws/src/mrp_bringup/package.xml',
+    'ros2_ws/src/mrp_bringup/setup.py', 'ros2_ws/src/mrp_bringup/setup.cfg',
+    'ros2_ws/src/mrp_bringup/launch/*.launch.py', 'ros2_ws/src/mrp_bringup/mrp_bringup/*.py',
+    'ros2_ws/src/mrp_bringup/resource/mrp_bringup', 'ros2_ws/src/mrp_bringup/rviz/*.rviz',
+)
+
+UNPACK = r'''# MRP offline source bundle. Save this whole file as mrp.py.
+# Run: python3 -I mrp.py /path/to/new/production
+# This only extracts files. No network, package install or simulation.
+import base64
+import hashlib
+import io
+import lzma
+from pathlib import Path
+import sys
+import tempfile
+import zipfile
+
+
+def unpack():
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python3 -I mrp.py /path/to/new/production")
+    dest = Path(sys.argv[1]).expanduser().absolute()
+    if dest.exists() or dest.is_symlink():
+        sys.exit("Destination exists. Choose a new directory.")
+    payload = base64.b85decode("".join(DATA.split()))
+    if hashlib.sha256(payload).hexdigest() != EXPECTED:
+        sys.exit("Copy incomplete or changed. Copy the entire Raw file again.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+        root = Path(temp) / "production"
+        with zipfile.ZipFile(io.BytesIO(lzma.decompress(payload))) as archive:
+            for item in archive.infolist():
+                path = Path(item.filename)
+                if path.parts[:1] != ("production",) or ".." in path.parts or len(path.parts) < 2:
+                    sys.exit("Invalid bundle entry")
+                target = Path(temp) / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as output:
+                    output.write(archive.read(item))
+        names = sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+        manifest = "".join(hashlib.sha256((root/name).read_bytes()).hexdigest()+"  "+name+"\n" for name in names)
+        if hashlib.sha256(manifest.encode()).hexdigest() != MANIFEST:
+            sys.exit("Invalid extracted contents")
+        (root/"SHA256SUMS").write_bytes(manifest.encode())
+        root.rename(dest)
+    print("Verified", len(names), "files in", dest)
+
+
+EXPECTED = "@DIGEST@"
+MANIFEST = "@MANIFEST@"
+DATA = """
+@PAYLOAD@
+"""
+if __name__ == "__main__":
+    unpack()
+# END OF MRP BUNDLE
+'''
+
+
+def collect():
+    files = {}
+    for pattern in PATTERNS:
+        paths = sorted(ROOT.glob(pattern))
+        if not paths:
+            raise ValueError('Missing input: ' + pattern)
+        for path in paths:
+            if path.resolve() != path or not path.is_file():
+                raise ValueError('Unexpected input: ' + str(path))
+            data = path.read_bytes()
+            if any(marker in data for marker in (b'/Vol' + b'umes/', b'/Us' + b'ers/', b'PRIVATE ' + b'KEY-----')):
+                raise ValueError('Review local paths or credentials: ' + str(path))
+            files[path.relative_to(ROOT).as_posix()] = data
+    files['SHA256SUMS'] = ''.join(f'{sha256(data).hexdigest()}  {name}\n'
+                                  for name, data in sorted(files.items())).encode()
+    return files
+
+
+def archive(files, compression):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as output:
+        for name, data in sorted(files.items()):
+            info = zipfile.ZipInfo('production/' + name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            output.writestr(info, data, compress_type=compression)
+    return buffer.getvalue()
+
+
+def main():
+    files = collect()
+    payload = lzma.compress(archive({k:v for k,v in files.items() if k != 'SHA256SUMS'}, zipfile.ZIP_STORED))
+    text = base64.b85encode(payload).decode('ascii')
+    encoded = '\n'.join(text[i:i+512] for i in range(0, len(text), 512))
+    script = UNPACK.replace('@DIGEST@', sha256(payload).hexdigest())
+    script = script.replace('@MANIFEST@', sha256(files['SHA256SUMS']).hexdigest()).replace('@PAYLOAD@', encoded)
+    folder = ROOT / 'dist'
+    folder.mkdir(exist_ok=True)
+    for name, data in [('production-offline.zip', archive(files, zipfile.ZIP_DEFLATED)),
+                       ('production-copy.txt', script.encode('ascii'))]:
+        (folder / name).write_bytes(data)
+        digest = sha256(data).hexdigest()
+        (folder / (name + '.sha256')).write_text(f'{digest}  {name}\n')
+        print(name, len(data), digest)
+
+
+if __name__ == '__main__':
+    main()

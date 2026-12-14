@@ -4,6 +4,11 @@ from math import atan2, cos, hypot, pi, sin, sqrt
 
 from vehicle_core.model import Pose, STOP, Twist, clamp, wrap
 
+# Numerical stop bands about zero error at the control origin. Acceptance
+# is independently recomputed at the geometric centre in evaluation/verify.py.
+FINE_XY_M = 0.00005
+FINE_YAW_RAD = pi / 18000
+
 
 @dataclass(frozen=True)
 class Actuation:
@@ -144,15 +149,23 @@ def measured_twist(before, after, dt):
                  (-sin(middle) * dx + cos(middle) * dy) / scale)
 
 
-def fine_command(model, pose, goal, actual):
+def fine_command(model, pose, goal, actual, *, finishing=False):
     """Convert fresh raw-GT error to executable commands, without teleporting the body."""
+    if finishing:
+        # Reserve the end of the existing timeout for braking. Recheck the
+        # measured centre after braking, since it may move during rotation.
+        center, target = model.center(pose), model.center(goal)
+        inside = (hypot(center.x-target.x, center.y-target.y) <= .003
+                  and abs(wrap(center.yaw-target.yaw)) <= pi/60)
+        if inside:
+            return STOP, actual == STOP
     dx, dy = goal.x - pose.x, goal.y - pose.y
     distance = hypot(dx, dy)
-    if distance <= 0.00065:
-        if actual.speed > 0.0002:
+    if distance <= FINE_XY_M:
+        if actual.speed > 0.0:
             return STOP, False
         heading = wrap(goal.yaw - pose.yaw)
-        if abs(heading) <= 0.005:
+        if abs(heading) <= FINE_YAW_RAD:
             return STOP, actual == STOP
         return Twist(0.0, clamp(2.0 * heading, -0.35, 0.35)), False
     speed = min(model.fine_speed, 2 * distance, sqrt(2 * model.linear_accel * distance))

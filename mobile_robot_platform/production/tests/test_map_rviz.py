@@ -14,9 +14,10 @@ except ImportError:
 
 class DefaultWarehouseMap(Files):
     def test_uses_pinned_checkout_and_never_falls_back(self):
+        local = {'map_source': 'carter_test'}
         with patch.dict(os.environ, {'ISAAC_ROS_WORKSPACES': str(self.work)}):
             with self.assertRaisesRegex(ValueError, 'official Small Warehouse map missing'):
-                map_assets({}, self.work)
+                map_assets(local, self.work)
             folder = self.work / CARTER_MAP_DIR
             folder.mkdir(parents=True)
             yaml = folder / (CARTER_MAP_NAME + '.yaml')
@@ -24,13 +25,15 @@ class DefaultWarehouseMap(Files):
             yaml.write_text('test YAML')
             image.write_bytes(b'test PNG')
             with self.assertRaisesRegex(ValueError, 'map differs'):
-                map_assets({}, self.work)
+                map_assets(local, self.work)
             with patch.dict('vehicle_core.course.CARTER_MAP_HASHES', {'map_yaml': digest(yaml), 'map_image': digest(image)}):
-                self.assertEqual(map_assets({}, self.work), {'map_yaml': yaml, 'map_image': image})
+                self.assertEqual(map_assets(local, self.work), {'map_yaml': yaml, 'map_image': image})
+                with self.assertRaisesRegex(ValueError, 'site requires'):
+                    map_assets({}, self.work)
 
     def test_partial_override_does_not_use_official_defaults(self):
         for partial in ({'map_yaml': 'map.yaml'}, {'map_image': 'map.png'}):
-            with self.subTest(partial=partial), self.assertRaisesRegex(ValueError, 'omit all map fields'):
+            with self.subTest(partial=partial), self.assertRaisesRegex(ValueError, 'site requires'):
                 map_assets(partial, self.work)
 
 
@@ -70,7 +73,7 @@ class RvizProfile(unittest.TestCase):
         package = ROOT / 'ros2_ws/src/mrp_bringup'
         profile = (package / 'rviz/single_course.rviz').read_text()
         self.assertIn('Fixed Frame: map', profile)
-        for topic in ('/map', 'scan', 'plan', 'local_costmap/costmap', 'local_costmap/published_footprint'):
+        for topic in ('/map', 'scan', 'planning_scan', 'plan', 'local_costmap/costmap', 'local_costmap/published_footprint'):
             self.assertIn(f'Value: {topic}\n', profile)
         for unimplemented in ('SetInitialPose', 'GoalTool', 'SetGoal', 'RobotModel', 'particlecloud'):
             self.assertNotIn(unimplemented, profile)

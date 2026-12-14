@@ -59,7 +59,11 @@ class Wire:
 
 
 class Ownership:
-    def __init__(self, case_digest, model=MODEL):
+    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False):
+        self.low_rtf = low_rtf
+        self.refuge = self.resumed = None
+        self.defer_reset = defer_reset
+        self.queued = False
         self.digest = case_digest
         self.model = model
         self.phase = 'idle'
@@ -87,6 +91,8 @@ class Ownership:
         if type(stamp) is not int or stamp < 0:
             self.stop('invalid simulation clock')
         elif self.stamp is None or stamp > self.stamp:
+            if self.stamp is not None and self.connected and wall - self.stamp_wall > FEEDBACK_TIMEOUT:
+                self.stop('simulation clock stalled between updates')
             if self.stamp is not None and (stamp - self.stamp) / NANO > 0.05:
                 self.stop('simulation clock skipped the integration interval')
             dt = (stamp - self.stamp) / NANO if self.stamp is not None else 0.0
@@ -99,11 +105,13 @@ class Ownership:
         return 0.0
 
     def receive(self, msg, wall, actual):
+        # Check the old leases before queued messages can renew them.
+        self.target(wall)
         if self.fault:
             return False
         try:
             return self._receive(msg, wall, actual)
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             self.stop(f'command rejected: {exc}')
             return False
 
@@ -127,20 +135,41 @@ class Ownership:
             return False
         if kind == 'abort':
             self.stop(f"ROS requested lock stop: {msg['reason']}")
-        elif kind == 'reset' and self.phase == 'idle' and actual == STOP:
+        elif kind == 'reset' and self.phase == 'idle' and not self.queued and actual == STOP:
+            if self.defer_reset:
+                self.queued = True
+                return False
             self._phase('ready')
             return True
         elif kind == 'phase' and NEXT_PHASE.get(self.phase) == msg['phase']:
             if msg['phase'] in ('fine', 'done') and actual != STOP:
                 raise ValueError('phase transfer requires exact stopped state')
             self._phase(msg['phase'])
+        elif kind in ('refuge','resumed') and self.phase=='nav' and actual==STOP:
+            token = msg['token']
+            if type(token) is not int or not 0<token<=self.stamp or (kind=='resumed' and token!=self.refuge):
+                raise ValueError('invalid pullout handshake')
+            setattr(self,kind,token)
         elif kind == 'drive' and self.phase in CONTROL_PHASES and msg['phase'] == self.phase:
             source = msg['source_ns']
             if (type(source) is not int or source < max(self.phase_stamp, self.last_source_ns)
                     or source > ack or self.stamp - source > COMMAND_TIMEOUT * NANO
                     or ack < self.last_drive_ack):
                 raise ValueError('expired or replayed drive command')
-            self.demand = self.model.twist(msg['twist'], fine=self.phase == 'fine')
+            demand = self.model.twist(msg['twist'], fine=self.phase == 'fine')
+            if source == self.command_stamp:
+                if demand == STOP:
+                    self.demand = STOP
+                elif demand != self.demand:
+                    raise ValueError('conflicting repeated drive command')
+                return False  # A repeated source never extends the wall-clock lease.
+            if 'sent_wall_ns' in msg:
+                sent = msg['sent_wall_ns']
+                if type(sent) is not int or not 0 < sent <= (wall + .05) * NANO:
+                    raise ValueError('invalid drive send time')
+                if wall - sent / NANO > self.command_timeout:
+                    raise ValueError('expired drive in transport')
+            self.demand = demand
             self.command_stamp = source
             self.command_wall = wall
             self.last_source_ns, self.last_drive_ack = source, ack
@@ -153,16 +182,26 @@ class Ownership:
         self.command_stamp, self.last_source_ns, self.last_drive_ack = None, 0, 0
         self.demand = STOP
 
+    def release(self):
+        if not self.queued or self.phase != 'idle' or self.fault:
+            raise ValueError('reset not queued')
+        self.queued = False
+        self._phase('ready')
+
+    @property
+    def command_timeout(self):
+        return 2.0 if self.low_rtf and self.phase == 'nav' else COMMAND_TIMEOUT
+
     def target(self, wall):
-        if self.connected and self.phase not in ('idle', 'done', 'fault'):
+        if self.connected and (self.queued or self.phase not in ('idle', 'done', 'fault')):
             if wall - self.ack_wall > FEEDBACK_TIMEOUT or self.stamp - self.ack > FEEDBACK_TIMEOUT * NANO:
                 self.stop('vehicle feedback acknowledgement lost')
         if self.phase in CONTROL_PHASES:
             if self.command_stamp is None:
                 if (self.stamp - self.phase_stamp) / NANO > 2.0:
                     self.stop('initial drive command missing')
-            elif (wall - self.command_wall > COMMAND_TIMEOUT
-                    or self.stamp - self.command_stamp > COMMAND_TIMEOUT * NANO):
+            elif (wall - self.command_wall > self.command_timeout
+                    or self.stamp - self.command_stamp > (.15 if self.low_rtf else COMMAND_TIMEOUT) * NANO):
                 self.stop('drive command expired')
         return self.demand
 
@@ -189,6 +228,10 @@ def validate_sample(sample, model):
     if sample['coverage_ok'] is not True or sample['fault'] or sample['collision_count']:
         raise ValueError(f"vehicle did not return healthy feedback: {sample['fault'] or 'coverage or collision'}")
     drive = Twist.from_vector(sample['drive_vxyw'])
+    demand = Twist.from_vector(sample['demand_vxyw'])
+    limited = model.twist(demand.components(), fine=sample['phase'] == 'fine')
+    if max(abs(a-b) for a,b in zip(demand.vector, limited.vector)) > 1e-7:
+        raise ValueError('recorded command exceeds configured limits')
     rates, angles = sample['wheel_rad_s'], sample['steer_rad']
     allowed = model.twist(drive.components(), fine=sample['phase'] == 'fine')
     if max(abs(a - b) for a, b in zip(allowed.vector, drive.vector)) > 1e-7:

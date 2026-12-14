@@ -10,6 +10,59 @@ Visualization Manager:
   Name: root
   Enabled: true
   Displays:
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Parked vehicles
+      Enabled: true
+      Value: true
+      Topic:
+        Value: fleet_view
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Grid
+      Name: Metric grid
+      Enabled: true
+      Value: true
+      Cell Size: 1
+      Plane Cell Count: 80
+      Alpha: 0.25
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Multi-height obstacle returns
+      Enabled: true
+      Value: true
+      Color Transformer: AxisColor
+      Axis: Z
+      Style: Points
+      Size (Pixels): 3
+      Topic:
+        Value: obstacle_points
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Path
+      Name: Actual base trajectory
+      Enabled: true
+      Value: true
+      Color: 255; 95; 35
+      Topic:
+        Value: gt_path
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Polygon
+      Name: Global footprint
+      Enabled: false
+      Value: false
+      Color: 0; 200; 255
+      Topic:
+        Value: global_costmap/published_footprint
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Vehicle geometry
+      Enabled: true
+      Value: true
+      Topic:
+        Value: vehicle_model
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
     - Class: rviz_default_plugins/Map
       Name: Shared map
       Enabled: true
@@ -35,6 +88,30 @@ Visualization Manager:
       Size (Pixels): 3
       Topic:
         Value: scan
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/LaserScan
+      Name: Fleet vehicles and turns
+      Enabled: false
+      Value: false
+      Style: Points
+      Size (Pixels): 5
+      Color Transformer: FlatColor
+      Color: 194; 117; 255
+      Topic:
+        Value: planning_scan
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/LaserScan
+      Name: Static scene returns
+      Enabled: false
+      Value: false
+      Style: Points
+      Size (Pixels): 4
+      Color Transformer: FlatColor
+      Color: 150; 160; 170
+      Topic:
+        Value: scene_scan
         Reliability Policy: Best Effort
         Durability Policy: Volatile
     - Class: rviz_default_plugins/Path
@@ -94,6 +171,17 @@ Visualization Manager:
     - Class: rviz_default_plugins/FocusCamera
     - Class: rviz_default_plugins/Measure
   Views:
+    Saved:
+      - Class: rviz_default_plugins/Orbit
+        Name: Vehicle 3D
+        Distance: 2.3
+        Pitch: 0.34
+        Yaw: 0.85
+        Target Frame: __VEHICLE_BASE__
+        Focal Point:
+          X: 0
+          Y: 0
+          Z: 0.25
     Current:
       Class: rviz_default_plugins/TopDownOrtho
       Name: Current View

@@ -1,0 +1,13 @@
+{
+  "course": "warehouse.json",
+  "repeats": 1,
+  "variants": [
+    {"id": "diff_810", "vehicle": {"model": "differential"}, "dimensions_mm": [810,510,650], "linked": true},
+    {"id": "diff_950", "vehicle": {"model": "differential"}, "dimensions_mm": [950,600,700], "linked": true},
+    {"id": "mecanum_810", "vehicle": {"model": "mecanum"}, "dimensions_mm": [810,510,650], "linked": true}
+  ],
+  "targets": [
+    {"id": "P01", "goal_center_map": [null,null,null]},
+    {"id": "P02", "station_map": [null,null,null], "side": "front", "gap_mm": 100, "machine_root": "/World/Line/Press"}
+  ]
+}

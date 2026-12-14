@@ -34,8 +34,6 @@ REQUIRED_MATERIALS = (
 
 
 def calibrated_model(selection):
-    from vehicle_core.model import Vehicle, Wheel
-
     if selection.keys() != {'model', 'official_asset'} or not isinstance(selection['official_asset'], dict):
         raise ValueError('Carter requires an explicit official_asset and does not accept generic overrides')
     spec = selection['official_asset']
@@ -51,6 +49,13 @@ def calibrated_model(selection):
             or calibration['base_origin_in_usd'] != [0., 0., 0.] or calibration['bounds_in_usd'] != [list(v) for v in BOUNDS]
             or calibration['radius_m'] != RADIUS or calibration['tire_width_m'] != WIDTH or calibration['axle_y_m'] != AXLE_Y):
         raise ValueError('Carter control origin, chassis bounds and drive wheel calibration must match the audited asset')
+    return navigation_model()
+
+
+def navigation_model():
+    """Audited dimensions for offline Nav2 export, without loading a USD."""
+    from vehicle_core.model import Vehicle, Wheel
+
     lo, hi = BOUNDS
     wheels = tuple(Wheel(name, 0., direction * AXLE_Y, radius=RADIUS, width=WIDTH)
                    for name, direction in (('Left', 1), ('Right', -1)))

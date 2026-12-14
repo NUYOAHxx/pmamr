@@ -1,0 +1,17 @@
+[package]
+version = "1.0.0"
+title = "MRP Full Kit"
+description = "Run a prepared mobile robot course in the current Isaac Sim 5.1.0 stage"
+category = "Simulation"
+
+[dependencies]
+"omni.usd" = {}
+"omni.ui" = {}
+"omni.timeline" = {}
+"omni.physx" = {}
+"isaacsim.core.utils" = {}
+"isaacsim.core.simulation_manager" = {}
+"isaacsim.core.version" = {}
+
+[[python.module]]
+name = "mrp_fullkit"

@@ -1,0 +1,28 @@
+{
+  "course": "warehouse.json",
+  "repeats": 1,
+  "scan": {
+    "models": ["differential", "mecanum", "orthogonal_omni", "dual_steer"],
+    "length_mm": [810, 910, 100],
+    "width_mm": [510, 610, 100],
+    "height_mm": [650, 650, 50]
+  },
+  "loads": [
+    {"id": "empty", "load": null},
+    {"id": "cargo", "load": {
+      "size_mm": [900, 620, 300],
+      "offset_mm": [50, 0],
+      "limits": {"forward": 0.45, "reverse": 0.30, "yaw_rate": 0.65,
+                 "linear_accel": 0.25, "angular_accel": 1.0, "fine_speed": 0.035}
+    }}
+  ],
+  "algorithms": {
+    "planners": ["navfn", "smac"],
+    "controllers": ["dwb", "mppi", "rpp"]
+  },
+  "targets": [
+    {"id": "P01", "goal_center_map": [null, null, null]},
+    {"id": "P02", "station_map": [null, null, null], "side": "front",
+     "gap_mm": 100, "machine_root": "/World/Line/Press"}
+  ]
+}

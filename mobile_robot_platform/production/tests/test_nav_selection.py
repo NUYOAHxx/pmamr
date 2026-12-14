@@ -3,7 +3,8 @@ import unittest
 
 from test_carter import selection
 from test_production import Files
-from vehicle_core.course import prepare, read_json, verify_run, write_json
+from vehicle_core.course import prepare, verify_run, write_json
+from vehicle_core.export_nav2 import OUTPUT, catalog
 from vehicle_core.model import MODELS, load_model
 from vehicle_core.nav_config import nav_parameters
 
@@ -18,6 +19,18 @@ def render(model, options=None):
 
 
 class NavSelection(Files):
+    def test_complete_yaml_catalog(self):
+        files = dict(catalog())
+        self.assertEqual(len(files), 24)
+        self.assertEqual(set(OUTPUT.glob('*/*.yaml')), {OUTPUT / path for path in files})
+        for path, contents in files.items():
+            with self.subTest(path=path):
+                self.assertEqual((OUTPUT / path).read_text(), contents)
+                self.assertIn('robot_base_frame: "robot01/base_link"', contents)
+                self.assertEqual(contents.count('footprint: "['), 2)
+                if path.stem.endswith('_rpp'):
+                    self.assertIn(path.parent.name, ('differential', 'carter'))
+
     def test_default_preserves_navfn_and_dwb(self):
         _, planner, controller = render(MODELS['differential'])
         self.assertEqual(planner['plugin'], 'nav2_navfn_planner::NavfnPlanner')
@@ -65,6 +78,7 @@ class NavSelection(Files):
         write_json(self.course, self.settings)
         prepare(self.course, self.run_dir)
         self.assertEqual(verify_run(self.run_dir).settings['navigation'], {'planner': 'smac', 'controller': 'dwb'})
-        config = read_json(self.run_dir / 'nav2.yaml')
-        self.assertTrue(config['planner_server']['ros__parameters']['GridBased']['plugin'].endswith('SmacPlannerHybrid'))
-        self.assertEqual(config['controller_server']['ros__parameters']['FollowPath']['plugin'], 'dwb_core::DWBLocalPlanner')
+        config = (self.run_dir / 'nav2.yaml').read_text()
+        self.assertIn('plugin: "nav2_smac_planner::SmacPlannerHybrid"', config)
+        self.assertIn('plugin: "dwb_core::DWBLocalPlanner"', config)
+        self.assertIn(f'robot_base_frame: "{self.settings["robot"]}/base_link"', config)

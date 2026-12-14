@@ -1,0 +1,9 @@
+{
+  "model": "mecanum",
+  "local_inflation_m": 0.75,
+  "global_inflation_m": 0.9,
+  "progress_timeout_s": 12,
+  "dwb_samples": [19, 11, 17],
+  "dwb_sim_time_s": 1.7,
+  "mppi_time_steps": 36
+}

@@ -4,8 +4,10 @@ import json
 from math import atan2, cos, degrees, hypot, pi, remainder, sin
 from pathlib import Path
 
-from vehicle_core.course import CASE_NAME, SETTLED_SECONDS, digest, read_json, require, under, verify_run, write_json
-from vehicle_core.model import STOP, load_model
+from vehicle_core.course import CASE_NAME, COMMAND_TIMEOUT, SETTLED_SECONDS, digest, read_json, require, under, verify_run, write_json
+from vehicle_core.model import STOP, load_model, raw_pose
+from vehicle_core.clearance import replay
+from vehicle_core.traffic import check_sweeps, parking_boxes
 from vehicle_core.protocol import NANO, validate_sample
 
 
@@ -36,13 +38,24 @@ def check_coverage(preflight, case, manifest):
     require(preflight['dependencies_sha256'][case['usd']] == manifest['inputs_sha256']['usd'],
             'preflight was run against another USD')
     rules = case['coverage']
+    if 'floor_clearance_m' in case:
+        from vehicle_core.clearance import floor_matches
+        require(preflight.get('floor_clearance_m') == case['floor_clearance_m'], 'floor clearance mismatch')
+        tops = preflight['colliders']['floor_tops_m']
+        require(set(tops) == set(rules['floor_colliders']) and
+                all(type(z) in (float, int) and floor_matches(z, case['floor_z_m'], case['floor_clearance_m'])
+                    for z in tops.values()), 'floor elevation evidence mismatch')
     colliders = preflight['colliders']
     require(set(colliders['floors']) == set(rules['floor_colliders']) and
             set(colliders['obstacles']) == set(rules['obstacle_roots']) and all(colliders['obstacles'].values()),
             'preflight does not cover each configured geometry group')
     targets = {anchor['prim']: anchor['map_xy'] for anchor in case['registration_anchors']}
     observations = {anchor['prim']: anchor['world_xyz'] for anchor in preflight['anchors']}
-    require(targets.keys() == observations.keys(), 'registration anchor set differs')
+    require(targets.keys() == observations.keys() and len(observations) == len(preflight['anchors']),
+            'registration anchor set differs')
+    for root, paths in colliders['obstacles'].items():
+        require(isinstance(paths, list) and len(set(paths)) == len(paths) and all(under(p, root) for p in paths),
+                'invalid collider group')
     tx, ty, angle = case['map_from_world']
     for name, (x, y, _) in observations.items():
         map_x, map_y = targets[name]
@@ -58,7 +71,11 @@ def check_coverage(preflight, case, manifest):
     require({hit for group in overlaps for hit in group} == {hit for group in colliders['obstacles'].values() for hit in group},
             'not every reviewed collider was observed by the overlap probes')
     by_kind = {probe['probe']: probe for probe in results}
-    for endpoint in ('start', 'goal'):
+    require(len(results) == len(by_kind) + len(overlaps) - 1, 'duplicate preflight probe')
+    endpoints = ['start', 'goal']
+    if 'shared_start' in case.get('fleet', {}):
+        endpoints.append('staging')
+    for endpoint in endpoints:
         require(not by_kind[endpoint]['hits'] and set(by_kind[f'floor_{endpoint}']['hits']) & set(rules['floor_colliders']),
                 f'{endpoint} chassis or floor probe failed')
     ray = rules['ray_probe']
@@ -95,12 +112,13 @@ def check_motion(before, sample, dt, model):
                 f'raw wheel position inconsistent with executed speed for {wheel.name}')
 
 
-def check_sequence(samples, trial, isaac, model):
+def check_sequence(samples, trial, isaac, model, low_rtf=False):
     require(samples and samples[0]['seq'] == 1 and samples[-1]['seq'] == isaac['last_seq'], 'incomplete raw GT file')
     phases = []
     for index, sample in enumerate(samples):
         validate_sample(sample, model)
-        require(not sample['current_hits'] and not sample['sweep_hits'], 'reported chassis or sweep contact')
+        require(sample['current_hits'] == [] and sample['sweep_hits'] == [], 'missing or nonempty collision check')
+        require(type(sample['reset']) is bool, 'invalid reset flag')
         if index:
             before = samples[index - 1]
             dt = (sample['stamp_ns'] - before['stamp_ns']) / NANO
@@ -110,6 +128,25 @@ def check_sequence(samples, trial, isaac, model):
                 check_motion(before, sample, dt, model)
         if not phases or sample['phase'] != phases[-1]:
             phases.append(sample['phase'])
+            phase_start = sample['stamp_ns']
+            last_source = None
+        if sample['phase'] != 'idle':
+            require(sample['phase_stamp_ns'] == phase_start, 'phase timestamp mismatch')
+        source = sample['source_ns']
+        if sample['phase'] in ('nav', 'fine') and source is not None:
+            require(type(source) is int and (last_source or phase_start) <= source <= sample['stamp_ns']
+                    and sample['stamp_ns'] - source <= (.15 if low_rtf else COMMAND_TIMEOUT) * NANO,
+                    'invalid or expired command source')
+            if source == last_source:
+                require(sample['demand_vxyw'] == before['demand_vxyw'] or not any(sample['demand_vxyw']),
+                        'conflicting repeated drive command')
+            last_source = source
+        else:
+            if sample['phase'] in ('nav','fine'):
+                require(sample['stamp_ns'] - phase_start <= 2*NANO, 'missing initial command')
+            require(source is None and last_source is None and not any(sample['demand_vxyw'])
+                    and (sample['phase'] == 'nav_stop' or not any(sample['drive_vxyw'])),
+                    'motion or command without control ownership')
     require(phases == ['idle', 'ready', 'nav', 'nav_stop', 'fine', 'settle', 'done'], 'raw control phases incomplete')
     require(any(sample['phase'] == 'nav' and sample['source_ns'] and hypot(*sample['drive_vxyw'][:2]) > 0
                 for sample in samples), 'no executed translating Nav2 command in the raw samples')
@@ -134,6 +171,30 @@ def check_sequence(samples, trial, isaac, model):
     return reset[0]
 
 
+def check_retreats(samples,trial,case):
+    routes = {}
+    for row in samples:
+        req = row.get('retreat')
+        if not req:
+            continue
+        require(row['phase']=='nav' and req['owner']==case['robot']
+                and req['bay'] in case['fleet']['pullouts'][case['robot']], 'unapproved retreat')
+        sequence = routes.setdefault(req['token'],[])
+        if not sequence or sequence[-1]['retreat']['state']!=req['state']:
+            sequence.append(row)
+    logs = trial.get('retreats',[])
+    require(len(logs)==len(routes),'missing retreat log')
+    for log,(token,rows) in zip(logs,routes.items()):
+        require([r['retreat']['state'] for r in rows]==['retreat','hold','resume']
+                and token==log['token']==rows[0]['stamp_ns'] and log['cancelled'] is True
+                and len({log['original_uuid'],log['detour_uuid'],log['resume_uuid']})==3
+                and log['resume_ns']>=rows[-1]['stamp_ns'],'incomplete retreat handoff')
+        hold = rows[1]
+        require(all(r['retreat']['bay']==log['bay'] for r in rows)
+                and errors(center_in_map(hold,case),log['bay'])[0]<.2
+                and tuple(hold['drive_vxyw'])==STOP.vector,'missing measured pullout stop')
+
+
 def recompute(run):
     manifest = verify_run(run, verify_assets=False)
     case_hash = manifest['case_sha256']
@@ -142,7 +203,8 @@ def recompute(run):
     require(isaac['case_sha256'] == trial['case_sha256'] == case_hash, 'evidence snapshots differ')
     if isaac['status'] != 'done' or trial['status'] != 'finished':
         return {'status': 'failed', 'isaac_fault': isaac.get('fault'), 'ros_fault': trial.get('fault'),
-                'collision_count': isaac.get('collision_count'), 'case_sha256': case_hash}
+                'collision_count': isaac.get('collision_count'), 'case_sha256': case_hash,
+                'blocked': isaac.get('blocked')}
     require(isaac['collision_count'] == 0 and trial['nav_status'] == 4 and trial['nav_error_code'] == 0,
             'runtime reported collision or no successful NavigateToPose result')
     require(trial['map_data_sha256'] == manifest['map_data_sha256'], 'live map differs from the prepared map')
@@ -150,6 +212,20 @@ def recompute(run):
     preflight = read_json(run / 'isaac_preflight.json')
     require(preflight['case_sha256'] == case_hash, 'preflight snapshot differs')
     check_coverage(preflight, case, manifest)
+    if 'vehicle_prim' in preflight or preflight.get('runtime') == 'full_kit_extension':
+        require(preflight['vehicle_prim'] == '/MRP_' + case['robot'] and preflight.get('sweep_telemetry') is True,
+                'wrong USD vehicle or missing sweep coverage')
+    if 'native_sensors' in case:
+        native = run/'native'
+        frames = read_json(native/'frames.json')
+        spec = case['native_sensors']
+        expected = {k for k in ('rgb','lidar') if spec.get(k)}
+        require(read_json(native/'spec.json')==spec and len(frames)>=2,'native sensor configuration or frames missing')
+        for index,frame in enumerate(frames):
+            path = native/f'{index:06d}.npz'
+            require(frame['file']==path.name and digest(path)==frame['sha256'] and set(frame['shapes'])==expected
+                    and (not index or frame['read_sim_s']>frames[index-1]['read_sim_s']),
+                    'native artifact changed or out of order')
     if case['vehicle']['model'] == 'carter':
         from vehicle_core.carter import verify_asset_evidence
         require('carter' in preflight, 'missing official Carter asset preflight evidence')
@@ -158,7 +234,22 @@ def recompute(run):
         samples = [json.loads(line) for line in stream]
     model = load_model(case['vehicle'])
     require(model.snapshot() == case['vehicle_model'], 'evidence vehicle model differs from the frozen snapshot')
-    start = check_sequence(samples, trial, isaac, model)
+    start = check_sequence(samples, trial, isaac, model, case.get('low_rtf', False))
+    for sample in samples:
+        center_in_map(sample, case)
+    check_retreats(samples,trial,case)
+    if case.get('parked'):
+        parked = parking_boxes(case)
+        radius = max(hypot(*corner) for corner in model.footprint)
+        before = samples[0]
+        for sample in samples:
+            delta = (sample['stamp_ns'] - before['stamp_ns']) / NANO
+            speeds = [before['drive_vxyw'], sample['drive_vxyw']]
+            reach = delta * (max(hypot(*speed[:2]) for speed in speeds)
+                             + radius * max(abs(speed[2]) for speed in speeds))
+            check_sweeps({**parked, case['robot']: (model.envelope_pose(raw_pose(before)), reach)},
+                         case.get('clearance_m', {}).get('vehicle', .01))
+            before = sample
     reset_xy, reset_yaw = errors(center_in_map(start, case), case['start_center_map'])
     require(reset_xy <= 0.001 and reset_yaw <= 0.001, 'independent reset check failed')
     settle_ns, stop_seq = trial['settle_phase_ns'], trial['settled_seq']
@@ -168,6 +259,9 @@ def recompute(run):
             window[-1]['stamp_ns'] - settle_ns >= SETTLED_SECONDS * NANO, 'raw stopped window is too short')
     centers = [center_in_map(sample, case) for sample in window]
     final = centers[-1]
+    require(all(max(errors(center_in_map(row, case), final)) <= 1e-6 and not any(row['steer_rad_s'])
+                and not any(row['wheel_rad_s']) for row in samples[stop_seq:]),
+            'vehicle moved after confirmed standstill')
     travel = [errors(center, final) for center in centers]
     require(all(tuple(sample['drive_vxyw']) == STOP.vector and not any(sample['steer_rad_s'])
                 and not any(sample['wheel_rad_s']) for sample in window) and
@@ -177,11 +271,34 @@ def recompute(run):
     xy, angle = deviations[-1]
     max_xy, max_angle = max(item[0] for item in deviations), max(item[1] for item in deviations)
     passed = max_xy <= POSITION_LIMIT_M and max_angle <= YAW_LIMIT_RAD
+    arrival = None
+    if 'measurement_range_m' in case:
+        stopped = next(row for row in samples if row['phase'] == 'done')
+        path = run / 'arrival.json'
+        require(stopped.get('arrival_sha256') == digest(path), 'arrival evidence missing or changed')
+        require(tuple(stopped['drive_vxyw']) == STOP.vector and not any(stopped['wheel_rad_s'])
+                and max(errors(center_in_map(stopped, case), final)) <= 1e-6, 'arrival measurement pose changed')
+        arrival = replay(case, model, stopped, preflight['colliders']['obstacles'], read_json(path))
+    reason = None if passed else 'geometric centre or shortest yaw outside acceptance tolerance'
+    docking = None
+    target = case.get('comparison', {}).get('target', {})
+    if 'station_map' in target:
+        from vehicle_core.workbench import docking_check
+        require(arrival is not None, 'missing docking clearance')
+        docking = docking_check(target, arrival)
+        if not docking['within_tolerance']:
+            passed = False
+            reason = 'docking gap outside 3 mm' if docking['matched'] else 'requested machine not confirmed'
+    from vehicle_core.telemetry import diagnostics
+    analysis = diagnostics(samples, case, center_in_map, preflight['colliders'])
+    require(analysis or not preflight.get('sweep_telemetry'), 'missing sweep measurements')
     return {'status': 'passed' if passed else 'failed', 'case_sha256': case_hash, 'vehicle': model.name,
-            'reason': None if passed else 'geometric centre or shortest yaw outside acceptance tolerance',
+            'diagnostics': analysis,
+            'arrival': arrival,
+            'reason': reason, 'docking': docking,
             'raw_sha256': digest(run / 'raw_gt.jsonl'), 'collision_count': isaac['collision_count'],
             'final_center_map': final, 'target_center_map': case['goal_center_map'],
-            'position_error_m': xy, 'shortest_yaw_error_deg': degrees(angle),
+            'position_error_m': xy, 'position_error_mm': xy * 1000, 'shortest_yaw_error_deg': degrees(angle),
             'max_position_error_m': max_xy, 'max_shortest_yaw_error_deg': degrees(max_angle),
             'position_limit_m': POSITION_LIMIT_M, 'yaw_limit_deg': degrees(YAW_LIMIT_RAD),
             'settled_samples': len(window), 'first_settled_seq': window[0]['seq'], 'last_settled_seq': stop_seq,
@@ -190,8 +307,11 @@ def recompute(run):
 
 def evaluate(run):
     try:
+        if (run / 'fleet.json').is_file():
+            from evaluation.fleet import recompute_fleet
+            return recompute_fleet(run)
         return recompute(run)
-    except (OSError, ValueError, ZeroDivisionError, TypeError, KeyError, IndexError) as exc:
+    except (OSError, ValueError, ArithmeticError, TypeError, KeyError, IndexError, AttributeError, StopIteration) as exc:
         return {'status': 'invalid', 'reason': str(exc)}
 
 

@@ -1,23 +1,22 @@
 """USD stage, raw world pose and PhysX query adapter for Isaac Sim 5.1.0."""
-from math import cos, degrees, pi, radians, sin, sqrt
+from copy import copy
+from types import SimpleNamespace
+from math import cos, degrees, radians, sin
 from pathlib import Path
 import time
 
 import carb
 import omni.physx
 import omni.usd
-from isaacsim.core.api import SimulationContext
 from isaacsim.core.utils.stage import is_stage_loading
 from pxr import Gf, Sdf, Tf, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 from vehicle_core.course import DT, digest, require, under
+from vehicle_core.clearance import chassis_probes, floor_matches, validate_machines
 from vehicle_core.model import Pose, raw_pose
-
-
-SCAN_COUNT = 360
-SCAN_RANGE_MIN = 0.03
-SCAN_RANGE_MAX = 12.0
-SCAN_PERIOD_STEPS = 6
+from vehicle_core.perception import SCAN_RANGE_MIN, SCAN_RANGE_MAX, sample_rings, scan_heights
+from vehicle_core.visual import body_parts, housing, wheel_parts
+from vehicle_core.traffic import parked_vehicles
 
 
 def local_dependencies(root):
@@ -46,67 +45,152 @@ def local_dependencies(root):
     return manifest
 
 
+def preview(stage, model, center, floor):
+    """Visual-only instance on the caller's temporary layer. No physics or case edits."""
+    from math import hypot, pi
+    require(UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z and
+            abs(UsdGeom.GetStageMetersPerUnit(stage)-1.) < 1e-9, 'preview requires Z-up metres')
+    vehicle = Scene.__new__(Scene)
+    vehicle.stage, vehicle.model, vehicle.floor_z = stage, model, floor
+    vehicle.world_from_map = Pose(0., 0., 0.)
+    vehicle.insert_vehicle(SimpleNamespace(robot='Preview', start=center, goal=center))
+    x0,y0,x1,y1 = model.envelope
+    radius = max(hypot(*corner) for corner in model.footprint)
+    for key, points, color in (
+            ('Envelope', [(x0,y0),(x1,y0),(x1,y1),(x0,y1),(x0,y0)], (1., .65, .05)),
+            ('Turn', [(radius*cos(i*pi/48), radius*sin(i*pi/48)) for i in range(97)], (.1,.9,1.))):
+        curve = UsdGeom.BasisCurves.Define(stage, vehicle.robot_path+'/'+key)
+        curve.CreateTypeAttr(UsdGeom.Tokens.linear)
+        curve.CreateCurveVertexCountsAttr([len(points)])
+        curve.CreatePointsAttr([Gf.Vec3f(x,y,.025) for x,y in points])
+        curve.CreateWidthsAttr([.009])
+        curve.SetWidthsInterpolation(UsdGeom.Tokens.constant)
+        curve.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+
+
 class Scene:
-    def __init__(self, app, case):
+    def __init__(self, app, case, others=(), *, existing_stage=None):
         self.case = case
         self.model = case.model
         self.floor_z = case.settings['floor_z_m']
+        self.floor_clearance = case.settings['floor_clearance_m']
         self.coverage = case.settings['coverage']
         self.floors = set(self.coverage['floor_colliders'])
         self.obstacles = self.coverage['obstacle_roots']
         self.dependencies = local_dependencies(case.assets['usd'])
-        context = omni.usd.get_context()
-        require(context.open_stage(str(case.assets['usd'])), 'Isaac could not open the local USD')
-        deadline = time.monotonic() + 120
-        while is_stage_loading():
-            require(app.is_running() and time.monotonic() < deadline, 'USD loading timed out')
-            app.update()
-        self.stage = context.get_stage()
+        self.stage = existing_stage
+        self.render_paths = []
+        if existing_stage is None:
+            context = omni.usd.get_context()
+            require(context.open_stage(str(case.assets['usd'])), 'Isaac could not open the local USD')
+            deadline = time.monotonic() + 120
+            while is_stage_loading():
+                require(app.is_running() and time.monotonic() < deadline, 'USD loading timed out')
+                app.update()
+            self.stage = context.get_stage()
         require(UsdGeom.GetStageUpAxis(self.stage) == UsdGeom.Tokens.z and
                 abs(UsdGeom.GetStageMetersPerUnit(self.stage) - 1.0) < 1e-9,
                 'formal USD must be Z-up with one metre per stage unit')
         physics = case.settings['physics_scene_prim']
-        collisions = self.audit_static_stage(physics)
         self.world_from_map = case.map_from_world.inverse()
-        self.start = self.world_from_map.compose(self.model.base(case.start))
-        self.goal = self.world_from_map.compose(self.model.base(case.goal))
-        self.robot_path = f'/MRP_{case.robot}'
-        require(not self.stage.GetPrimAtPath(self.robot_path), f'USD path already exists: {self.robot_path}')
-        # Direct runtime writes are confined to the session layer. The vehicle is a
-        # query-tested kinematic instance without a self-collider in the query scene.
-        self.stage.SetEditTarget(Usd.EditTarget(self.stage.GetSessionLayer()))
-        self.carter = None
-        if self.model.name == 'carter':
-            from isaac_runtime.carter import CarterAsset
-            self.carter = CarterAsset(case)
-        self.create_vehicle()
-        self.set_pose(self.start)
+        self.static_margin = case.settings['clearance_m']['static']
+        self.vehicles = {case.robot: self}
+        for other in others:
+            child = copy(self)
+            child.case, child.model = other, other.model
+            self.vehicles[other.robot] = child
+        self.parked = parked_vehicles(case.settings)
+        parked_visuals = []
+        for name, (model, base) in self.parked.items():
+            child = copy(self)
+            child.model = model
+            child.case = SimpleNamespace(robot=name, start=model.center(base), goal=model.center(base))
+            parked_visuals.append(child)
+        self.parked_visuals = parked_visuals
+        # The stage and coverage rules are shared. Only the vertical band varies.
+        # Never reuse an audit across different heights or separate attachments.
+        audits = {}
+        for vehicle in (*self.vehicles.values(), *parked_visuals):
+            band = vehicle.model.bottom_z, vehicle.model.envelope_height
+            if band not in audits:
+                audits[band] = vehicle.audit_static_stage(physics)
+            vehicle.collisions = audits[band]
+        if existing_stage is None:
+            self.stage.SetEditTarget(Usd.EditTarget(self.stage.GetSessionLayer()))
+        for vehicle in (*self.vehicles.values(), *parked_visuals):
+            vehicle.insert_vehicle(vehicle.case)
+        self.changed_environment = None
+        if existing_stage is not None:
+            self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
+            return
+        from isaacsim.core.api import SimulationContext
         self.simulation = SimulationContext(physics_dt=DT, rendering_dt=DT,
                                             physics_prim_path=physics, set_defaults=False)
         self.simulation.initialize_physics()
         self.simulation.play()
         self.simulation.step(render=False)
         self.simulation.step(render=False)
+        self.verify_physics()
+        self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
+
+    def verify_physics(self):
+        physics = self.case.settings['physics_scene_prim']
         self.query = omni.physx.get_physx_scene_query_interface()
+        for vehicle in self.parked_visuals:
+            vehicle.query = self.query
+            require(not vehicle.chassis_hits(vehicle.start), f'parked vehicle overlaps scene: {vehicle.robot_path}')
+            center = vehicle.model.center(vehicle.start)
+            floor = vehicle.overlap((center.x, center.y, self.floor_z), (0.03, 0.03, 0.03), center.yaw, mask_floor=False)
+            require(self.floors.intersection(floor), f'missing floor under {vehicle.robot_path}')
+        for vehicle in self.vehicles.values():
+            vehicle.query = self.query
+            vehicle.verify_vehicle(physics, vehicle.collisions)
+
+    def insert_vehicle(self, case):
+        self.start = self.world_from_map.compose(self.model.base(case.start))
+        self.staging = self.world_from_map.compose(self.model.base(getattr(case, 'staging', case.start)))
+        self.goal = self.world_from_map.compose(self.model.base(case.goal))
+        self.robot_path = f'/MRP_{case.robot}'
+        require(not self.stage.GetPrimAtPath(self.robot_path), f'USD path already exists: {self.robot_path}')
+        # Direct runtime writes are confined to the session layer. The vehicle is a
+        # query-tested kinematic instance without a self-collider in the query scene.
+        self.carter = None
+        if self.model.name == 'carter':
+            from isaac_runtime.carter import CarterAsset
+            self.carter = CarterAsset(case)
+        self.create_vehicle()
+        self.set_pose(self.staging)
+
+    def verify_vehicle(self, physics, collisions):
+        validate_machines(self.coverage, collisions['obstacles'])
         anchors = self.verify_registration()
         probes = self.verify_queries(collisions['obstacles'])
+        for coords in self.case.settings.get('fleet',{}).get('pullouts',{}).get(self.case.robot,[]):
+            center = self.world_from_map.compose(Pose(*coords))
+            require(not self.chassis_hits(self.model.base(center)), 'pullout intersects static geometry')
+            floor = self.overlap((center.x,center.y,self.floor_z),(.03,.03,.03),center.yaw,mask_floor=False)
+            require(self.floors.intersection(floor),'pullout missing audited floor')
         self.preflight = {'coverage_ok': True, 'query_backend': 'omni.physx', 'vehicle_prim': self.robot_path,
+                          'sweep_telemetry': True,
+                          'scan_heights_m': scan_heights(self.model), 'floor_clearance_m': self.floor_clearance,
                           'physics_scene': physics, 'colliders': collisions, 'anchors': anchors, 'probes': probes,
                           'dependencies_sha256': self.dependencies}
         if self.carter:
             self.preflight['carter'] = self.carter.evidence
-        self.changed_environment = None
-        self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
 
     def on_change(self, notice, _sender):
         for path in list(notice.GetResyncedPaths()) + list(notice.GetChangedInfoOnlyPaths()):
-            if not under(str(path.GetPrimPath()), self.robot_path):
+            if getattr(self,'creating_products',False) and under(str(path.GetPrimPath()),'/Render'):
+                continue
+            if any(under(str(path.GetPrimPath()),root) for root in self.render_paths):
+                continue
+            if not any(under(str(path.GetPrimPath()), vehicle.robot_path) for vehicle in self.vehicles.values()):
                 self.changed_environment = str(path)
 
     def audit_static_stage(self, physics):
         seen = {root: [] for root in self.obstacles}
         visible = {root: [] for root in self.obstacles}
-        seen_floors, scenes = set(), []
+        floor_tops, scenes = {}, []
         decorative = self.coverage['nonblocking_visual_roots']
         bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
                                                           UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide])
@@ -129,20 +213,20 @@ class Scene:
                         f'visible geometry is outside the static coverage review: {name}')
                 if obstacle:
                     box = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
-                    if not box.IsEmpty() and box.GetMax()[2] >= self.floor_z and box.GetMin()[2] <= self.floor_z + self.model.bottom_z + self.model.height:
+                    if not box.IsEmpty() and box.GetMax()[2] >= self.floor_z and box.GetMin()[2] <= self.floor_z + self.model.bottom_z + self.model.envelope_height:
                         visible[obstacle].append((name, box))
             if not prim.HasAPI(UsdPhysics.CollisionAPI) or not UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr().Get():
                 continue
             if name in self.floors:
                 box = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
-                require(not box.IsEmpty() and abs(box.GetMax()[2] - self.floor_z) <= 0.002,
-                        f'floor collider must terminate at the reviewed floor elevation: {name}')
-                seen_floors.add(name)
+                require(not box.IsEmpty() and floor_matches(box.GetMax()[2], self.floor_z, self.floor_clearance),
+                        f'floor top outside tolerance: {name}, nominal Z={self.floor_z}, trim={self.floor_clearance}')
+                floor_tops[name] = float(box.GetMax()[2])
             else:
                 require(obstacle is not None, f'unclassified enabled collider: {name}')
                 seen[obstacle].append(name)
         require(scenes == [physics], f'expected one configured PhysicsScene {physics}, found {scenes}')
-        require(seen_floors == self.floors and all(seen.values()), 'each reviewed collider group needs enabled geometry')
+        require(set(floor_tops) == self.floors and all(seen.values()), 'each reviewed collider group needs enabled geometry')
         for root, geometry in visible.items():
             collider_boxes = [bounds.ComputeWorldBound(self.stage.GetPrimAtPath(name)).ComputeAlignedRange()
                               for name in seen[root]]
@@ -150,11 +234,11 @@ class Scene:
                 if name in seen[root]:
                     continue
                 lo, hi = list(box.GetMin()), list(box.GetMax())
-                lo[2], hi[2] = max(lo[2], self.floor_z + self.model.bottom_z), min(hi[2], self.floor_z + self.model.bottom_z + self.model.height)
+                lo[2], hi[2] = max(lo[2], self.floor_z + self.model.bottom_z), min(hi[2], self.floor_z + self.model.bottom_z + self.model.envelope_height)
                 require(any(not collider.IsEmpty() and all(collider.GetMin()[i] - 0.002 <= lo[i] and
                             collider.GetMax()[i] + 0.002 >= hi[i] for i in range(3)) for collider in collider_boxes),
                         f'visible obstacle has no matching collider bounds in the chassis height band: {name}')
-        return {'floors': sorted(seen_floors), 'obstacles': seen}
+        return {'floors': sorted(floor_tops), 'floor_tops_m': floor_tops, 'obstacles': seen}
 
     def create_vehicle(self):
         root = UsdGeom.Xform.Define(self.stage, self.robot_path)
@@ -164,12 +248,8 @@ class Scene:
         if self.carter:
             self.carter.insert(self.stage, self.robot_path + '/Official', self.model)
             return
-        chassis = UsdGeom.Cube.Define(self.stage, self.robot_path + '/Chassis')
-        chassis.CreateSizeAttr(1.0)
-        bottom = min(0.10, self.model.height / 4)
-        chassis.AddTranslateOp().Set(Gf.Vec3d(self.model.center_x, self.model.center_y, (self.model.height + bottom) / 2))
-        chassis.AddScaleOp().Set(Gf.Vec3f(self.model.length, self.model.width, self.model.height - bottom))
-        chassis.CreateDisplayColorAttr([Gf.Vec3f(0.06, 0.38, 0.58)])
+        for part in body_parts(self.model):
+            self.add_visual(self.robot_path, part)
         self.wheel_ops = []
         for wheel in self.model.wheels:
             path = self.robot_path + '/' + wheel.name
@@ -177,7 +257,7 @@ class Scene:
             mount.AddTranslateOp().Set(Gf.Vec3d(wheel.x, wheel.y, wheel.radius))
             mount.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble).Set(degrees(wheel.yaw))
             if wheel.steer_rate:
-                self.cylinder(path + '/Housing', UsdGeom.Tokens.z, wheel.joint_radius, wheel.radius / 2)
+                self.add_visual(path, housing(wheel))
             joint = UsdGeom.Xform.Define(self.stage, path + '/Steer')
             steer = joint.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble)
             steer.Set(0.0)
@@ -186,31 +266,25 @@ class Scene:
             spin = rotor.AddRotateYOp(UsdGeom.XformOp.PrecisionDouble)
             spin.Set(0.0)
             self.wheel_ops.append((steer, spin))
-            rollers = wheel.roller_hand or self.model.name == 'orthogonal_omni'
-            self.cylinder(spin_path + '/Tire', UsdGeom.Tokens.y, (0.74 if rollers else 1.0) * wheel.radius, wheel.width)
-            if rollers:
-                self.create_rollers(spin_path, wheel)
+            for part in wheel_parts(self.model, wheel):
+                self.add_visual(spin_path, part)
 
-    def cylinder(self, path, axis, radius, length, color=0.08):
-        geom = UsdGeom.Cylinder.Define(self.stage, path)
-        geom.CreateAxisAttr(axis)
-        geom.CreateRadiusAttr(radius)
-        geom.CreateHeightAttr(length)
-        geom.CreateDisplayColorAttr([Gf.Vec3f(color, color, color)])
-        return geom
-
-    def create_rollers(self, path, wheel):
-        radius = min(wheel.width / 8, wheel.radius / 8)
-        length = min(wheel.width / 2, wheel.radius / 4)
-        angle = wheel.roller_angle if wheel.roller_hand else pi / 2
-        run = sqrt((wheel.radius - radius)**2 - (length * sin(angle) / 2)**2)
-        for index in range(8):
-            theta = 2 * pi * index / 8
-            roller = self.cylinder(f'{path}/Roller{index}', UsdGeom.Tokens.y, radius, length, 0.45)
-            roller.AddTranslateOp().Set(Gf.Vec3d(run * cos(theta), 0, run * sin(theta)))
-            hand = wheel.roller_hand or 1
-            axis = Gf.Vec3d(-hand * sin(theta) * sin(angle), cos(angle), hand * cos(theta) * sin(angle))
-            roller.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Rotation(Gf.Vec3d(0, 1, 0), axis).GetQuat())
+    def add_visual(self, parent, part):
+        path = parent + '/' + part.name
+        if part.cylinder:
+            geom = UsdGeom.Cylinder.Define(self.stage, path)
+            geom.CreateAxisAttr(UsdGeom.Tokens.z)
+            geom.CreateRadiusAttr(part.size[0] / 2)
+            geom.CreateHeightAttr(part.size[2])
+        else:
+            geom = UsdGeom.Cube.Define(self.stage, path)
+            geom.CreateSizeAttr(1.0)
+        geom.AddTranslateOp().Set(Gf.Vec3d(*part.position))
+        geom.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(
+            Gf.Quatd(part.rotation[3], Gf.Vec3d(*part.rotation[:3])))
+        if not part.cylinder:
+            geom.AddScaleOp().Set(Gf.Vec3f(*part.size))
+        geom.CreateDisplayColorAttr([Gf.Vec3f(*part.color)])
 
     def set_wheels(self, actuation, spins):
         if self.carter:
@@ -266,12 +340,11 @@ class Scene:
         return sorted(hits - self.floors if mask_floor else hits)
 
     def chassis_hits(self, base, expansion=0.0):
-        center, half_x, half_y = self.model.envelope_pose(base)
-        return self.overlap((center.x, center.y, self.floor_z + self.model.bottom_z + self.model.height / 2),
-                            (half_x + expansion, half_y + expansion, self.model.height / 2), center.yaw)
+        return chassis_probes(self.model, base, self.floor_z, self.floor_clearance,
+                              expansion + self.static_margin, self.overlap)
 
-    def ray(self, x, y, yaw):
-        result = self.query.raycast_closest(carb.Float3(x, y, self.floor_z + self.model.scan_height),
+    def ray(self, x, y, yaw, height):
+        result = self.query.raycast_closest(carb.Float3(x, y, self.floor_z + height),
                                             carb.Float3(cos(yaw), sin(yaw), 0.0), SCAN_RANGE_MAX)
         if not result['hit']:
             return None, None
@@ -281,8 +354,13 @@ class Scene:
         return max(SCAN_RANGE_MIN, distance), hit
 
     def scan(self, base):
-        center = self.model.center(base)
-        return [self.ray(center.x, center.y, center.yaw - pi + i * (2 * pi / SCAN_COUNT))[0] for i in range(SCAN_COUNT)]
+        # Only these rings see the audited static scene. Peers are fused anew on every scan.
+        if self.case.settings.get('low_rtf') and getattr(self,'_scan_base',None)==base:
+            return [row[:] for row in self._static_rings]
+        rings = sample_rings(self.model, base, self.ray)
+        if self.case.settings.get('low_rtf'):
+            self._scan_base, self._static_rings = base, [row[:] for row in rings]
+        return rings
 
     def verify_queries(self, obstacles):
         evidence = []
@@ -303,12 +381,15 @@ class Scene:
                                      f'{sorted(witnessed - audited)}')
         ray = self.coverage['ray_probe']
         point = self.world_from_map.compose(Pose(*ray['map_xy'], ray['map_yaw']))
-        distance, hit = self.ray(point.x, point.y, point.yaw)
+        distance, hit = self.ray(point.x, point.y, point.yaw, self.model.scan_height)
         lo, hi = ray['hit_distance_m']
         require(distance is not None and lo <= distance <= hi and under(hit, ray['expected_obstacle_root']),
                 f'calibrated scan ray did not see the expected collider: {distance}, {hit}')
         evidence.append({'probe': 'ray', 'distance_m': distance, 'hit': hit})
-        for label, pose in (('start', self.start), ('goal', self.goal)):
+        endpoints = [('start', self.start), ('goal', self.goal)]
+        if 'shared_start' in self.case.settings.get('fleet', {}):
+            endpoints.append(('staging', self.staging))
+        for label, pose in endpoints:
             hits = self.chassis_hits(pose)
             require(not hits, f'{label} overlaps scene collision geometry: {hits}')
             evidence.append({'probe': label, 'hits': hits})

@@ -16,7 +16,8 @@ from vehicle_core.model import MODEL, Pose, Vehicle, load_model
 REFERENCE = 'Isaac Sim 5.1.0 / ROS 2 Jazzy'
 CASE_NAME = 'case.json'
 PARAMS_NAME = 'nav2.yaml'
-EVIDENCE_SCHEMA = 2
+TREE_NAME = 'replan.xml'
+EVIDENCE_SCHEMA = 3
 DT = 1 / 60
 FEEDBACK_TIMEOUT = 0.75
 COMMAND_TIMEOUT = 0.5
@@ -42,8 +43,12 @@ def read_json(path):
 
 
 def write_json(path, value):
+    write_text(path, json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + '\n')
+
+
+def write_text(path, contents):
     draft = path.with_suffix(path.suffix + '.tmp')
-    draft.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + '\n', encoding='utf-8')
+    draft.write_text(contents, encoding='utf-8')
     draft.replace(path)
 
 
@@ -151,9 +156,10 @@ class Grid:
         return (floor((x - self.origin[0]) / self.resolution),
                 floor((y - self.origin[1]) / self.resolution))
 
-    def footprint_free(self, center, model=MODEL):
+    def footprint_free(self, center, model=MODEL, margin=0.):
         # Separating axis test against occupied and unknown cells, with wheel/steer travel.
         center, a, b = model.envelope_pose(model.base(center))
+        a, b = a + margin, b + margin
         r = self.resolution / 2
         c, s = cos(center.yaw), sin(center.yaw)
         extent_x, extent_y = a * abs(c) + b * abs(s), a * abs(s) + b * abs(c)
@@ -233,6 +239,10 @@ class Case:
         return Pose(*self.settings['start_center_map'])
 
     @property
+    def staging(self):
+        return Pose(*self.settings.get('fleet', {}).get('parking_center_map', self.settings['start_center_map']))
+
+    @property
     def goal(self):
         return Pose(*self.settings['goal_center_map'])
 
@@ -246,8 +256,18 @@ CARTER_MAP_HASHES = {
 
 
 def map_assets(settings, base):
+    source = settings.get('map_source', 'site')
+    require(source in ('site', 'carter_test'), 'expected site or carter_test map_source')
     image_keys = settings.keys() & {'map_image', 'map_pgm'}
-    if 'map_yaml' not in settings and not image_keys:
+    if source == 'carter_test':
+        if settings.get('map_yaml') and settings.get('map_image') and not settings.get('map_pgm'):
+            files = {key: asset(base, settings[key], (suffix,))
+                     for key, suffix in (('map_yaml', '.yaml'), ('map_image', '.png'))}
+            require(all(digest(files[key]) == expected for key, expected in CARTER_MAP_HASHES.items()),
+                    'official Small Warehouse map differs from Isaac Sim 5.1.0')
+            return files
+        require(not settings.get('map_yaml') and not any(settings[key] for key in image_keys),
+                'carter_test requires both paths or neither')
         checkout = Path(os.environ.get('ISAAC_ROS_WORKSPACES') or
                         Path(__file__).resolve().parents[2] / 'IsaacSim-ros_workspaces')
         folder = checkout / CARTER_MAP_DIR
@@ -260,21 +280,35 @@ def map_assets(settings, base):
                 'official Small Warehouse map differs from Isaac Sim 5.1.0')
         return files
     require('map_yaml' in settings and len(image_keys) == 1,
-            'provide map_yaml and exactly one map_image (or legacy map_pgm), or omit all map fields')
+            'site requires map_yaml and exactly one map_image (or legacy map_pgm)')
     image_key = next(iter(image_keys))
     return {'map_yaml': asset(base, settings['map_yaml'], ('.yaml', '.yml')),
             image_key: asset(base, settings[image_key], ('.pgm', '.png') if image_key == 'map_image' else ('.pgm',))}
 
 
-def load_case(path):
-    settings = read_json(path)
+def load_case(path, settings=None, *, grids=None):
+    if settings is None:
+        settings = read_json(path)
     require(settings['mode'] == 'production', 'formal inputs must explicitly set mode=production')
     robot = settings['robot']
+    require(type(settings.setdefault('low_rtf', False)) is bool, 'low_rtf must be boolean')
+    hold = finite(settings.get('reversal_confirm_s', 0.1), 'reversal_confirm_s')
+    require(0 <= hold <= 0.2, 'reversal confirmation must be in [0, 0.2] seconds')
+    settings['reversal_confirm_s'] = hold
     require(isinstance(robot, str) and re.fullmatch('[a-z][a-z0-9_]*', robot), 'invalid robot namespace')
     assets = {'usd': asset(path.parent, settings['usd'], ('.usd', '.usda', '.usdc'))}
     assets.update(map_assets(settings, path.parent))
-    grid = load_grid(assets['map_yaml'], assets.get('map_image', assets.get('map_pgm')))
+    pair = (assets['map_yaml'], assets.get('map_image', assets.get('map_pgm')))
+    if grids is None:
+        grid = load_grid(*pair)
+    else:
+        if pair not in grids:
+            grids[pair] = load_grid(*pair)
+        grid = grids[pair]
     model = load_model(settings.get('vehicle'))
+    if 'native_sensors' in settings:
+        from isaac_runtime.sensors import validate
+        validate(settings['native_sensors'])
     if model.name == 'carter':
         from vehicle_core.carter import asset_files
         spec = settings['vehicle']['official_asset']
@@ -284,9 +318,33 @@ def load_case(path):
         settings[key] = vector(settings[key], 3, key)
         require(abs(settings[key][2]) <= pi, f'{key} yaw must be in radians, within ±pi')
     start, goal = (Pose(*settings[key]) for key in ('start_center_map', 'goal_center_map'))
+    if 'comparison' in settings:
+        from vehicle_core.workbench import target_center
+        target = settings['comparison']['target']
+        require(max(abs(a-b) for a,b in zip(target_center(model, target),settings['goal_center_map'])) < 1e-9,
+                'comparison target differs from frozen goal')
+        if 'station_map' in target:
+            require(target['machine_root'] in settings['coverage'].get('machine_roots', []),
+                    'station machine is not audited')
     require(hypot(start.x - goal.x, start.y - goal.y) > FINE_CAPTURE_M, 'formal trial needs a navigation leg')
-    require(all(grid.footprint_free(pose, model) for pose in (start, goal)), 'start/goal vehicle footprint is not map-free')
+    gaps = settings.setdefault('clearance_m', {'static': .01, 'vehicle': .01})
+    require(isinstance(gaps, dict) and set(gaps) == {'static', 'vehicle'}, 'expected static and vehicle clearance')
+    for key in gaps:
+        gaps[key] = finite(gaps[key], key)
+    require(gaps['static'] >= 0 and gaps['vehicle'] >= .01, 'invalid obstacle clearance')
+    require(all(grid.footprint_free(pose, model, gaps['static']) for pose in (start, goal)),
+            'start/goal vehicle footprint is not map-free')
+    group = settings.get('fleet', {})
+    if 'shared_start' in group:
+        slot = Pose(*vector(group['parking_center_map'], 3, 'parking position'))
+        require(abs(slot.yaw) <= pi and group['shared_start']['center_map'] == settings['start_center_map']
+                and grid.footprint_free(slot, model, gaps['static']), 'invalid shared start or parking footprint')
+    else:
+        require('parking_center_map' not in group, 'parking requires shared start')
     finite(settings['floor_z_m'], 'floor_z_m')
+    trim = finite(settings.setdefault('floor_clearance_m', .01), 'floor_clearance_m')
+    require(0 <= trim <= .02 and trim < min(model.height, model.scan_height),
+            'floor_clearance_m must be 0–20 mm and below chassis top and laser')
     prim_path(settings['physics_scene_prim'])
     anchors = settings['registration_anchors']
     require(isinstance(anchors, list) and len(anchors) >= 3, 'provide at least three surveyed registration anchors')
@@ -298,6 +356,19 @@ def load_case(path):
     require(isinstance(coverage['review'], str) and coverage['review'].strip(), 'static collision coverage review is required')
     floors = names(coverage['floor_colliders'], 'floor_colliders')
     obstacles = names(coverage['obstacle_roots'], 'obstacle_roots')
+    distance = finite(settings.setdefault('measurement_range_m', 3.), 'measurement_range_m')
+    require(.01 <= distance <= 100., 'measurement_range_m must be in [0.01, 100] m')
+    if 'comparison' in settings and 'station_map' in settings['comparison']['target']:
+        gap = settings['comparison']['target']['gap_mm']/1000.
+        require(gaps['static'] < gap <= distance, 'station gap must exceed static clearance and fit measurement range')
+    machines = coverage.get('machine_roots', [])
+    require(isinstance(machines, list), 'machine_roots must be a list')
+    if machines:
+        machines = names(machines, 'machine_roots')
+        require(all(any(under(root, group) for group in obstacles) for root in machines),
+                'each machine must be in an audited obstacle group')
+        require(not any(under(a, b) or under(b, a) for a, b in combinations(machines, 2)),
+                'nested machine_roots are ambiguous')
     decorative = coverage['nonblocking_visual_roots']
     require(isinstance(decorative, list), 'nonblocking_visual_roots must be a list')
     if decorative:
@@ -325,24 +396,40 @@ def load_case(path):
     limit = vector(ray['hit_distance_m'], 2, 'ray probe hit-distance interval')
     require(abs(yaw) <= pi and 0 < limit[0] <= limit[1] <= 12, 'invalid ray probe yaw or distance interval')
     require(ray['expected_obstacle_root'] in obstacles, 'ray probe references an unknown obstacle root')
-    return Case(settings, assets, grid, model)
+    case = Case(settings, assets, grid, model)
+    if 'parked' in settings:
+        from vehicle_core.traffic import validate_parking
+        require(isinstance(settings['parked'], list), 'parked must be a list')
+        validate_parking(case)
+    return case
 
 
-def prepare(case_path, run_dir):
-    from vehicle_core.nav_config import nav_parameters, navigation_selection
-    case = load_case(case_path)
+def prepare(case_path, run_dir, settings=None):
+    freeze(load_case(case_path, settings), run_dir)
+
+
+def freeze(case, run_dir, hashes=None):
+    from vehicle_core.nav_config import nav_parameters, navigation_selection, parameter_yaml
     case.settings['navigation'] = navigation_selection(case.settings, case.model)
-    params = nav_parameters(case)
+    params = parameter_yaml(nav_parameters(case))
+    tree = (Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / TREE_NAME).read_text()
     require(len(str(run_dir / 'io.sock').encode()) < 100, 'choose a shorter absolute run path for the Unix socket')
-    assets = {name: digest(path) for name, path in case.assets.items()}
+    if hashes is None:
+        hashes = {}
+    for path in case.assets.values():
+        if path not in hashes:
+            hashes[path] = digest(path)
+    assets = {name: hashes[path] for name,path in case.assets.items()}
     case.settings.update({name: str(path) for name, path in case.assets.items()})
     case.settings['vehicle_model'] = case.model.snapshot()
     run_dir.mkdir(mode=0o700)
     write_json(run_dir / CASE_NAME, case.settings)
-    write_json(run_dir / PARAMS_NAME, params)
+    write_text(run_dir / PARAMS_NAME, params)
+    write_text(run_dir / TREE_NAME, tree)
     write_json(run_dir / 'manifest.json', {
         'reference': REFERENCE, 'evidence_schema': EVIDENCE_SCHEMA,
         'inputs_sha256': assets, 'case_sha256': digest(run_dir / CASE_NAME),
+        'tree_sha256': digest(run_dir / TREE_NAME),
         'nav2_sha256': digest(run_dir / PARAMS_NAME), 'map_data_sha256': sha256(case.grid.data).hexdigest(),
     })
 
@@ -350,12 +437,17 @@ def prepare(case_path, run_dir):
 def verify_run(run_dir, verify_assets=True):
     manifest = read_json(run_dir / 'manifest.json')
     require(manifest['reference'] == REFERENCE, 'run is for the wrong runtime versions')
-    require(manifest.get('evidence_schema') == EVIDENCE_SCHEMA, 'unsupported evidence schema; prepare a new run')
+    schema = manifest.get('evidence_schema')
+    require(schema == EVIDENCE_SCHEMA or (not verify_assets and schema == 2 and 'tree_sha256' not in manifest),
+            'unsupported evidence schema; prepare a new run')
+    if schema == EVIDENCE_SCHEMA:
+        require(manifest['tree_sha256'] == digest(run_dir / TREE_NAME), 'replanning tree snapshot changed')
     require(manifest['case_sha256'] == digest(run_dir / CASE_NAME), 'case snapshot changed')
     require(manifest['nav2_sha256'] == digest(run_dir / PARAMS_NAME), 'Nav2 parameter snapshot changed')
     if not verify_assets:
         return manifest
     case = load_case(run_dir / CASE_NAME)
+    require(manifest['map_data_sha256'] == sha256(case.grid.data).hexdigest(), 'prepared map grid changed')
     require(case.settings['vehicle_model'] == case.model.snapshot(), 'executable vehicle model differs from the prepared snapshot')
     require(manifest['inputs_sha256'] == {name: digest(path) for name, path in case.assets.items()}, 'input files changed')
     return case
