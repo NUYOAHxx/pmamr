@@ -4,6 +4,8 @@ from html import escape
 from statistics import mean
 
 from vehicle_core.course import write_json
+from evaluation.selection import complete, qualified, breakdown, panel
+from evaluation.replay import viewer
 
 
 def standings(rows):
@@ -12,6 +14,7 @@ def standings(rows):
         groups[row['variant']].append(row)
     ranking, maxima, counts, axes = defaultdict(list), {}, [], {}
     partial = any('previous_run' in row for row in rows)
+    comparable = complete(groups)
     for variant,group in groups.items():
         row = group[0]
         load = row.get('load_profile','loaded' if row.get('loaded') else 'empty')
@@ -20,9 +23,9 @@ def standings(rows):
                            rejected=sum(r['status']=='rejected' for r in group),
                            failed=sum(r['status']=='failed' for r in group),
                            invalid=sum(r['status']=='invalid' for r in group)))
-        measured = passed == len(group) and all('min_clearance_mm' in r for r in group)
-        candidate = all(r['status']=='screened' for r in group)
-        if partial or not (measured or candidate):
+        basis = qualified(group)
+        measured = basis=='verified'
+        if partial or variant not in comparable or not basis:
             continue
         l,w,h = (row[k] for k in ('body_length_mm','body_width_mm','height_mm'))
         size = dict(variant=variant,model=row['model'],load=load,dimensions_mm=[l,w,h],
@@ -43,7 +46,7 @@ def standings(rows):
     for values in ranking.values():
         values.sort(key=lambda v:(-v['min_mm'],v['reversals'],v['mean_s'],v['worst_mm'],v['worst_deg'],v['variant']))
     return dict(maxima=list(maxima.values()),axis_maxima=list(axes.values()),ranking=dict(ranking),
-                partial=partial,counts=counts)
+                partial=partial,counts=counts,**breakdown(rows,partial))
 
 
 def overlay(label, tracks):
@@ -78,7 +81,7 @@ def overlay(label, tracks):
 def comparison(root, rows, tracks):
     summary = standings(rows)
     write_json(root/'selection.json',summary)
-    html = ['<h2>选型结论</h2>']
+    html = [viewer(root,rows,tracks),panel(summary),'<h2>选型结论</h2>']
     if summary['partial']:
         html.append('<p>此批次只包含重试项，不单独推荐。</p>')
     if any(r['status'] in ('pending','incomplete','invalid') for r in rows):

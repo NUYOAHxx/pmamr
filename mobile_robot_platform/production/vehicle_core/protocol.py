@@ -8,8 +8,15 @@ from vehicle_core.model import MODEL, STOP, Twist
 
 
 NANO = 1_000_000_000
-CONTROL_PHASES = ('nav', 'fine')
+CONTROL_PHASES = ('nav', 'fine', 'insert', 'exit', 'turn', 'depart')
 NEXT_PHASE = {'ready': 'nav', 'nav': 'nav_stop', 'nav_stop': 'fine', 'fine': 'settle', 'settle': 'done'}
+BAY_PHASE = dict(NEXT_PHASE, fine='insert', insert='settle', settle='exit', exit='done')
+TURN_PHASE = dict(BAY_PHASE,exit='turn',turn='depart',depart='done')
+TARGET_FAILURE_PHASE = {'exit_blocked':'settle','gate_blocked':'nav','turn_timeout':'turn','turn_deviation':'turn',
+                        'depart_timeout':'depart','depart_deviation':'depart','insert_timeout':'insert','exit_timeout':'exit',
+                        'insert_deviation':'insert','exit_deviation':'exit', 'nav_aborted':'nav_stop', 'capture_missed':'nav_stop',
+                        'navigation_timeout':'nav', 'precision_timeout':'fine',
+                        'goal_rejected':'ready'}
 MAX_PENDING = 512 * 1024
 
 
@@ -59,7 +66,9 @@ class Wire:
 
 
 class Ownership:
-    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False):
+    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False, bay=False, slope=0., turn=0.):
+        self.transitions = TURN_PHASE if turn else BAY_PHASE if bay else NEXT_PHASE
+        self.slope, self.turn = slope, turn
         self.low_rtf = low_rtf
         self.refuge = self.resumed = None
         self.defer_reset = defer_reset
@@ -80,6 +89,8 @@ class Ownership:
         self.demand = STOP
         self.stamp = None
         self.stamp_wall = 0.0
+        self.target_failure = None
+        self.watch = None
 
     def stop(self, reason):
         if self.fault is None:
@@ -133,7 +144,20 @@ class Ownership:
             raise ValueError('expected handshake with matching case snapshot')
         if kind == 'heartbeat':
             return False
-        if kind == 'abort':
+        if kind == 'target_failed':
+            code = msg['code']
+            if TARGET_FAILURE_PHASE.get(code) != self.phase:
+                raise ValueError('invalid target failure phase')
+            self.target_failure = code
+            self.stop('target failed: '+code)
+        elif kind=='gate' and self.phase in ('nav','settle') and self.watch:
+            if actual!=STOP or self.demand!=STOP:
+                raise ValueError('gate change requires a complete stop')
+            if not self.watch.pending or self.stamp-self.watch.pending['stamp_ns']>250000000:
+                raise ValueError('expired gate request')
+            self.watch.accept(msg['index'],self.phase)
+            self.slope,self.turn = self.watch.case.entry_slope,self.watch.case.turn
+        elif kind == 'abort':
             self.stop(f"ROS requested lock stop: {msg['reason']}")
         elif kind == 'reset' and self.phase == 'idle' and not self.queued and actual == STOP:
             if self.defer_reset:
@@ -141,8 +165,8 @@ class Ownership:
                 return False
             self._phase('ready')
             return True
-        elif kind == 'phase' and NEXT_PHASE.get(self.phase) == msg['phase']:
-            if msg['phase'] in ('fine', 'done') and actual != STOP:
+        elif kind == 'phase' and self.transitions.get(self.phase) == msg['phase']:
+            if msg['phase'] in ('fine','insert','settle','exit','turn','depart','done') and actual != STOP:
                 raise ValueError('phase transfer requires exact stopped state')
             self._phase(msg['phase'])
         elif kind in ('refuge','resumed') and self.phase=='nav' and actual==STOP:
@@ -156,7 +180,13 @@ class Ownership:
                     or source > ack or self.stamp - source > COMMAND_TIMEOUT * NANO
                     or ack < self.last_drive_ack):
                 raise ValueError('expired or replayed drive command')
-            demand = self.model.twist(msg['twist'], fine=self.phase == 'fine')
+            demand = self.model.twist(msg['twist'], fine=self.phase != 'nav')
+            if self.phase == 'turn' and (demand.speed or demand.w*self.turn < 0 or abs(demand.w)>.3):
+                raise ValueError('invalid exit rotation')
+            slope = 0. if self.phase == 'depart' else self.slope
+            if self.phase in ('insert','exit','depart') and (abs(demand.vy-demand.v*slope)>1e-10 or demand.w or
+                    demand.v*(1 if self.phase=='insert' else -1)<0):
+                raise ValueError('invalid straight bay motion')
             if source == self.command_stamp:
                 if demand == STOP:
                     self.demand = STOP
@@ -229,18 +259,18 @@ def validate_sample(sample, model):
         ):
             raise ValueError(f'invalid sample {key}')
     if abs(sum(q * q for q in sample['xyzw']) - 1) > 1e-5 or sample['phase'] not in (
-        'idle', 'ready', 'nav', 'nav_stop', 'fine', 'settle', 'done', 'fault'
+        'idle', 'ready', 'nav', 'nav_stop', 'fine', 'insert', 'settle', 'exit', 'turn', 'depart', 'done', 'fault'
     ):
         raise ValueError('invalid feedback orientation or ownership phase')
     if sample['coverage_ok'] is not True or sample['fault'] or sample['collision_count']:
         raise ValueError(f"vehicle did not return healthy feedback: {sample['fault'] or 'coverage or collision'}")
     drive = Twist.from_vector(sample['drive_vxyw'])
     demand = Twist.from_vector(sample['demand_vxyw'])
-    limited = model.twist(demand.components(), fine=sample['phase'] == 'fine')
+    limited = model.twist(demand.components(), fine=sample['phase'] in ('fine','insert','exit','turn','depart'))
     if max(abs(a-b) for a,b in zip(demand.vector, limited.vector)) > 1e-7:
         raise ValueError('recorded command exceeds configured limits')
     rates, angles = sample['wheel_rad_s'], sample['steer_rad']
-    allowed = model.twist(drive.components(), fine=sample['phase'] == 'fine')
+    allowed = model.twist(drive.components(), fine=sample['phase'] in ('fine','insert','exit','turn','depart'))
     if max(abs(a - b) for a, b in zip(allowed.vector, drive.vector)) > 1e-7:
         raise ValueError('executed body twist is outside configured limits')
     for wheel, rate, angle, steer_rate in zip(model.wheels, rates, angles, sample['steer_rad_s']):

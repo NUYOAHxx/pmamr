@@ -1,7 +1,5 @@
 {
   "model": "dual_steer",
-  "local_inflation_m": 0.85,
-  "global_inflation_m": 1,
   "progress_timeout_s": 18,
   "dwb_samples": [17, 9, 19],
   "dwb_sim_time_s": 2,

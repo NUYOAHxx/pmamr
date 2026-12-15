@@ -5,7 +5,7 @@ from math import atan2, cos, degrees, hypot, pi, remainder, sin
 from pathlib import Path
 
 from vehicle_core.course import CASE_NAME, COMMAND_TIMEOUT, SETTLED_SECONDS, digest, read_json, require, under, verify_run, write_json
-from vehicle_core.model import STOP, load_model, raw_pose
+from vehicle_core.model import STOP, recorded_model, raw_pose
 from vehicle_core.clearance import replay
 from vehicle_core.traffic import check_sweeps, parking_boxes
 from vehicle_core.protocol import NANO, validate_sample
@@ -73,6 +73,10 @@ def check_coverage(preflight, case, manifest):
     by_kind = {probe['probe']: probe for probe in results}
     require(len(results) == len(by_kind) + len(overlaps) - 1, 'duplicate preflight probe')
     endpoints = ['start', 'goal']
+    if case.get('comparison',{}).get('adaptive_entry'):
+        endpoints.extend(['gate','pivot','departure'])
+        for i in range(1,len(case['comparison'].get('entry_options',[]))):
+            endpoints.extend(label+str(i) for label in ('gate','pivot','departure'))
     if 'shared_start' in case.get('fleet', {}):
         endpoints.append('staging')
     for endpoint in endpoints:
@@ -112,7 +116,7 @@ def check_motion(before, sample, dt, model):
                 f'raw wheel position inconsistent with executed speed for {wheel.name}')
 
 
-def check_sequence(samples, trial, isaac, model, low_rtf=False):
+def check_sequence(samples, trial, isaac, model, low_rtf=False, interrupted=False, bay=False, turning=False):
     require(samples and samples[0]['seq'] == 1 and samples[-1]['seq'] == isaac['last_seq'], 'incomplete raw GT file')
     phases = []
     for index, sample in enumerate(samples):
@@ -133,7 +137,7 @@ def check_sequence(samples, trial, isaac, model, low_rtf=False):
         if sample['phase'] != 'idle':
             require(sample['phase_stamp_ns'] == phase_start, 'phase timestamp mismatch')
         source = sample['source_ns']
-        if sample['phase'] in ('nav', 'fine') and source is not None:
+        if sample['phase'] in ('nav','fine','insert','exit','turn','depart') and source is not None:
             require(type(source) is int and (last_source or phase_start) <= source <= sample['stamp_ns']
                     and sample['stamp_ns'] - source <= (.15 if low_rtf else COMMAND_TIMEOUT) * NANO,
                     'invalid or expired command source')
@@ -142,18 +146,34 @@ def check_sequence(samples, trial, isaac, model, low_rtf=False):
                         'conflicting repeated drive command')
             last_source = source
         else:
-            if sample['phase'] in ('nav','fine'):
+            if sample['phase'] in ('nav','fine','insert','exit','turn','depart'):
                 require(sample['stamp_ns'] - phase_start <= 2*NANO, 'missing initial command')
             require(source is None and last_source is None and not any(sample['demand_vxyw'])
                     and (sample['phase'] == 'nav_stop' or not any(sample['drive_vxyw'])),
                     'motion or command without control ownership')
-    require(phases == ['idle', 'ready', 'nav', 'nav_stop', 'fine', 'settle', 'done'], 'raw control phases incomplete')
-    require(any(sample['phase'] == 'nav' and sample['source_ns'] and hypot(*sample['drive_vxyw'][:2]) > 0
-                for sample in samples), 'no executed translating Nav2 command in the raw samples')
+    order = ['idle', 'ready', 'nav', 'nav_stop', 'fine', 'settle', 'done']
+    if bay:
+        order = order[:5]+['insert','settle','exit','done']
+    if turning:
+        order[-1:] = ['turn','depart','done']
+    if interrupted:
+        require(2 <= len(phases) < len(order) and phases == order[:len(phases)],
+                'invalid interrupted control phases')
+    else:
+        require(phases == order, 'raw control phases incomplete')
+        require(any(sample['phase'] == 'nav' and sample['source_ns'] and hypot(*sample['drive_vxyw'][:2]) > 0
+                    for sample in samples), 'no executed translating Nav2 command in the raw samples')
     expected = [('ros_preflight', 'idle'), ('goals_cleared', 'idle'), ('reset_confirmed', 'ready'),
                 ('goal_sent', 'ready'), ('nav', 'nav'), ('nav_stop', 'nav_stop'), ('nav_stopped', 'nav_stop'),
                 ('fine', 'fine'), ('settle', 'settle'), ('done', 'done')]
+    if bay:
+        expected = expected[:8]+[(p,p) for p in ('insert','settle','exit','done')]
+    if turning:
+        expected[-1:] = [('turn','turn'),('depart','depart'),('done','done')]
     events = trial['events']
+    if interrupted:
+        require(4 <= len(events) < len(expected), 'missing goal or unexpected completion')
+        expected = expected[:len(events)]
     require([row['kind'] for row in events] == [name for name, _ in expected], 'ROS trial events incomplete')
     last_seq = 0
     for row, (_, phase) in zip(events, expected):
@@ -162,6 +182,9 @@ def check_sequence(samples, trial, isaac, model, low_rtf=False):
         sample = samples[seq - 1]
         require(sample['stamp_ns'] == row['stamp_ns'] and sample['phase'] == phase, 'ROS event does not match raw GT')
         last_seq = seq
+    if trial.get('series'):
+        require(events[2]['stamp_ns'] <= trial['costmaps_cleared_ns'] < trial['post_clear_scan_ns']
+                <= events[3]['stamp_ns'], 'no fresh scan between costmap reset and goal')
     reset = [sample for sample in samples if sample['reset']]
     require(len(reset) == 1 and reset[0]['seq'] == trial['reset_seq'] and
             events[1]['seq'] < reset[0]['seq'] <= events[2]['seq'] <= events[3]['seq'], 'reset and goal ordering failed')
@@ -195,6 +218,118 @@ def check_retreats(samples,trial,case):
                 and tuple(hold['drive_vxyw'])==STOP.vector,'missing measured pullout stop')
 
 
+def interrupted_result(run, manifest, isaac, trial, result):
+    from vehicle_core.protocol import TURN_PHASE, BAY_PHASE, NEXT_PHASE, TARGET_FAILURE_PHASE
+    case = read_json(run / CASE_NAME)
+    preflight = read_json(run / 'isaac_preflight.json')
+    code = isaac['isolated_failure']
+    require('comparison' in case and 'fleet' not in case and
+            isaac['status'] == trial['status'] == 'failed' and trial.get('cancel_confirmed') is True
+            and trial['map_data_sha256'] == manifest['map_data_sha256']
+            and preflight['case_sha256'] == manifest['case_sha256'], 'unconfirmed independent trial stop')
+    check_coverage(preflight, case, manifest)
+    with (run/'raw_gt.jsonl').open(encoding='utf-8') as stream:
+        samples = [json.loads(line) for line in stream]
+    turning = case.get('comparison',{}).get('adaptive_entry',False)
+    bay = bool(case.get('comparison',{}).get('entry_distance_m'))
+    start = check_sequence(samples, trial, isaac, recorded_model(case),
+                           case.get('low_rtf',False), interrupted=True,bay=bay,turning=turning)
+    require(max(errors(center_in_map(start,case),case['start_center_map'])) <= .001,
+            'failed trial reset mismatch')
+    last = samples[-1]
+    block = isaac.get('blocked')
+    if code == 'blocked':
+        require(isaac['collision_count'] == 1 and block and block['hits']
+                and block['kind'] in ('static','fine_braking_static','peer')
+                and block['phase'] in ('nav','nav_stop','fine','insert','settle','exit','turn','depart')
+                and block['phase'] in (last['phase'], (TURN_PHASE if turning else BAY_PHASE if bay else NEXT_PHASE).get(last['phase']))
+                and 0 < block['stamp_ns'] - last['stamp_ns'] <= .05*NANO,
+                'missing collision interception evidence')
+    else:
+        require(code == trial.get('target_failure') and TARGET_FAILURE_PHASE.get(code) == last['phase']
+                and not block and isaac['collision_count'] == 0, 'target failure evidence differs')
+    if bay:
+        result['bay'] = dict(failed_phase=block['phase'] if block else last['phase'])
+        if last['phase'] in ('exit','turn','depart'):
+            measured = next(s for s in samples if s['phase']=='exit')
+            path = run/'arrival.json'
+            require(measured['arrival_sha256']==digest(path),'missing pre-exit measurement')
+            arrival = replay(case,recorded_model(case),measured,preflight['colliders']['obstacles'],read_json(path))
+            result['bay'].update(exit_passed=False,pre_exit_front_mm=arrival['faces']['front']['gap_mm'])
+    reason = isaac['fault'] if block else trial['fault']
+    return dict(result, isolated_failure=code, reason=f'{code}: {reason}',
+                raw_sha256=digest(run/'raw_gt.jsonl'))
+
+
+def check_bay(samples,case,distance):
+    from vehicle_core.model import Pose
+    from vehicle_core.slot import entry, departure
+    comp = case.get('comparison',{})
+    plan = comp.get('entry_plan',{})
+    require(bool(plan)==comp.get('adaptive_entry',False),'missing or unexpected entry plan')
+    side = plan.get('lateral_m',0.)
+    distance = plan.get('back_m',distance)
+    turn = plan.get('turn_rad',0.)
+    require(not plan or (abs(turn)==pi/2 and .08<=distance<=comp['entry_distance_m']
+            and abs(side)<=2*distance and (not side or recorded_model(case).holonomic)), 'invalid entry geometry')
+    length = hypot(distance,side)
+    goal = Pose(*case['goal_center_map'])
+    gate = entry(goal,distance,side)
+    reference = (gate.x,gate.y,gate.yaw)
+    for phase,sign in (('insert',1),('exit',-1)):
+        rows = [s for s in samples if s['phase']==phase]
+        require(rows and any(sign*r['drive_vxyw'][0]>0 for r in rows),'missing '+phase+' travel')
+        require(not any(rows[0]['drive_vxyw']) and not any(rows[-1]['drive_vxyw']), 'bay transfer in motion')
+        if phase=='insert':
+            xy,angle = errors(center_in_map(rows[0],case),reference)
+            require(xy<=.001 and angle<=.0006,'entrance not aligned')
+        for r in rows:
+            for vx,vy,w in (r['drive_vxyw'],r['demand_vxyw']):
+                require(sign*vx>=-1e-8 and max(abs(vy*distance+vx*side)/length,abs(w))<1e-7,'non-straight bay motion')
+            p = gate.inverse().compose(Pose(*center_in_map(r,case)))
+            along = (p.x*distance-p.y*side)/length
+            cross = (p.y*distance+p.x*side)/length
+            require(abs(cross)<=.002 and abs(p.yaw)<=.0006 and -.002<=along<=length+.002,
+                    'bay trajectory outside corridor')
+    end = center_in_map(rows[-1],case)
+    xy,angle = errors(end,reference)
+    result = dict(entry_distance_m=distance,entry_lateral_m=side,exit_error_mm=xy*1000,
+                  exit_yaw_deg=degrees(angle),exit_passed=xy<=POSITION_LIMIT_M and angle<=YAW_LIMIT_RAD)
+    if turn:
+        model = recorded_model(case)
+        pivot, dest = departure(model,gate,turn)
+        base = model.base(gate)
+        span = model.envelope[2]-model.envelope[0]
+        for phase in ('turn','depart'):
+            rows = [r for r in samples if r['phase']==phase]
+            require(rows and not any(rows[0]['drive_vxyw']) and not any(rows[-1]['drive_vxyw']),
+                    'missing stopped '+phase+' transfer')
+            for row in rows:
+                center = Pose(*center_in_map(row,case))
+                if phase=='turn':
+                    p = base.inverse().compose(model.base(center))
+                    require(hypot(p.x,p.y)<=.002 and -.0006<=p.yaw*(1 if turn>0 else -1)<=abs(turn)+.0006,
+                            'rotation outside cleared arc')
+                else:
+                    p = pivot.inverse().compose(center)
+                    require(-span-.002<=p.x<=.002 and abs(p.y)<=.002 and abs(p.yaw)<=.0006,
+                            'departure outside cleared corridor')
+                for vx,vy,w in (row['drive_vxyw'],row['demand_vxyw']):
+                    require((hypot(vx,vy)<1e-7 and w*turn>=-1e-8 and abs(w)<=.300001)
+                            if phase=='turn' else (vx<=1e-8 and max(abs(vy),abs(w))<1e-7),
+                            'unauthorized '+phase+' motion')
+            end = center_in_map(rows[-1],case)
+            target = pivot if phase=='turn' else dest
+            xy,angle = errors(end,(target.x,target.y,target.yaw))
+            require(xy<=POSITION_LIMIT_M and angle<=.0006,phase+' incomplete')
+            result[phase+'_error_mm'] = xy*1000
+            result[phase+'_yaw_deg'] = degrees(angle)
+        result.update(turn_passed=True,depart_passed=True)
+    require(all(max(errors(center_in_map(r,case),end))<=1e-6 for r in samples if r['phase']=='done'),
+            'motion after exit')
+    return result
+
+
 def recompute(run):
     manifest = verify_run(run, verify_assets=False)
     case_hash = manifest['case_sha256']
@@ -202,9 +337,12 @@ def recompute(run):
     trial = read_json(run / 'ros_trial.json')
     require(isaac['case_sha256'] == trial['case_sha256'] == case_hash, 'evidence snapshots differ')
     if isaac['status'] != 'done' or trial['status'] != 'finished':
-        return {'status': 'failed', 'isaac_fault': isaac.get('fault'), 'ros_fault': trial.get('fault'),
+        result = {'status': 'failed', 'isaac_fault': isaac.get('fault'), 'ros_fault': trial.get('fault'),
                 'collision_count': isaac.get('collision_count'), 'case_sha256': case_hash,
                 'blocked': isaac.get('blocked')}
+        if isaac.get('isolated_failure'):
+            return interrupted_result(run, manifest, isaac, trial, result)
+        return result
     require(isaac['collision_count'] == 0 and trial['nav_status'] == 4 and trial['nav_error_code'] == 0,
             'runtime reported collision or no successful NavigateToPose result')
     require(trial['map_data_sha256'] == manifest['map_data_sha256'], 'live map differs from the prepared map')
@@ -232,9 +370,12 @@ def recompute(run):
         verify_asset_evidence(preflight['carter'], case['vehicle']['official_asset'], manifest['inputs_sha256'])
     with (run / 'raw_gt.jsonl').open(encoding='utf-8') as stream:
         samples = [json.loads(line) for line in stream]
-    model = load_model(case['vehicle'])
-    require(model.snapshot() == case['vehicle_model'], 'evidence vehicle model differs from the frozen snapshot')
-    start = check_sequence(samples, trial, isaac, model, case.get('low_rtf', False))
+    model = recorded_model(case)
+    distance = case.get('comparison',{}).get('entry_distance_m',0.)
+    turning = case.get('comparison',{}).get('adaptive_entry',False)
+    from vehicle_core.live_bay import replay as replay_gates
+    gate_index = replay_gates(samples,case,trial)
+    start = check_sequence(samples, trial, isaac, model, case.get('low_rtf', False),bay=bool(distance),turning=turning)
     for sample in samples:
         center_in_map(sample, case)
     check_retreats(samples,trial,case)
@@ -253,14 +394,18 @@ def recompute(run):
     reset_xy, reset_yaw = errors(center_in_map(start, case), case['start_center_map'])
     require(reset_xy <= 0.001 and reset_yaw <= 0.001, 'independent reset check failed')
     settle_ns, stop_seq = trial['settle_phase_ns'], trial['settled_seq']
-    require(trial['events'][-2]['seq'] <= stop_seq < trial['events'][-1]['seq'], 'stopped evidence is outside settle')
+    last_event = -4 if turning else -2 if distance else -1
+    require(trial['events'][last_event-1]['seq'] <= stop_seq < trial['events'][last_event]['seq'] and
+            samples[stop_seq-1]['phase']=='settle', 'stopped evidence is outside settle')
     window = [sample for sample in samples[:stop_seq] if sample['phase'] == 'settle' and sample['stamp_ns'] >= settle_ns]
     require(window and window[0]['stamp_ns'] == window[0]['phase_stamp_ns'] == settle_ns and
             window[-1]['stamp_ns'] - settle_ns >= SETTLED_SECONDS * NANO, 'raw stopped window is too short')
     centers = [center_in_map(sample, case) for sample in window]
     final = centers[-1]
+    stopped = next(row for row in samples if row['phase'] == ('exit' if distance else 'done'))
+    after_stop = samples[stop_seq:stopped['seq']] if distance else samples[stop_seq:]
     require(all(max(errors(center_in_map(row, case), final)) <= 1e-6 and not any(row['steer_rad_s'])
-                and not any(row['wheel_rad_s']) for row in samples[stop_seq:]),
+                and not any(row['wheel_rad_s']) for row in after_stop),
             'vehicle moved after confirmed standstill')
     travel = [errors(center, final) for center in centers]
     require(all(tuple(sample['drive_vxyw']) == STOP.vector and not any(sample['steer_rad_s'])
@@ -273,7 +418,6 @@ def recompute(run):
     passed = max_xy <= POSITION_LIMIT_M and max_angle <= YAW_LIMIT_RAD
     arrival = None
     if 'measurement_range_m' in case:
-        stopped = next(row for row in samples if row['phase'] == 'done')
         path = run / 'arrival.json'
         require(stopped.get('arrival_sha256') == digest(path), 'arrival evidence missing or changed')
         require(tuple(stopped['drive_vxyw']) == STOP.vector and not any(stopped['wheel_rad_s'])
@@ -289,11 +433,22 @@ def recompute(run):
         if not docking['within_tolerance']:
             passed = False
             reason = 'docking gap outside 3 mm' if docking['matched'] else 'requested machine not confirmed'
+    bay_result = None
+    if distance:
+        bay_result = check_bay(samples,case,distance)
+        if gate_index is not None:
+            bay_result.update(gate_index=gate_index,gate_changes=len(trial.get('gate_changes',[])),
+                              exit_changed=bool(trial.get('exit_change')),
+                              executed_turn_rad=case['comparison']['entry_plan']['turn_rad'])
+        bay_result['dock_passed'] = passed
+        if not bay_result['exit_passed']:
+            passed = False
+            reason = 'exit failed to return to entry pose'
     from vehicle_core.telemetry import diagnostics
     analysis = diagnostics(samples, case, center_in_map, preflight['colliders'])
     require(analysis or not preflight.get('sweep_telemetry'), 'missing sweep measurements')
     return {'status': 'passed' if passed else 'failed', 'case_sha256': case_hash, 'vehicle': model.name,
-            'diagnostics': analysis,
+            'diagnostics': analysis, 'bay':bay_result,
             'arrival': arrival,
             'reason': reason, 'docking': docking,
             'raw_sha256': digest(run / 'raw_gt.jsonl'), 'collision_count': isaac['collision_count'],

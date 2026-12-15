@@ -1,0 +1,285 @@
+{
+  "entry_distance_m": 0.25,
+  "adaptive_entry": true,
+  "course": "course.json",
+  "variants": [
+    {
+      "id": "differential_810x510x650",
+      "vehicle": {
+        "model": "differential"
+      },
+      "dimensions_mm": [
+        810,
+        510,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "differential_900x600x650",
+      "vehicle": {
+        "model": "differential"
+      },
+      "dimensions_mm": [
+        900,
+        600,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "differential_950x680x680",
+      "vehicle": {
+        "model": "differential"
+      },
+      "dimensions_mm": [
+        950,
+        680,
+        680
+      ],
+      "linked": true
+    },
+    {
+      "id": "mecanum_810x510x650",
+      "vehicle": {
+        "model": "mecanum"
+      },
+      "dimensions_mm": [
+        810,
+        510,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "mecanum_900x600x650",
+      "vehicle": {
+        "model": "mecanum"
+      },
+      "dimensions_mm": [
+        900,
+        600,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "mecanum_950x680x680",
+      "vehicle": {
+        "model": "mecanum"
+      },
+      "dimensions_mm": [
+        950,
+        680,
+        680
+      ],
+      "linked": true
+    },
+    {
+      "id": "orthogonal_omni_810x510x650",
+      "vehicle": {
+        "model": "orthogonal_omni"
+      },
+      "dimensions_mm": [
+        810,
+        510,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "orthogonal_omni_900x600x650",
+      "vehicle": {
+        "model": "orthogonal_omni"
+      },
+      "dimensions_mm": [
+        900,
+        600,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "orthogonal_omni_950x680x680",
+      "vehicle": {
+        "model": "orthogonal_omni"
+      },
+      "dimensions_mm": [
+        950,
+        680,
+        680
+      ],
+      "linked": true
+    },
+    {
+      "id": "dual_steer_810x510x650",
+      "vehicle": {
+        "model": "dual_steer"
+      },
+      "dimensions_mm": [
+        810,
+        510,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "dual_steer_900x600x650",
+      "vehicle": {
+        "model": "dual_steer"
+      },
+      "dimensions_mm": [
+        900,
+        600,
+        650
+      ],
+      "linked": true
+    },
+    {
+      "id": "dual_steer_950x680x680",
+      "vehicle": {
+        "model": "dual_steer"
+      },
+      "dimensions_mm": [
+        950,
+        680,
+        680
+      ],
+      "linked": true
+    }
+  ],
+  "targets": [
+    {
+      "id": "P01A",
+      "machine_root": "/FAB/NXP01/Claw0",
+      "station_map": [
+        1.6162127270399627,
+        4.284474411167424,
+        2.0943951023931957
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P01B",
+      "machine_root": "/FAB/NXP01/Claw1",
+      "station_map": [
+        2.5419495625273987,
+        3.75,
+        0.0
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P02A",
+      "machine_root": "/FAB/NXP01/Claw2",
+      "station_map": [
+        3.9076863980148344,
+        4.284474411167424,
+        1.0471975511965976
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P02B",
+      "machine_root": "/FAB/NXP01/Claw1",
+      "station_map": [
+        2.9819495625273986,
+        3.75,
+        3.141592653589793
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P03A",
+      "machine_root": "/FAB/NXP02/Claw0",
+      "station_map": [
+        6.339263164512564,
+        4.284474411167424,
+        2.0943951023931957
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P03B",
+      "machine_root": "/FAB/NXP02/Claw1",
+      "station_map": [
+        7.265,
+        3.75,
+        0.0
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P04A",
+      "machine_root": "/FAB/NXP02/Claw2",
+      "station_map": [
+        8.630736835487436,
+        4.284474411167424,
+        1.0471975511965976
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P04B",
+      "machine_root": "/FAB/NXP02/Claw1",
+      "station_map": [
+        7.705,
+        3.75,
+        3.141592653589793
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P05A",
+      "machine_root": "/FAB/NXP03/Claw0",
+      "station_map": [
+        11.062313601985165,
+        4.284474411167424,
+        2.0943951023931957
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P05B",
+      "machine_root": "/FAB/NXP03/Claw1",
+      "station_map": [
+        11.9880504374726,
+        3.75,
+        0.0
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P06A",
+      "machine_root": "/FAB/NXP03/Claw2",
+      "station_map": [
+        13.353787272960037,
+        4.284474411167424,
+        1.0471975511965976
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P06B",
+      "machine_root": "/FAB/NXP03/Claw1",
+      "station_map": [
+        12.428050437472601,
+        3.75,
+        3.141592653589793
+      ],
+      "side": "front",
+      "gap_mm": 120
+    }
+  ]
+}

@@ -156,16 +156,24 @@ class Grid:
         return (floor((x - self.origin[0]) / self.resolution),
                 floor((y - self.origin[1]) / self.resolution))
 
-    def footprint_free(self, center, model=MODEL, margin=0.):
+    def footprint_free(self, center, model=MODEL, margin=0., *, longitudinal=0., lateral=0.):
         # Separating axis test against occupied and unknown cells, with wheel/steer travel.
         center, a, b = model.envelope_pose(model.base(center))
         a, b = a + margin, b + margin
         r = self.resolution / 2
         c, s = cos(center.yaw), sin(center.yaw)
-        extent_x, extent_y = a * abs(c) + b * abs(s), a * abs(s) + b * abs(c)
+        # Minkowski sum of the vehicle box and a signed half-segment.
+        tx, ty = c*longitudinal-s*lateral, s*longitudinal+c*lateral
+        extent_x = a*abs(c) + b*abs(s) + abs(tx)
+        extent_y = a*abs(s) + b*abs(c) + abs(ty)
+        normal_limit = a*abs(lateral) + b*abs(longitudinal) + r*(abs(tx)+abs(ty))
         lo = self.coordinates(center.x - extent_x, center.y - extent_y)
         hi = self.coordinates(center.x + extent_x, center.y + extent_y)
         for y in range(lo[1] - 1, hi[1] + 1):
+            if 0 <= y < self.height and 0 < lo[0] and hi[0] < self.width:
+                row = self.data[y*self.width+lo[0]-1:y*self.width+hi[0]+1]
+                if row.count(1) == len(row):
+                    continue
             for x in range(lo[0] - 1, hi[0] + 1):
                 if self.at(x, y) == 0:
                     continue
@@ -173,8 +181,9 @@ class Grid:
                 dy = self.origin[1] + (y + 0.5) * self.resolution - center.y
                 projection = r * (abs(c) + abs(s))
                 if (abs(dx) <= extent_x + r and abs(dy) <= extent_y + r
-                        and abs(c * dx + s * dy) <= a + projection
-                        and abs(-s * dx + c * dy) <= b + projection):
+                        and abs(c * dx + s * dy) <= a + longitudinal + projection
+                        and abs(-s * dx + c * dy) <= b + abs(lateral) + projection
+                        and (not lateral or abs(tx*dy-ty*dx) <= normal_limit)):
                     return False
         return True
 
@@ -222,6 +231,11 @@ class Case:
     assets: dict
     grid: Grid
     model: Vehicle
+    overlay: Grid = None
+
+    @property
+    def planning_grid(self):
+        return self.overlay or self.grid
 
     @property
     def robot(self):
@@ -237,6 +251,28 @@ class Case:
     @property
     def start(self):
         return Pose(*self.settings['start_center_map'])
+
+    @property
+    def entry_distance(self):
+        comp = self.settings.get('comparison',{})
+        return comp.get('entry_plan',{}).get('back_m',comp.get('entry_distance_m',0.))
+
+    @property
+    def entry_lateral(self):
+        return self.settings.get('comparison',{}).get('entry_plan',{}).get('lateral_m',0.)
+
+    @property
+    def entry_slope(self):
+        return -self.entry_lateral/self.entry_distance if self.entry_distance else 0.
+
+    @property
+    def turn(self):
+        return self.settings.get('comparison',{}).get('entry_plan',{}).get('turn_rad',0.)
+
+    @property
+    def nav_goal(self):
+        from vehicle_core.slot import entry
+        return entry(self.goal,self.entry_distance,self.entry_lateral) if self.entry_distance else self.goal
 
     @property
     def staging(self):
@@ -291,6 +327,7 @@ def load_case(path, settings=None, *, grids=None):
         settings = read_json(path)
     require(settings['mode'] == 'production', 'formal inputs must explicitly set mode=production')
     robot = settings['robot']
+    require(type(settings.get('adaptive_control',False)) is bool,'adaptive_control must be boolean')
     require(type(settings.setdefault('low_rtf', False)) is bool, 'low_rtf must be boolean')
     hold = finite(settings.get('reversal_confirm_s', 0.1), 'reversal_confirm_s')
     require(0 <= hold <= 0.2, 'reversal confirmation must be in [0, 0.2] seconds')
@@ -306,6 +343,7 @@ def load_case(path, settings=None, *, grids=None):
             grids[pair] = load_grid(*pair)
         grid = grids[pair]
     model = load_model(settings.get('vehicle'))
+    require(settings.get('visual_detail','full') in ('full','compact'),'invalid visual_detail')
     if 'native_sensors' in settings:
         from isaac_runtime.sensors import validate
         validate(settings['native_sensors'])
@@ -332,8 +370,13 @@ def load_case(path, settings=None, *, grids=None):
     for key in gaps:
         gaps[key] = finite(gaps[key], key)
     require(gaps['static'] >= 0 and gaps['vehicle'] >= .01, 'invalid obstacle clearance')
-    require(all(grid.footprint_free(pose, model, gaps['static']) for pose in (start, goal)),
-            'start/goal vehicle footprint is not map-free')
+    original_grid = grid
+    if 'height_profile' in settings:
+        from vehicle_core.heights import projection
+        profile = assets['height_profile'] = asset(path.parent,settings['height_profile'],('.json',))
+        grid = projection(profile,assets['usd'],settings,model,grid,grids if grids is not None else {})
+    for label,pose in (('start',start),('goal',goal)):
+        require(grid.footprint_free(pose,model,gaps['static']),label+' vehicle footprint is not map-free')
     group = settings.get('fleet', {})
     if 'shared_start' in group:
         slot = Pose(*vector(group['parking_center_map'], 3, 'parking position'))
@@ -396,11 +439,39 @@ def load_case(path, settings=None, *, grids=None):
     limit = vector(ray['hit_distance_m'], 2, 'ray probe hit-distance interval')
     require(abs(yaw) <= pi and 0 < limit[0] <= limit[1] <= 12, 'invalid ray probe yaw or distance interval')
     require(ray['expected_obstacle_root'] in obstacles, 'ray probe references an unknown obstacle root')
-    case = Case(settings, assets, grid, model)
+    case = Case(settings, assets, original_grid, model, grid)
+    comp = settings.get('comparison',{})
+    adaptive = comp.get('adaptive_entry',False)
+    require(type(adaptive) is bool and (not adaptive or 'entry_distance_m' in comp)
+            and (adaptive or 'entry_plan' not in comp), 'invalid entry policy')
+    if 'entry_distance_m' in comp:
+        distance = finite(comp['entry_distance_m'],'entry_distance_m')
+        require('fleet' not in settings and target.get('side')=='front',
+                'entry requires an independent front station')
+        if adaptive:
+            from vehicle_core.slot import search
+            require(.08 <= distance <= .6 and abs(distance*100-round(distance*100))<1e-8,
+                    'adaptive entry requires 80–600 mm in 10 mm increments')
+            from vehicle_core.traffic import parked_vehicles
+            parked = [m.envelope_pose(base) for m,base in parked_vehicles(settings).values()]
+            direction = target.get('turn_direction','auto')
+            plan = search(grid,model,goal,distance,gaps['static'],start,FINE_CAPTURE_M,
+                          parked,gaps['vehicle'],direction)
+            require(comp.setdefault('entry_plan',plan)==plan,'frozen entry plan differs from map search')
+        else:
+            from vehicle_core.slot import entry
+            require(.25 <= distance <= 6,'fixed entry requires 0.25–6 m')
+            require(hypot(start.x-case.nav_goal.x,start.y-case.nav_goal.y)>FINE_CAPTURE_M,
+                    'formal trial needs a navigation leg before alignment')
+            require(grid.footprint_free(entry(goal,distance/2),model,gaps['static'],longitudinal=distance/2),
+                    'entry footprint is not map-free')
     if 'parked' in settings:
         from vehicle_core.traffic import validate_parking
         require(isinstance(settings['parked'], list), 'parked must be a list')
         validate_parking(case)
+    if 'entry_options' in comp:
+        from vehicle_core.live_bay import options
+        require(adaptive and comp['entry_options']==options(case),'changed alternate approaches')
     return case
 
 
@@ -411,6 +482,9 @@ def prepare(case_path, run_dir, settings=None):
 def freeze(case, run_dir, hashes=None):
     from vehicle_core.nav_config import nav_parameters, navigation_selection, parameter_yaml
     case.settings['navigation'] = navigation_selection(case.settings, case.model)
+    if case.settings.get('comparison',{}).get('adaptive_entry'):
+        from vehicle_core.live_bay import options
+        case.settings['comparison']['entry_options'] = options(case)
     params = parameter_yaml(nav_parameters(case))
     tree = (Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / TREE_NAME).read_text()
     require(len(str(run_dir / 'io.sock').encode()) < 100, 'choose a shorter absolute run path for the Unix socket')
@@ -448,8 +522,14 @@ def verify_run(run_dir, verify_assets=True):
         return manifest
     case = load_case(run_dir / CASE_NAME)
     require(manifest['map_data_sha256'] == sha256(case.grid.data).hexdigest(), 'prepared map grid changed')
+    require(not case.turn or 'entry_plan' in read_json(run_dir / CASE_NAME)['comparison'],
+            'adaptive case has no frozen entry plan')
     require(case.settings['vehicle_model'] == case.model.snapshot(), 'executable vehicle model differs from the prepared snapshot')
-    require(manifest['inputs_sha256'] == {name: digest(path) for name, path in case.assets.items()}, 'input files changed')
+    actual = {name: digest(path) for name,path in case.assets.items()}
+    expected = manifest['inputs_sha256']
+    changes = [f"{name} ({case.assets.get(name)}): {expected.get(name)} -> {actual.get(name)}"
+               for name in sorted(set(expected)|set(actual)) if expected.get(name)!=actual.get(name)]
+    require(not changes, 'input files changed: '+', '.join(changes)+'. Revalidate into a new run.')
     return case
 
 

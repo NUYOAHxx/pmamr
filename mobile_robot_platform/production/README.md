@@ -1,5 +1,11 @@
 # 移动机器人单车与多车导航验收
 
+[Full Kit 工作台操作手册](WORKBENCH.md) · 任务编辑、连续测试恢复、三维筛选和选型报告。
+
+**现场尺寸搜索**　请先读 [内网搜索、细筛、闭环复核与重测](SITE_SEARCH.md)。可直接引用已有仓库配置和九点文件，也可填写 [现场模板](configs/site-scan.example.json)。下方 FAB 仅用于离线示例。
+
+**FAB 三机台尺寸测试**　Full Kit 打开 [FAB.usda](scenes/FAB/FAB.usda)。车头垂直于目标杆侧面，四周静态净距至少 100 mm，车头目标 120 mm。按车型搜索预停位，停靠后退回、转 90°，再沿杆倒出一个包络车长。可选 [外杆六点](scenes/FAB/six.json)、[全部十二个停靠位](scenes/FAB/faces.json) 或 [四底盘 × 三尺寸 × 十二点](scenes/FAB/sizes.json)。查看 [外杆示意图](scenes/FAB/plan.svg)、[中杆示意图](scenes/FAB/middle.svg)、[尺寸余量表](scenes/FAB/fit.csv) 和 [运行与改尺寸](GUIDE.md#fab)。尺寸为合成试验假设。
+
 **查看三维装配**　在本目录运行 `python3 -B -m vehicle_core.design --out design-review`，用浏览器打开生成的 `design-review/index.html`。支持旋转、分解、去外壳、底盘和正侧底视图。[参数化建模与 CAD 交接](DESIGN.md)说明了 GLB、DXF、FreeCAD 宏、尺寸表及其验证边界。
 
 选型与评审请读 [参数化 AMR 仿真与实车差距分析及验证方案](SIM_TO_REAL.md)，包含四款底盘误差对比、3 mm 停靠算例、低 RTF 排查和现场验证表。
@@ -8,11 +14,13 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 第一次使用请读 [新手与内网迁移手册](GUIDE.md)，其中包含架构图、文件索引、多车配置、资源不足时的排查方法和分阶段验收步骤。
 
-**内网使用 Full Kit 扩展。** 在 Full Kit 里直接打开整场 USD 并停止时间线。准备任务后将 `production/exts` 添加到 Extensions 搜索路径，启用 MRP Full Kit，填写共享 RUN 目录并点击 Attach to current USD。再按 Play，看到 Ready 后从容器启动 ROS。详细操作见 [手册第 5.4 节](GUIDE.md#54-启动与停止)。内网不用运行 `python.sh -m isaac_runtime.run`。
+**内网使用 Full Kit 扩展。** 在 Full Kit 里直接打开整场 USD 并停止时间线。准备任务后将 `production/exts` 添加到 Extensions 搜索路径，启用 MRP Full Kit，填写共享 RUN 目录并点击 Attach to current USD。单车和批次建议提前在同机容器运行一次 [station 服务](GUIDE.md#station)，Attach 时自动打开 RViz，按 Play 后自动启动导航。手动模式请取消勾选 Auto ROS + RViz。详细操作见 [手册第 5.4 节](GUIDE.md#54-启动与停止)。内网不用运行 `python.sh -m isaac_runtime.run`。
 
 只能复制文本时，使用 [手册第 4 节](GUIDE.md#4-内网迁移清单) 的单文件方式。发布端运行 `python3 -B tools/pack_offline.py` 生成 `dist/production-copy.txt`。内网端只需一次粘贴，使用 Python 标准库还原。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
 
 目标环境为 Linux、Isaac Sim 5.1.0 和 ROS 2 Jazzy。可以单车运行，也可以让 2–9 台车在一个场景内各执行一项单点任务。每辆车独立使用 NavigateToPose 和精停控制器，GT 来自各车 USD 世界位姿。共享单一地图和时钟。车队上限是任务分配器的输入限制，实际并发能力需在目标机测量。
+
+**单车九点**　复制 [九点模板](configs/batch.nine.example.json)，填写现场几何中心目标和朝向。先用两点验证复位和精停，再跑完整九点。同配置连续目标共用一个 Nav2 launch。独立批测中，碰撞预判拦截或导航、精停失败时，锁停并核验失败证据后继续下一点，已完成点不重跑。失联、复位异常或证据缺失时保留断点。精停每步仍检查机台和其他车辆，增加刹停轨迹预查。使用方法见[常驻服务与界面](GUIDE.md#station)。
 
 **不同尺寸 × 多工位试验**见 [批测与地面设置](GUIDE.md#batch)。在 Full Kit 面板预览四种参数化底盘、整车包络和原地旋转范围。使用 [批测模板](configs/batch.example.json) 逐组独立运行，输出 CSV 和 HTML。每趟从同一起点复位，允许按机台表面和净距为不同尺寸换算停车中心。
 
@@ -21,6 +29,8 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 **内网 RTF 约 5% 时**，建议先在 warehouse.json 顶层显式设置 `"low_rtf": true`，重新 prepare 并关闭 RViz 和原生采集。参阅[低 RTF 与连续任务](GUIDE.md#p3)，特别注意导航指令的现实时间上限变更。
 
 **连续多工位任务**使用 [mission 模板](configs/mission.example.json)，支持分轮派单、插单、已审核避让点和首轮错峰出发。另有可选 RGB / RTX 点云记录及独立 [PhysX 轮胎实验](configs/dynamics.example.json)。它们都需要目标机验证，轮速回放不计入闭环验收。
+
+**窄道与交叉口预识别**　在多车 fleet 或 mission 顶层显式设置 `"auto_zones": true` 后，多车准备阶段从同一张规划栅格提取受已知障碍夹持的窄道和交叉口，写入 `traffic.json` 与 `traffic.svg` 并冻结到各车配置；原图、人工 `zones` 优先级和既有运行约束不变。也可先用 `python3 -B -m vehicle_core.aisles --config <配置> --out <新目录>` 预览。`suggested_pullouts` 仅是待审核候选，必须核对三维场景与净距后再人工写入 `pullouts`，不会自动启用。详见 [GUIDE 的交叉口与窄道](GUIDE.md#crossing)。
 
 ## 目录与旧版归档
 
@@ -62,17 +72,19 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 在正式任务文件中填写 `vehicle.model`。准备程序按车型自动加载 [configs/nav2/](configs/nav2/) 下的同名 JSON，结合任务的 `navigation` 和车型限值生成完整的 ROS 参数文件 `$RUN/nav2.yaml`。JSON 只保存可调项，不能直接传给 ROS。切换车型或修改参数后使用新的运行目录。车身、轮位和限速仍由 `vehicle` 决定，避免在导航配置中重复维护。
 
-下表给出试验初值。参考 Isaac Sim 5.1.0 Jazzy 的 `carter_navigation/params/carter_navigation_params.yaml`，保留 20 Hz 控制、差速 DWB 的 1.7 秒预测窗口和 Carter 的局部/全局膨胀半径。实际轮廓、速度、GT 和扫描来自当前实例。全向车增加横移采样，双舵轮留出对舵时间，Carter 的较大纵向偏置由足迹和目标换算处理。
+下表给出试验初值。参考 Isaac Sim 5.1.0 Jazzy 的 `carter_navigation/params/carter_navigation_params.yaml`，保留 20 Hz 控制、差速 DWB 的 1.7 秒预测窗口。膨胀半径按实际包络计算。实际轮廓、速度、GT 和扫描来自当前实例。全向车增加横移采样，双舵轮留出对舵时间，Carter 的较大纵向偏置由足迹和目标换算处理。
 
 | 车型配置 | 局部 / 全局膨胀半径 (m) | DWB 采样 (纵 / 横 / 转) | DWB 预测 (s) | MPPI 步数 (每步 0.05 s) |
 | --- | --- | --- | --- | --- |
-| [differential](configs/nav2/differential.json) | 0.80 / 1.00 | 25 / 1 / 21 | 1.7 | 40 |
-| [mecanum](configs/nav2/mecanum.json) | 0.75 / 0.90 | 19 / 11 / 17 | 1.7 | 36 |
-| [orthogonal_omni](configs/nav2/orthogonal_omni.json) | 0.80 / 0.95 | 19 / 13 / 17 | 1.6 | 34 |
-| [dual_steer](configs/nav2/dual_steer.json) | 0.85 / 1.00 | 17 / 9 / 19 | 2.0 | 44 |
-| [carter](configs/nav2/carter.json) | 0.80 / 1.00 | 21 / 1 / 23 | 1.7 | 40 |
+| [differential](configs/nav2/differential.json) | 0.598 / 0.598 | 25 / 1 / 21 | 1.7 | 40 |
+| [mecanum](configs/nav2/mecanum.json) | 0.493 / 0.493 | 19 / 11 / 17 | 1.7 | 36 |
+| [orthogonal_omni](configs/nav2/orthogonal_omni.json) | 0.493 / 0.493 | 19 / 13 / 17 | 1.6 | 34 |
+| [dual_steer](configs/nav2/dual_steer.json) | 0.506 / 0.506 | 17 / 9 / 19 | 2.0 | 44 |
+| [carter](configs/nav2/carter.json) | 0.652 / 0.652 | 21 / 1 / 23 | 1.7 | 40 |
 
-Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名单生成一套显示项，各车发布 map 坐标下的 `/<实例名>/vehicle_model`，最多每仿真秒更新 10 次。车顶彩条标出前端。Views 中选择 `Vehicle 3D` 跟随选中的车辆，或保留俯视地图。每辆车的模型及误差、规划、轨迹和预测均可单独开关。RViz 随任务退出。
+默认取控制原点到加上静态余量后最远包络角点的距离，按毫米向上取整。包含轮组、载荷、偏置。默认差速车前端 525 mm，半宽 255 mm，静态余量 10 mm，计算为 598 mm。可在单车任务顶层填 `"inflation_m": {"local": 0.6, "global": 0.7}`，省略的一侧仍自动计算。膨胀代价不代表允许接触距离。局部窗口至少 5 米，随外廓、制动距离及预测时域增大。更新后重新 prepare 才会生成新的任务快照。
+
+Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名单生成一套显示项，各车发布 map 坐标下的 `/<实例名>/vehicle_model`，最多每仿真秒更新 10 次。车顶彩条标出前端。Views 中选择 `Vehicle 3D` 跟随选中的车辆，或保留俯视地图。每辆车的模型及误差、规划、轨迹和预测均可单独开关。station 管理的 RViz 跨兼容任务保留。直接 launch 的 RViz 随该组结束退出。
 
 四种参数化车在 RViz 和 Isaac 共享 [车身与轮组几何](vehicle_core/visual.py)，包含驱动轮、适用的滚子和舵轮支座。差速车有四角偏心脚轮，双舵车保留两只对角脚轮。麦轮和正交全向轮使用鼓形滚子。详见[轮组与装配检查](DESIGN.md)。Carter 在 RViz 仅显示标定尺寸的简模，在 Isaac 中仍需官方 USD 及完整依赖。导航与碰撞使用包含轮组转动范围的保守包络。
 
@@ -84,7 +96,7 @@ Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名
 
 | `vehicle.model` | 布置与默认几何 | 执行 / Nav2 配置 |
 | --- | --- | --- |
-| `differential` | 驱动轴中点是基座，左右轮 Y = ±210 mm、轮宽 40 mm、几何中心前偏 120 mm。 | 只接受 `(vx, wz)`，拒绝横移。NavFn + DWB，Y 方向一档零速度。 |
+| `differential` | 驱动轴中点是基座，左右轮 Y = ±210 mm、轮宽 40 mm、驱动轴在车身中心前方 120 mm（试验值，center_x = -0.120 m）。 | 只接受 `(vx, wz)`，拒绝横移。NavFn + DWB，Y 方向一档零速度。 |
 | `mecanum` | 四角轮位 `(±270, ±205) mm`，轮宽 50 mm、滚子 45°。按左前、右前、左后、右后顺序的滚子手性为 `[-1,+1,+1,-1]`（正负定义为逆解的 Y 系数）。 | 四轮滚动约束映射 `(vx, vy, wz)`；NavFn 的 A* + 启用 Y 采样的 DWB。 |
 | `orthogonal_omni` | 四角轮位 `(±250, ±185) mm`，轮宽 40 mm。滚动方向按对角配对：左前/右后 −45°、右前/左后 +45°，两组正交。 | 按各轮滚动方向投影接地点速度；NavFn 的 A* + 启用 Y 采样的 DWB。 |
 | `dual_steer` | 左前 `(245, 200) mm`、右后 `(−245, −200) mm`，轮宽 48 mm。独立零偏置转轴，零舵角沿 +X，舵角 ±105°、初始舵速上限 90°/s、壳体半径 38 mm。 | 每轮按局部接地点速度选可达舵角和轮速符号。大角度切换先刹停再对舵；一轮不可达则不执行目标速度。NavFn 的 A*，DWB 使用横向采样并给转舵更长的进展窗口。 |

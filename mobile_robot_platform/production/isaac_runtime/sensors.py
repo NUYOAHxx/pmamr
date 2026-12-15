@@ -26,6 +26,10 @@ class Recorder:
         import omni.kit.commands
         import omni.replicator.core as rep
         from pxr import Gf,UsdGeom
+        from concurrent.futures import ThreadPoolExecutor
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        stack.callback(self.worker.shutdown)
+        self.pending = None
         self.folder = folder/'native'
         self.folder.mkdir()
         self.outputs,self.frames = {},[]
@@ -60,6 +64,10 @@ class Recorder:
     def capture(self,seconds):
         if seconds < self.next_time:
             return
+        if self.pending is not None:
+            if not self.pending.done():
+                return
+            self.pending.result()
         import numpy as np
         arrays = {}
         for name,anno in self.outputs.items():
@@ -74,14 +82,24 @@ class Recorder:
             else:
                 require(a.ndim==2 and a.shape[1]==3 and np.isfinite(a).all(),'expected finite RTX XYZ points')
                 a = a.astype(np.float32,copy=False)
-            arrays[name] = a
+            arrays[name] = a.copy()
+        self.next_time = seconds+self.period
+        self.pending = self.worker.submit(self._save,seconds,arrays)
+
+    def _save(self,seconds,arrays):
+        import numpy as np
+        if 'rgb' in arrays:
+            from vehicle_core.monitor import publish_preview
+            publish_preview(self.folder,round(seconds*1e9),arrays['rgb'])
         path = self.folder/f'{len(self.frames):06d}.npz'
         np.savez(path,**arrays)
         self.frames.append(dict(file=path.name,sha256=digest(path),read_sim_s=seconds,
                                 shapes={k:list(v.shape) for k,v in arrays.items()}))
-        self.next_time = seconds+self.period
+
 
     def finish(self):
+        if self.pending is not None:
+            self.pending.result()
         write_json(self.folder/'frames.json',self.frames)
         require(len(self.frames)>=2 and self.frames[-1]['read_sim_s']>self.frames[0]['read_sim_s'],
                 'missing native frames, verify RTX, annotators and rendering')

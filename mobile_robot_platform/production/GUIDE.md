@@ -1,10 +1,67 @@
 # 移动机器人仿真平台 · 新手与内网迁移手册
 
+[Full Kit 工作台操作手册](WORKBENCH.md) · 任务编辑、连续测试恢复、三维筛选和选型报告。
+
+**现场尺寸搜索**　请先读 [内网搜索、细筛、闭环复核与重测](SITE_SEARCH.md)。可直接引用已有仓库配置和九点文件，也可填写 [现场模板](configs/site-scan.example.json)。下方 FAB 仅用于离线示例。
+
 准备实车对照或汇报时，参阅 [仿真与实车差距分析及验证方案](SIM_TO_REAL.md)。可在 production 根目录运行 `python3 -B -m tools.sim2real_examples` 复算报告中的示例。
 
 MRP 代表 Mobile Robot Platform（移动机器人平台）。`$MRP` 是存放 production 目录绝对路径的环境变量，`mrp_bringup` 是启动 ROS 侧服务的包名。
 
 适用目录为 `mobile_robot_platform/production/`。下文中的相对路径都从这里算起。代码面向同一台 Linux 主机上的 Isaac Sim 5.1.0 和 ROS 2 Jazzy。车队入口允许 2–9 车，每车一次单点任务。实际并发上限、避障效果和定位精度有待目标机验证。本项目用于仿真，勿直接接入实体驱动器。
+
+<a id="fab"></a>
+## FAB 三机台测试
+
+三台同尺寸 NXP 机台各有三根圆头杆，杆间夹角约 60°。每个夹角内可选两种停靠朝向。车头朝选定杆的侧面，车身纵轴垂直于杆轴。每趟独立复位。图中黄色为停车姿态，绿色虚框为默认差速车完成转向和倒出后的位置。场景 14.97 × 7 m，栅格 10 mm。尺寸为示意值。
+
+| 位置 | [A 外杆内侧](scenes/FAB/plan.svg) | [B 中杆侧面](scenes/FAB/middle.svg) |
+|---|---|---|
+| 每台左夹角 | 120° | 0° |
+| 每台右夹角 | 60° | 180° |
+
+角度从地图 +X 逆时针计算。三台机台依次对应 P01/P02、P03/P04、P05/P06。后缀 A 或 B 指定杆面。six.json 仅测 A，faces.json 测 A 和 B，sizes.json 对全部 12 个停靠位做尺寸对比。
+
+差速车坐标 +X 朝车头，+Y 朝左。驱动轴中点为控制原点，默认两轮在车身中心前 120 mm，轮距 420 mm。若实测轴心距车头 260 mm，车长 810 mm，则 center_x = 0.260 − 0.810/2 = −0.145 m。大幅前移可能与前随动轮回转区冲突，必须按实际安装调整。尺寸联动会按比例缩放轮位和偏置，保持轮径不变。旧批次只按冻结快照复算，换布局后重新 prepare。
+
+在 production 下运行以下命令。宿主和容器使用同一个共享路径，需有 Pillow 读取 PNG。每条命令使用新的输出目录。
+
+```bash
+python3 -B -m vehicle_core.batch screen --config scenes/FAB/sizes.json --root /work/mrp/runs/fab-screen
+python3 -B -m vehicle_core.batch prepare --config scenes/FAB/six.json --root /work/mrp/runs/fab-six
+```
+
+查看 fab-screen/results.html。按下文 station 流程启动同机容器服务，在 Full Kit 打开 scenes/FAB/FAB.usda，停止时间线，选择已准备的 /work/mrp/runs/fab-six 并 Attach、Play。也可以跳过第二条命令，在面板用 six.json 和新的空路径执行 Prepare batch。不要对同一目录重复准备。
+
+**夹角工位进出测试**　FAB 的 `clearance_m.static = 0.10` 给整车包络前后左右各加 100 mm，包括轮组转向行程和载荷外伸。Nav2、栅格预检和 PhysX 使用同一净距。车头停靠目标取 120 mm，给 10 mm 栅格、配准和精停留余量。地面检查的 10 mm 单独设置。其他内网场景需在自己的 course 文件设置静态净距并重新准备。
+
+1. 三份批测配置启用 `adaptive_entry: true`。准备时按地图搜索，首选法向距离由 `entry_distance_m` 指定，取 80–600 mm 的 10 mm 整数倍。FAB 从 250 mm 每次缩短 10 mm，最低到 80 mm。这是预停到目标的行程分量，任何位置仍须满足 100 mm 静态净距。差速及 Carter 保持直进直退。麦轮和正交全向可沿杆侧移，双舵先检查舵角可达，实际对舵完成后才驱动。
+2. 对每个候选检查整段平移扫掠、左右 90° 转动和沿杆倒出空间。转动以实际控制原点为轴，按角度区间扩张包络并递归细分。无解会拒绝该点。只要求选定方向能转，报告中 goal_spin 为预停处完整 360° 的额外诊断。搜索发生在准备阶段，运行中遇阻锁停，不临时换点。
+3. Nav2 到预停位，精停对准后 insert 保持车头垂直于杆，按选定方向低速接近。横向偏离轨迹超过 2 mm、方向偏差超过 0.0006 rad 或过冲超过 2 mm 时中止该点。RViz 车模图层的青色箭头表示切入，橙色箭头表示转后倒出。
+4. settle 静止后在 exit 第一帧保存 arrival.json，核对指定杆、机台距离、3 mm 和 3°。沿原路回预停位并停稳，在 turn 阶段转 90°，depart 阶段沿杆倒出一个包络车长。各段使用实际速度、扫掠和制动检查。独立验收复算原始 GT，全程要求零碰撞。倒出一车长不保证已经进入主通道。
+5. results.csv 的 back_m、lateral_m、attempts、turn_rad 给出选点结果。dock_passed、exit_passed、turn_passed、depart_passed 分别记录停靠、退回、转向、倒出。exit_s 含转向及倒出。未完成时查看 failed_phase 和 pre_exit_front_mm。final_center_map 仍表示停靠位置。
+
+固定对照可关闭 adaptive_entry 并保留 entry_distance_m，此时只执行固定距离进退。删除这两个字段则停靠后结束。单点 course.json 只到站，测试转出请用批测配置。RTF 5% 时，仅以 0.05 m/s 倒出 810 mm 就需要至少 324 秒现实时间，建议先复制 six.json 到同目录，仅保留一个目标测试。
+
+sizes.json 覆盖四种参数化底盘，每种 810 × 510 × 650、900 × 600 × 650、950 × 680 × 680 mm。正式批跑时将 prepare 的配置换成 sizes.json 并给新目录。沿杆轴从分叉中心量 1450 mm，以该处的杆侧面为基准，车头净距默认 120 mm。按具体 Claw 路径核验，接近错误的杆不能通过。更换现场地图需实测杆面位置、方向和净距后重新准备。
+
+[fit.csv](scenes/FAB/fit.csv) 的 opposite_wall_mm 和 staging_opposite_mm 分别给出停靠和固定后退 250 mm 对照时车尾角到对面杆延长侧壁的保守法向净距。未扣除安全距离，未计入转向。实际预筛使用完整栅格，进出时仍逐帧扫掠。
+
+修改 [fab.example.json](configs/fab.example.json) 的 opening_deg、along_claw_mm、front_gap_mm 可统一调整分叉角度、沿杆位置与车头间距。生成器 vehicle_core/fab.py 同源输出 USD、静态栅格、探针、杆面任务和尺寸表。第一目标需放得下默认差速车，输出目录必须未创建。
+
+```bash
+cp configs/fab.example.json /work/mrp/fab-custom.json
+# 修改副本后执行
+python3 -B -m vehicle_core.fab --config /work/mrp/fab-custom.json --out /work/mrp/FAB-v2
+```
+
+整批已结束时，只重测有完整失败记录的点。以下操作保留原始记录，排除预检拒绝项、通过项和未运行项。中途停批先用 retry 恢复。若地图、车辆或算法改变，请新建批次。
+
+```bash
+python3 -B -m vehicle_core.batch retry-failed --root /work/mrp/runs/fab-six --new-root /work/mrp/runs/fab-retest
+```
+
+FAB 默认开启 low_rtf。vehicle_core/recorder.py 将原始 GT 逐帧交给每车一个后台线程，按序落盘，最多积压 128 帧。写入错误或队列满会停止试验，退出前排空并核对异常。results.csv 的 nav_yaw_reversals_per_m 和 nav_rotation_rad_per_m 仅统计导航段，分别表示每米偏航换向次数和累计转角。只对比相同路线和车型，正常转弯也会增加指标。
 
 ## 1. 第一次使用
 
@@ -132,15 +189,17 @@ production/
 | `configs/dynamics.example.json` | 轮速参考、车体与货物质量、轮胎摩擦、驱动器试验参数 |
 | `vehicle_core/mission.py` | 选车、插单、保留未派单车辆占用、上轮 GT 到下轮起点交接 |
 | `vehicle_core/recovery.py` | 检测持续相持，协调单个退让动作及通行后恢复 |
+| `vehicle_core/aisles.py` | 从静态规划栅格识别窄道和交叉口，生成交通区报告与待审核临停候选 |
 | `isaac_runtime/sensors.py` | Full Kit 原生 RGB 和 RTX 点云采集及帧摘要 |
 | `isaac_runtime/dynamics.py` | 独立 PhysX 车体、轮胎及关节装配，记录实际运动和轮滑 |
 | `tests/test_p3.py` | 5% RTF 时序、故障、退让、任务交接及动力学输入测试 |
+| `tests/test_aisles.py` | 窄道识别、旋转交通区、候选过滤、退让前置条件及 auto_zones 回归 |
 | `configs/fleet.example.json` | 两车起点、任务、优先级、允许车辆与交通区模板 |
 | `configs/fleet.shared.example.json` | 共用起点、独立停车位和错峰放行模板 |
 | `configs/fleet.five.example.json` | 五车型模板，含 Carter 标定结构。需自行填写本地 USD 路径和点位 |
 | `configs/carter.vehicle.example.json` | Carter 固定变体、标定、关节映射。替换整个 vehicle 对象 |
 | `configs/nav2/replan.xml` | 在跟踪期间周期请求 ComputePathToPose，供 NavigateToPose 使用 |
-| `configs/nav2/differential.json` | 差速采样、膨胀、预测与 RPP 前视 |
+| `configs/nav2/differential.json` | 差速采样、预测与 RPP 前视 |
 | `configs/nav2/mecanum.json` | 麦克纳姆横向采样与预测 |
 | `configs/nav2/orthogonal_omni.json` | 四角全向轮采样与预测 |
 | `configs/nav2/dual_steer.json` | 双舵轮的进展时限和预测窗口 |
@@ -396,6 +455,7 @@ python3 -B -m vehicle_core.course --case "$INPUT/warehouse.json" --run "$RUN"
 | `tasks[].priority` | 数字越大越优先，同级按车名。已进入冲突区的车优先清空区域 |
 | `tasks[].resources` | 预计使用的区域名称，辅助准备时列出冲突。即使漏填，运行仍对全部车辆执行几何检查 |
 | `zones` | 地图坐标下的矩形交通区。空对象允许只使用实时车间预测和 Nav2 |
+| `auto_zones` | 可选布尔值，默认 false。true 时在准备阶段识别窄道与交叉口并冻结到各车，写入 traffic.json 和 traffic.svg；不自动启用临停点 |
 
 下面是纯格式示例。数字仅说明顺序，不是官方仓库坐标。按实测区域替换。每项 bounds 的顺序是最小 X、最小 Y、最大 X、最大 Y。
 
@@ -408,10 +468,32 @@ python3 -B -m vehicle_core.course --case "$INPUT/warehouse.json" --run "$RUN"
 }
 ```
 
-- `lane_x` 与 `lane_y` 分别对应主要沿地图 X、Y 轴行驶的窄道。按实际可通行区域划定，不要覆盖停车点或把整张地图划成一个区域。斜向通道可分段近似，保守时按路口处理。
+- `lane_x` 与 `lane_y` 分别对应主要沿地图 X、Y 轴行驶的窄道。按实际可通行区域划定，不要覆盖停车点或把整张地图划成一个区域。
+- 未填 `heading_rad` 时，`bounds` 的四个数为地图轴对齐的 `[min X, min Y, max X, max Y]`。填写 `heading_rad`（弧度，范围 ±π）时，这四个数表示未旋转的局部矩形，先以中心 `[(x0+x1)/2, (y0+y1)/2]` 构造，再整体旋转；`lane_x` 或 `lane_y` 仍指定局部主方向。斜向通道可手动填写或分段近似，保守时按路口处理。
 - `junction` 用于交叉口。尽量把待行点留在区域外，避免长车停住后堵住出口。
 - 任务数必须与车辆数相等。直线成本不包含墙体、拥堵与转弯。对特殊车辆请用 eligible 限定可达任务。若分配后地图检查失败，先检查足迹和任务可达性。
 - 准备阶段会计算直线路径和资源冲突关系，写入各车 case 的 `fleet.conflicts`。该表是预判信息，不会让后一台车等到前一台跑完全程。
+
+#### 窄道自动预识别与候选临停点
+
+在多车 fleet 或含多车任务的 mission 轮次顶层显式填入 `"auto_zones": true` 后，准备阶段在同一张静态规划栅格（有高度快照时包含其保守占用叠加）上扫描被已知障碍夹持的自由窄道；宽度需能容纳至少一台目标车型及净距，但不足以让两台最宽车型按净距会车。程序还尝试识别垂直通道口组成的交叉口。未知像元不作为墙或自由空间，宽度突变、过短、过宽或边界不完整的断面会被排除。结果与人工 `zones` 合并，手工区优先且永不改写，原地图文件与 `/map` 栅格保持不变。单车轮次不生成交通区报告，也不需要 `auto_zones`。
+
+先预览再准备到新的运行目录：
+
+```bash
+cd "$MRP"
+# 输出目录必须是尚不存在的新目录；支持 fleet JSON、mission JSON 或已准备的 mission.json
+python3 -B -m vehicle_core.aisles --config "$INPUT/two.json" --out "$RUN-traffic"
+cat "$RUN-traffic/traffic.json"
+```
+
+输出 `traffic.json` 的 `zones` 用于审核，`suggested_pullouts` 按车型给出候选几何中心 `[x, y, yaw]`，`traffic.svg` 用蓝色表示车道、橙色表示交叉口、绿色表示候选点。候选只通过了二维规划栅格净空和区域外检查；准备运行时还必须人工核对三维 USD、真正碰撞覆盖、当前高度包络、与静态机台及相邻车辆的距离，再把选定姿态写入顶层 `pullouts`：
+
+```json
+{"pullouts":{"robot02":[[1.2,2.6,0.0]]}}
+```
+
+候选点不会自动加入 `pullouts`。`auto_zones` 也不会自动补写 `tasks[].resources`：人工资源表仍用于准备阶段列出冲突，运行时交通区判断直接使用冻结后的 `fleet.zones`。准备后再改配置必须使用新的运行目录。
 
 ```bash
 cd "$MRP"
@@ -438,13 +520,45 @@ python3 -B -m vehicle_core.fleet --config "$INPUT/shared.json" --run "$RUN"
 
 ### 5.4 启动与停止
 
+<a id="station"></a>
+
+#### 单车九点与容器常驻服务
+
+保留 Full Kit 原有工作区和正式 USD。MRP Monitor 尝试停靠左侧，MRP Full Kit 停靠右侧，中间仍为 Kit 视口。视口名与布局受安装环境影响，自动停靠失败时可拖动面板标题停靠。RViz 是由容器打开的独立窗口，需要容器能访问宿主机的图形会话。可把两个程序并排放到两个屏幕，扩展不会强制调整系统窗口。
+
+1. 从新版 TXT 解到新目录，按 4.3 **重新构建** mrp_bringup，确保 Kit 扩展和容器使用同一版代码。避免叠加旧的 install 和重复 ROS 域。单车和批次共用一个只允许测试人员写入的共享父目录。以下示例是 /work/mrp/runs，RUN 必须是该目录的直接子目录。
+2. 复制 configs/batch.nine.example.json 至现场输入目录并命名为 nine.json。同目录放已填写现场 USD、静态地图、配准、覆盖、起点等的 warehouse.json。填写 P01 至 P09 的 [x 米, y 米, 偏航弧度]，不要沿用其他地图上的坐标。每趟从同一个起点复位。建议首次只保留两个实际可达的目标。
+3. 在容器内执行一次下列命令，保持运行。无图形会话可给最后一条加 --rviz false。不要再启动另一个 batch ros 或单独的 launch。
+
+```bash
+export MRP=/work/mrp/production
+cd "$MRP"
+source /opt/ros/jazzy/setup.bash
+source "$MRP/ros2_ws/install/setup.bash"
+export PYTHONPATH="$MRP${PYTHONPATH:+:$PYTHONPATH}"
+mkdir -p /work/mrp/runs
+python3 -B -m vehicle_core.station --runs /work/mrp/runs
+```
+
+4. Full Kit 中 Stop，选择九点 JSON 和新的目录 /work/mrp/runs/b01，点击 Prepare batch。检查 results.html，预检拒绝的目标会跳过。保持 Auto ROS + RViz 勾选，点击 Attach。扩展写入 ros.request，容器获取 runner.lock 并打开 RViz。请在 300 秒内按 Play，Kit 验证 PhysX 后生成 socket，容器开始导航。服务发现请求后若没有图像，先检查图形权限、共享目录和 ROS 域。单车单点也支持这个服务，多车 fleet、mission 和独立动力学实验仍使用各自原有入口。
+5. 连续目标间保持 Play。每个目标单独保存证据。查看 results.html、results.csv、各目录 ros_trial.json 的 reused_nav2、preflight_wall_s 和 handoff_wall_s。最后一项从上趟 ROS 收尾后到本趟预检完成计时，含验收等待、场景重接和重置，不含第一趟启动。每组首目录的 series.json 记录组内成员、总墙钟时间及 launch 返回码。每组结束检查所有 evaluated.json，不能仅凭进程退出码判通过。
+6. 结束后 Full Kit 与站点服务保持打开。按 Stop，换新目录重新 Prepare 或用 Revalidate + Attach。相同命名空间和显示配置会复用 RViz，服务退出时关闭自己启动的 RViz。Nav2 仅在同一批次内连续兼容的任务间复用。换车、换配置、换地图或另起批次时重启。切换仍会逐趟重建临时车辆并重查场景及依赖。尚无内网切换耗时实测。
+
+**更新场景**　有未保存的文件层时先看错误中列出的路径。确认是否真的要保存源文件。保存后，单车选旧 RUN，批次选旧根目录并指定原始可编辑的比较 JSON。点击 Revalidate + Attach 创建同级新目录，重新计算输入哈希、检查地图和起终点，再进行 Attach。Play 后还要通过物理探针和配准。旧哈希和证据不改写。若场景几何改变请先确认切片和锚点仍对应，工具无法证明所有像素和 USD 一致。未提供自动修改多车历史任务的功能。
+
+**视角和图像**　Auto 随车行驶，精停和停稳时切顶视。也可选择 Follow、Top 或 Original 然后点 Apply view。视口摄像头在临时层，退出恢复原相机。RViz 的 Task queue 显示当前车型和重复轮次的有效目标，蓝色待执行、黄当前、绿通过、红失败。全局代价、局部计划及两级足迹默认显示，局部路径依赖控制器发布。若需要前视图，在 warehouse.json 顶层加 `"native_sensors":{"rgb":true,"resolution":[320,180],"period_s":0.2}`。这会启用正式原生采集和 RViz Image，话题为 /robot01/camera/front/image_raw，采集失败会影响该趟验收。时间戳为读取时刻，未做光学标定。原始帧异步保存，预览最多 640 × 360，忙时跳过新采样。周期按仿真时间计算，RTF 5% 时 0.2 仿真秒约等于 4 现实秒。默认不启用原生相机。low_rtf 开启时 RViz 默认简化小配件，设置 `"visual_detail":"full"` 可恢复，`"compact"` 强制简化。碰撞包络不随显示改变。
+
+**精停保护**　精停命令独占执行权。每步检查机台全车身扫掠与车辆相对扫掠后，从候选位姿按限加速度预测所有车辆同时制动，检查精停车至刹停的旋转和位移。风险会在提交位姿前中止并记录，保守判阻不能视作已发生物理接触。该预测不能覆盖其他车辆突然加速，实时逐步检查仍保留。独立 GT 仍要求几何中心误差不超过 3 mm、最短偏航误差不超过 3° 和全趟零碰撞。
+
+新增文件中，vehicle_core/station.py 管理服务、RViz 和重新准备，approach.py 负责精停预判，monitor.py 负责目标和图像预览。tests/test_station.py 覆盖这些接口与模拟九点流程。
+
 #### 内网正式入口：在 Full Kit 内接入已打开的场景
 
 1. 保留内网现有的 Full Kit 启动方式。使用 File → Open 直接打开整场 USD，等待资源加载完成，保持时间线 Stop。无需在 Script Editor 中启动 SimulationApp。配置中的 usd 仍要填写，指向当前打开的根文件。引用进另一份空 Stage 的子场景不会通过根路径核对。
 2. 按第 5.1 或 5.3 节在共享目录准备新的 RUN，先在容器内完成 ROS 构建。场景与地图需在宿主机和容器以相同绝对路径可读。扩展在宿主机 Kit 进程内运行。
 3. 在 Window → Extensions 的设置里将解包后的 `production/exts` 绝对路径加入扩展搜索路径，例如 `/work/mrp/production/exts`。搜索 MRP Full Kit 并启用。更新代码后建议重启 Kit，避免 Python 缓存混用旧模块。
 4. 在 MRP Full Kit 面板填写 RUN 绝对路径，例如 `/work/mrp/runs/two001`。多车填写含 fleet.json 的根目录。点击 **Attach to current USD**。若显示错误，核对当前 Stage 根路径、本地依赖、版本、未保存的文件层和碰撞覆盖。扩展不会保存、覆盖或重新打开你的 USD。
-5. 面板显示 Attached 后按 Kit 的 Play。预热后检查 PhysX、地面、配准和探针。看到 **Ready. Start ROS in the container.** 后及时执行下方终端 B 命令。不要再开另一个 Isaac 进程。导航结束前保持时间线运行。需要中止时点击 **Abort and detach**，本趟记失败。
+5. 面板显示 Attached 后按 Kit 的 Play。预热后检查 PhysX、地面、配准和探针。使用站点服务则自动启动。手动方式先取消 Auto ROS + RViz，看到 **Ready. Start ROS in the container.** 后及时执行下方终端 B 命令。不要再开另一个 Isaac 进程。导航结束前保持时间线运行。需要中止时点击 **Abort and detach**，本趟记失败。
 6. 扩展使用匿名 Session 子层生成车辆，复用当前物理场景。结束时释放自己的订阅、socket 和临时层。Kit 窗口及场景保留，时间线由你控制。再次试验先按 Stop 并换新 RUN。若现场还有扩展控制时间线或发布同一 ROS 域的 /clock，请先处理冲突。
 
 正式预检仍限制静态场景，包括不接受未经隔离的刚体、执行图和未审核的实例化几何。不要为了接入而直接修改现场原件。使用同步主线程 PhysX 回调，建议先试 60 Hz。每 6 步采样一次，超出 0.2 仿真秒扫描期限或 0.75 现实秒反馈期限均可能终止。物理步频与 RTF 是不同指标。扩展不会改变现场物理频率。暂停、换图、场景变更、时钟异常或卸载会中止当前任务。
@@ -483,7 +597,7 @@ export BATCH=/work/mrp/runs/b01
 python3 -B -m vehicle_core.batch prepare --config "$INPUT/compare.json" --root "$BATCH"
 ```
 
-检查 results.html，起终点占用或导航段过短会标 rejected，不能据此判定沿途是否可通行。在 Full Kit 填写整个批次目录，点 Attach to current USD，按一次 Play，等到 Ready。在已构建的容器内执行以下命令，替代普通单车 launch。
+手动方式先取消 Auto ROS + RViz。检查 results.html，起终点占用或导航段过短会标 rejected，不能据此判定沿途是否可通行。在 Full Kit 填写整个批次目录，点 Attach to current USD，按一次 Play，等到 Ready。在已构建的容器内执行以下命令，替代普通单车 launch。
 
 ```bash
 cd "$MRP"
@@ -493,7 +607,17 @@ export BATCH=/work/mrp/runs/b01
 python3 -B -m vehicle_core.batch ros --root "$BATCH"
 ```
 
-默认关闭 RViz，可加 `--rviz true` 逐趟打开。每趟 ROS 退出后，容器复算 GT 并写入 evaluation.json。Kit 检查 evaluated.json 及对应配置、结果摘要后才接入下一辆。精度超限但安全完成时记 failed 并继续。碰撞、失联或缺证据会中止，检查 halt.json 和对应子目录。不要在切换期间暂停、切换 Stage 或重启 ROS。
+批次默认打开 RViz，可加 --rviz false。连续同配置目标复用 Nav2、地图、桥和 RViz，每趟重新核对目标取消、复位、全局与局部代价地图清理和新扫描。需对照旧启动方式时加 --cold-start。每趟完成后容器复算 GT 并写入 evaluation.json。Kit 检查 evaluated.json 及对应配置、结果摘要后才接入下一辆。
+
+**独立批测按点记录结果。** 例如 P03 精停时预测到碰撞，Kit 在写入危险位姿前锁停并移除临时车。ROS 请求取消旧目标，双方记录经核对后把 P03 标成 failed。P01 和 P02 的结果不变。P04 从配置起点复位，确认旧目标已终止、车辆停稳、TF 和扫描有效后才发新目标。Full Kit 保持打开。同配置默认复用 Nav2，冷启动模式则每点重启导航。
+
+| 情况 | 如何处理 |
+|---|---|
+| 扫掠或精停制动预测拦截、目标被拒、Nav2 返回 ABORTED、导航超时、未进入精停范围、精停超时 | 双方证据和取消响应齐全时记单点失败并继续。查看 evaluation.json 的 isolated_failure、reason 和 blocked。未到达不生成到达成绩。 |
+| 正常停稳但精度或机台间距不达标 | 保留实测结果，记失败并继续。 |
+| 失联、时钟异常、场景变更、复位失败、取消未确认、证据不完整或到达时发现实际包络重叠 | 停止批次，检查 halt.json 和对应子目录。按下文 retry 恢复未完成项。 |
+
+以上仅用于每点独立复位的 batch。连续派单 mission 依赖前一站实测位置，失败时仍停止。不要在切换期间暂停、切换 Stage 或重启 ROS。
 
 结束后查看 results.html 和 results.csv。sim_s 为导航至停稳的仿真时长，path_m 为中心轨迹采样累计长度，rotation_rad 为累计绝对转角。yaw_reversals 统计超过 0.02 rad/s 的角速度符号变化，direction_changes 统计超过 0.005 m/s 的纵向反转。两者包含正常转弯，需配合轨迹判断摆动。各面间距是停稳时到最近障碍的距离，空值表示没有测得。全程保守净距和最危险时刻见下节。
 
@@ -545,7 +669,7 @@ cp -n configs/selection.example.json "$INPUT/selection.json"
 
 默认模板有 4 组尺寸、2 种载荷。差速 6 种合法算法组合，其余三款各 4 种，共 144 个独立组合，两个工位共 288 趟。Full Kit 面板也可填写货物尺寸和偏移后预览，三项尺寸全零代表空载。若 JSON 已有 loads 矩阵，面板只追加空车。载货后使用整车、轮组和货物的外接长方体，较窄的货物不会缩小车身。外伸会改变导航足迹、扫掠、转身半径和机台停靠点。虚拟射线最高层随总高调整。载荷仅为几何和人工给定执行限制，未模拟重量、偏载、滑移、重心倾覆或真实传感器遮挡。
 
-**第二步，先筛选。** 使用以下命令或面板 Screen map，指定一个尚不存在的短路径。只产生 screen.json、selection.json 和两份结果报告。这个目录不能 Attach。
+**第二步，先筛选。** 使用以下命令或面板 Screen map，指定一个尚不存在的短路径。生成 screen.json、selection.json、结果报告及可用的入围配置。这个目录不能 Attach。
 
 ```bash
 cd "$MRP"
@@ -651,13 +775,14 @@ python3 -B -m vehicle_core.mission enqueue --root /work/mrp/runs/m01 --config "$
 
 检查 mission.json 的 received 与 done 确认是否收单和完成。新任务在下次派单时读取，最后一轮收单截止后写入的文件不会自动运行。每轮存放于 leg0001 等目录。complete.json 表示队列完成。halt.json 表示停止，先排除原因，再建新目录。
 
+<a id="crossing"></a>
 **交叉口与窄道。** 继续使用 zones、priority 和各自的动态障碍层。允许通行时由 Nav2 绕行。可在 fleet 或 mission 顶层填入人工审核的 pullouts。下面只是格式示例，必须换成现场空旷处的地图坐标。
 
 ```json
 {"pullouts":{"robot02":[[1.2,2.6,0.0],[3.5,1.1,1.57]]}}
 ```
 
-两台处于导航阶段的车相距不超过 2.5 m，持续约 3 仿真秒低速相持且存在避让等待时，选择低优先级车辆的可用避让点。终点调姿车不参与退让。先取消原目标并确认停止，再发真实 NavigateToPose 到避让点。停稳且距避让点小于 0.2 m 后放行另一车。对方远离或完成后重新规划至原工位。每轮同一避让点最多使用一次，同一时刻一个退让动作。保留动态障碍、相对扫掠及所有停止检查。45 仿真秒内未解除、目标取消失败、指令过期、控制器提前报错都会中止。没有可用避让点时继续正常避障或超时失败，不保证任意布局都能解锁。检查 ros_trial.json 的 retreats 及原始轨迹。
+两台处于导航阶段的车相距不超过 2.5 m，持续约 3 仿真秒低速相持且存在避让等待时，选择低优先级车辆的可用避让点。若两车都位于同一已配置窄道、目标相对且各自均未到达，即使双方控制器都给出零速、没有现成避让等待标记，也会按候选冲突处理，必须存在人工审核的可用 `pullouts` 才会发起退让。终点调姿车和已到目标附近的车不参与退让。先取消原目标并确认停止，再发真实 NavigateToPose 到避让点。停稳且距避让点小于 0.2 m 后放行另一车。对方远离或完成后重新规划至原工位。每轮同一避让点最多使用一次，同一时刻一个退让动作。保留动态障碍、相对扫掠及所有停止检查。45 仿真秒内未解除、目标取消失败、指令过期、控制器提前报错都会中止。没有可用避让点或审核临停位时不会临时造点，仍按正常避障继续或超时失败；该机制不保证任意布局都能解锁，也不替代三维静态审查。检查 ros_trial.json 的 retreats 及原始轨迹。
 
 **可选原生采集。** 只在 Full Kit 开启。需目标机本地 Replicator、RTX 传感器扩展、可用的渲染设备和已安装的三维雷达配置。建议先只用一辆车启用 RGB，再增加 lidar。下例放在单车配置顶层，或车队某辆车的 robot 条目里。lidar 替换为本机已验证的三维扫描配置名；只开 RGB 时去掉 lidar 和 annotator。
 

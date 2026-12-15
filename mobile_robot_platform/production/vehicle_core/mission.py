@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 from uuid import uuid4
 
-from vehicle_core.course import digest, prepare, read_json, require, vector, write_json, map_assets, load_grid, verify_run
+from vehicle_core.course import asset, digest, prepare, read_json, require, vector, write_json, map_assets, load_grid, verify_run
 from vehicle_core.fleet import prepare_fleet
 from vehicle_core.model import Pose,load_model
 from vehicle_core.traffic import overlap,validate_zones
@@ -99,6 +99,7 @@ def prepare_mission(config,root):
     data = read_json(config)
     data['course'] = str((config.parent/data['course']).resolve())
     require(data['tasks'],'mission requires at least one job')
+    require(type(data.get('auto_zones',False)) is bool,'auto_zones must be boolean')
     data['robots'] = {r['robot']:r for r in _unique(data['robots'])}
     if 'shared_start' in data:
         for row in data['robots'].values():
@@ -135,8 +136,11 @@ def advance(root,data):
 def _advance(root,data):
     source = Path(data['course'])
     common = read_json(source)
+    require(type(data.get('auto_zones',False)) is bool,'auto_zones must be boolean')
     files = map_assets(common,source.parent)
     assets = [source,(source.parent/common['usd']).resolve(),*files.values()]
+    if 'height_profile' in common:
+        assets.append(asset(source.parent,common['height_profile'],('.json',)))
     hashes = {str(p):digest(p) for p in assets}
     require(data.setdefault('assets',hashes)==hashes,'mission scene or map changed')
     grid = load_grid(files['map_yaml'],files.get('map_image',files.get('map_pgm')))
@@ -168,6 +172,8 @@ def _advance(root,data):
         cfg = root/(folder.name+'.json')
         rows = [dict(robots[n]) for n in robots if n in jobs]
         extra = {}
+        if 'auto_zones' in data:
+            extra['auto_zones'] = data['auto_zones']
         if first_queue:
             extra['shared_start'] = data['shared_start']
             for row in rows:
@@ -196,16 +202,29 @@ def verify_leg(root, data):
         require(members(folder) == sorted(jobs), 'mission fleet roster mismatch')
     else:
         require(not (folder/'fleet.json').exists(), 'unexpected mission fleet')
+    cases = {}
     for name, job in jobs.items():
         require(name in data['robots'] and re.fullmatch('[a-z][a-z0-9_]*', name), 'unknown mission robot')
         path = folder/name if len(jobs)>1 else folder
         verify_run(path, verify_assets=False)
         case = read_json(path/'case.json')
+        cases[name] = case
         task = tasks[job]
         require(case['robot'] == name and name in task['eligible'] and set(task.get('after',[])) <= set(data['done'])
                 and case['goal_center_map'] == task['goal_center_map']
                 and case['start_center_map'] == leg['starts'][name] == data['robots'][name]['start_center_map']
                 and (len(jobs)==1 or case['fleet']['task']['id']==job), 'mission assignment or pose mismatch')
+    if len(jobs)>1:
+        manual = data.get('zones',{})
+        zones = cases[next(iter(cases))]['fleet'].get('zones')
+        require(isinstance(zones,dict) and all(zones.get(k)==v for k,v in manual.items()),
+                'mission traffic zones mismatch')
+        if data.get('auto_zones'):
+            require((folder/'traffic.json').is_file() and
+                    read_json(folder/'traffic.json').get('zones') == zones,
+                    'mission traffic analysis mismatch')
+        else:
+            require(zones == manual, 'mission traffic zones mismatch')
     return folder
 
 

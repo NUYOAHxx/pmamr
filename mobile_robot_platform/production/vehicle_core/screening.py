@@ -75,7 +75,7 @@ class Corridor:
 
     def assess(self, case):
         m = case.model
-        a,b = m.base(case.start),m.base(case.goal)
+        a,b = m.base(case.start),m.base(getattr(case,'nav_goal',case.goal))
         start,hx,hy = m.envelope_pose(a)
         goal,_,_ = m.envelope_pose(b)
         margin = case.settings['clearance_m']['static']

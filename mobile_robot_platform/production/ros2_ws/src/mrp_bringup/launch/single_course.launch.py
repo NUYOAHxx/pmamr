@@ -58,8 +58,11 @@ def instance(context, run, case, pending, leader):
             'namespace': case.robot, 'use_sim_time': 'True', 'autostart': 'True',
             'use_composition': 'False', 'use_respawn': 'False', 'params_file': str(run / PARAMS_NAME),
         }.items())
+    end = LaunchConfiguration('series_end').perform(context)
+    require(not end or 'fleet' not in case.settings,'series is for single-vehicle batches only')
+    extra = ['--series-end',end] if end else []
     trial = Node(package='mrp_bringup', executable='single_trial', name='trial', output='screen',
-                 arguments=['--run', str(run)], parameters=[{'use_sim_time': True}],
+                 arguments=['--run', str(run)]+extra, parameters=[{'use_sim_time': True}],
                  remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')])
     robot_group = GroupAction([PushROSNamespace(case.robot), nav, trial])
     def exited(event, context):
@@ -85,5 +88,6 @@ def instance(context, run, case, pending, leader):
 def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('run', description='Prepared, unused run directory'),
                               DeclareLaunchArgument('rviz', default_value='true', description='Open read-only RViz'),
+                              DeclareLaunchArgument('series_end', default_value=''),
                               DeclareLaunchArgument('observe', default_value='', description='Robot name, all, or first by default'),
                               OpaqueFunction(function=launch_course)])

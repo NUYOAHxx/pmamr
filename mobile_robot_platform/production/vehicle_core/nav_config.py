@@ -1,7 +1,7 @@
 """Generate the Nav2 Jazzy parameter snapshot from the vehicle instance."""
 import json
 from copy import deepcopy
-from math import isfinite
+from math import ceil, hypot, isfinite
 from pathlib import Path
 
 NAV_TOPIC = 'cmd_vel'
@@ -45,10 +45,10 @@ def planner_parameters(model, choice):
                 motion_model_for_search='DUBIN' if choice['controller'] == 'rpp' else 'REEDS_SHEPP')
 
 
-def vehicle_profile(model):
+def vehicle_profile(model, settings=None):
     path = Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / (model.name + '.json')
     profile = json.loads(path.read_text())
-    lengths = ['local_inflation_m', 'global_inflation_m', 'progress_timeout_s', 'dwb_sim_time_s']
+    lengths = ['progress_timeout_s', 'dwb_sim_time_s']
     if not model.holonomic:
         lengths.append('rpp_lookahead_m')
     if (not isinstance(profile, dict) or profile.keys() != {*lengths, 'model', 'dwb_samples', 'mppi_time_steps'}
@@ -62,6 +62,21 @@ def vehicle_profile(model):
             or min(samples[0], samples[2]) < 2 or (samples[1] > 1) != model.holonomic
             or type(profile['mppi_time_steps']) is not int or not 2 <= profile['mppi_time_steps'] <= 200):
         raise ValueError(f'invalid trajectory sampling for {model.name}')
+    settings = settings or {}
+    padding = settings.get('clearance_m',{}).get('static',.01)
+    radius = max(hypot(abs(x)+padding,abs(y)+padding) for x,y in model.footprint)
+    overrides = settings.get('inflation_m',{})
+    if not isinstance(overrides,dict) or overrides.keys()-{'local','global'}:
+        raise ValueError('inflation_m expects local and/or global distances in metres')
+    for scope in ('local','global'):
+        value = overrides.get(scope,ceil(radius*1000)/1000)
+        if type(value) not in (int,float) or not isfinite(value) or value <= 0:
+            raise ValueError('invalid inflation_m distance')
+        profile[scope+'_inflation_m'] = float(value)
+    speed = max(model.forward,model.reverse,model.lateral)
+    braking = speed**2/(2*model.linear_accel)+.2*speed
+    lookahead = max(profile['dwb_sim_time_s'],.05*profile['mppi_time_steps'])*speed
+    profile['window_m'] = max(5,ceil(2*(radius+max(braking,lookahead)+.2)))
     return profile
 
 
@@ -110,7 +125,7 @@ def nav_parameters(case):
     bottom = [-float(model.reverse), -float(model.lateral), -float(model.yaw_rate)]
     accel = [float(model.linear_accel), float(model.linear_accel) if model.holonomic else 0.0, float(model.angular_accel)]
     choice = navigation_selection(case.settings, model)
-    profile = vehicle_profile(model)
+    profile = vehicle_profile(model, case.settings)
     if case.settings.get('fleet', {}).get('pullouts'):
         # The winning vehicle may have to wait through a 45 s retreat.
         profile['progress_timeout_s'] = max(50., profile['progress_timeout_s'])
@@ -151,7 +166,7 @@ def nav_parameters(case):
             params['vehicle_layer'] = deepcopy(params['obstacle_layer'])
             params['vehicle_layer']['scan']['topic'] = PLANNING_SCAN
         if local:
-            params.update(rolling_window=True, width=5, height=5)
+            params.update(rolling_window=True, width=profile['window_m'], height=profile['window_m'])
         if slow:
             params['publish_frequency'] = 2.0 if local else 1.0
         return node(**params)

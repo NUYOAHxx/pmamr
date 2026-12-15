@@ -7,7 +7,7 @@ from math import hypot
 from evaluation.verify import recompute
 from vehicle_core.course import read_json, require
 from vehicle_core.fleet import members
-from vehicle_core.model import load_model, raw_pose, Pose, wrap
+from vehicle_core.model import recorded_model, raw_pose, Pose, wrap
 from vehicle_core.departure import DepartureQueue
 from vehicle_core.protocol import NANO
 from vehicle_core.traffic import check_sweeps
@@ -94,7 +94,7 @@ def recompute_fleet(root):
                     'usd', 'map_yaml', 'map_from_world', 'floor_z_m', 'floor_clearance_m',
                     'physics_scene_prim', 'coverage', 'clearance_m', 'parked', 'registration_anchors')),
                     'fleet scene or registration mismatch')
-            models[name] = load_model(case['vehicle'])
+            models[name] = recorded_model(case)
             settings[name] = case
             streams[name] = stack.enter_context((root / name / 'raw_gt.jsonl').open(encoding='utf-8'))
         frames = verify_frames(streams, models, settings, departures)

@@ -80,6 +80,10 @@ class Scene:
         self.floors = set(self.coverage['floor_colliders'])
         self.obstacles = self.coverage['obstacle_roots']
         self.dependencies = local_dependencies(case.assets['usd'])
+        if 'height_profile' in case.assets:
+            from vehicle_core.course import read_json
+            profile = read_json(case.assets['height_profile'])
+            require(profile['dependencies']==self.dependencies,'height profile dependency mismatch')
         self.stage = existing_stage
         self.render_paths = []
         if existing_stage is None:
@@ -117,6 +121,16 @@ class Scene:
             if band not in audits:
                 audits[band] = vehicle.audit_static_stage(physics)
             vehicle.collisions = audits[band]
+        if 'height_profile' in case.assets:
+            observed = {name for group in self.collisions['obstacles'].values() for name in group}
+            require(set(profile['boxes'])==observed,'height profile collider set differs from current stage')
+            bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(),[UsdGeom.Tokens.default_,UsdGeom.Tokens.render,
+                                                              UsdGeom.Tokens.proxy,UsdGeom.Tokens.guide])
+            for name,expected in profile['boxes'].items():
+                b = bounds.ComputeWorldBound(self.stage.GetPrimAtPath(name)).ComputeAlignedRange()
+                actual = list(b.GetMin())+list(b.GetMax())
+                require(not b.IsEmpty() and all(abs(a-v)<1e-6 for a,v in zip(actual,expected)),
+                        'changed height bounds: '+name)
         if existing_stage is None:
             self.stage.SetEditTarget(Usd.EditTarget(self.stage.GetSessionLayer()))
         for vehicle in (*self.vehicles.values(), *parked_visuals):
@@ -424,6 +438,19 @@ class Scene:
                 f'calibrated scan ray did not see the expected collider: {distance}, {hit}')
         evidence.append({'probe': 'ray', 'distance_m': distance, 'hit': hit})
         endpoints = [('start', self.start), ('goal', self.goal)]
+        if getattr(self.case,'turn',0.):
+            from vehicle_core.slot import departure
+            gate = self.case.nav_goal
+            pivot, end = departure(self.model,gate,self.case.turn)
+            for name, center in [('gate',gate),('pivot',pivot),('departure',end)]:
+                endpoints.append((name,self.world_from_map.compose(self.model.base(center))))
+        from vehicle_core.slot import entry, departure
+        alternatives = self.case.settings.get('comparison',{}).get('entry_options',[])[1:]
+        for i,plan in enumerate(alternatives,1):
+            gate = entry(self.case.goal,plan['back_m'],plan['lateral_m'])
+            pivot,end = departure(self.model,gate,plan['turn_rad'])
+            for label,center in [('gate',gate),('pivot',pivot),('departure',end)]:
+                endpoints.append((label+str(i),self.world_from_map.compose(self.model.base(center))))
         if 'shared_start' in self.case.settings.get('fleet', {}):
             endpoints.append(('staging', self.staging))
         for label, pose in endpoints:

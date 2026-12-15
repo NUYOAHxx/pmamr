@@ -11,7 +11,7 @@ PALETTE = ((38, 170, 255), (50, 218, 150), (186, 131, 255), (255, 145, 42), (245
 
 def vehicle_color(settings):
     roster = settings.get('fleet', {}).get('roster')
-    return PALETTE[roster.index(settings['robot'])] if roster else None
+    return PALETTE[roster.index(settings['robot'])%len(PALETTE)] if roster else None
 
 
 def goal_errors(model, base, target):
@@ -19,9 +19,20 @@ def goal_errors(model, base, target):
     return hypot(point.x-target.x, point.y-target.y)*1000, abs(degrees(wrap(point.yaw-target.yaw)))
 
 
-def map_parts(model, positions, steers, pose, color=None, casters=None):
+def map_parts(model, positions, steers, pose, color=None, casters=None, detail="full"):
     orientation = rotation(2, pose.yaw)
     for part in base_parts(model, positions, steers, casters):
+        if detail == 'compact':
+            name = part.name.split('/')[-1]
+            if '/' in part.name:
+                if not name.startswith(('Tire','Tread','Roller','Fork','Housing','Plate','Crown','LeftCheek','RightCheek','Index')):
+                    continue
+                if name.startswith('Roller'):
+                    part = replace(part,corner=0.)
+            elif not name.startswith(('Chassis','LowerGuard','Cabinet','Belt','Front','Deck','Payload','Grip')):
+                continue
+            if part.pattern or part.wall:
+                part = replace(part,pattern=(),wall=0.)
         x, y, z = part.position
         center = pose.compose(Pose(x, y, 0.))
         tint = part.color
@@ -33,17 +44,41 @@ def map_parts(model, positions, steers, pose, color=None, casters=None):
 
 def observer_profile(template, case):
     text = template.replace('__VEHICLE_BASE__', case.frame('base_link'))
+    if case.settings.get('native_sensors',{}).get('rgb'):
+        text = text.replace('  Global Options:', '''    - Class: rviz_default_plugins/Image
+      Name: Front RGB
+      Enabled: true
+      Value: true
+      Topic:
+        Value: camera/front/image_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+  Global Options:''',1)
+    if 'fleet' in case.settings or case.settings.get('parked'):
+        for name in ('Fleet vehicles and turns','Static scene returns'):
+            text = text.replace(f'{name}\n      Enabled: false\n      Value: false',
+                                f'{name}\n      Enabled: true\n      Value: true')
     roster = case.settings.get('fleet', {}).get('roster')
     if not roster:
-        return text
+        return text.replace('  Global Options:', '''    - Class: rviz_default_plugins/MarkerArray
+      Name: Predicted occupancy
+      Enabled: true
+      Value: true
+      Topic:
+        Value: prediction
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+  Global Options:''',1)
     start = '    - Class: rviz_default_plugins/'
     displays, footer = text.split('  Global Options:', 1)
     head, *blocks = displays.split(start)
     # Fleet displays all use map coordinates. Keep sensor/TF overlays scoped to the observer.
     body = [head] + [start + block for block in blocks if not any(
-        f'Value: {topic}\n' in block for topic in ('vehicle_model', 'plan', 'gt_path'))]
-    for name, rgb in zip(roster, PALETTE):
+        f'Value: {topic}\n' in block for topic in ('vehicle_model', 'plan', 'gt_path','diagnostics_view'))]
+    for i,name in enumerate(roster):
+        rgb = PALETTE[i%len(PALETTE)]
         for kind, label, topic in [('MarkerArray', 'Model and error', 'vehicle_model'),
+                                   ('MarkerArray', 'Safety and diagnostics', 'diagnostics_view'),
                                    ('Path', 'Plan', 'plan'), ('Path', 'Travelled', 'gt_path'),
                                    ('MarkerArray', 'Prediction', 'prediction')]:
             style = ''
@@ -175,8 +210,8 @@ def body_parts(model):
     for i,sign in enumerate((-1,1)):
         cx = x+sign*.102*L
         if model.name=='differential':
-            # The longer forward bay lies between the drive axle and front swivel.
-            cx = x+(.02 if sign<0 else .17)*L
+            # Place the crossmembers in the longer bay opposite the drive axle.
+            cx = x+(1 if x >= 0 else -1)*(.02 if sign<0 else .17)*L
         if clear(cx,y,.042*L,.72*W):
             keepout.append((cx-.021*L,y-.36*W,cx+.021*L,y+.36*W))
             yield Part('Crossmember'+str(i),(.042*L,.72*W,.13*z),STEEL,(cx,y,z*.935))

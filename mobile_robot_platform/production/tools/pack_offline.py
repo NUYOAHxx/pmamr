@@ -8,8 +8,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = (
-    'README.md', 'GUIDE.md', 'DESIGN.md', 'SIM_TO_REAL.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
-    'tools/sim2real_examples.py',
+    'README.md', 'GUIDE.md', 'SITE_SEARCH.md', 'WORKBENCH.md', 'DESIGN.md', 'SIM_TO_REAL.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
+    'tools/sim2real_examples.py', *('scenes/FAB/'+f for f in (
+        'FAB.usda','FAB.png','FAB.yaml','course.json','six.json','faces.json','middle.svg','sizes.json','scan.json','plan.svg','fit.csv','layout.json')),
     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
     'vehicle_core/*.py', 'evaluation/*.py', 'isaac_runtime/*.py', 'tests/test_*.py',
     'exts/mrp.fullkit/config/extension.toml', 'exts/mrp.fullkit/mrp_fullkit/*.py',

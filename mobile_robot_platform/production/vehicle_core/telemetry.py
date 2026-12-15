@@ -4,7 +4,7 @@ from vehicle_core.clearance import chassis_probes
 from vehicle_core.course import COMMAND_TIMEOUT, FEEDBACK_TIMEOUT, require
 from vehicle_core.traffic import overlap
 
-ACTIVE = ('nav','nav_stop','fine','settle')
+ACTIVE = ('nav','nav_stop','fine','insert','settle','exit','turn','depart')
 RESOLUTION = .0005
 
 

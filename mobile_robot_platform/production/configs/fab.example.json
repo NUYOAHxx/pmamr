@@ -1,0 +1,12 @@
+{
+  "opening_deg": 60,
+  "claw_width_mm": 440,
+  "claw_length_mm": 2000,
+  "palm_width_mm": 1800,
+  "palm_depth_mm": 800,
+  "aisle_mm": 3200,
+  "machine_spacing_mm": 1200,
+  "along_claw_mm": 1450,
+  "front_gap_mm": 120,
+  "sizes_mm": [[810,510,650], [900,600,650], [950,680,680]]
+}

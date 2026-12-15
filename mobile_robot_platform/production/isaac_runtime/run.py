@@ -1,7 +1,6 @@
 """Run single or coordinated courses in one Isaac Sim 5.1.0 stage."""
 from contextlib import ExitStack
 import argparse
-import json
 from pathlib import Path
 import re
 import socket
@@ -10,6 +9,7 @@ import time
 
 from vehicle_core.course import DT, digest, require, verify_run, write_json
 from vehicle_core.clearance import capture
+from vehicle_core.approach import guard_braking
 from vehicle_core.casters import layout, advance
 from vehicle_core.drive import Actuation, motion_step, measured_twist
 from vehicle_core.fleet import load_fleet
@@ -17,6 +17,7 @@ from vehicle_core.departure import DepartureQueue
 from vehicle_core.model import STOP, raw_pose
 from vehicle_core.perception import SCAN_PERIOD_STEPS
 from vehicle_core.protocol import NANO, Ownership, Wire
+from vehicle_core.recorder import FrameLog
 from vehicle_core.telemetry import ACTIVE, SweepLog
 from vehicle_core.traffic import add_peers, alignment_box, check_sweeps, fleet_view, parking_boxes, yield_set
 
@@ -31,13 +32,18 @@ class Channel:
         self.group = scene.case.settings.get('fleet', {})
         self.folder = folder
         self.control = Ownership(digest(folder / 'case.json'), self.model, defer_reset='shared_start' in self.group,
-                                 low_rtf=scene.case.settings.get('low_rtf',False))
+                                 low_rtf=scene.case.settings.get('low_rtf',False),
+                                 bay=bool(scene.case.settings.get('comparison',{}).get('entry_distance_m')),
+                                 slope=getattr(scene.case,'entry_slope',0.),turn=getattr(scene.case,'turn',0.))
+        if 'entry_options' in scene.case.settings.get('comparison',{}):
+            from vehicle_core.live_bay import Watch
+            self.control.watch = Watch(scene.case)
         self.sample = None
         self.arrival = None
         self.sweeps = SweepLog(scene.case.settings.get('measurement_range_m', 3.))
         self.blocked = None
         self.retreat = None
-        self.raw_stream = stack.enter_context((folder / 'raw_gt.jsonl').open('x', encoding='utf-8'))
+        self.frames = FrameLog(stack,folder/'raw_gt.jsonl',scene.case.settings.get('low_rtf',False))
         write_json(folder / 'isaac_preflight.json', dict(scene.preflight, version=version,
                                                         case_sha256=self.control.digest))
         path = folder / 'io.sock'
@@ -69,6 +75,7 @@ class Channel:
         self.reset = True
 
     def receive(self, stamp, wall):
+        self.frames.check()
         self.wall_ns = round(wall*1e9)
         self.wire_ms = []
         self.sweep_log = None
@@ -91,6 +98,8 @@ class Channel:
                     delay = time.monotonic_ns() - message['sent_wall_ns']
                     if delay >= 0:
                         self.wire_ms.append(delay/1e6)
+            # A terminal command can arrive in the same read as EOF.
+            require(not control.fault, f'{self.name}: {control.fault}')
             require(not self.wire.closed, 'ROS feedback channel disconnected')
         require(control.connected or wall <= self.deadline, 'ROS handshake timed out')
         self.demand = control.target(wall)
@@ -112,6 +121,9 @@ class Channel:
                             center_map=[center.x,center.y,center.yaw],phase=self.control.phase)
 
     def propose(self, waiting):
+        watch = self.control.watch
+        if watch and watch.pending and watch.phase==self.control.phase and watch.phase in ('insert','exit','turn','depart'):
+            waiting = True
         self.waiting = waiting
         command = STOP if waiting else self.demand
         self.candidate, self.next_state, distance = motion_step(
@@ -157,12 +169,16 @@ class Channel:
                            wheel_position_rad=self.spins, steer_rad=steers, measured_vxyw=list(measured.vector),
                            steer_rad_s=[(new-old)/self.dt for new, old in zip(steers, previous.steers)],
                            dispatched=self.released, queued=control.queued, yielding=self.waiting)
+        if control.watch:
+            self.sample['gate_index'] = control.watch.index
+            if control.watch.pending and control.phase==control.watch.phase:
+                self.sample['gate_request'] = control.watch.pending
         if self.alignment:
             center, hx, hy = self.alignment
             self.sample['alignment_world'] = [center.x, center.y, center.yaw, hx, hy]
         if self.retreat:
             self.sample['retreat'] = self.retreat
-        if control.phase == 'done' and self.arrival is None:
+        if control.phase == ('exit' if control.transitions.get('settle')=='exit' else 'done') and self.arrival is None:
             require(actual.twist == STOP and not any(actual.rates), 'arrival measurement requires stopped wheels')
             record = capture(self.scene.case.settings, self.model, self.sample,
                              self.scene.preflight['colliders']['obstacles'], self.scene.overlap)
@@ -173,11 +189,12 @@ class Channel:
             if self.arrival['envelope_overlap'] or self.arrival['margin_hits']:
                 self.collisions += 1
                 raise ValueError(f'{self.name} unsafe arrival envelope: {self.arrival}')
+        if self.sweep_log is not None:
+            self.sample['minimum_mm'] = {k:round(getattr(self.sweeps,k).bound*1000,1) for k in self.sweep_log}
         evidence = dict(self.sample, wall_ns=self.wall_ns, wire_ms=self.wire_ms)
         if self.sweep_log is not None:
             evidence['sweep_log'] = self.sweep_log
-        self.raw_stream.write(json.dumps(evidence, allow_nan=False) + '\n')
-        self.raw_stream.flush()
+        self.frames.append(evidence)
 
     def publish(self, channels, complete, parked=None):
         if not self.wire:
@@ -199,6 +216,11 @@ class Channel:
                 self.sample['peer_turns'] = [other.sample['alignment_world'] for other in channels.values()
                                              if other is not self and other.alignment is not None]
                 self.sample['fleet_view'] = fleet_view(channels, parked)
+            if self.control.watch and self.control.phase in ('nav','insert','settle','exit','turn','depart'):
+                from vehicle_core.perception import project_rings
+                center = self.scene.case.map_from_world.compose(self.model.center(self.pose))
+                self.control.watch.update(center,project_rings(self.sample['scan_rings'],self.model,False)[0],
+                                          self.control.stamp,self.control.phase)
             self.last_scan = self.sequence
         self.wire.send(self.sample)
 
@@ -230,7 +252,7 @@ class CourseLoop:
         self.scene, self.channels = scene, channels
         from vehicle_core.recovery import Retreat
         bays = scene.case.settings.get('fleet',{}).get('pullouts',{})
-        self.recovery = Retreat(bays) if bays else None
+        self.recovery = Retreat(bays,scene.case.settings['fleet'].get('zones')) if bays else None
         static_boxes = parking_boxes(scene.case.settings)
         gap = scene.case.settings['clearance_m']['vehicle']
         queue = None
@@ -280,6 +302,7 @@ class CourseLoop:
                 if name in channels:
                     channels[name].record_block('peer',[other])
         check_sweeps(all_moves, gap, blocked)
+        guard_braking(channels, static_boxes, gap, blocked)
         for channel in channels.values():
             if channel.control.phase in ACTIVE:
                 channel.sweep_log = channel.sweeps.step(channel, all_moves)
@@ -346,6 +369,7 @@ def save_results(folders, channels, fault):
         write_json(folder / 'isaac_result.json', dict(
             status='failed' if fault else 'done', fault=fault, case_sha256=digest(folder / 'case.json'),
             blocked=getattr(channel,'blocked',None),
+            isolated_failure=getattr(channel,'isolated_failure',None),
             last_seq=channel.sequence if channel else 0, collision_count=channel.collisions if channel else 0))
 
 

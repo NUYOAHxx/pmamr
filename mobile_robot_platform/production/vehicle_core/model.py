@@ -151,7 +151,7 @@ class Vehicle:
     width: float = 0.510
     height: float = 0.650
     bottom_z: float = 0.0
-    center_x: float = 0.120
+    center_x: float = -0.120  # Centre behind the front drive axle (+X forward).
     center_y: float = 0.0
     scan_height: float = 0.350
     forward: float = 0.800
@@ -368,6 +368,29 @@ def load_model(selection):
         model.forward_map([0.] * len(wheels), [0.] * len(wheels))
     from vehicle_core.casters import layout
     layout(model)  # Reject an unbuildable caster sweep before preparing a run.
+    for index, wheel in enumerate(model.wheels):
+        # Outboard modules are allowed if their travel envelope reaches the body.
+        a,b,c,d = wheel.bounds()
+        if (c < model.center_x-model.length/2 or a > model.center_x+model.length/2 or
+                d < model.center_y-model.width/2 or b > model.center_y+model.width/2):
+            raise ValueError(f'wheel mounting point outside body: {wheel.name}')
+        for other in model.wheels[:index]:
+            e,f,g,h = other.bounds()
+            if not (c <= e or g <= a or d <= f or h <= b):
+                raise ValueError(f'wheel travel envelopes overlap: {wheel.name}, {other.name}')
+    return model
+
+
+def recorded_model(case):
+    # Replay only. The previous default had the axle 120 mm behind the centre.
+    spec = case['vehicle']
+    overrides = spec.get('overrides',{})
+    if (spec['model']=='differential' and 'center_x' not in overrides and
+            case['vehicle_model']['center_x']==.120):
+        spec = dict(spec,overrides=dict(overrides,center_x=.120))
+    model = load_model(spec)
+    if model.snapshot()!=case['vehicle_model']:
+        raise ValueError('evidence vehicle model differs from the frozen snapshot')
     return model
 
 

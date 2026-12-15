@@ -1,6 +1,7 @@
 {
   "mode": "production",
   "low_rtf": false,
+  "inflation_m": {},
   "robot": "robot01",
   "parked": [],
   "reversal_confirm_s": 0.1,

@@ -1,4 +1,5 @@
 {
+  "auto_zones": false,
   "course": "course.example.json",
   "zones": {},
   "robots": [

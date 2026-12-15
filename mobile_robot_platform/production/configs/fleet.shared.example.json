@@ -1,4 +1,5 @@
 {
+  "auto_zones": false,
   "course": "warehouse.json",
   "shared_start": {
     "center_map": [null, null, null],

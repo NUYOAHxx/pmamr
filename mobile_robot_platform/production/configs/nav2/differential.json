@@ -1,7 +1,5 @@
 {
   "model": "differential",
-  "local_inflation_m": 0.8,
-  "global_inflation_m": 1,
   "progress_timeout_s": 12,
   "dwb_samples": [25, 1, 21],
   "dwb_sim_time_s": 1.7,

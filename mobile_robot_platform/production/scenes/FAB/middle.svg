@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14970 7750" font-family="sans-serif" text-anchor="middle">
+<rect width="100%" height="100%" fill="#f1f5f9"/>
+<text x="7485.0" y="495" font-size="340" fill="#14334a">FAB   /   NXP     •     3 × 2     /     FACE B</text>
+<g transform="translate(0 7750) scale(1 -1)">
+<rect x="-900.0" y="-400.0" width="1800" height="800" transform="translate(2761.9495625273985 5600.0) rotate(0)" fill="#26445b"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(1991.186953159248 4755.0) rotate(-60)" fill="#26445b"/>
+<circle cx="1220.4243437910977" cy="4310.0" r="220.0" fill="#188880"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(2761.9495625273985 4310.0) rotate(0)" fill="#26445b"/>
+<circle cx="2761.9495625273985" cy="3420.0" r="220.0" fill="#188880"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(3532.7121718955486 4755.0) rotate(60)" fill="#26445b"/>
+<circle cx="4303.4747812637" cy="4310.0" r="220.0" fill="#188880"/>
+<rect x="-900.0" y="-400.0" width="1800" height="800" transform="translate(7485.0 5600.0) rotate(0)" fill="#26445b"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(6714.23739063185 4755.0) rotate(-60)" fill="#26445b"/>
+<circle cx="5943.4747812637" cy="4310.0" r="220.0" fill="#188880"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(7485.0 4310.0) rotate(0)" fill="#26445b"/>
+<circle cx="7485.0" cy="3420.0" r="220.0" fill="#188880"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(8255.76260936815 4755.0) rotate(60)" fill="#26445b"/>
+<circle cx="9026.5252187363" cy="4310.0" r="220.0" fill="#188880"/>
+<rect x="-900.0" y="-400.0" width="1800" height="800" transform="translate(12208.0504374726 5600.0) rotate(0)" fill="#26445b"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(11437.28782810445 4755.0) rotate(-60)" fill="#26445b"/>
+<circle cx="10666.5252187363" cy="4310.0" r="220.0" fill="#188880"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(12208.0504374726 4310.0) rotate(0)" fill="#26445b"/>
+<circle cx="12208.0504374726" cy="3420.0" r="220.0" fill="#188880"/>
+<rect x="-220.0" y="-890.0" width="440" height="1780.0" transform="translate(12978.81304684075 4755.0) rotate(60)" fill="#26445b"/>
+<circle cx="13749.5756562089" cy="4310.0" r="220.0" fill="#188880"/>
+<rect x="-50.0" y="-3500.0" width="100" height="7000" transform="translate(50 3500.0) rotate(0)" fill="#26445b"/>
+<rect x="-50.0" y="-3500.0" width="100" height="7000" transform="translate(14920 3500.0) rotate(0)" fill="#26445b"/>
+<rect x="-7385.0" y="-50.0" width="14770" height="100" transform="translate(7485.0 50) rotate(0)" fill="#26445b"/>
+<rect x="-7385.0" y="-50.0" width="14770" height="100" transform="translate(7485.0 6950) rotate(0)" fill="#26445b"/>
+</g>
+<text x="2761.9495625273985" y="2235.0" font-size="250" fill="white">NXP01</text>
+<text x="7485.0" y="2235.0" font-size="250" fill="white">NXP02</text>
+<text x="12208.0504374726" y="2235.0" font-size="250" fill="white">NXP03</text>
+<g transform="translate(1956.9495625273983 4930.0) rotate(0.0)"><rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" stroke-width="13" stroke-dasharray="35 22"/><path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>
+<g transform="translate(2016.9495625273983 4000.0) rotate(90.0)"><path d="M0 405v180.0" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/><rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/><path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/><path d="M0 -340l-100 130h200Z" fill="#76380a"/><text y="160" font-size="155">P01B</text></g><circle cx="2541.9495625273985" cy="4000.0" r="32" fill="#e56040"/>
+<g transform="translate(3566.9495625273985 4930.0) rotate(0.0)"><rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" stroke-width="13" stroke-dasharray="35 22"/><path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>
+<g transform="translate(3506.9495625273985 4000.0) rotate(-90.0)"><path d="M0 405v180.0" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/><rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/><path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/><path d="M0 -340l-100 130h200Z" fill="#76380a"/><text y="160" font-size="155">P02B</text></g><circle cx="2981.9495625273985" cy="4000.0" r="32" fill="#e56040"/>
+<g transform="translate(6680.0 4930.0) rotate(0.0)"><rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" stroke-width="13" stroke-dasharray="35 22"/><path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>
+<g transform="translate(6739.999999999999 4000.0) rotate(90.0)"><path d="M0 405v180.0" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/><rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/><path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/><path d="M0 -340l-100 130h200Z" fill="#76380a"/><text y="160" font-size="155">P03B</text></g><circle cx="7265.0" cy="4000.0" r="32" fill="#e56040"/>
+<g transform="translate(8290.0 4930.0) rotate(0.0)"><rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" stroke-width="13" stroke-dasharray="35 22"/><path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>
+<g transform="translate(8229.999999999998 4000.0) rotate(-90.0)"><path d="M0 405v180.0" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/><rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/><path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/><path d="M0 -340l-100 130h200Z" fill="#76380a"/><text y="160" font-size="155">P04B</text></g><circle cx="7705.0" cy="4000.0" r="32" fill="#e56040"/>
+<g transform="translate(11403.0504374726 4930.0) rotate(0.0)"><rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" stroke-width="13" stroke-dasharray="35 22"/><path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>
+<g transform="translate(11463.0504374726 4000.0) rotate(90.0)"><path d="M0 405v180.0" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/><rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/><path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/><path d="M0 -340l-100 130h200Z" fill="#76380a"/><text y="160" font-size="155">P05B</text></g><circle cx="11988.0504374726" cy="4000.0" r="32" fill="#e56040"/>
+<g transform="translate(13013.0504374726 4930.0) rotate(0.0)"><rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" stroke-width="13" stroke-dasharray="35 22"/><path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>
+<g transform="translate(12953.050437472599 4000.0) rotate(-90.0)"><path d="M0 405v180.0" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/><rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/><path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/><path d="M0 -340l-100 130h200Z" fill="#76380a"/><text y="160" font-size="155">P06B</text></g><circle cx="12428.0504374726" cy="4000.0" r="32" fill="#e56040"/>
+<circle cx="7485.0" cy="6150.0" r="160" fill="#167873"/><text x="7485.0" y="6680.0" font-size="240">START</text></svg>

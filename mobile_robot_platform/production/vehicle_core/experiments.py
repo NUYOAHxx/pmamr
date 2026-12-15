@@ -23,8 +23,13 @@ def choices(data, entries):
         models = scan['models']
         require(isinstance(models,list) and models and all(m in MODELS for m in models),
                 'scan needs parameterized models')
-        for name,l,w,h in product(models, *(axis(scan[k+'_mm']) for k in ('length','width','height'))):
-            base.append(dict(id=f'{name}_{l}x{w}x{h}',vehicle={'model':name},dimensions_mm=[l,w,h]))
+        ranges = [axis(scan[k+'_mm']) for k in ('length','width','height')]
+        points = data.get('refined_sizes',product(models,*ranges))
+        for name,l,w,h in points:
+            require(name in models and all(type(v) is int and a.start<=v<a.stop
+                    for v,a in zip((l,w,h),ranges)), 'refined size outside scan range')
+            spec = data.get('site_search',{}).get('base_vehicles',{}).get(name,{'model':name})
+            base.append(dict(id=f'{name}_{l}x{w}x{h}',vehicle=deepcopy(spec),dimensions_mm=[l,w,h]))
     if 'loads' in data:
         loads = entries(data['loads'])
         expanded = []

@@ -11,6 +11,22 @@ Visualization Manager:
   Enabled: true
   Displays:
     - Class: rviz_default_plugins/MarkerArray
+      Name: Phase trail and safety diagnostics
+      Enabled: true
+      Value: true
+      Topic:
+        Value: diagnostics_view
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Task queue
+      Enabled: true
+      Value: true
+      Topic:
+        Value: course_targets
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/MarkerArray
       Name: Parked vehicles
       Enabled: true
       Value: true
@@ -48,8 +64,8 @@ Visualization Manager:
         Durability Policy: Volatile
     - Class: rviz_default_plugins/Polygon
       Name: Global footprint
-      Enabled: false
-      Value: false
+      Enabled: true
+      Value: true
       Color: 0; 200; 255
       Topic:
         Value: global_costmap/published_footprint
@@ -125,9 +141,9 @@ Visualization Manager:
         Durability Policy: Volatile
     - Class: rviz_default_plugins/Map
       Name: Global costmap
-      Enabled: false
-      Value: false
-      Alpha: 0.40
+      Enabled: true
+      Value: true
+      Alpha: 0.23
       Color Scheme: costmap
       Topic:
         Value: global_costmap/costmap
@@ -154,8 +170,8 @@ Visualization Manager:
         Durability Policy: Volatile
     - Class: rviz_default_plugins/Path
       Name: Local plan (if published)
-      Enabled: false
-      Value: false
+      Enabled: true
+      Value: true
       Color: 120; 255; 70
       Topic:
         Value: local_plan
@@ -185,4 +201,5 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/TopDownOrtho
       Name: Current View
+      Target Frame: __VEHICLE_BASE__
       Scale: 30

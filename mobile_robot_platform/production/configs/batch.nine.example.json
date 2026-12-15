@@ -1,0 +1,18 @@
+{
+  "course": "warehouse.json",
+  "repeats": 1,
+  "variants": [
+    {"id": "diff_810", "vehicle": {"model": "differential"}, "dimensions_mm": [810,510,650], "linked": true}
+  ],
+  "targets": [
+    {"id": "P01", "goal_center_map": [null,null,null]},
+    {"id": "P02", "goal_center_map": [null,null,null]},
+    {"id": "P03", "goal_center_map": [null,null,null]},
+    {"id": "P04", "goal_center_map": [null,null,null]},
+    {"id": "P05", "goal_center_map": [null,null,null]},
+    {"id": "P06", "goal_center_map": [null,null,null]},
+    {"id": "P07", "goal_center_map": [null,null,null]},
+    {"id": "P08", "goal_center_map": [null,null,null]},
+    {"id": "P09", "goal_center_map": [null,null,null]}
+  ]
+}

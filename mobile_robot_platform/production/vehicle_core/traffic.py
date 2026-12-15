@@ -1,7 +1,7 @@
 """Map-frame task dispatch and world-frame inter-vehicle guards."""
 from functools import lru_cache
 from itertools import combinations
-from math import ceil, cos, hypot, inf, pi, sin
+from math import isfinite, ceil, cos, hypot, inf, pi, sin
 
 from vehicle_core.course import require, vector
 from vehicle_core.model import Pose, STOP, load_model, raw_pose, wrap
@@ -217,16 +217,27 @@ def validate_zones(zones, jobs):
         require(name and zone['kind'] in ('junction', 'lane_x', 'lane_y'), 'invalid traffic zone')
         low_x, low_y, high_x, high_y = vector(zone['bounds'], 4, 'zone bounds')
         require(low_x < high_x and low_y < high_y, 'empty traffic zone')
+        angle = zone.get('heading_rad',0)
+        require(type(angle) in (int,float) and isfinite(angle) and abs(angle)<=pi,'invalid zone angle')
     for job in jobs.values():
         require(set(job['resources']) <= zones.keys(), 'task references an unknown traffic zone')
     return zones
 
 
-def zone_holds(zones, states, order, aligning=()):
+def zone_box(zone):
+    x,y,u,v = zone['bounds']
+    return Pose((x+u)/2,(y+v)/2,zone.get('heading_rad',0.)),(u-x)/2,(v-y)/2
+
+
+def zone_holds(zones, states, order, aligning=(),paths=None):
     waiting = set()
+    if not zones:
+        return waiting
+    if paths is None:
+        paths = {k:forecast(*v) for k,v in states.items()}
     for zone in zones.values():
-        low_x, low_y, high_x, high_y = zone['bounds']
-        area = (Pose((low_x+high_x)/2, (low_y+high_y)/2, 0.), (high_x-low_x)/2, (high_y-low_y)/2)
+        area = zone_box(zone)
+        heading = area[0].yaw + (pi/2 if zone['kind']=='lane_y' else 0.)
         inside, approaching = [], []
         directions = {}
         for name in order:
@@ -234,11 +245,13 @@ def zone_holds(zones, states, order, aligning=()):
             if twist == STOP or name in aligning:
                 continue
             future = increment(pose, twist, 2.)
-            delta = future.x - pose.x if zone['kind'] == 'lane_x' else future.y - pose.y
+            if hypot(pose.x-area[0].x,pose.y-area[0].y)>hypot(*area[1:])+2*twist.speed+max(hypot(*p) for p in model.footprint)+.05:
+                continue
+            delta = (future.x-pose.x)*cos(heading)+(future.y-pose.y)*sin(heading)
             directions[name] = 0 if abs(delta) < 0.02 else (1 if delta > 0 else -1)
             if overlap(model.envelope_pose(pose), area):
                 inside.append(name)
-            elif any(overlap(box, area, 0.04) for box in forecast(model, pose, twist)):
+            elif any(overlap(box, area, 0.04) for box in paths[name]):
                 approaching.append(name)
         if not approaching:
             continue
@@ -259,7 +272,7 @@ def forecast(model, pose, twist):
 def yield_set(states, order, zones=None, aligning=None, margin=.01):
     aligning = aligning or {}
     paths = {name: forecast(*state) for name, state in states.items()}
-    waiting = zone_holds(zones, states, order, aligning) if zones else set()
+    waiting = zone_holds(zones, states, order, aligning,paths) if zones else set()
     for owner, sweep in aligning.items():
         for name, path in paths.items():
             if name == owner or name in aligning or states[name][2] == STOP:

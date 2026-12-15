@@ -225,6 +225,19 @@ class CommandOwnership(unittest.TestCase):
         self.assertIn('illegal', self.control.fault)
         self.assertEqual(self.control.target(self.wall), STOP)
 
+    def test_target_failure_locks_and_cannot_override_watchdog(self):
+        self.deliver('target_failed',code='navigation_timeout')
+        self.assertEqual(self.control.target_failure,'navigation_timeout')
+        self.assertEqual(self.control.phase,'fault')
+        self.assertFalse(self.deliver('reset'))
+        self.assertEqual(self.control.target(self.wall),STOP)
+
+    def test_expired_feedback_cannot_be_marked_as_a_target_failure(self):
+        self.advance(1.)
+        self.deliver('target_failed',code='navigation_timeout')
+        self.assertIsNone(self.control.target_failure)
+        self.assertEqual(self.control.phase,'fault')
+
     def test_expired_command_and_latch(self):
         self.deliver('drive', phase='nav', source_ns=self.stamp, twist=Twist(0.8, 0).components())
         for _ in range(26):
@@ -267,10 +280,15 @@ class CommandOwnership(unittest.TestCase):
 
 
 class OfflineAcceptance(Files):
-    def write_observations(self, error_m=0.0, model_name='differential'):
+    def write_observations(self, error_m=0.0, model_name='differential', bay=False, adaptive=False):
         offset = {} if model_name == 'differential' else {'center_x': 0.07, 'center_y': -0.04}
         self.settings['vehicle'] = {'model': model_name, 'overrides': offset}
         self.settings['start_center_map'] = [0.2, 0.2, 0.0]
+        if bay:
+            self.settings.update(map_from_world=[0,0,0],goal_center_map=[.9,.2,0.])
+            self.settings['coverage']['machine_roots'] = ['/World/Wall']
+            self.settings['comparison'] = dict(entry_distance_m=.3,adaptive_entry=adaptive,target=dict(id='P1',
+                machine_root='/World/Wall',side='front',gap_mm=100,station_map=[1.405,.2,0.]))
         write_json(self.course, self.settings)
         prepare(self.course, self.run_dir)
         case = verify_run(self.run_dir)
@@ -280,6 +298,8 @@ class OfflineAcceptance(Files):
         model = case.model
         pose = model.base(case.start)
         end = model.base(Pose(case.goal.x + error_m, case.goal.y, -3.141))
+        if bay:
+            end = model.base(case.nav_goal)
         state = Actuation.stopped(model)
         spins = [0.] * len(model.wheels)
         samples, events = [], []
@@ -303,7 +323,9 @@ class OfflineAcceptance(Files):
                             'demand_vxyw': demand.vector, 'wheel_position_rad': spins, 'wheel_rad_s': state.rates,
                             'steer_rad': state.steers, 'steer_rad_s': [(b - a) / dt for a, b in zip(old.steers, state.steers)],
                             'collision_count': 0, 'coverage_ok': True, 'fault': None,
-                            'source_ns': timestamp if phase in ('fine', 'nav') else None, 'current_hits': [], 'sweep_hits': []})
+                            'source_ns': timestamp if phase in ('fine','nav','insert','exit','turn','depart') else None, 'current_hits': [], 'sweep_hits': []})
+            if 'entry_options' in case.settings.get('comparison',{}):
+                samples[-1]['gate_index'] = 0
             return sequence
 
         def move(phase, target):
@@ -330,17 +352,41 @@ class OfflineAcceptance(Files):
         event('nav_stop')
         event('nav_stopped')
         move('fine', end)
+        def traverse(phase,target):
+            from vehicle_core.slot import straight, rotate
+            for _ in range(1800):
+                demand = (rotate(model,pose,model.base(target),case.turn) if phase=='turn' else
+                          straight(model,model.center(pose),target,phase,
+                                   0. if phase=='depart' else case.entry_slope))
+                sample(phase,demand)
+                if demand==STOP and state.twist==STOP:
+                    return
+            self.fail('bay did not converge')
+        if bay:
+            sample('insert')
+            event('insert')
+            traverse('insert',case.goal)
         sample('settle')
         event('settle')
         settle_ns = samples[-1]['stamp_ns']
         for _ in range(30):
             stop_seq = sample('settle')
-        sample('done')
-        event('done')
+        sample('exit' if bay else 'done')
+        event('exit' if bay else 'done')
         arrival = capture(case.settings, model, samples[-1], {'/World/Wall': ['/World/Wall']},
-                          lambda xyz, half, yaw: [])
+                          lambda xyz, half, yaw: ['/World/Wall'] if bay and xyz[0]+half[0]>=1.405 else [])
         write_json(self.run_dir / 'arrival.json', arrival)
         samples[-1]['arrival_sha256'] = digest(self.run_dir / 'arrival.json')
+        if bay:
+            traverse('exit',case.nav_goal)
+            if case.turn:
+                from vehicle_core.slot import departure
+                for phase,target in zip(('turn','depart'),departure(model,case.nav_goal,case.turn)):
+                    sample(phase)
+                    event(phase)
+                    traverse(phase,target)
+            sample('done')
+            event('done')
         (self.run_dir / 'raw_gt.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in samples))
         write_json(self.run_dir / 'isaac_result.json', {'status': 'done', 'collision_count': 0, 'last_seq': len(samples),
                                                        'case_sha256': case_hash})
@@ -351,6 +397,11 @@ class OfflineAcceptance(Files):
         probes = [{'probe': name, 'hits': hits} for name, hits in (
             ('overlap', []), ('overlap', ['/World/Wall']), ('start', []), ('goal', []),
             ('floor_start', ['/World/Floor']), ('floor_goal', ['/World/Floor']))]
+        if case.turn:
+            for i,_ in enumerate(case.settings['comparison']['entry_options']):
+                for label in ('gate','pivot','departure'):
+                    name = label+str(i or '')
+                    probes.extend([dict(probe=name,hits=[]),dict(probe='floor_'+name,hits=['/World/Floor'])])
         probes.append({'probe': 'ray', 'distance_m': 1.75, 'hit': '/World/Wall'})
         anchors = []
         for anchor in case.settings['registration_anchors']:
@@ -363,6 +414,36 @@ class OfflineAcceptance(Files):
             'colliders': {'floors': ['/World/Floor'], 'floor_tops_m': {'/World/Floor': case.settings['floor_z_m']},
                           'obstacles': {'/World/Wall': ['/World/Wall']}},
             'probes': probes, 'anchors': anchors})
+
+    def test_adaptive_exit_requires_completed_turn_and_departure(self):
+        self.write_observations(bay=True,adaptive=True)
+        result = evaluate(self.run_dir)
+        self.assertEqual(result['status'],'passed',result)
+        self.assertTrue(result['bay']['turn_passed'] and result['bay']['depart_passed'])
+        pre = self.run_dir/'isaac_preflight.json'
+        proof = read_json(pre)
+        write_json(pre,dict(proof,probes=[p for p in proof['probes'] if p['probe']!='floor_gate1']))
+        self.assertEqual(evaluate(self.run_dir)['status'],'invalid')
+        write_json(pre,proof)
+        raw = self.run_dir/'raw_gt.jsonl'
+        rows = [json.loads(line) for line in raw.read_text().splitlines()]
+        next(r for r in rows if r['phase']=='turn')['demand_vxyw'][0] = .02
+        raw.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        self.assertEqual(evaluate(self.run_dir)['status'],'invalid')
+
+    def test_bay_stop_and_exit_verified_independently(self):
+        self.write_observations(bay=True)
+        result = evaluate(self.run_dir)
+        self.assertEqual(result['status'],'passed',result)
+        self.assertTrue(result['bay']['dock_passed'] and result['bay']['exit_passed'])
+        self.assertAlmostEqual(result['final_center_map'][0],.9,places=3)
+        self.assertLess(result['bay']['exit_error_mm'],.1)
+        raw = self.run_dir/'raw_gt.jsonl'
+        rows = [json.loads(line) for line in raw.read_text().splitlines()]
+        self.assertAlmostEqual(rows[-1]['xyz'][0]+MODEL.center_x,.6,places=3)
+        next(r for r in rows if r['phase']=='exit')['demand_vxyw'][0] = .02
+        raw.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        self.assertEqual(evaluate(self.run_dir)['status'],'invalid')
 
     def test_floor_height_evidence_and_batch_metrics(self):
         from vehicle_core.batch import metrics

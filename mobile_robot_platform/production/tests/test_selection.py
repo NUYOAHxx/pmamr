@@ -150,7 +150,7 @@ class Measurements(TestCase):
         moves = {'a':(MODEL.envelope_pose(channel.previous),.01),
                  'b':(MODEL.envelope_pose(Pose(1.2,0,0)),.02)}
         record = SweepLog(3.).step(channel,moves)
-        self.assertAlmostEqual(record['static']['low'],.265,delta=.0005)
+        self.assertAlmostEqual(record['static']['low'],.8-MODEL.envelope[2]-.01,delta=.0005)
         self.assertAlmostEqual(record['peer']['low'],.36,delta=.0005)
         self.assertEqual(record['peer']['hits'],['b'])
 
@@ -212,6 +212,7 @@ class Offline(Files):
         write_json(folder/'evaluated.json',completion(folder,row))
         report(self.root)
         self.assertIn('<polyline',(self.root/'results.html').read_text())
+        self.assertIn('runPick',(self.root/'results.html').read_text())
         self.assertTrue(read_json(self.root/'selection.json')['ranking'])
         active[2]['sweep_log']['static']['hits'] = ['/World/NotAudited']
         raw.write_text(''.join(json.dumps(s)+'\n' for s in samples))

@@ -96,7 +96,7 @@ local_costmap:
           raytrace_max_range: 11.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.8
+        inflation_radius: 0.493
         cost_scaling_factor: 4.0
       rolling_window: true
       width: 5
@@ -139,7 +139,7 @@ global_costmap:
           raytrace_max_range: 11.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.95
+        inflation_radius: 0.493
         cost_scaling_factor: 4.0
 planner_server:
   ros__parameters:

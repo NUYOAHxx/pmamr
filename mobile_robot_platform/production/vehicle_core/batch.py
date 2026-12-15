@@ -14,8 +14,8 @@ import time
 
 from vehicle_core.course import (CASE_NAME, PARAMS_NAME, TREE_NAME, digest, freeze, load_case,
                                  read_json, require, verify_run, write_json, write_text)
-from vehicle_core.model import load_model
-from vehicle_core.workbench import dimensions, sized_vehicle, target_center
+from vehicle_core.model import load_model, recorded_model
+from vehicle_core.workbench import dimensions, sized_vehicle, target_center, resolve_station
 from vehicle_core.experiments import choices
 from vehicle_core.screening import Corridor
 from vehicle_core.nav_config import navigation_selection
@@ -35,7 +35,11 @@ def append_entry(config, key, entry):
         require(set(data) >= {'course','targets'} and ('variants' in data or 'scan' in data)
                 and config.name != 'batch.json',
                 'choose an editable comparison JSON')
-        data.setdefault('variants', [])
+        from vehicle_core.workspace import project
+        project(config)
+        if key=='variants':
+            require('site_search' not in data,'edit site base_vehicles instead')
+            data.setdefault('variants', [])
     else:
         require(config.suffix == '.json' and config.name not in ('warehouse.json','batch.json'),
                 'choose a new comparison JSON, e.g. compare.json')
@@ -60,10 +64,21 @@ def new_directory(root, count):
     root.mkdir(mode=0o700)
 
 
-def prepare_batch(config, root, screen=False):
-    data = read_json(config)
+def prepare_batch(config, root, screen=False, progress=None):
+    original = read_json(config)
+    data = deepcopy(original)
+    require(type(data.get('adaptive_entry',False)) is bool and
+            (not data.get('adaptive_entry') or 'entry_distance_m' in data),'invalid adaptive entry configuration')
     source = (config.parent/data['course']).resolve()
     common = read_json(source)
+    hashes = {}
+    if 'site_search' in data:
+        from vehicle_core.site_search import bind
+        hashes = bind(config,data,source,common,screen)
+        require(read_json(source)==common,'course changed during site validation')
+        if screen:
+            hashes[config] = digest(config)
+            require(read_json(config)==original,'search config changed during site validation')
     require('fleet' not in common and not root.exists(), 'use a common single course and a new batch directory')
     targets = entries(data['targets'])
     variants = choices(data, entries)
@@ -74,9 +89,15 @@ def prepare_batch(config, root, screen=False):
         root.mkdir(mode=0o700)
     else:
         new_directory(root, len(variants)*len(targets)*repeats)
-    grids, hashes, assessments = {}, {}, {}
-    field = None
+    grids, assessments = {}, {}
+    if 'site_search' in data:
+        write_json(root/'site-inputs.json',data['site_signature'])
+    fields = {}
+    geometry = {}
+    total = len(variants)*len(targets)*repeats
     for variant in variants:
+        if progress:
+            progress(len(rows),total,variant['id'])
         require(set(variant) <= {'id','vehicle','dimensions_mm','linked','navigation','_profile'}, 'unknown variant field')
         selection = variant['vehicle']
         try:
@@ -89,30 +110,63 @@ def prepare_batch(config, root, screen=False):
             for target in targets:
                 for repeat in range(1,repeats+1):
                     rows.append(dict(run=f'r{len(rows)+1:05d}', variant=variant['id'], model=selection['model'],
-                                     target=target['id'],repeat=repeat,rejected=str(exc)))
+                                     target=target['id'],repeat=repeat,rejected=str(exc),failure_code='assembly',
+                                     load_profile=variant.get('_profile','empty'),
+                                     **dict(zip(('body_length_mm','body_width_mm','height_mm'),variant['dimensions_mm']))))
             continue
         nav = navigation_selection(variant if 'navigation' in variant else common, model)
-        for target in targets:
-            center = target_center(model, target)
+        for spec in targets:
+            target = resolve_station(model,spec)
             if 'station_map' in target:
                 require(target['machine_root'] in common['coverage'].get('machine_roots', []),
                         'station machine_root must be a reviewed machine')
             for repeat in range(1, repeats+1):
                 folder = root/f'r{len(rows)+1:05d}'
                 settings = deepcopy(common)
-                settings.update(vehicle=deepcopy(selection), goal_center_map=center,
+                settings.update(vehicle=deepcopy(selection),
                                 comparison=dict(variant=variant['id'], target=target, repeat=repeat))
                 settings['navigation'] = nav
                 row = dict(run=folder.name, variant=variant['id'], model=model.name, target=target['id'],
                            load_profile=variant.get('_profile',str(model.payload) if model.payload else 'empty'),
                            repeat=repeat, loaded=bool(model.payload), **nav, **dimensions(model))
+                row['screen_mode'] = 'USD AABB' if 'height_profile' in common else '2D'
+                if 'apex_map' in spec:
+                    from math import radians, sin
+                    normal = target['gap_mm']*sin(radians(spec['opening_deg']/2))
+                    row.update(forward_gap_mm=target['gap_mm'],wall_normal_mm=normal)
+                    if normal <= common.get('clearance_m',{}).get('static',.01)*1000:
+                        rows.append(dict(row,rejected='front corners cannot clear wedge'))
+                        continue
+                settings['goal_center_map'] = target_center(model,target)
+                if 'entry_distance_m' in data:
+                    settings['comparison']['entry_distance_m'] = data['entry_distance_m']
+                if data.get('adaptive_entry'):
+                    settings['comparison']['adaptive_entry'] = True
                 settings['comparison']['load_profile'] = row['load_profile']
                 try:
+                    cache_key = (repr(selection),spec['id'])
+                    if screen and cache_key in geometry:
+                        row.update(geometry[cache_key])
+                        rows.append(row)
+                        continue
+                    original_keys = set(row)
                     case = load_case(source, settings, grids=grids)
-                    if field is None:
-                        field = Corridor(case.grid)
-                    require(case.grid is field.grid, 'comparison map changed')
-                    key = (model.envelope, model.center_x, model.center_y, case.goal)
+                    if data.get('adaptive_entry'):
+                        row.update(settings['comparison']['entry_plan'])
+                        row['gate_map'] = [case.nav_goal.x,case.nav_goal.y,case.nav_goal.yaw]
+                        row.update(goal_map=settings['goal_center_map'],envelope=list(model.envelope),
+                                   center_offset=[model.center_x,model.center_y],
+                                   static_margin_m=settings['clearance_m']['static'])
+                    if not fields:
+                        from evaluation.replay import save_map
+                        save_map(root,case.grid,case.settings)
+                        shared_grid = case.grid
+                    require(case.grid is shared_grid, 'comparison map changed')
+                    layer = id(case.planning_grid)
+                    if layer not in fields:
+                        fields[layer] = Corridor(case.planning_grid)
+                    field = fields[layer]
+                    key = (layer, model.envelope, model.center_x, model.center_y, case.nav_goal)
                     if key not in assessments:
                         assessments[key] = field.assess(case)
                     row.update(assessments[key])
@@ -127,11 +181,41 @@ def prepare_batch(config, root, screen=False):
                                'formal trial needs','blocked relative sweep')):
                         raise
                     row['rejected'] = str(exc)
+                if screen:
+                    geometry[cache_key] = {k:v for k,v in row.items() if k not in original_keys}
                 rows.append(row)
+    if progress:
+        progress(len(rows),total,'report')
     require(all(digest(path)==value for path,value in hashes.items()), 'inputs changed during preparation')
     write_json(root/('screen.json' if screen else 'batch.json'), rows)
     report(root)
+    if screen:
+        write_finalists(root,data,source)
+        if 'refine_mm' in data:
+            from vehicle_core.site_search import refine
+            from os.path import relpath
+            frontier = read_json(root/'selection.json')['screen_frontier']
+            if frontier:
+                fine = refine(original,frontier,data['refine_mm'])
+                if 'site_search' in data:
+                    fine['parent_site'] = {k:v for k,v in data['site_signature'].items() if k!='search'}
+                fine.pop('refine_mm')
+                fine['course'] = relpath(source,root.resolve())
+                if 'targets_file' in fine:
+                    fine['targets_file'] = relpath((config.parent/fine['targets_file']).resolve(),root.resolve())
+                write_json(root/'refine.json',fine)
     return rows
+
+
+def write_finalists(root,data,source):
+    # Preserve load and navigation expansion. Preparation always revalidates the map and geometry.
+    from os.path import relpath
+    summary = read_json(root/'selection.json')
+    winners = [item['variant'] for item in summary['maxima'] if item['basis']=='screened']
+    if winners:
+        from vehicle_core.site_search import shortlist
+        write_json(root/'finalists.json',dict(shortlist(data,winners),course=relpath(source.resolve(),root.resolve())))
+    return winners
 
 
 def roster(root):
@@ -154,6 +238,16 @@ def roster(root):
 
 def completion(folder, row):
     result = read_json(folder/'evaluation.json')
+    if result.get('isolated_failure'):
+        isaac = read_json(folder/'isaac_result.json')
+        require(result['status'] == isaac['status'] == 'failed' and not result.get('arrival')
+                and result['isolated_failure'] == isaac['isolated_failure']
+                and digest(folder/'manifest.json') == row['manifest']
+                and result['case_sha256'] == read_json(folder/'manifest.json')['case_sha256'],
+                'invalid isolated failure')
+        return dict(status='failed', manifest=row['manifest'], evaluation=digest(folder/'evaluation.json'),
+                    evidence={f:digest(folder/f) for f in ('isaac_result.json','ros_trial.json','isaac_preflight.json','arrival.json')
+                              if f!='arrival.json' or (folder/f).exists()})
     require(result.get('arrival') and result['status'] in ('passed', 'failed')
             and read_json(folder/'isaac_result.json')['status'] == 'done'
             and digest(folder/'manifest.json') == row['manifest']
@@ -170,10 +264,26 @@ def completed(folder, row):
     return True
 
 
-def retry(root, destination):
-    require((root/'halt.json').is_file(), 'retry only a halted batch')
-    pending = [row for row in roster(root) if 'rejected' not in row and not completed(root/row['run'], row)]
-    require(pending and not destination.exists(), 'need unfinished trials and a new destination')
+def retry(root, destination, failed_only=False, selected=None):
+    if selected is not None:
+        require(failed_only and selected and len(set(selected))==len(selected),
+                'select unique failed run IDs')
+    require(failed_only or (root/'halt.json').is_file(), 'retry only a halted batch')
+    pending = []
+    for row in roster(root):
+        if 'rejected' in row:
+            continue
+        folder = root/row['run']
+        if not completed(folder,row):
+            require(not failed_only, 'finish or resume the batch before selecting failed points')
+            pending.append(row)
+        elif failed_only:
+            result = read_json(folder/'evaluation.json')
+            if result['status']=='failed' and (selected is None or row['run'] in selected):
+                require(digest(folder/'raw_gt.jsonl')==result['raw_sha256'],'failed trial GT changed')
+                pending.append(row)
+    require(selected is None or set(selected)=={r['run'] for r in pending},'selection contains ineligible runs')
+    require(pending and not destination.exists(), 'need eligible trials and a new destination')
     new_directory(destination, len(pending))
     rows = []
     for index, row in enumerate(pending, 1):
@@ -183,6 +293,8 @@ def retry(root, destination):
             copyfile(root/row['run']/name, folder/name)
         verify_run(folder)
         rows.append(dict(row, run=folder.name, previous_run=row['run']))
+    if (root/'review-map.json').is_file():
+        copyfile(root/'review-map.json',destination/'review-map.json')
     write_json(destination/'batch.json', rows)
     report(destination)
     return rows
@@ -200,41 +312,86 @@ def next_trial(root, rows):
 
 def metrics(folder, case, points=None):
     from vehicle_core.model import raw_pose
-    model = load_model(case['vehicle'])
+    model = recorded_model(case)
     from vehicle_core.model import Pose
     transform = Pose(*case['map_from_world'])
     previous = None
     length = rotation = 0.
+    nav_length = nav_rotation = 0.
+    nav_turn = nav_flips = 0
+    rapid_yaw = rapid_drive = 0
+    last_yaw = last_drive = None
+    nav_direction = 0
+    phase_time = {}
+    prior_stamp = None
     direction = turn = flips = switches = 0
-    start = end = None
+    start = end = fine_start = exit_start = None
     from vehicle_core.model import wrap
     with (folder/'raw_gt.jsonl').open() as stream:
         for line in stream:
             sample = json.loads(line)
-            if sample['phase'] not in ('nav','nav_stop','fine','settle'):
+            if sample['phase'] not in ('nav','nav_stop','fine','insert','settle','exit','turn','depart'):
                 continue
             if start is None:
                 start = sample['stamp_ns']
             end = sample['stamp_ns']
+            if prior_stamp is not None:
+                phase_time[sample['phase']] = phase_time.get(sample['phase'],0)+(end-prior_stamp)/1e9
+            prior_stamp = end
+            if exit_start is None and sample['phase']=='exit':
+                exit_start = end
+            if fine_start is None and sample['phase']=='fine':
+                fine_start = end
             pose = model.center(raw_pose(sample))
             if points is not None:
                 mapped = transform.compose(pose)
-                points.append((mapped.x,mapped.y))
+                points.append((round(mapped.x,5),round(mapped.y,5),round(mapped.yaw,6),
+                               sample['phase'],round((end-start)/1e9,4)))
             if previous:
-                length += hypot(pose.x-previous.x, pose.y-previous.y)
-                rotation += abs(wrap(pose.yaw-previous.yaw))
+                ds = hypot(pose.x-previous.x, pose.y-previous.y)
+                dyaw = abs(wrap(pose.yaw-previous.yaw))
+                length += ds
+                rotation += dyaw
+                if sample['phase']=='nav':
+                    nav_length += ds
+                    nav_rotation += dyaw
             previous = pose
             vx, _, w = sample['drive_vxyw']
             if abs(w) > .02:
                 sign = 1 if w > 0 else -1
+                if sample['phase']=='nav':
+                    nav_flips += int(sign*nav_turn < 0)
+                    if sign*nav_turn < 0 and end-last_yaw<=500_000_000:
+                        rapid_yaw += 1
+                    if sign!=nav_turn:
+                        last_yaw = end
+                    nav_turn = sign
                 flips += int(sign*turn < 0)
                 turn = sign
             if abs(vx) > .005:
                 sign = 1 if vx > 0 else -1
+                if sample['phase']=='nav' and sign!=nav_direction:
+                    if nav_direction and end-last_drive<=500_000_000:
+                        rapid_drive += 1
+                    last_drive,nav_direction = end,sign
                 switches += int(sign*direction < 0)
                 direction = sign
+    if start is None:
+        return {}
     trial = read_json(folder/'ros_trial.json')
-    return dict(sim_s=(end-start)/1e9, path_m=length, rotation_rad=rotation, yaw_reversals=flips,
+    timing = trial.get('timing',[])
+    return dict(nav_short_yaw_changes=rapid_yaw,nav_short_drive_changes=rapid_drive,
+                oscillating_samples=sum(bool(t.get('oscillating')) for t in timing),
+                min_nav_scale=min((t['nav_scale'] for t in timing if 'nav_scale' in t),default=None),
+                reversal_brakes=max((t.get('reversal_brakes',0) for t in timing),default=0),
+                insert_s=phase_time.get('insert'),turn_s=phase_time.get('turn'),depart_s=phase_time.get('depart'),
+                sim_s=(end-start)/1e9, path_m=length, rotation_rad=rotation, yaw_reversals=flips,
+                exit_s=(end-exit_start)/1e9 if exit_start else None,
+                fine_and_settle_s=((exit_start or end)-fine_start)/1e9 if fine_start is not None else None,
+                reused_nav2=trial.get('reused_nav2'),preflight_wall_s=trial.get('preflight_wall_s'),
+                handoff_wall_s=trial.get('handoff_wall_s'),
+                nav_yaw_reversals_per_m=nav_flips/nav_length if nav_length>.001 else None,
+                nav_rotation_rad_per_m=nav_rotation/nav_length if nav_length>.001 else None,
                 direction_changes=switches, plan_messages=len(trial.get('plan_observations', [])))
 
 
@@ -257,7 +414,16 @@ def _summarize(root, row, tracks):
         case = read_json(folder/'case.json')
         comparison = case.get('comparison')
         if comparison:
-            model = load_model(case['vehicle'])
+            model = recorded_model(case)
+            if comparison.get('adaptive_entry'):
+                from vehicle_core.slot import entry
+                from vehicle_core.model import Pose
+                plan = comparison['entry_plan']
+                gate = entry(Pose(*case['goal_center_map']),plan['back_m'],plan['lateral_m'])
+                info.update(envelope=list(model.envelope),center_offset=[model.center_x,model.center_y],
+                            goal_map=case['goal_center_map'],static_margin_m=case['clearance_m']['static'])
+                require(all(row.get(k)==v for k,v in plan.items()) and
+                        row.get('gate_map')==[gate.x,gate.y,gate.yaw], 'batch entry differs from frozen case')
             require(all(row.get(k) == v for k, v in dimensions(model).items())
                     and row['loaded'] is bool(model.payload)
                     and row['load_profile'] == comparison.get('load_profile', row['load_profile']),
@@ -268,6 +434,9 @@ def _summarize(root, row, tracks):
     except (OSError,ValueError,KeyError,TypeError) as exc:
         return dict(info,status='invalid',reason=str(exc))
     info.update(case['navigation'])
+    actual_model = recorded_model(case)
+    info.update(envelope=list(actual_model.envelope),center_offset=[actual_model.center_x,actual_model.center_y],
+                static_margin_m=case['clearance_m']['static'])
     if not (folder/'evaluation.json').exists():
         if (folder/'isaac_result.json').exists():
             isaac = read_json(folder/'isaac_result.json')
@@ -287,9 +456,17 @@ def _summarize(root, row, tracks):
     info.update(status=result['status'], reason=result.get('reason') or result.get('isaac_fault') or result.get('ros_fault'))
     for key in ('position_error_mm', 'shortest_yaw_error_deg', 'collision_count', 'blocked'):
         info[key] = result.get(key)
+    if result.get('bay'):
+        info.update(result['bay'])
+        if 'gate_index' in info:
+            plan = case['comparison']['entry_options'][info['gate_index']]
+            from vehicle_core.slot import entry
+            from vehicle_core.model import Pose
+            gate = entry(Pose(*case['goal_center_map']),plan['back_m'],plan['lateral_m'])
+            info.update(plan,gate_map=[gate.x,gate.y,gate.yaw])
     if not info['blocked'] and (folder/'isaac_result.json').is_file():
         info['blocked'] = read_json(folder/'isaac_result.json').get('blocked')
-    if result.get('arrival'):
+    if result.get('arrival') or (result.get('isolated_failure') and (folder/'evaluated.json').exists()):
         points = []
         info.update(metrics(folder, case, points))
         info.update(result.get('diagnostics',{}))
@@ -302,9 +479,12 @@ def _summarize(root, row, tracks):
         if tracks is not None and points:
             risks = [(k,info[k+'_closest']) for k in ('static','peer') if info.get(k+'_closest')]
             stride = max(1,(len(points)+1999)//2000)
+            frames = [p for i,p in enumerate(points) if i%stride==0 or i==len(points)-1
+                      or points[i-1][3]!=p[3] or points[i+1][3]!=p[3]]
             tracks.setdefault(row['target'],[]).append(dict(
                 name=f"{row['run']} {row['variant']} ({result['status']})",run=row['run'],
-                points=points[::stride]+[points[-1]],risks=risks))
+                points=[p[:2] for p in frames],frames=frames,risks=risks))
+    if result.get('arrival'):
         faces = result['arrival']['faces']
         for name, face in faces.items():
             info[name+'_mm'] = face['gap_mm']
@@ -318,6 +498,10 @@ def report(root):
     source = read_json(root/'screen.json') if (root/'screen.json').exists() else roster(root)
     tracks = {}
     rows = [summarize(root,row,tracks) for row in source]
+    from evaluation.selection import classify, LABELS
+    for row in rows:
+        code = classify(row)
+        row.update(failure_code=code,failure_label=LABELS.get(code,''))
     keys = list(dict.fromkeys(k for row in rows for k in row))
     stream = StringIO()
     writer = csv.DictWriter(stream, keys)
@@ -337,6 +521,8 @@ def report(root):
     for row in rows:
         html.append('<tr class="'+cell(row['status'])+'">'+''.join('<td>'+cell(row.get(k))+'</td>' for k in keys)+'</tr>')
     write_text(root/'results.html', ''.join(html)+'</table>')
+    from evaluation.recommendation import generate
+    generate(root,rows,read_json(root/'selection.json'))
     return rows
 
 
@@ -344,12 +530,69 @@ def wait_for(root, file, seconds):
     end = time.monotonic()+seconds
     while not file.exists():
         require(not (root/'halt.json').exists(), 'batch stopped, inspect halt.json')
+        if file.name=='io.sock' and (root/'paused').exists():
+            try:
+                if abs(time.time()-(root/'paused').stat().st_mtime)<4:
+                    end = time.monotonic()+seconds
+            except FileNotFoundError:
+                pass
         require(time.monotonic() < end, f'timeout waiting for {file}')
         time.sleep(.2)
 
 
-def drive_batch(root, rviz):
+def series(root):
+    """Reuse a launch only for adjacent runs differing solely in target metadata."""
+    groups = []
+    previous = None
+    for row in roster(root):
+        if 'rejected' in row or completed(root/row['run'],row):
+            continue
+        folder = root/row['run']
+        manifest = verify_run(folder,verify_assets=False)
+        settings = read_json(folder/CASE_NAME)
+        for key in ('comparison','goal_center_map'):
+            settings.pop(key,None)
+        key = (settings,manifest['inputs_sha256'],manifest['nav2_sha256'],manifest['tree_sha256'])
+        if key != previous:
+            groups.append([])
+        groups[-1].append(row)
+        previous = key
+    return groups
+
+
+def confirm_trial(root,row,launch_code=0):
     from evaluation.verify import evaluate
+    folder = root/row['run']
+    wait_for(root,folder/'isaac_result.json',30)
+    result = evaluate(folder)
+    write_json(folder/'evaluation.json',result)
+    isolated = result.get('isolated_failure')
+    require((isolated and launch_code in (0,1)) or
+            (launch_code == 0 and result.get('arrival') and result['status'] in ('passed','failed')),
+            f'run {folder.name} failed to complete safely, inspect evidence')
+    write_json(folder/'evaluated.json',completion(folder,row))
+    return isolated
+
+
+def drive_series(root,rviz,observer=None):
+    groups = series(root)
+    require(groups,'no pending eligible targets')
+    for group in groups:
+        folder = root/group[0]['run']
+        if observer:
+            observer.show(folder)
+        wait_for(root,folder/'io.sock',300)
+        require(not (root/'halt.json').exists(),'batch stopped')
+        started = time.monotonic()
+        code = subprocess.run(['ros2','launch','mrp_bringup','single_course.launch.py',
+                               'run:='+str(folder),'rviz:='+rviz,'series_end:='+group[-1]['run']]).returncode
+        write_json(folder/'series.json',dict(runs=[r['run'] for r in group],launch_returncode=code,
+                                            elapsed_wall_s=time.monotonic()-started))
+        require(code==0 and all(completed(root/r['run'],r) for r in group),
+                'series did not complete safely, inspect trial evidence')
+
+
+def drive_batch(root, rviz):
     rows = roster(root)
     for row in rows:
         folder = next_trial(root, [row])
@@ -359,37 +602,36 @@ def drive_batch(root, rviz):
         require(not (root/'halt.json').exists(), 'batch stopped')
         code = subprocess.run(['ros2','launch','mrp_bringup','single_course.launch.py',
                                'run:='+str(folder), 'rviz:='+rviz]).returncode
-        wait_for(root, folder/'isaac_result.json', 30)
-        result = evaluate(folder)
-        write_json(folder/'evaluation.json', result)
-        require(code == 0 and result.get('arrival') and result['status'] in ('passed','failed'),
-                f'run {folder.name} failed to complete safely, inspect evidence')
-        write_json(folder/'evaluated.json', completion(folder, row))
+        confirm_trial(root,row,code)
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('action', choices=('prepare','screen','ros','report','retry'))
+    cli.add_argument('action', choices=('prepare','screen','ros','report','retry','retry-failed'))
     cli.add_argument('--new-root', type=Path)
+    cli.add_argument('--runs',nargs='+',help='failed run IDs to retry')
     cli.add_argument('--root', type=Path, required=True)
     cli.add_argument('--config', type=Path)
-    cli.add_argument('--rviz', choices=('true','false'), default='false')
+    cli.add_argument('--rviz', choices=('true','false'), default='true')
+    cli.add_argument('--cold-start',action='store_true',help='restart Nav2 per goal for comparison')
     args = cli.parse_args()
+    if args.runs and args.action!='retry-failed':
+        cli.error('--runs requires retry-failed')
     root = args.root.resolve()
     if args.action in ('prepare','screen'):
         if not args.config:
             cli.error('prepare requires --config')
         prepare_batch(args.config.resolve(), root, screen=args.action=='screen')
-    elif args.action == 'retry':
+    elif args.action in ('retry','retry-failed'):
         if not args.new_root:
             cli.error('retry requires --new-root')
         destination = args.new_root.resolve()
-        retry(root, destination)
+        retry(root, destination,failed_only=args.action=='retry-failed',selected=args.runs)
         root = destination
     elif args.action == 'ros':
         with (root/'runner.lock').open('x'):
             try:
-                drive_batch(root, args.rviz)
+                (drive_batch if args.cold_start else drive_series)(root, args.rviz)
             except (Exception, KeyboardInterrupt) as exc:
                 write_json(root/'halt.json', dict(reason=str(exc) or 'interrupted'))
                 raise

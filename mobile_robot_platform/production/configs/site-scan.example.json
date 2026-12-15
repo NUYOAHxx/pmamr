@@ -1,0 +1,23 @@
+{
+  "course": "warehouse.json",
+  "site_search": {
+    "base_vehicles": {
+      "differential": {"model":"differential","overrides":{}},
+      "mecanum": {"model":"mecanum","overrides":{}},
+      "orthogonal_omni": {"model":"orthogonal_omni","overrides":{}},
+      "dual_steer": {"model":"dual_steer","overrides":{}}
+    }
+  },
+  "scan": {
+    "models": ["differential","mecanum","orthogonal_omni","dual_steer"],
+    "length_mm": [810,950,35],
+    "width_mm": [510,670,40],
+    "height_mm": [650,650,1]
+  },
+  "refine_mm": 10,
+  "adaptive_entry": true,
+  "entry_distance_m": 0.25,
+  "targets": [
+    {"id":"P01","machine_root":null,"station_map":[null,null,null],"side":"front","gap_mm":120,"turn_direction":"auto"}
+  ]
+}

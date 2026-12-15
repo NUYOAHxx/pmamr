@@ -78,7 +78,7 @@ class TerminalTurns(TestCase):
         raw = [float('inf')]*SCAN_COUNT
         raw[179] = .4
         origin = Pose(0., 0., 0.)
-        box = alignment_box(MODEL, Pose(2., .65, 0.), Pose(2., .65, -pi/2), 'fine', STOP, Twist(0., -.3))
+        box = alignment_box(MODEL, Pose(2., .45, 0.), Pose(2., .45, -pi/2), 'fine', STOP, Twist(0., -.3))
         ranges = planning_ranges(raw, origin, [box])
         self.assertEqual(ranges[179], .4)
         self.assertLess(ranges[185], 2.)
@@ -199,7 +199,7 @@ class Traffic(TestCase):
         states['second'] = (MODEL, Pose(0., 4., pi/2), STOP)
         self.assertFalse(yield_set(states, list(states)))
         first = MODEL.envelope_pose(Pose(0., 0., 0.))
-        second = MODEL.envelope_pose(Pose(.81, 0., pi/2))
+        second = MODEL.envelope_pose(Pose(MODEL.envelope[2]+MODEL.width/2+.03, 0., pi/2))
         self.assertFalse(overlap(first, second))
         with self.assertRaisesRegex(ValueError, 'relative sweep'):
             check_sweeps({'first': (first, .02), 'second': (second, .02)})

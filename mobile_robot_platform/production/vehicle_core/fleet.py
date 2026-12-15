@@ -68,6 +68,14 @@ def prepare_fleet(config, root, *, common_settings=None):
                 require(not overlap(other.model.envelope_pose(other.model.base(other.start)),
                                     case.model.envelope_pose(case.model.base(case.goal)), gap),
                         f'{name} destination blocks later departure')
+    analysis = None
+    require(type(data.get('auto_zones',False)) is bool,'auto_zones must be boolean')
+    if data.get('auto_zones'):
+        from vehicle_core.aisles import analyze,review
+        reference = next(iter(cases.values()))
+        analysis = analyze(reference.planning_grid,{k:c.model for k,c in cases.items()},
+                           reference.settings['clearance_m'],zones)
+        zones = validate_zones(analysis['zones'],jobs)
     dependencies = schedule(cases, jobs)
     bays = validate_bays(data.get('pullouts',{}),cases)
     leader = min(robots)
@@ -75,6 +83,8 @@ def prepare_fleet(config, root, *, common_settings=None):
         case.settings.setdefault('fleet', {}).update(clock_owner=leader, roster=sorted(robots), task=jobs[name],
                                                      conflicts=dependencies[name], zones=zones,pullouts=bays)
     root.mkdir(mode=0o700)
+    if analysis is not None:
+        review(root,reference.planning_grid,analysis)
     for name, case in cases.items():
         prepare(source, root / name, case.settings)
     write_json(root / 'fleet.json', {name: digest(root / name / 'manifest.json') for name in sorted(cases)})

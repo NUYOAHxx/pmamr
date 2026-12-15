@@ -2,7 +2,7 @@
 from math import hypot, pi
 from vehicle_core.course import require, vector
 from vehicle_core.model import Pose
-from vehicle_core.traffic import overlap
+from vehicle_core.traffic import overlap,zone_box
 
 
 def validate_bays(bays,cases):
@@ -12,7 +12,7 @@ def validate_bays(bays,cases):
         require(isinstance(options,list) and options,'expected list of pullout poses')
         for point in options:
             pose = Pose(*vector(point,3,'pullout'))
-            require(abs(pose.yaw)<=pi and case.grid.footprint_free(pose,case.model,case.settings['clearance_m']['static']),
+            require(abs(pose.yaw)<=pi and getattr(case,'planning_grid',case.grid).footprint_free(pose,case.model,case.settings['clearance_m']['static']),
                     'pullout footprint not free')
     return bays
 
@@ -22,7 +22,8 @@ def distance(a,b):
 
 
 class Retreat:
-    def __init__(self,bays):
+    def __init__(self,bays,zones=None):
+        self.lanes = [zone_box(z) for z in (zones or {}).values() if z["kind"]!="junction"]
         self.bays = bays
         self.stuck = {}
         self.active = None
@@ -45,7 +46,15 @@ class Retreat:
                     if distance(centers[winner],centers[loser])>2.5:
                         continue
                     if not {winner,loser}.intersection(waiting):
-                        continue
+                        # Two planners can both command zero when facing each other.
+                        # Only infer a conflict inside a shared corridor with opposing goals.
+                        if not any(all(overlap(states[n][0].envelope_pose(states[n][1]),lane)
+                                       for n in (winner,loser)) for lane in self.lanes):
+                            continue
+                        if any(distance(channels[n].scene.case.goal,centers[n])<.35 or
+                               distance(channels[n].scene.case.goal,centers[m])>=distance(channels[n].scene.case.goal,centers[n])
+                               for n,m in ((winner,loser),(loser,winner))):
+                            continue
                     model = channels[loser].model
                     candidates = []
                     for index,xyz in enumerate(self.bays.get(loser,[])):

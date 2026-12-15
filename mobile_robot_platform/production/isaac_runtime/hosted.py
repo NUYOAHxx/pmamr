@@ -17,6 +17,7 @@ class HostedRun:
         self.sensors = []
         self.loop = self.folders = self.last_wall = self.last_stamp = None
         self.fault = None
+        self.isolated_failure = None
         self.closed = False
         self.steps = 0
 
@@ -77,6 +78,13 @@ class HostedRun:
             with self.host.edit():
                 self.loop.tick(stamp, self.last_wall)
         except Exception as exc:
+            if len(self.channels)==1 and self.loop and not getattr(self.scene,'changed_environment',None):
+                ch = next(iter(self.channels.values()))
+                if 'comparison' in self.scene.case.settings and 'fleet' not in self.scene.case.settings:
+                    if getattr(ch,'blocked',None) and ch.blocked['phase'] in ('nav','nav_stop','fine','insert','settle','exit','turn','depart'):
+                        self.isolated_failure = 'blocked'
+                    elif getattr(ch.control,'target_failure',None):
+                        self.isolated_failure = ch.control.target_failure
             self.fail(f'{type(exc).__name__}: {exc}')
 
     def fail(self, reason):
@@ -100,7 +108,7 @@ class HostedRun:
                 if self.steps:
                     require(self.host.playing(), 'timeline stopped or paused during trial')
                     require(wall-self.last_wall <= FEEDBACK_TIMEOUT, 'host physics feedback stalled')
-                    if any(c.control.phase in ('nav','fine','settle') for c in self.channels.values()):
+                    if any(c.control.phase in ('nav','fine','insert','settle','exit','turn','depart') for c in self.channels.values()):
                         for sensor in self.sensors:
                             sensor.capture(self.last_stamp/NANO)
         except Exception as exc:
@@ -111,16 +119,23 @@ class HostedRun:
             return
         self.closed = True
         if reason:
+            self.isolated_failure = None
             self.fail(reason)
         for sensor in self.sensors:
             try:
                 sensor.finish()
             except Exception as exc:
+                self.isolated_failure = None
                 self.fail(str(exc))
         try:
             self.stack.close()
         except Exception as exc:
+            self.isolated_failure = None
             self.fail(f'extension cleanup failed: {exc}')
+        if self.isolated_failure:
+            ch = next(iter(self.channels.values()))
+            ch.actual = ch.actual.lock()
+            ch.isolated_failure = self.isolated_failure
         if self.folders:
             save_results(self.folders, self.channels, self.fault)
 
@@ -134,6 +149,7 @@ class HostedBatch:
         self.current = self.folder = self.fault = self.deadline = None
         self.closed = False
         self.poll_at = 0.
+        self.pause_requested = False
 
     @property
     def channels(self):
@@ -164,11 +180,19 @@ class HostedBatch:
                 if not self.host.playing() or now > self.deadline:
                     self.close('timeline paused or evaluation timed out between runs')
                 elif self.can_advance():
+                    if type(self) is HostedBatch and self.pause_requested:
+                        from vehicle_core.batch import next_trial
+                        if (self.root/'paused').exists() or next_trial(self.root,self.rows):
+                            (self.root/'paused').touch()
+                            self.deadline = now+180
+                            return
+                    (self.root/'paused').unlink(missing_ok=True)
                     self.start_next()
         if self.current:
             self.current.update()
             if self.current.closed:
-                if self.current.fault:
+                if self.current.fault and not (type(self) is HostedBatch and
+                                               self.current.isolated_failure):
                     self.close(self.current.fault)
                 else:
                     self.current = None
@@ -178,6 +202,7 @@ class HostedBatch:
         if self.closed:
             return
         self.closed, self.fault = True, reason
+        (self.root/'paused').unlink(missing_ok=True)
         if self.current:
             self.current.close(reason)
         if reason and not (self.root/'halt.json').exists():

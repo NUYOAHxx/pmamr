@@ -41,3 +41,21 @@ def project_rings(rings, model, cloud=True):
                 angle = ANGLES[index]
                 points.extend(pack('<fff', distance * cos(angle), distance * sin(angle), height - model.scan_height))
     return ranges, bytes(points)
+
+
+def face_ranges(model,ranges):
+    """Projected laser hits in each face strip. Not a swept-volume guarantee."""
+    x0,y0,x1,y1 = model.envelope
+    result = dict.fromkeys(('front','rear','left','right'))
+    def include(name,value):
+        if result[name] is None or value<result[name]:
+            result[name] = value
+    for r,a in zip(ranges,ANGLES):
+        if r is None or not isfinite(r):
+            continue
+        x,y = model.center_x+r*cos(a),model.center_y+r*sin(a)
+        if y0<=y<=y1:
+            include('front' if x>=model.center_x else 'rear',x-x1 if x>=model.center_x else x0-x)
+        if x0<=x<=x1:
+            include('left' if y>=model.center_y else 'right',y-y1 if y>=model.center_y else y0-y)
+    return result

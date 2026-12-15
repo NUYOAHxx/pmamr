@@ -10,6 +10,7 @@ from action_msgs.srv import CancelGoal
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ClearEntireCostmap
 import rclpy
 from rclpy.utilities import remove_ros_args
 
@@ -18,6 +19,12 @@ from vehicle_core.course import FINE_CAPTURE_M, SETTLED_SECONDS, TREE_NAME, dige
 from vehicle_core.drive import fine_command
 from vehicle_core.model import STOP, Pose, Twist, raw_pose, wrap
 from vehicle_core.protocol import NANO
+
+
+class TargetFailure(Exception):
+    def __init__(self,code,message):
+        super().__init__(message)
+        self.code = code
 
 
 class Trial:
@@ -69,12 +76,33 @@ class Trial:
             response.return_code == CancelGoal.Response.ERROR_REJECTED and not response.goals_canceling
             and not bridge.active_goals), 'an earlier NavigateToPose goal could not be canceled')
         pending = {bytes(info.goal_id.uuid) for info in response.goals_canceling}
+        pending.update(bridge.pending_cancel)
         terminal = (GoalStatus.STATUS_SUCCEEDED, GoalStatus.STATUS_CANCELED, GoalStatus.STATUS_ABORTED)
         self.wait(lambda: not bridge.active_goals and all(bridge.goal_status_codes.get(goal) in terminal for goal in pending),
                   8, 'old NavigateToPose goal is still active or its terminal status was not confirmed')
         bridge.nav = None
+        bridge.pending_cancel.clear()
         self.evidence['cancel_all_code'] = response.return_code
         self.record('goals_cleared')
+
+    def clear_costmaps(self):
+        bridge = self.bridge
+        for scope in ('global','local'):
+            service = f'{scope}_costmap/clear_entirely_{scope}_costmap'
+            client = bridge.create_client(ClearEntireCostmap,service)
+            try:
+                self.wait(client.service_is_ready,10,service+' unavailable')
+                response = self.result(client.call_async(ClearEntireCostmap.Request()),10,service+' timed out')
+                require(response is not None,service+' failed')
+            finally:
+                bridge.destroy_client(client)
+        barrier = bridge.sample['stamp_ns']
+        self.wait(lambda: bridge.scan_stamp is not None and bridge.scan_stamp>barrier
+                  and bridge.transforms_ready() and bridge.stopped() and not bridge.active_goals,
+                  15,'missing fresh scan/TF after costmap reset')
+        bridge.nav = None
+        self.evidence['costmaps_cleared_ns'] = barrier
+        self.evidence['post_clear_scan_ns'] = bridge.scan_stamp
 
     def preflight(self):
         bridge = self.bridge
@@ -109,6 +137,8 @@ class Trial:
         self.evidence['reset_seq'] = reset_raw['seq']
         bridge.nav = None
         self.record('reset_confirmed')
+        if self.evidence.get('series'):
+            self.clear_costmaps()
         if 'fleet' in bridge.case.settings:
             self.wait_fleet(lambda: bridge.sample['dispatched'], 'fleet dispatch timeout')
             self.evidence['dispatch_seq'] = bridge.sample['seq']
@@ -175,9 +205,39 @@ class Trial:
         self.evidence['goal_uuid'] = b.own_goal.hex()
         return result
 
+    def change_gate(self, original, deadline):
+        bridge = self.bridge
+        old = bridge.own_goal.hex()
+        cancel = self.goal_handle.cancel_goal_async()
+        self.route_wait(lambda: cancel.done() and original.done(),10)
+        require(original.result().status==GoalStatus.STATUS_CANCELED,'unconfirmed gate cancellation')
+        self.route_wait(lambda: bridge.stopped() and not bridge.active_goals,60)
+        barrier = bridge.sample['stamp_ns']
+        self.route_wait(lambda: bridge.scan_stamp and bridge.scan_stamp>barrier
+                        and bridge.sample['stamp_ns']>bridge.scan_stamp,10)
+        request = bridge.sample.get('gate_request')
+        if not request:
+            self.evidence.setdefault('gate_retries',[]).append(old)
+            if len(self.evidence['gate_retries'])>2:
+                raise TargetFailure('gate_blocked','unstable gate visibility')
+        else:
+            index = request['index']
+            if index is None or bridge.sample['stamp_ns']>=deadline:
+                raise TargetFailure('gate_blocked','no unblocked alternate approach')
+            bridge.send('gate',index=index)
+            self.route_wait(lambda: bridge.sample.get('gate_index')==index,5)
+            from vehicle_core.live_bay import apply
+            apply(bridge.case,index)
+        future = self.redirect(bridge.case.nav_goal)
+        self.evidence['goal_uuid'] = bridge.own_goal.hex()
+        if request:
+            self.evidence.setdefault('gate_changes',[]).append(dict(request,seq=bridge.gate_seq,
+                cancelled=True,old_uuid=old,new_uuid=bridge.own_goal.hex()))
+        return future
+
     def navigate(self):
         bridge = self.bridge
-        goal = bridge.model.base(bridge.case.goal)
+        goal = bridge.model.base(bridge.case.nav_goal)
         msg = NavigateToPose.Goal()
         msg.behavior_tree = str(bridge.run_dir / TREE_NAME)
         msg.pose.header.frame_id = 'map'
@@ -187,7 +247,8 @@ class Trial:
         self.record('goal_sent')
         future = bridge.action.send_goal_async(msg, feedback_callback=bridge.action_feedback)
         self.goal_handle = self.result(future, 5, 'NavigateToPose goal response timed out')
-        require(self.goal_handle.accepted, 'NavigateToPose goal was rejected')
+        if not self.goal_handle.accepted:
+            raise TargetFailure('goal_rejected','NavigateToPose goal was rejected')
         bridge.own_goal = bytes(self.goal_handle.goal_id.uuid)
         self.evidence['goal_uuid'] = bridge.own_goal.hex()
         bridge.action_feedback_wall = time.monotonic()
@@ -196,51 +257,115 @@ class Trial:
         deadline = bridge.sample['stamp_ns'] + 150 * NANO
         while not result_future.done():
             bridge.tick(drive=True)
+            if bridge.sample.get('gate_request') and not result_future.done():
+                result_future = self.change_gate(result_future,deadline)
+                goal = bridge.model.base(bridge.case.nav_goal)
             request = bridge.sample.get('retreat')
             if request and request['state']=='retreat' and not result_future.done():
                 result_future = self.retreat(request,result_future)
             now = time.monotonic()
-            require(rclpy.ok() and bridge.sample['stamp_ns'] < deadline, 'NavigateToPose timed out')
-            require(now - bridge.action_feedback_wall < 3, 'NavigateToPose feedback lost')
+            require(rclpy.ok() and now - bridge.action_feedback_wall < 3, 'NavigateToPose feedback lost')
+            if bridge.sample['stamp_ns'] >= deadline:
+                raise TargetFailure('navigation_timeout','NavigateToPose timed out')
         result = result_future.result()
         self.evidence['nav_status'] = result.status
         self.evidence['nav_error_code'] = result.result.error_code
+        if bridge.sample.get('gate_request'):
+            raise TargetFailure('gate_blocked','approach obstructed at handoff')
         self.change_phase('nav_stop')
+        if result.status == GoalStatus.STATUS_ABORTED:
+            raise TargetFailure('nav_aborted',f'NavigateToPose aborted: {result.result.error_code}')
         require(result.status == GoalStatus.STATUS_SUCCEEDED and result.result.error_code == 0,
                 f'NavigateToPose failed (status {result.status}, error {result.result.error_code})')
         self.wait_motion(bridge.stopped, 'vehicle did not stop after NavigateToPose')
         got = bridge.case.map_from_world.compose(raw_pose(bridge.sample))
-        require(hypot(got.x - goal.x, got.y - goal.y) <= FINE_CAPTURE_M,
-                'post-navigation raw GT is outside the precision controller capture distance')
+        if hypot(got.x-goal.x,got.y-goal.y)>FINE_CAPTURE_M:
+            raise TargetFailure('capture_missed','post-navigation raw GT outside capture distance')
         self.record('nav_stopped')
+
+    def traverse(self, phase, target):
+        from vehicle_core.slot import straight, rotate
+        bridge = self.bridge
+        self.change_phase(phase)
+        case, model = bridge.case, bridge.model
+        distance = hypot(case.entry_distance, case.entry_lateral)
+        slope = case.entry_slope
+        if phase == 'depart':
+            distance, slope = model.envelope[2]-model.envelope[0], 0.
+        limit = distance / min(model.fine_speed,model.reverse,model.lateral if slope else model.forward) + 15
+        if phase == 'turn':
+            limit = abs(case.turn)/min(.3,model.yaw_rate) + 15
+        deadline = bridge.sample['stamp_ns'] + limit*NANO
+        last = None
+        while True:
+            bridge.tick()
+            require(rclpy.ok(),'ROS unavailable')
+            sample = bridge.sample
+            if sample['stamp_ns'] >= deadline:
+                raise TargetFailure(phase+'_timeout','straight travel timeout')
+            if last == sample['seq']:
+                continue
+            last = sample['seq']
+            center = bridge.model.center(bridge.case.map_from_world.compose(raw_pose(sample)))
+            try:
+                if phase == 'turn':
+                    command = rotate(model,model.base(center),model.base(target),case.turn)
+                else:
+                    command = straight(model,center,target,phase,slope)
+            except ValueError as exc:
+                raise TargetFailure(phase+'_deviation',str(exc)) from exc
+            if command==STOP and bridge.stopped():
+                return
+            bridge.send('drive',phase=phase,source_ns=sample['stamp_ns'],twist=command.components())
 
     def precise_stop(self):
         bridge = self.bridge
-        goal = bridge.model.base(bridge.case.goal)
+        goal = bridge.model.base(bridge.case.nav_goal)
         self.change_phase('fine')
         deadline = bridge.sample['stamp_ns'] + 40 * NANO
         last_seq = 0
         while True:
             bridge.tick()
-            require(rclpy.ok() and bridge.sample['stamp_ns'] < deadline, 'precision approach did not converge')
+            require(rclpy.ok(),'ROS unavailable')
+            if bridge.sample['stamp_ns'] >= deadline:
+                raise TargetFailure('precision_timeout','precision approach did not converge')
             sample = bridge.sample
             if sample['seq'] == last_seq:
                 continue
             last_seq = sample['seq']
             base = bridge.case.map_from_world.compose(raw_pose(sample))
-            finishing = deadline - sample['stamp_ns'] <= NANO
+            finishing = not bridge.case.entry_distance and deadline - sample['stamp_ns'] <= NANO
             command, complete = fine_command(bridge.model, base, goal, Twist.from_vector(sample['drive_vxyw']),
                                              finishing=finishing)
             if complete and bridge.stopped():
                 self.evidence['fine_exit'] = 'final_second_within_tolerance' if finishing else 'converged'
                 break
             bridge.send('drive', phase='fine', source_ns=sample['stamp_ns'], twist=command.components())
+        if bridge.case.entry_distance:
+            self.traverse('insert',bridge.case.goal)
         self.change_phase('settle')
         settle_ns = bridge.sample['phase_stamp_ns']
         self.wait_motion(lambda: bridge.sample['stamp_ns'] - settle_ns >= SETTLED_SECONDS * NANO and bridge.stopped(),
                          'vehicle did not provide a stopped window')
+        request = bridge.sample.get('gate_request')
+        if request:
+            index = request['index']
+            if index is None:
+                raise TargetFailure('exit_blocked','no safe exit turn at current gate')
+            bridge.send('gate',index=index)
+            self.wait_motion(lambda:bridge.sample.get('gate_index')==index,'exit handoff timed out')
+            from vehicle_core.live_bay import apply
+            apply(bridge.case,index)
+            self.evidence['exit_change'] = dict(index=index,seq=bridge.gate_seq)
         self.evidence['settle_phase_ns'] = settle_ns
         self.evidence['settled_seq'] = bridge.sample['seq']
+        if bridge.case.entry_distance:
+            self.traverse('exit',bridge.case.nav_goal)
+            if bridge.case.turn:
+                from vehicle_core.slot import departure
+                pivot, end = departure(bridge.model,bridge.case.nav_goal,bridge.case.turn)
+                self.traverse('turn',pivot)
+                self.traverse('depart',end)
         self.change_phase('done')
         if 'fleet' in bridge.case.settings:
             self.wait_fleet(lambda: bridge.sample['fleet_done'], 'fleet finish timeout')
@@ -249,7 +374,10 @@ class Trial:
         bridge = self.bridge
         if bridge.sample and bridge.wire and not bridge.wire.closed:
             try:
-                bridge.send('abort', reason=reason)
+                if self.evidence.get('target_failure'):
+                    bridge.send('target_failed',code=self.evidence['target_failure'])
+                else:
+                    bridge.send('abort', reason=reason)
             except OSError:
                 pass  # A disconnected link independently latches stop in Isaac.
         if not rclpy.ok() or not bridge.cancel.service_is_ready():
@@ -258,33 +386,47 @@ class Trial:
         deadline = time.monotonic() + 2
         while rclpy.ok() and not future.done() and time.monotonic() < deadline:
             rclpy.spin_once(bridge, timeout_sec=0.02)
-        return (future.done() and future.result() is not None and
-                future.result().return_code == CancelGoal.Response.ERROR_NONE)
+        response = future.result() if future.done() else None
+        if response is None or bridge.active_goals - {bridge.own_goal}:
+            return False
+        canceling = {bytes(info.goal_id.uuid) for info in response.goals_canceling}
+        if canceling - {bridge.own_goal}:
+            return False
+        bridge.pending_cancel.update(canceling)
+        self.evidence['cancel_requested'] = [goal.hex() for goal in canceling]
+        return (response.return_code == CancelGoal.Response.ERROR_NONE or
+                (response.return_code == CancelGoal.Response.ERROR_REJECTED and
+                 not response.goals_canceling and not bridge.active_goals))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--run', type=Path, required=True)
-    args = parser.parse_args(remove_ros_args()[1:])
-    run_dir = args.run.resolve()
+def run_one(run_dir, owner, series_mode, previous_stop=None):
     case_hash = digest(run_dir / 'case.json')
-    if os.environ.get('ROS_DISTRO') != 'jazzy':
-        parser.exit(2, 'ROS_DISTRO must be jazzy\n')
     with (run_dir / 'ros_trial.started').open('x', encoding='utf-8') as lock:
         lock.write(case_hash + '\n')
     evidence = {'status': 'failed', 'case_sha256': case_hash, 'events': []}
+    evidence['series'] = series_mode
+    evidence['reused_nav2'] = bool(owner)
+    start_wall = time.monotonic()
     bridge = trial = None
     try:
         case = verify_run(run_dir)
-        rclpy.init()
-        bridge = Bridge(case, run_dir, case_hash)
+        if not owner:
+            owner.append(Bridge(case,run_dir,case_hash))
+        else:
+            owner[0].next_run(case,run_dir,case_hash)
+        bridge = owner[0]
         trial = Trial(bridge, evidence)
         trial.preflight()
+        evidence['preflight_wall_s'] = time.monotonic()-start_wall
+        if previous_stop is not None:
+            evidence['handoff_wall_s'] = time.monotonic()-previous_stop
         trial.navigate()
         trial.precise_stop()
         evidence['status'] = 'finished'
     except (Exception, KeyboardInterrupt) as exc:
         evidence['fault'] = f'{type(exc).__name__}: {exc}'
+        if isinstance(exc,TargetFailure) and trial and 'comparison' in bridge.case.settings:
+            evidence['target_failure'] = exc.code
         if trial:
             try:
                 evidence['cancel_confirmed'] = trial.stop_and_cancel(evidence['fault'])
@@ -299,8 +441,50 @@ def main():
             evidence['plan_observations'] = bridge.plan_observations
             evidence['timing'] = bridge.timing
         write_json(run_dir / 'ros_trial.json', evidence)
-        if bridge:
-            bridge.close()
+        if bridge and bridge.wire:
+            bridge.wire.close()
+            bridge.wire = None
+    return evidence['status']=='finished'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run',type=Path,required=True)
+    parser.add_argument('--series-end')
+    args = parser.parse_args(remove_ros_args()[1:])
+    if os.environ.get('ROS_DISTRO') != 'jazzy':
+        parser.exit(2,'ROS_DISTRO must be jazzy')
+    run = args.run.resolve()
+    owner = []
+    rclpy.init()
+    try:
+        if not args.series_end:
+            return 0 if run_one(run,owner,False) else 1
+        from vehicle_core.batch import series, confirm_trial, wait_for
+        root = run.parent
+        groups = series(root)
+        require(groups and groups[0][0]['run']==run.name and groups[0][-1]['run']==args.series_end,
+                'changed or out-of-order series')
+        previous_stop = None
+        for row in groups[0]:
+            folder = root/row['run']
+            wait_for(root,folder/'io.sock',300)
+            require(not (root/'halt.json').exists() and digest(folder/'manifest.json')==row['manifest'],
+                    'halted or changed series member')
+            finished = run_one(folder,owner,True,previous_stop)
+            previous_stop = time.monotonic()
+            isolated = confirm_trial(root,row)
+            if not finished:
+                require(isolated, 'unconfirmed target failure')
+                # The old vehicle was locked and removed. The next trial must
+                # cancel any remaining goals and prove stopped reset before moving.
+                owner[0].isolated = True
+            if owner[0].goals.get_subscription_count():
+                owner[0].prepare_display()
+                owner[0].observe(owner[0].sample['stamp_ns'])
+        return 0
+    finally:
+        if owner:
+            owner[0].close()
         if rclpy.ok():
             rclpy.shutdown()
-    return 0 if evidence['status'] == 'finished' else 1

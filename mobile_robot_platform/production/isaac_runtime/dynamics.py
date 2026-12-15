@@ -38,8 +38,8 @@ def prepare(config,root):
 class Trace:
     def __init__(self,path):
         with path.open() as stream:
-            self.rows = [row for row in map(json.loads,stream) if row['phase'] in ('nav','nav_stop','fine','settle')]
-        require(self.rows and self.rows[-1]['phase']=='settle','no complete drive trace')
+            self.rows = [row for row in map(json.loads,stream) if row['phase'] in ('nav','nav_stop','fine','insert','settle','exit','turn','depart')]
+        require(self.rows and self.rows[-1]['phase'] in ('settle','exit','turn','depart'),'no complete drive trace')
         self.times = [(r['stamp_ns']-self.rows[0]['stamp_ns'])/1e9 for r in self.rows]
 
     def at(self,t):

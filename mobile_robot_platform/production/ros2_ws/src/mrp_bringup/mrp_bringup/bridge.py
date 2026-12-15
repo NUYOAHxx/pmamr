@@ -17,7 +17,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, qos_profile_action_status_d
                        qos_profile_clock, qos_profile_sensor_data)
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import JointState, LaserScan, PointCloud2, PointField
+from sensor_msgs.msg import Image, JointState, LaserScan, PointCloud2, PointField
 from visualization_msgs.msg import Marker, MarkerArray
 from tf2_ros import Buffer, StaticTransformBroadcaster, TransformBroadcaster, TransformException, TransformListener
 from nav2_msgs.action import NavigateToPose
@@ -29,8 +29,9 @@ from vehicle_core.nav_config import NAV_PUBLISHER, NAV_TOPIC, NAV_TYPE, PLANNING
 from vehicle_core.traffic import forecast, vehicle_ranges
 from vehicle_core.perception import SCAN_PERIOD_STEPS, SCAN_RANGE_MAX, SCAN_RANGE_MIN, project_rings
 from vehicle_core.protocol import NANO, Wire, validate_sample
-from vehicle_core.stability import DirectionGuard
+from vehicle_core.stability import AdaptiveGuard
 from vehicle_core.geometry import triangles
+from vehicle_core.monitor import targets, preview
 from vehicle_core.visual import goal_errors, map_parts, vehicle_color
 
 
@@ -81,12 +82,16 @@ class Bridge(Node):
         self.map_ok = False
         self.nav = None
         self.route_after = 0
-        self.guard = DirectionGuard(case.settings['reversal_confirm_s'])
+        self.isolated = False
+        self.guard = AdaptiveGuard(case.settings)
+        self.trail = []
+        self.laser_gaps = ''
         self.timing = []
         self.window = None
         self.max_age = 0
         self.active_goals = set()
         self.goal_status_codes = {}
+        self.pending_cancel = set()
         self.interface_wait = None
         self.own_goal = None
         self.action_feedback_wall = 0.0
@@ -105,6 +110,7 @@ class Bridge(Node):
         self.scan_stamp = None
         self.scan_sequence = None
         self.joints = self.create_publisher(JointState, 'joint_states', qos_profile_sensor_data)
+        self.dashboard = self.create_publisher(MarkerArray,'diagnostics_view',1)
         self.visuals = self.create_publisher(MarkerArray, 'vehicle_model', 1)
         self.prediction = self.create_publisher(MarkerArray, 'prediction', 1)
         self.tint = vehicle_color(case.settings)
@@ -126,7 +132,79 @@ class Bridge(Node):
         static = self._transform(case.frame('base_link'), case.frame('laser'), 0,
                                  float(self.model.center_x), float(self.model.center_y), float(self.model.scan_height), 0.0)
         identity = self._transform('map', case.frame('odom'), 0, 0.0, 0.0, 0.0, 0.0)
-        self.static_tf.sendTransform([identity, static])
+        transforms = [identity,static]
+        self.image = None
+        if case.settings.get('native_sensors',{}).get('rgb'):
+            self.image = self.create_publisher(Image,'camera/front/image_raw',qos_profile_sensor_data)
+            optical = self._transform(case.frame('base_link'),case.frame('front_optical'),0,
+                                      float(self.model.center_x),float(self.model.center_y),
+                                      self.model.bottom_z+self.model.envelope_height+.04,0.)
+            q = optical.transform.rotation
+            q.x,q.y,q.z,q.w = -.5,.5,-.5,.5
+            transforms.append(optical)
+        self.static_tf.sendTransform(transforms)
+        self.goals = self.create_publisher(MarkerArray,'course_targets',1)
+        self.prepare_display()
+
+    def prepare_display(self):
+        self.next_display = self.last_image = 0
+        self.targets = targets(self.run_dir,self.case)
+
+    def observe(self,stamp):
+        if stamp<self.next_display:
+            return
+        self.next_display = stamp+NANO//10
+        if self.image and self.image.get_subscription_count():
+            try:
+                frame = preview(self.run_dir,self.last_image)
+                if frame and frame[0]<=stamp:
+                    msg = Image()
+                    self.last_image,msg.width,msg.height,msg.data = frame
+                    msg.header.frame_id = self.case.frame('front_optical')
+                    msg.header.stamp = stamp_at(self.last_image)
+                    msg.encoding,msg.step = 'rgb8',3*msg.width
+                    self.image.publish(msg)
+            except Exception as exc:
+                self.get_logger().warning('preview skipped: '+str(exc))
+        if not self.goals.get_subscription_count():
+            return
+        colors = {'pending':(.28,.58,1.),'active':(1.,.74,.02),'passed':(.12,.9,.4),'failed':(1.,.15,.08)}
+        array = MarkerArray()
+        for name,pose,status in self.targets:
+            for label in (False,True):
+                m = Marker()
+                m.id,m.ns = len(array.markers),'tasks'
+                m.header.frame_id,m.header.stamp = 'map',stamp_at(stamp)
+                m.type = Marker.TEXT_VIEW_FACING if label else Marker.ARROW
+                m.pose.position.x,m.pose.position.y = float(pose.x),float(pose.y)
+                m.pose.position.z = .35 if label else .07
+                set_yaw(m.pose.orientation,pose.yaw)
+                m.scale.x,m.scale.y,m.scale.z = .38,.085,.17 if label else .08
+                m.color.r,m.color.g,m.color.b = colors[status]
+                m.color.a = 1.
+                m.text = str(name) if label else ''
+                m.lifetime.sec = 1
+                array.markers.append(m)
+        self.goals.publish(array)
+
+    def next_run(self, case, run_dir, case_hash):
+        require(self.isolated or (self.sample['phase']=='done' and self.stopped()),
+                'previous trial did not stop')
+        self.isolated = False
+        require(self.case.robot==case.robot and self.model==case.model,'incompatible warm restart')
+        self.route_after = self.sample['stamp_ns']+1
+        self.case,self.run_dir,self.case_hash = case,run_dir,case_hash
+        self.out_seq = self.next_visual_ns = self.max_age = 0
+        self.sample_wall = self.heartbeat_wall = self.action_feedback_wall = 0.
+        self.nav = self.own_goal = self.sample = self.reset_sample = None
+        self.scan_stamp = self.scan_sequence = self.window = None
+        self.scan_wall = 0.
+        self.guard = AdaptiveGuard(case.settings)
+        self.trail = []
+        self.laser_gaps = ''
+        self.timing,self.plan_observations = [],[]
+        self.track.poses = []
+        self.prepare_display()
 
     def _observe_plan(self, msg):
         if not self.reset_sample or msg.header.frame_id != 'map' or not msg.poses:
@@ -195,10 +273,16 @@ class Bridge(Node):
 
     def _receive(self, sample):
         validate_sample(sample, self.model)
+        if self.sample is None:
+            require(sample['stamp_ns'] >= self.route_after,'simulation clock rewound between targets')
         if self.sample:
             require(sample['seq'] == self.sample['seq'] + 1, 'vehicle feedback sequence gap')
             delta = sample['stamp_ns'] - self.sample['stamp_ns']
             require(0 < delta <= 0.05 * NANO, 'simulation clock jumped or stalled')
+        if self.sample and sample.get('gate_index')!=self.sample.get('gate_index'):
+            self.gate_seq = sample['seq']
+            if sample['phase']=='nav':
+                self.guard.reset_direction()
         self.sample, self.sample_wall = sample, time.monotonic()
         if sample['reset']:
             self.reset_sample = sample
@@ -210,9 +294,9 @@ class Bridge(Node):
             self.window = stamp, self.sample_wall
         start, wall = self.window
         if self.sample_wall - wall >= 1.0:
-            self.timing.append(dict(stamp_ns=stamp, rtf=(stamp-start)/NANO/(self.sample_wall-wall),
-                                    max_cmd_age_ms=self.max_age / 1e6, reversal_brakes=self.guard.brakes,
-                                    confirmed_reversals=self.guard.reversals))
+            rtf = (stamp-start)/NANO/(self.sample_wall-wall)
+            self.guard.observe(rtf)
+            self.timing.append(dict(stamp_ns=stamp,rtf=rtf,max_cmd_age_ms=self.max_age/1e6,**self.guard.stats()))
             self.window = stamp, self.sample_wall
             self.max_age = 0
         if self.clock:
@@ -229,6 +313,7 @@ class Bridge(Node):
         odom.twist.twist.linear.x, odom.twist.twist.linear.y, odom.twist.twist.angular.z = sample['measured_vxyw']
         self.odom.publish(odom)
         self._publish_joints(sample, stamp)
+        self.observe(stamp)
         if self.scan_stamp is not None:
             require(stamp - self.scan_stamp <= round(2 * SCAN_PERIOD_STEPS * DT * NANO) + 1, 'obstacle scan stale')
             if sample['seq'] - self.scan_sequence >= SCAN_PERIOD_STEPS:
@@ -239,6 +324,10 @@ class Bridge(Node):
             if 'fleet_view' in sample and self.peers.get_subscription_count():
                 self._publish_fleet(sample['fleet_view'], stamp)
             if self.reset_sample:
+                center = self.model.center(pose)
+                self.trail.append((center.x,center.y,sample['phase']))
+                if len(self.trail)>1200:
+                    self.trail = self.trail[::2]+[self.trail[-1]]
                 current = PoseStamped()
                 current.header.frame_id, current.header.stamp = 'map', stamp_at(stamp)
                 current.pose = odom.pose.pose
@@ -286,15 +375,86 @@ class Bridge(Node):
         self.joints.publish(message)
         if stamp >= self.next_visual_ns or 'arrival_sha256' in sample:
             self.next_visual_ns = stamp + NANO // (4 if self.case.settings.get('low_rtf') else 10)
+            if self.dashboard.get_subscription_count():
+                self._diagnostics(sample,stamp)
             if self.visuals.get_subscription_count():
                 self._publish_model(sample, stamp)
             if self.prediction.get_subscription_count():
                 self._publish_prediction(sample, stamp)
 
+    def _diagnostics(self,sample,stamp):
+        from vehicle_core.slot import reference
+        pose = self.case.map_from_world.compose(raw_pose(sample))
+        c = self.model.center(pose)
+        data = MarkerArray()
+        def marker(kind):
+            item = Marker()
+            item.header.frame_id,item.header.stamp = 'map',stamp_at(stamp)
+            item.ns,item.id,item.type = self.case.robot+'/diagnostics',len(data.markers),kind
+            item.pose.orientation.w = 1.
+            item.color.a = 1.
+            item.lifetime.nanosec = 500000000
+            data.markers.append(item)
+            return item
+        text = marker(Marker.TEXT_VIEW_FACING)
+        text.pose.position = Point(x=c.x,y=c.y,z=self.model.envelope_height+.9)
+        text.scale.z = .085
+        warn = self.guard.oscillating
+        text.color.r,text.color.g,text.color.b = (1.,.3,.1) if warn else (.4,1.,.9)
+        mm,deg = goal_errors(self.model,pose,reference(self.case,sample['phase']))
+        rtf = '-' if self.guard.rtf is None else f'{self.guard.rtf:.1%}'
+        gaps = ' '.join(f'{k} min {v:.1f}mm' for k,v in sample.get('minimum_mm',{}).items())
+        wheels = ' '.join(f'{v:+.1f}' for v in sample['wheel_rad_s'])
+        steer = ' '.join(f'{v*180/pi:+.1f}' for v in sample['steer_rad']) if self.model.steering else '-'
+        text.text = (f'{self.case.robot} {sample["phase"]} {mm:.1f}mm {deg:.2f}deg\n'
+                     f'RTF {rtf} NAV x{self.guard.scale:.2f} {("OSC" if warn else "")} {gaps}\n'
+                     f'wheel rad/s {wheels}  steer deg {steer}\n{self.laser_gaps}')
+        line = marker(Marker.LINE_STRIP)
+        line.scale.x = .018
+        line.color.r,line.color.g,line.color.b = 1.,.67,.04
+        margin = self.case.settings['clearance_m']['static']
+        a,b,d,e = self.model.envelope
+        for x,y in ((a-margin,b-margin),(d+margin,b-margin),(d+margin,e+margin),
+                    (a-margin,e+margin),(a-margin,b-margin)):
+            p = pose.compose(Pose(x,y,0.))
+            line.points.append(Point(x=p.x,y=p.y,z=.05))
+        colors = {'nav':(.15,.6,1.),'fine':(.95,.9,.3),'insert':(.1,1.,.45),'exit':(.65,.3,1.),
+                  'turn':(1.,.3,.2),'depart':(1.,.55,.04)}
+        for phase,color in colors.items():
+            path = marker(Marker.LINE_LIST)
+            path.scale.x = .025
+            path.color.r,path.color.g,path.color.b = color
+            for a,b in zip(self.trail,self.trail[1:]):
+                if b[2]==phase:
+                    path.points.extend([Point(x=p[0],y=p[1],z=.065) for p in (a,b)])
+            if not path.points:
+                path.action = Marker.DELETE
+        group = self.case.settings.get('fleet',{})
+        if group.get('clock_owner')==self.case.robot:
+            from vehicle_core.traffic import zone_box
+            for kind in ('junction','lane'):
+                shape = marker(Marker.LINE_LIST)
+                shape.scale.x = .025
+                shape.color.r,shape.color.g,shape.color.b = (1.,.4,.1) if kind=='junction' else (.2,.7,.95)
+                for zone in group.get('zones',{}).values():
+                    if not zone['kind'].startswith(kind):
+                        continue
+                    mid,a,b = zone_box(zone)
+                    if hypot(mid.x-c.x,mid.y-c.y)>30+hypot(a,b):
+                        continue
+                    corners = [mid.compose(Pose(i*a,j*b,0)) for i,j in ((1,1),(-1,1),(-1,-1),(1,-1))]
+                    for u,v in zip(corners,corners[1:]+corners[:1]):
+                        shape.points.extend(Point(x=p.x,y=p.y,z=.03) for p in (u,v))
+                if not shape.points:
+                    shape.action = Marker.DELETE
+        self.dashboard.publish(data)
+
     def _publish_model(self, sample, stamp):
         array = MarkerArray()
         pose = self.case.map_from_world.compose(raw_pose(sample))
-        for part in map_parts(self.model, sample['wheel_position_rad'], sample['steer_rad'], pose, self.tint, sample['caster_angles']):
+        for part in map_parts(self.model, sample['wheel_position_rad'], sample['steer_rad'], pose, self.tint,
+                              sample['caster_angles'],self.case.settings.get('visual_detail','compact' if
+                              self.case.settings.get('low_rtf') else 'full')):
             marker = Marker()
             marker.header.frame_id = 'map'
             marker.header.stamp = stamp_at(stamp)
@@ -313,7 +473,23 @@ class Bridge(Node):
             marker.color.r, marker.color.g, marker.color.b = part.color
             marker.color.a = 1.0
             array.markers.append(marker)
-        mm, deg = goal_errors(self.model, pose, self.case.goal)
+        from vehicle_core.slot import reference
+        active_goal = reference(self.case,sample['phase'])
+        if self.case.turn:
+            from vehicle_core.slot import departure
+            pivot, end = departure(self.model,self.case.nav_goal,self.case.turn)
+            for i, (a,b) in enumerate(((self.case.nav_goal,self.case.goal),(pivot,end))):
+                line = Marker()
+                line.header.frame_id, line.header.stamp = 'map', stamp_at(stamp)
+                line.ns, line.type, line.id = self.case.robot+'/bay', Marker.ARROW, i
+                line.pose.orientation.w = 1.
+                line.scale.x, line.scale.y, line.scale.z = .025, .06, .06
+                line.color.r, line.color.g, line.color.b = (0.,.9,1.) if not i else (1.,.6,.1)
+                line.color.a = .95
+                line.lifetime.nanosec = 500000000
+                line.points = [Point(x=p.x,y=p.y,z=.04) for p in (a,b)]
+                array.markers.append(line)
+        mm, deg = goal_errors(self.model, pose, active_goal)
         center = self.model.center(pose)
         state = sample['phase']
         if sample.get('queued'):
@@ -369,6 +545,10 @@ class Bridge(Node):
     def _publish_scan(self, rings, stamp):
         cloud_requested = bool(self.cloud.get_subscription_count())
         ranges, points = project_rings(rings, self.model, cloud=cloud_requested)
+        if self.dashboard.get_subscription_count():
+            from vehicle_core.perception import face_ranges
+            self.laser_gaps = 'scan mm '+' '.join(k+(' --' if v is None else f' {1000*v:.0f}')
+                                                    for k,v in face_ranges(self.model,ranges).items())
         msg = LaserScan()
         msg.header.frame_id, msg.header.stamp = self.case.frame('laser'), stamp_at(stamp)
         msg.angle_min = -pi

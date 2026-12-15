@@ -1,0 +1,437 @@
+{
+  "mode": "production",
+  "robot": "robot01",
+  "vehicle": {
+    "model": "differential"
+  },
+  "low_rtf": true,
+  "navigation": {
+    "planner": "navfn",
+    "controller": "dwb"
+  },
+  "usd": "FAB.usda",
+  "map_source": "site",
+  "map_yaml": "FAB.yaml",
+  "map_image": "FAB.png",
+  "floor_z_m": 0.0,
+  "floor_clearance_m": 0.01,
+  "physics_scene_prim": "/FAB/Physics",
+  "map_from_world": [
+    0,
+    0,
+    0
+  ],
+  "registration_anchors": [
+    {
+      "prim": "/FAB/A",
+      "map_xy": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "prim": "/FAB/B",
+      "map_xy": [
+        14.47,
+        0.5
+      ]
+    },
+    {
+      "prim": "/FAB/C",
+      "map_xy": [
+        0.5,
+        6.5
+      ]
+    }
+  ],
+  "clearance_m": {
+    "static": 0.1,
+    "vehicle": 0.05
+  },
+  "coverage": {
+    "review": "Synthetic FAB. All static solids rasterized and individually probed.",
+    "floor_colliders": [
+      "/FAB/Floor"
+    ],
+    "obstacle_roots": [
+      "/FAB/NXP01",
+      "/FAB/NXP02",
+      "/FAB/NXP03",
+      "/FAB/Walls"
+    ],
+    "machine_roots": [
+      "/FAB/NXP01/Claw0",
+      "/FAB/NXP01/Claw1",
+      "/FAB/NXP01/Claw2",
+      "/FAB/NXP02/Claw0",
+      "/FAB/NXP02/Claw1",
+      "/FAB/NXP02/Claw2",
+      "/FAB/NXP03/Claw0",
+      "/FAB/NXP03/Claw1",
+      "/FAB/NXP03/Claw2"
+    ],
+    "nonblocking_visual_roots": [],
+    "overlap_probes": [
+      {
+        "map_xyz": [
+          7.485,
+          1.6,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": null
+      },
+      {
+        "map_xyz": [
+          2.7619495625273984,
+          5.6,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          1.991186953159248,
+          4.755,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          1.2204243437910978,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          2.7619495625273984,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          2.7619495625273984,
+          3.42,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          3.5327121718955485,
+          4.755,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          4.3034747812636995,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP01"
+      },
+      {
+        "map_xyz": [
+          7.485,
+          5.6,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          6.71423739063185,
+          4.755,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          5.9434747812637,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          7.485,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          7.485,
+          3.42,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          8.25576260936815,
+          4.755,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          9.0265252187363,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP02"
+      },
+      {
+        "map_xyz": [
+          12.2080504374726,
+          5.6,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          11.43728782810445,
+          4.755,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          10.6665252187363,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          12.2080504374726,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          12.2080504374726,
+          3.42,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          12.97881304684075,
+          4.755,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          13.7495756562089,
+          4.31,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/NXP03"
+      },
+      {
+        "map_xyz": [
+          0.05,
+          3.5,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/Walls"
+      },
+      {
+        "map_xyz": [
+          14.92,
+          3.5,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/Walls"
+      },
+      {
+        "map_xyz": [
+          7.485,
+          0.05,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/Walls"
+      },
+      {
+        "map_xyz": [
+          7.485,
+          6.95,
+          0.3
+        ],
+        "half_extents_m": [
+          0.012,
+          0.012,
+          0.012
+        ],
+        "expected_obstacle_root": "/FAB/Walls"
+      }
+    ],
+    "ray_probe": {
+      "map_xy": [
+        0.5,
+        0.5
+      ],
+      "map_yaw": 3.141592653589793,
+      "hit_distance_m": [
+        0.39,
+        0.41
+      ],
+      "expected_obstacle_root": "/FAB/Walls"
+    }
+  },
+  "start_center_map": [
+    7.485,
+    1.6,
+    1.5707963267948966
+  ],
+  "goal_center_map": [
+    1.8787127270399628,
+    3.8298110741805935,
+    2.0943951023931957
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "entry_distance_m": 0.25,
+  "adaptive_entry": true,
+  "course": "course.json",
+  "variants": [
+    {
+      "id": "front_drive",
+      "vehicle": {
+        "model": "differential"
+      }
+    }
+  ],
+  "targets": [
+    {
+      "id": "P01A",
+      "machine_root": "/FAB/NXP01/Claw0",
+      "station_map": [
+        1.6162127270399627,
+        4.284474411167424,
+        2.0943951023931957
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P02A",
+      "machine_root": "/FAB/NXP01/Claw2",
+      "station_map": [
+        3.9076863980148344,
+        4.284474411167424,
+        1.0471975511965976
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P03A",
+      "machine_root": "/FAB/NXP02/Claw0",
+      "station_map": [
+        6.339263164512564,
+        4.284474411167424,
+        2.0943951023931957
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P04A",
+      "machine_root": "/FAB/NXP02/Claw2",
+      "station_map": [
+        8.630736835487436,
+        4.284474411167424,
+        1.0471975511965976
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P05A",
+      "machine_root": "/FAB/NXP03/Claw0",
+      "station_map": [
+        11.062313601985165,
+        4.284474411167424,
+        2.0943951023931957
+      ],
+      "side": "front",
+      "gap_mm": 120
+    },
+    {
+      "id": "P06A",
+      "machine_root": "/FAB/NXP03/Claw2",
+      "station_map": [
+        13.353787272960037,
+        4.284474411167424,
+        1.0471975511965976
+      ],
+      "side": "front",
+      "gap_mm": 120
+    }
+  ]
+}
