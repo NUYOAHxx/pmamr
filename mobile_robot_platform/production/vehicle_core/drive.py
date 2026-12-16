@@ -16,6 +16,8 @@ class Actuation:
     rates: tuple
     steers: tuple
     mode: str
+    # Only a steering reference while stationary, never a queued drive command.
+    aim: Twist = STOP
 
     @classmethod
     def stopped(cls, model):
@@ -23,7 +25,7 @@ class Actuation:
         return cls(STOP, zeros, zeros, 'stopped')
 
     def lock(self):
-        return replace(self, twist=STOP, rates=(0.0,) * len(self.rates), mode='locked')
+        return replace(self, twist=STOP, rates=(0.0,) * len(self.rates), mode='locked', aim=STOP)
 
 
 def limited_twist(old, demanded, model, dt):
@@ -70,13 +72,59 @@ def aligned(model, twist, options, mode):
                      tuple(angle for angle, _ in options), mode)
 
 
+def nearby_motion(model, old, new, angle):
+    # Compare directed contact velocities, not just body heading: yaw can
+    # reverse one wheel even when the translational demand barely changes.
+    for (x, y), (u, v) in zip(contacts(model, old), contacts(model, new)):
+        if x*u + y*v <= cos(angle) * hypot(x, y) * hypot(u, v):
+            return False
+    return True
+
+
+def rolling_step(model, actual, step, dt):
+    # Both wheels must describe ONE rigid-body twist. Interpolate in body
+    # velocity space, not joint space. The segment preserves acceleration,
+    # wheel speed and body speed bounds because both endpoints satisfy them.
+    options = steer_targets(model, step, actual.steers)
+    if all(target and abs(target[0]-angle) <= wheel.steer_rate*dt + 1e-12
+           for wheel, angle, target in zip(model.wheels, actual.steers, options)):
+        return aligned(model, step, options, 'stopped' if step == STOP else 'tracking')
+    return None
+
+
+def steering_fraction(model, actual, desired, step, dt):
+    # Restrict rolling corrections to nearby directions on the same steering
+    # branch. Intersect each contact velocity segment with its reachable cone.
+    if not nearby_motion(model, actual.twist, desired, pi/12):
+        return 0.
+    targets = steer_targets(model, desired, actual.steers)
+    fraction = 1.
+    for wheel, old, angle, target, new in zip(model.wheels, contacts(model, actual.twist),
+                                              actual.steers, targets, contacts(model, step)):
+        if not target or abs(target[0]-angle) > pi/12:
+            return 0.
+        delta = abs(atan2(old[0]*new[1] - old[1]*new[0], old[0]*new[0] + old[1]*new[1]))
+        limit = wheel.steer_rate * dt
+        if delta > limit:
+            # Signed distances of the endpoints to the limiting ray.
+            inside = hypot(*old) * sin(limit)
+            outside = hypot(*new) * sin(delta-limit)
+            fraction = min(fraction, inside / (inside + outside))
+    return fraction
+
+
 def steer_actuate(model, actual, desired, dt):
     if desired == STOP or actual.twist != STOP:
         step = limited_twist(actual.twist, desired, model, dt)
-        options = steer_targets(model, step, actual.steers)
-        if all(target and abs(target[0] - angle) <= wheel.steer_rate * dt + 1e-12
-               for wheel, angle, target in zip(model.wheels, actual.steers, options)):
-            return aligned(model, step, options, 'stopped' if step == STOP else 'tracking')
+        result = rolling_step(model, actual, step, dt)
+        if result:
+            return result
+        fraction = steering_fraction(model, actual, desired, step, dt)
+        if 0 < fraction < 1:
+            candidate = Twist.from_vector(tuple(a + fraction*(b-a) for a,b in zip(actual.twist.vector, step.vector)))
+            result = rolling_step(model, actual, candidate, dt)
+            if result:
+                return result
         # The new twist cannot be executed from these joint angles this tick.
         # Retain the previous feasible directions while decelerating to rest.
         brake = limited_twist(actual.twist, STOP, model, dt)
@@ -85,15 +133,23 @@ def steer_actuate(model, actual, desired, dt):
 
     options = steer_targets(model, desired, actual.steers)
     if any(target is None for target in options):
-        return replace(actual, mode='unreachable')
+        return replace(actual, mode='unreachable', aim=STOP)
+    # Finish a nearly identical alignment instead of chasing every new sample.
+    # Scale the launch against the LIVE command; never resurrect a stopped or
+    # reversed axis. STOP above discards the reference even while aligning.
+    if actual.aim != STOP and nearby_motion(model, actual.aim, desired, pi/30):
+        ratios = [b/a for a,b in zip(actual.aim.vector, desired.vector) if a]
+        if min(ratios) > 0:
+            desired = actual.aim.scale(min(1., min(ratios)))
+            options = steer_targets(model, desired, actual.steers)
     if any(abs(target[0] - angle) > wheel.steer_rate * dt + 1e-12
            for wheel, angle, target in zip(model.wheels, actual.steers, options)):
         angles = tuple(angle + clamp(target[0] - angle, -wheel.steer_rate * dt, wheel.steer_rate * dt)
                        for wheel, angle, target in zip(model.wheels, actual.steers, options))
-        return replace(actual, steers=angles, mode='aligning')
+        return replace(actual, steers=angles, mode='aligning', aim=desired)
     # Complete the steer step with zero drive; move only on the next, aligned tick.
     if any(abs(option[0] - angle) > 1e-12 for option, angle in zip(options, actual.steers)):
-        return replace(actual, steers=tuple(option[0] for option in options), mode='aligning')
+        return replace(actual, steers=tuple(option[0] for option in options), mode='aligning', aim=desired)
     step = limited_twist(STOP, desired, model, dt)
     return aligned(model, step, steer_targets(model, step, actual.steers), 'tracking')
 
@@ -149,6 +205,91 @@ def measured_twist(before, after, dt):
                  (-sin(middle) * dx + cos(middle) * dy) / scale)
 
 
+class PrecisionApproach:
+    """One instance per fine phase. All poses are drive-base poses, not centres."""
+    def __init__(self, model, goal, *, gate, station=False):
+        self.model, self.goal, self.gate = model, goal, gate
+        self.station = station
+        self.leg = 'start'
+        self.heading = 0.
+        self.back = 0.
+        self.run_in = .04
+
+    def command(self, pose, actual, *, finishing=False):
+        if self.model.holonomic:
+            return fine_command(self.model, pose, self.goal, actual, finishing=finishing and not self.gate)
+        # In goal coordinates +X is the docking direction. Don't pivot towards
+        # a tiny lateral residual at the machine face. Leave room for a short
+        # diagonal leg, then finish parallel to X. The normal sweeps and stop
+        # prediction still apply to every leg, including reverse motion.
+        rel = self.goal.inverse().compose(pose)
+        if finishing and not self.gate:
+            center = self.model.center(pose)
+            target = self.model.center(self.goal)
+            if hypot(center.x-target.x, center.y-target.y) <= .003 and abs(rel.yaw) <= pi/60:
+                return STOP, actual == STOP
+        if self.leg in ('start', 'center_hold'):
+            if actual != STOP:
+                return STOP, False
+            if abs(rel.y) <= FINE_XY_M / 2:
+                self.leg = 'straight'
+            else:
+                # A plain centre goal already well inside the acceptance band
+                # need not reverse for sub-mm lateral error. Never do this for
+                # a station or a gate feeding the stricter insertion corridor.
+                center, target = self.model.center(pose), self.model.center(self.goal)
+                if (not self.gate and not self.station and abs(rel.yaw) <= pi/360 and
+                        hypot(center.x-target.x, center.y-target.y) <= .0015):
+                    self.leg = 'center_hold'
+                    return STOP, True
+                # Reserve room to straighten the front corner before the last
+                # leg. Use the actual axle-relative envelope, including cargo.
+                span = clamp(14 * abs(rel.y), .03, .13)
+                front = max(x for x, _ in self.model.footprint)
+                width = max(abs(y) for _, y in self.model.footprint)
+                angle = min(atan2(abs(rel.y), span), atan2(width, front))
+                swing = width*sin(angle) + front*(cos(angle)-1)
+                self.run_in = clamp(swing + .005, .04, .12)
+                self.back = self.run_in + span
+                self.leg = 'back' if rel.x > -self.back else 'diagonal'
+        if self.leg == 'back':
+            if rel.x > -self.back + .00001:
+                return self._line(rel, actual, 0., -self.back-rel.x), False
+            if actual != STOP:
+                return STOP, False
+            self.leg = 'diagonal'
+        if self.leg == 'diagonal':
+            self.heading = atan2(-rel.y, -self.run_in-rel.x)
+            self.leg = 'cross'
+        if self.leg == 'cross':
+            along = (-self.run_in-rel.x)*cos(self.heading) - rel.y*sin(self.heading)
+            if along > .00001:
+                return self._line(rel, actual, self.heading, along), False
+            if actual != STOP:
+                return STOP, False
+            self.leg = 'straight'
+        command = self._line(rel, actual, 0., -rel.x)
+        if command == STOP and actual == STOP:
+            if hypot(rel.x, rel.y) <= FINE_XY_M:
+                return STOP, True
+            # A delayed sample may have left cross-track error. Recompute
+            # from GT at rest, never try to turn sideways at the goal.
+            self.leg = 'start'
+        return command, False
+
+    def _line(self, rel, actual, heading, remaining):
+        angle = wrap(heading-rel.yaw)
+        if abs(angle) > .00004:
+            if actual.speed:
+                return STOP
+            limit = min(.35, self.model.yaw_rate)
+            return Twist(w=clamp(3*angle, -limit, limit))
+        if actual.w or abs(remaining) <= .00001:
+            return STOP
+        speed = self.model.fine_speed
+        return Twist(v=clamp(3*remaining, -min(speed, self.model.reverse), min(speed, self.model.forward)))
+
+
 def fine_command(model, pose, goal, actual, *, finishing=False):
     """Convert fresh raw-GT error to executable commands, without teleporting the body."""
     if finishing:
@@ -167,7 +308,11 @@ def fine_command(model, pose, goal, actual, *, finishing=False):
         heading = wrap(goal.yaw - pose.yaw)
         if abs(heading) <= FINE_YAW_RAD:
             return STOP, actual == STOP
-        return Twist(0.0, clamp(2.0 * heading, -0.35, 0.35)), False
+        turn = min(.35, model.yaw_rate)
+        command = Twist(w=clamp(2.0 * heading, -turn, turn))
+        if model.holonomic and not model.steering:
+            command = saturated(model, command)
+        return command, False
     speed = min(model.fine_speed, 2 * distance, sqrt(2 * model.linear_accel * distance))
     if model.holonomic:
         # First translate without changing the body yaw, then rotate in place.
@@ -176,7 +321,10 @@ def fine_command(model, pose, goal, actual, *, finishing=False):
             return STOP, False
         c, s = cos(pose.yaw), sin(pose.yaw)
         lateral = (-s * dx + c * dy) * speed / distance
-        return Twist((c * dx + s * dy) * speed / distance, 0.0, lateral), False
+        command = Twist((c * dx + s * dy) * speed / distance, 0.0, lateral)
+        if not model.steering:
+            command = saturated(model, model.twist(command.components(), fine=True))
+        return command, False
     heading = wrap(atan2(dy, dx) - pose.yaw)
     direction = 1
     if abs(heading) > pi / 2:

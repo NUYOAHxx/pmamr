@@ -1,6 +1,14 @@
 # 移动机器人单车与多车导航验收
 
+**开发周报与七篇日报**　[PDF 正式汇报](docs/PRODUCTION_WEEKLY.pdf) · [HTML 离线图文版](docs/PRODUCTION_WEEKLY.html) · [Markdown 可编辑版](docs/PRODUCTION_WEEKLY.md)。单文件迁移包仅附文字版，PDF 和 HTML 请从仓库 `docs/` 目录单独下载。
+
+**四底盘设计与控制**　[为什么选差速、麦克纳姆、正交全向和双舵轮；轮组计算、参数影响、选型调试与内网补丁选择](CHASSIS_DESIGN_AND_CONTROL.md)。
+
+**底盘控制更新**　[双舵轮连续转舵、差速与 Carter 末端纠偏、批测诊断和内网增量合并](docs/plans/2026-12-16-chassis-control-design.md)。已有内网启动补丁时请先在副本中合并，勿覆盖现场版本。
+
 **项目总览**　[production 项目总览与达成情况：目标、已实现功能、成果证据与未达标事项](PROJECT_REPORT.md)。
+
+**开发思路汇报**　[开发思路、功能推进与设计依据：为什么这样实现](DEVELOPMENT_REPORT.md)。
 
 **今晚开发汇报**　[2026-12-16 工作总结：已完成功能、成果证据、未完成项与目标机验收顺序](TONIGHT_REPORT.md)。
 
@@ -18,7 +26,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 第一次使用请读 [新手与内网迁移手册](GUIDE.md)，其中包含架构图、文件索引、多车配置、资源不足时的排查方法和分阶段验收步骤。
 
-**内网使用 Full Kit 扩展。** 在 Full Kit 里直接打开整场 USD 并停止时间线。准备任务后将 `production/exts` 添加到 Extensions 搜索路径，启用 MRP Full Kit，填写共享 RUN 目录并点击 Attach to current USD。单车和批次建议提前在同机容器运行一次 [station 服务](GUIDE.md#station)，Attach 时自动打开 RViz，按 Play 后自动启动导航。手动模式请取消勾选 Auto ROS + RViz。详细操作见 [手册第 5.4 节](GUIDE.md#54-启动与停止)。内网不用运行 `python.sh -m isaac_runtime.run`。
+**内网使用 Full Kit 扩展。** 宿主配置 `MRP_USD` 和 `MRP_RUNS`，从 `production/exts` 启用 `mrp.fullkit`。同机容器启动新版 [station 服务](GUIDE.md#station)，共享相同绝对路径。按[分页工作台说明](WORKBENCH.md)选任务：Prepare + Attach 自动创建新目录，按 Play 发车；Stop 后 Repeat RUN 重测，Report 看图。手动模式请取消 Auto ROS。内网不用运行 `python.sh -m isaac_runtime.run`。
 
 只能复制文本时，使用 [手册第 4 节](GUIDE.md#4-内网迁移清单) 的单文件方式。发布端运行 `python3 -B tools/pack_offline.py` 生成 `dist/production-copy.txt`。内网端只需一次粘贴，使用 Python 标准库还原。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
 
@@ -111,7 +119,7 @@ Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名
 {"vehicle":{"model":"dual_steer","overrides":{"center_x":0.07,"center_y":-0.02,"wheels":{"RearRight":{"motor_sign":-1,"radius":0.076}}}}}
 ```
 
-轮位、挂点、USD 几何、地图预检、Nav2 多边形足迹、扫掠、精停和验收都使用同一冻结参数。默认前进 0.8 m/s、后退 0.5 m/s、偏航 60°/s、线加减速 0.5 m/s²、角加减速 2 rad/s²，精停平面合速度 ≤0.05 m/s，三款全向车型横移上限 ≤0.5 m/s。任一轮触及轮速上限时按同一比例缩放车体指令，保留运动方向；所有车型都拒绝出平面命令。
+轮位、挂点、USD 几何、地图预检、Nav2 多边形足迹、扫掠、精停和验收都使用同一冻结参数。四款自研底盘默认前进上限 1.2 m/s（Carter 仍为 0.8 m/s）、后退 0.5 m/s、偏航 60°/s、线加减速 0.5 m/s²、角加减速 2 rad/s²，精停平面合速度 ≤0.05 m/s，三款全向车型横移上限 ≤0.5 m/s。任一轮触及轮速上限时按同一比例缩放车体指令，保留运动方向；所有车型都拒绝出平面命令。
 
 ## 选择 Nav2 规划器和控制器
 

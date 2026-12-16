@@ -5,7 +5,7 @@ import csv
 from html import escape
 from io import StringIO
 import json
-from math import hypot
+from math import degrees, hypot
 from pathlib import Path
 import re
 from shutil import copyfile
@@ -264,14 +264,18 @@ def completed(folder, row):
     return True
 
 
-def retry(root, destination, failed_only=False, selected=None):
+def retry(root, destination, failed_only=False, selected=None, *, repeat_all=False):
+    require(not repeat_all or (not failed_only and selected is None), 'repeat all or choose a retry subset')
     if selected is not None:
         require(failed_only and selected and len(set(selected))==len(selected),
                 'select unique failed run IDs')
-    require(failed_only or (root/'halt.json').is_file(), 'retry only a halted batch')
+    require(repeat_all or failed_only or (root/'halt.json').is_file(), 'retry only a halted batch')
     pending = []
     for row in roster(root):
         if 'rejected' in row:
+            continue
+        if repeat_all:
+            pending.append(row)
             continue
         folder = root/row['run']
         if not completed(folder,row):
@@ -311,9 +315,11 @@ def next_trial(root, rows):
 
 
 def metrics(folder, case, points=None):
-    from vehicle_core.model import raw_pose
+    from vehicle_core.model import Pose, Twist, raw_pose
     model = recorded_model(case)
-    from vehicle_core.model import Pose
+    fixed_omni = model.holonomic and not model.steering
+    peak_request = None
+    wheel_limited_s = 0.
     transform = Pose(*case['map_from_world'])
     previous = None
     length = rotation = 0.
@@ -323,6 +329,9 @@ def metrics(folder, case, points=None):
     last_yaw = last_drive = None
     nav_direction = 0
     phase_time = {}
+    steer_time = dict(aligning=0., braking_for_steer=0., unreachable=0.)
+    nav_requested = 0.
+    fine_yaw = fine_peak = None
     prior_stamp = None
     direction = turn = flips = switches = 0
     start = end = fine_start = exit_start = None
@@ -336,13 +345,34 @@ def metrics(folder, case, points=None):
                 start = sample['stamp_ns']
             end = sample['stamp_ns']
             if prior_stamp is not None:
-                phase_time[sample['phase']] = phase_time.get(sample['phase'],0)+(end-prior_stamp)/1e9
+                dt = (end-prior_stamp)/1e9
+                phase_time[sample['phase']] = phase_time.get(sample['phase'],0)+dt
+                # The sample describes execution over the preceding step. Do
+                # not blame congestion or requested stops on the steering gear.
+                if (sample['phase']=='nav' and not sample.get('yielding')
+                        and any(sample.get('demand_vxyw', ())) and sample.get('actuation')):
+                    if model.steering:
+                        nav_requested += dt
+                        mode = sample['actuation']
+                        if mode in steer_time:
+                            steer_time[mode] += dt
+                    elif fixed_omni:
+                        # Demand is already body-limited, but precedes wheel saturation.
+                        rates = model.wheel_rates(Twist.from_vector(sample['demand_vxyw']))
+                        ratio = max(abs(r)/w.max_rad_s for r,w in zip(rates, model.wheels))
+                        peak_request = max(peak_request or 0., ratio)
+                        if ratio > 1. + 1e-9:
+                            wheel_limited_s += dt
             prior_stamp = end
             if exit_start is None and sample['phase']=='exit':
                 exit_start = end
             if fine_start is None and sample['phase']=='fine':
                 fine_start = end
             pose = model.center(raw_pose(sample))
+            if sample['phase']=='fine':
+                if fine_yaw is None:
+                    fine_yaw, fine_peak = pose.yaw, 0.
+                fine_peak = max(fine_peak, degrees(abs(wrap(pose.yaw-fine_yaw))))
             if points is not None:
                 mapped = transform.compose(pose)
                 points.append((round(mapped.x,5),round(mapped.y,5),round(mapped.yaw,6),
@@ -380,7 +410,14 @@ def metrics(folder, case, points=None):
         return {}
     trial = read_json(folder/'ros_trial.json')
     timing = trial.get('timing',[])
-    return dict(nav_short_yaw_changes=rapid_yaw,nav_short_drive_changes=rapid_drive,
+    return dict(fine_peak_turn_deg=fine_peak, fine_exit=trial.get('fine_exit'),
+                nav_peak_wheel_request_pct=100*peak_request if peak_request is not None else None,
+                nav_wheel_limited_s=wheel_limited_s if peak_request is not None else None,
+                nav_steer_demand_s=nav_requested if nav_requested else None,
+                nav_align_s=steer_time['aligning'] if nav_requested else None,
+                nav_steer_brake_s=steer_time['braking_for_steer'] if nav_requested else None,
+                nav_unreachable_s=steer_time['unreachable'] if nav_requested else None,
+                nav_short_yaw_changes=rapid_yaw,nav_short_drive_changes=rapid_drive,
                 oscillating_samples=sum(bool(t.get('oscillating')) for t in timing),
                 min_nav_scale=min((t['nav_scale'] for t in timing if 'nav_scale' in t),default=None),
                 reversal_brakes=max((t.get('reversal_brakes',0) for t in timing),default=0),

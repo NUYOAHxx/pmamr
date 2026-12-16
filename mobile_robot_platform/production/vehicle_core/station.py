@@ -36,10 +36,16 @@ def fresh_run(previous, config=None):
     return target
 
 
+def inputs(root):
+    for name,lock in [('mission.json','kit.lock'),('fleet.json','isaac.started'),
+                      ('batch.json','kit.lock'),('manifest.json','isaac.started')]:
+        if (root/name).is_file():
+            return root/name,root/lock
+    raise ValueError('No prepared run')
+
+
 def request(root):
-    batch = (root/'batch.json').is_file()
-    source = root/('batch.json' if batch else 'manifest.json')
-    lock = root/('kit.lock' if batch else 'isaac.started')
+    source,lock = inputs(root)
     require(lock.exists() and not (root/'runner.lock').exists(),'run is not awaiting ROS')
     write_json(root/'ros.request',dict(input_sha256=digest(source)))
 
@@ -82,34 +88,50 @@ class Observer:
 
 
 def dispatch(root,observer):
-    batch = (root/'batch.json').is_file()
-    with (root/'runner.lock').open('x'):
-        try:
-            source = root/('batch.json' if batch else 'manifest.json')
-            lock = root/('kit.lock' if batch else 'isaac.started')
-            require(not (root/'halt.json').exists() and lock.exists(),'Kit not attached')
-            require(read_json(root/'ros.request')==dict(input_sha256=digest(source)),'changed request')
-            if batch:
-                drive_series(root,'false',observer)
-            else:
-                from evaluation.verify import evaluate
-                from vehicle_core.batch import wait_for
-                if observer:
+    source,lock = inputs(root)
+    batch = source.name=='batch.json'
+    if source.name!='mission.json':
+        (root/'runner.lock').touch(exist_ok=False)
+    try:
+        require(not (root/'halt.json').exists() and lock.exists(),'Kit not attached')
+        require(read_json(root/'ros.request')==dict(input_sha256=digest(source)),'changed request')
+        rviz = 'true' if observer else 'false'
+        if source.name=='mission.json':
+            from vehicle_core.mission import run
+            if observer:
+                observer.close()
+            run(root,rviz)  # mission.run owns runner.lock and checks every round
+            return
+        if batch:
+            drive_series(root,'false',observer)
+        else:
+            from evaluation.verify import evaluate
+            from vehicle_core.batch import wait_for
+            from vehicle_core.fleet import members
+            fleet = source.name=='fleet.json'
+            folders = [root/name for name in members(root)] if fleet else [root]
+            if observer:
+                if fleet:
+                    observer.close()
+                else:
                     observer.show(root)
-                wait_for(root,root/'io.sock',300)
-                code = subprocess.run(['ros2','launch','mrp_bringup','single_course.launch.py',
-                                       'run:='+str(root),'rviz:=false']).returncode
-                wait_for(root,root/'isaac_result.json',30)
-                result = evaluate(root)
-                write_json(root/'evaluation.json',result)
-                require(not code and result.get('arrival'),'single run failed, inspect evidence')
-        except (Exception,KeyboardInterrupt) as exc:
-            if not (root/'halt.json').exists():
-                write_json(root/'halt.json',dict(reason=str(exc) or 'interrupted'))
-            raise
-        finally:
-            if batch:
-                report(root)
+            for folder in folders:
+                wait_for(root,folder/'io.sock',300)
+            code = subprocess.run(['ros2','launch','mrp_bringup','single_course.launch.py',
+                                   'run:='+str(root),'rviz:='+(rviz if fleet else 'false')]).returncode
+            for folder in folders:
+                wait_for(root,folder/'isaac_result.json',60)
+            result = evaluate(root)
+            write_json(root/'evaluation.json',result)
+            require(not code and (result.get('status')=='passed' if fleet else result.get('arrival')),
+                    'run failed, inspect evidence')
+    except (Exception,KeyboardInterrupt) as exc:
+        if not (root/'halt.json').exists():
+            write_json(root/'halt.json',dict(reason=str(exc) or 'interrupted'))
+        raise
+    finally:
+        if batch:
+            report(root)
 
 
 def heartbeat(parent,rviz,stop):

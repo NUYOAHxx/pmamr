@@ -110,7 +110,7 @@ class DifferentialDrive(unittest.TestCase):
         self.assertAlmostEqual(left, -right)
 
     def test_limits_and_differential_rejection(self):
-        self.assertEqual(MODEL.twist([2, 0, 0, 0, 0, 2]), Twist(0.8, math.pi / 3))
+        self.assertEqual(MODEL.twist([2, 0, 0, 0, 0, 2]), Twist(1.2, math.pi / 3))
         self.assertEqual(MODEL.twist([-2, 0, 0, 0, 0, 0]), Twist(-0.5, 0))
         self.assertEqual(MODEL.twist([-2, 0, 0, 0, 0, 0], fine=True), Twist(-0.05, 0))
         for values in ([0, 0.001, 0, 0, 0, 0], [0, 0, 0, 0, 0, float('nan')]):

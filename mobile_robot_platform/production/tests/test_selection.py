@@ -39,7 +39,7 @@ class Cargo(TestCase):
                                    gap_mm=100,machine_root='/Machine'))[0],4.4)
 
     def test_invalid_profiles(self):
-        for attrs in (dict(offset_mm=[900,0]),dict(limits={'forward':1.0}),
+        for attrs in (dict(offset_mm=[900,0]),dict(limits={'forward':1.3}),
                       dict(limits={'linear_accel':-1}),dict(size_mm=[1,0,1])):
             cargo = dict(size_mm=[650,450,50])
             cargo.update(attrs)

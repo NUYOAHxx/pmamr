@@ -60,7 +60,7 @@ def navigation_model():
     wheels = tuple(Wheel(name, 0., direction * AXLE_Y, radius=RADIUS, width=WIDTH)
                    for name, direction in (('Left', 1), ('Right', -1)))
     # Scan is a virtual scene query from the calibrated comparison vehicle, not official sensor data.
-    return Vehicle('carter', wheels, length=hi[0] - lo[0], width=hi[1] - lo[1], height=hi[2] - lo[2],
+    return Vehicle('carter', wheels, forward=0.8, length=hi[0] - lo[0], width=hi[1] - lo[1], height=hi[2] - lo[2],
                    center_x=(hi[0] + lo[0]) / 2, center_y=(hi[1] + lo[1]) / 2,
                    lateral=0., scan_height=.350, bottom_z=lo[2])
 

@@ -1,0 +1,3101 @@
+diff --git a/CHASSIS_DESIGN_AND_CONTROL.md b/CHASSIS_DESIGN_AND_CONTROL.md
+new file mode 100644
+index 0000000..3913027
+--- /dev/null
++++ b/CHASSIS_DESIGN_AND_CONTROL.md
+@@ -0,0 +1,222 @@
++# 四种 AMR 底盘：机械设计、运动控制与选型调参
++
++**适用范围**：`production` 的差速、麦克纳姆、四角正交全向、对角双舵轮。基于 2026-12-16 本地控制更新。Carter 是固定资产的差速对照，不是第五款自主设计。本文中的尺寸和速度是**仿真试验初值**，不是供应商参数、加工尺寸、内网成功率或实车性能承诺。
++
++## 1. 为什么要设计四种车
++
++工厂选车要同时回答三个问题：**车和货物放得下吗？底盘能完成进、停、退、转吗？控制器能否重复、稳定地把这些动作做出来？** 一辆车能在空地上原地旋转，不代表它能在两台机台之间纠偏；两辆车都能横移，也不代表改变方向时花费的时间相同。
++
++项目先用相同的名义车身、轮径、车速上限和任务验收标准，再改变轮组布置、驱动方式及控制约束。这样可以分开研究空间、运动和控制的影响。四款车的轮位、轮宽和控制轴偏置本来就不同，所以它们是四个完整设计方案，不是严格只改一个变量的实验。要单独研究某个尺寸时，还要固定其他参数做对照。
++
++| 要回答的工程问题 | 优先研究的方案 | 优势来自哪里 | 最容易被忽略的代价 |
++|---|---|---|---|
++| 通道以纵向运输为主，能否用较简单的驱动完成？ | 差速 `differential` | 左右轮速度差直接产生偏航，不需主动转舵 | 不能直接横移；轴心偏置放大车尾扫掠，纠偏可能需要后退空间 |
++| 机台前能否保持车头朝向，直接横向修正？ | 麦克纳姆 `mecanum` | 四个固定轮配斜滚子，通过轮速组合产生横向分量 | 斜行叠加旋转时某个轮子可能先饱和；实车要核对滚子打滑、轮压与地坪 |
++| 不采用麦轮，能否通过不同安装方向获得类似机动性？ | 正交全向 `orthogonal_omni` | 两组相互正交的驱动方向和被动滚子 | 轮座斜置占空间，装配角、轮径和接触条件影响实际运动 |
++| 需要多方向行驶，又想研究主动转向轮组的可行性？ | 双舵轮 `dual_steer` | 两个可转向驱动模块可分别选滚动方向和驱动正负号 | 对舵有耗时、限位和转向扫掠；不能当作瞬时全向底盘 |
++
++**如何理解当前内网反馈**：你报告的工位中，麦轮和正交全向轮均成功，差速部分失败，双舵轮成功率接近零。这能确定优先排查顺序，不能推出机械优劣排序。还需相同工位、载荷、版本、重复次数和失败阶段；尤其不能把控制器无进展记成“车太宽”。
++
++## 2. 看懂尺寸：车身、控制轴和运动包络是三个概念
++
++### 2.1 看图纸和配置前先统一坐标
++
++- 车体坐标：X 向车头，Y 向左，Z 向上，正偏航为从上向下看逆时针。轮位相对控制原点 `base_link`，**不是相对车身左下角**。
++- 工位一般指定车体几何中心。`center_x`、`center_y` 是从控制原点指向几何中心的固定向量。世界坐标下，中心 = 控制原点 + 按当前航向旋转后的偏置。给导航目标时反向换算，验收再换回来。
++- 配置 `vehicle.overrides` 的长度用米，角度用弧度，时间用秒。`size_mm`、`offset_mm`、`gap_mm`、尺寸搜索和工作台标注 mm 的字段用毫米。`yaw_rate` 是车身偏航速度，`steer_rate` 是舵轮转向速度，`max_rad_s` 是轮胎绕轴自转速度，三者不能互换。
++- 运动向量在日志里是 `[vx, vy, wz]`，分别为纵向、横向和偏航速度。Python 构造 `Twist` 的位置参数却是 `(v, w, vy)`，建议使用命名参数或 `Twist.from_vector`，避免把横移当旋转。
++
++### 2.2 当前尺寸到底是多少
++
++四款车默认名义车身都是 **810 × 510 × 650 mm**，驱动轮直径 150 mm。下表为无货物、未额外加安全间距的模型计算值。转圈直径按控制轴到矩形包络最远角点距离的两倍计算，不是路径规划器要求的最小转弯直径。
++
++| 底盘 | 驱动轮中心坐标，mm | 驱动轮宽 | 几何中心相对控制轴 | 整车平面包络，mm | 原地整圈保守直径 |
++|---|---|---:|---|---|---:|
++| 差速 | 左 `(0,210)`，右 `(0,−210)` | 40 mm | `(-120,0)` mm | 810 × 510 | 1167.3 mm |
++| 麦轮 | 四角 `(±270,±205)` | 50 mm | `(0,0)` | 810 × 510 | 957.2 mm |
++| 正交全向 | 四角 `(±250,±185)` | 40 mm | `(0,0)` | 810 × 510 | 957.2 mm |
++| 双舵 | 左前 `(245,200)`，右后 `(−245,−200)` | 48 mm | `(0,0)` | 810 × **557.5** | 983.3 mm |
++
++**为什么车身一样，转圈却不同？** 差速车前缘离驱动轴 285 mm，后缘离驱动轴 525 mm。最远后角半径是 `√(525²+255²)≈583.7 mm`。如果错把几何中心当作旋转轴，就会少算约 210 mm 的整圈直径。双舵轮则是模块转动时轮胎角点向外伸：单轮保守水平半径为 `max(√(75²+24²),38)≈78.75 mm`，总宽约 `2×(200+78.75)=557.5 mm`。
++
++**通道算例**：若现场任务要求左右各留 100 mm 静态净距，在平行直墙、车身正对通道、无货物的理想直行中，前三款至少需要约 710 mm 净宽，双舵轮至少约 757.5 mm。740 mm 的通道因此可能区分两类方案。这个下界未计定位误差、地图离散、进弯和车间净距，不能当作放行宽度。直行宽度满足也不代表出口能转身。
++
++### 2.3 这些数字为什么这样设
++
++要区分三种来源：**试验假设**（例如 810 mm、轮径 150 mm、默认限速）、**公式推导**（轮速、旋转直径、膨胀半径）、**任务要求**（停稳位置和偏航容差、机台间距）。项目里没有厂家图纸或优化实验能证明 810 mm 比 800 mm 更好，也没有证据证明某一组采样数全场最优。当前数值先提供统一、可以复算的比较起点。下面解释的是参数起到什么作用、怎样验证，而不是给默认值补造实测依据。
++
++## 3. 四种机械结构和对应控制
++
++### 3.1 差速：少两套驱动，换来横向调整空间需求
++
++**用途与设计**：两侧驱动轮装在同一轴线上，前后各两只被动偏心脚轮提供支承。适合先验证直道运输、前进靠站、倒车退出和较宽区域的转向。试验采用 420 mm 驱动轮距、驱动轴比车身中心靠前 120 mm，特意保留控制轴与几何中心不重合这一真实设计问题。它不是所有差速车的必然布置。
++
++**运动关系**：设轮距 `B`、轮半径 `r`，对称轮组且电机正向一致时：
++
++```text
++左轮角速度 = (vx − wz × B/2) / r
++右轮角速度 = (vx + wz × B/2) / r
++vy 必须为 0
++```
++
++同速同向走直线，异速走弧线，反向等速绕驱动轴中点旋转。默认 `wz=1 rad/s` 的原地旋转需左右轮分别约 `−2.8、+2.8 rad/s`。加宽轮距时，同一车身转速要求更大的左右轮速差；实车若实际轮距与模型不符，会产生系统性转角误差。
++
++**为什么单独做精停**：普通点到点控制可能为了纠正几毫米侧偏而把车头转向误差向量。新的 ROS 精停入口 `PrecisionApproach` 在目标控制轴坐标系下工作：先判断有没有纵向空间，必要时后退，转小角度沿斜线行驶，提前摆正，再直线到位。斜线由转向和纵向驱动实现，没有制造横移速度。程序根据实际包络预留摆正距离；每一步仍检查扫掠和制动。后方受阻时会失败，不是自动寻找任意倒车路线。
++
++**何时要改**：车尾扫到机台，先查轴心偏置、目标朝向、货物外伸和预停距离；不能仅把车宽改小。差速车有六个名义接地点，实车还需验证地面不平时驱动轮是否卸载、脚轮回摆和满载制动。运动学模型没有求解垂直轮压。
++
++### 3.2 麦克纳姆：用滚子斜角换取车身朝向与平移方向解耦
++
++**用途与设计**：四个驱动轮主滚动轴方向一致，轮面有斜置被动滚子。默认轮位前后相距 540 mm、左右相距 410 mm，滚子角 45°。前左、前右、后左、后右的 `roller_hand` 依次为 `−1、+1、+1、−1`。这是模型中横向项的符号，不是电机接线正负号。适合在机台前保持车头不动，直接侧移或斜向进入。
++
++**运动关系**：轮子 `i` 在 `(xᵢ,yᵢ)`，该点的局部平面速度为 `uᵢ=vx−yᵢ×wz`、`vᵢ=vy+xᵢ×wz`。模型按以下关系计算电机角速度：
++
++```text
++qᵢ = motor_signᵢ × (uᵢ + roller_handᵢ × tan(roller_angleᵢ) × vᵢ) / radiusᵢ
++```
++
++45° 时 `tan(45°)=1`，纵、横速度项权重相同，便于比较直行和横移。改成 55° 后横向项约为 1.428，相同横移速度需要更高轮速。改变滚子角是改变机械结构及标定，不是软件里免费增加抓地力。接近 90° 会导致轮速需求很高。改手性可能破坏平移与旋转解耦，改前先做单轴正反向检查。
++
++**控制重点**：前进、横移和旋转会在某些轮子上相加。不能把超速的单轮单独截断，否则合成的车身速度会偏离指令。项目按最先到上限的轮子等比缩放整个车身速度。新版本还在车身限速阶段同步缩放，避免横移被单独裁剪。真实效果需验证地板摩擦、滚子间隙、负载偏心和横移打滑。
++
++### 3.3 正交全向：用不同安装方向分解运动
++
++**用途与设计**：不是把麦轮的斜滚子参数换个名字。这里驱动轮本身按不同方向安装，每个轮子沿驱动方向产生滚动，垂直于该方向的运动由被动滚子释放。默认前后间距 500 mm、左右间距 370 mm；左前和右后滚动方向 −45°，右前和左后 +45°，两组相互正交。两排滚子错开布置用于外形与装配评审，不代表仿真逐个计算了滚子接地。
++
++```text
++qᵢ = motor_signᵢ × (cos(yawᵢ) × uᵢ + sin(yawᵢ) × vᵢ) / radiusᵢ
++```
++
++这里 `yawᵢ` 是**轮子的滚动方向**。默认 ±45° 使 X、Y 投影幅值相同，均约 0.707。调整安装角应对两对轮子一起修改，保持对角平行、两组正交，还要能反解出三个独立的车身速度分量。项目会拒绝不符合约束的轮组。即使角度合法，安装间距改变后，转向力臂、包络和各轮转速需求仍会变化。
++
++**控制重点**：横移指令与麦轮可以完全相同，但四个电机的目标转速不同。不能把麦轮的逆解、轮速预算或滚子角照搬过来。实车要检查轮座角度误差、滚子滚动阻力、地面接缝和是否存在某一方向更容易偏航。仿真轮速较低不代表真实能耗更低、承载更高。
++
++### 3.4 双舵轮：方向可以改变，但需要时间
++
++**用途与设计**：左前和右后各有主动转向、独立驱动模块，另外两个角布置随动脚轮。对角布置使两个模块在车体上相互分开，可通过各自轮位速度组合平移及偏航。默认采用零偏距转舵轴，机械行程 ±105°，最大转舵速度 90°/s，壳体保守半径 38 mm。零偏距是模型假设；若实车转向中心与接触中心错开，仅改轮位不一定足够。
++
++```text
++候选舵角 = atan2(vᵢ,uᵢ) − 零位朝向 + k × π
++候选驱动轮速 = (−1)^k × motor_signᵢ × √(uᵢ²+vᵢ²) / radiusᵢ
++```
++
++同一速度方向可用相差 180° 的舵角和相反驱动符号实现。程序只在机械行程内选择离当前舵角较近的解。±105° 比 ±90° 多出一段可选方向重叠区，有利于减少部分大转角切换，不表示可以无限连续旋转。实际限位、零位、线束与转速必须测量。
++
++**时间量级**：从 0° 对到 90° 的理想下界是 1 仿真秒。60 Hz 下每步最多 1.5°；20 Hz 的一次导航周期内约能转 4.5°。这是舵轮转角预算，不是车身偏航预算。纯正向偏航 `wz=1 rad/s`、初始零舵角时，默认模型可取两轮约 −50.77°，驱动分别约 −4.22、+4.22 rad/s。
++
++**控制重点**：小方向修正时，按两个轮位当前方向和单步转角求共同可行的车身速度变化，不让两个轮子各走各的；大换向、限位切换仍会制动和对舵。15° 是滚动修正候选条件，6° 是静止对舵参考保持条件，两者不是单步允许突破的舵速，也不是现场已经寻优的值。当前 MPPI 仍是 `Omni`，没有把转舵过程直接建进预测模型。[双舵与差速控制更新](docs/plans/2026-12-16-chassis-control-design.md) 说明了实装边界。
++
++## 4. 同样是全向车，为什么轮速和控制效果不同
++
++默认无载、所有电机正向为 +1。以下是代码按同一车身请求算出的**限幅前**轮速，顺序为左前、右前、左后、右后，单位 rad/s。
++
++| 车身请求 `[vx,vy,wz]` | 麦克纳姆 | 正交全向 |
++|---|---|---|
++| `[0.4,0,0]` 前进 | `+5.33,+5.33,+5.33,+5.33` | `+3.77,+3.77,+3.77,+3.77` |
++| `[0,0.4,0]` 左移 | `−5.33,+5.33,+5.33,−5.33` | `−3.77,+3.77,+3.77,−3.77` |
++| `[0,0,1]` 左转 | `−6.33,+6.33,−6.33,+6.33` | `−4.10,+4.10,−4.10,+4.10` |
++| `[0.6,0.5,1]` 斜行加旋转 | `−5.00,+21.00,+8.33,+7.67` | `−3.16,+14.47,+6.27,+5.04` |
++
++最后一行中，三项单独看都没超过车身限值。麦轮右前轮却要求 21 rad/s，比 18 rad/s 高 16.7%。执行器保留方向和曲率，按 `18/21` 缩放，稳态目标变为 `[0.5143,0.4286,0.8571]`；正交全向轮在这个例子中不用缩放。两者仍受起步与制动加速度限制。这里比较的是特定轮位和运动指令，不能据此断言正交全向在所有动作中更好。
++
++### 本轮如何改进固定轮全向控制
++
++1. **限制车身速度时保持方向与曲率**。例如载货后 `lateral=0.02 m/s`，斜向精停期望 `vx=vy≈0.03536 m/s`。单独砍掉横向分量会把 45° 变为约 29.5°；现改为 `[0.02,0.02,0]`，方向仍是 45°，代价是移动更慢。这里的角度指速度方向，不是车头航向。
++2. **按真实轮组生成单轴限值**。对固定轮逆解每一列 `aᵢ`，单轴理论上限为所有非零项 `radiusᵢ×max_rad_sᵢ/|aᵢ|` 的最小值，再与车身及载荷限值取小。生成的 DWB、MPPI、速度平滑器和行为服务器旋转上限使用相应结果。示例：若一个轮子有效半径为 60 mm、实测上限为 3 rad/s，单独前进时，默认方向的麦轮上限降到 0.18 m/s，正交全向约 0.255 m/s。**单轴限制不能保证所有组合都可行**，混合速度仍要逐轮复查。
++3. **精停也按实际限值下发**。固定全向轮做平移时不同时改变车头方向，到位后再调航向。低横移限速、低偏航限速和单轮低转速都必须生效。限得太低可能超过精停时限，应核查路径和实际能力，不能把超时删掉。
++4. **记录轮速需求**。`results.csv` 的 `nav_peak_wheel_request_pct` 是导航阶段、非让行、非零车身请求所需的最大单轮速度占上限百分比；`nav_wheel_limited_s` 是需求超限的累计仿真秒。它们使用车身限幅之后、执行器轮速缩放之前的请求。超过 100% 是请求需要缩放，不是电机实际超速。空值表示没有适用样本，不能按 0 统计。
++
++## 5. 哪些参数可以改，为什么改，改完会影响什么
++
++### 5.1 几何与轮组参数
++
++| 参数和默认值 | 设计用途与影响 | 调整建议及必须复核的项 |
++|---|---|---|
++| `length / width / height`：0.810 / 0.510 / 0.650 m | 共同试验车身；长宽直接影响通过性、转圈和停车中心，高度影响低梁及载货后包络 | 直接改 JSON 不会自动移动轮轴；工作台联动会缩放轮位、偏置和扫描高度，不缩放轮径、舵机壳体或限速。重新检查装配、目标和三维高度 |
++| `center_x / center_y` | 描述控制轴与几何中心关系；偏置越大，旋转时中心位移可能越大 | 以实测驱动基准为准，不能用它掩盖地图配准错误。改后复核 `base_link`、目标、四面净距和转向扫掠 |
++| 逐轮 `x / y` | 纵横轮距决定力臂，改变原地旋转的轮速需求和轮组外伸 | 先检查轮子所在象限、驱动轴位置、脚轮及舵轮干涉，再重新算足迹与导航参数 |
++| `radius=0.075 m`、`width` 见尺寸表 | 轮径决定同车速的转速，轮宽影响装配和轮组包络 | 75 mm 是半径，不能填 150 mm。用负载下有效滚动半径校准，注意左右轮差异；单改宽度不会在当前模型中产生更多抓地力 |
++| `motor_sign=+1`、`max_rad_s=18` | 电机方向和轮轴转速上限。18 rad/s 约为 172 rpm，半径 75 mm 对应轮缘 1.35 m/s | 按减速器输出端核算，不能把电机转速直接当轮速。方向错误先查轮序、接线定义与编码器，不要改滚子手性抵消 |
++| 麦轮 `roller_angle=π/4`、`roller_hand` | 决定横移和旋转速度如何分配到各轮 | 根据实际滚子轴线和符号定义填写。改变一只轮子后，检查前后、左右、旋转三个单轴以及复合运动 |
++| 正交全向 `yaw=±π/4` | 指定驱动滚动方向；决定速度投影与力臂 | 成对核对，不能只旋转视觉模型。检查正逆解、外廓和每轮转速余量 |
++| 双舵 `steer_min/max`、`steer_rate`、`joint_radius` | 决定可达舵角、对舵时间和壳体水平占地 | 测量左右限位和负载下舵速。调大仿真值可能制造过高成功率。壳体半径小于轮胎转圈半径时，继续减小不会缩小整车包络 |
++| 脚轮直径 125 mm、宽 36 mm、偏距 30 mm | 差速四只、双舵两只，影响回摆和装配空间 | `vehicle.design.caster_*` 用 mm，保留 3 mm 装配检查余量；不是导航静态净距。当前脚轮随车运动，未求解满载摆振 |
++| `scan_height=0.35 m` | 扫描安装高度之一，不代表全车体积可见 | 改后核对薄杆、悬空结构、遮挡和探针。三层射线与高度 AABB 都不能代替碰撞覆盖审核 |
++
++**尺寸联动算例**：把车身从 810 × 510 改成 910 × 610 mm，高度不变，并启用轮位联动。差速整圈直径约 1328.0 mm，两款固定轮全向约 1095.5 mm，双舵约 1110.2 mm。双舵整车宽度约 635.9 mm，而不是 610 mm。若实际机型用同一副底盘只换外壳，应该固定轮位另建方案，不应套用联动结果。
++
++### 5.2 速度、加速度与载荷
++
++| 参数 | 试验初值 | 调大与调小会改变什么 |
++|---|---:|---|
++| `forward / reverse` | 1.2 / 0.5 m/s | 前进较快、倒车较慢是试验策略。提速缩短理想直行时间，但增大制动距离、窗口需求和延迟影响；倒车过慢可能拖长退出 |
++| `lateral` | 全向 0.5 m/s，差速 0 | 控制横移预算。载货或侧向打滑时可下调，斜行也会变慢。当前全向必须大于 0 且不超过 0.5，不可用它把差速改成全向 |
++| `yaw_rate` | π/3 rad/s，即 60°/s | 影响车身转向节拍及角点速度。增大不一定更快，可能先碰到轮速、转舵或制动限制 |
++| `linear_accel` | 0.5 m/s² | 加速和减速共用。减小使动作更平缓，但也使停车更远；不能认为调小一定更安全 |
++| `angular_accel` | 2 rad/s² | 决定角速度变化和转向制动。过大可能高估实车响应，过小可能造成停止延迟 |
++| `fine_speed` | 0.05 m/s | 精停平移上限，不能超过前后限速及 0.05。降低可能减小接近速度，但会增加耗时，不能保证定位更准 |
++| `reversal_confirm_s` | 0.10 仿真秒，范围 0–0.20 | 导航阶段确认明显反向请求；增大可抑制短抖动，也可能延误必要换向。不延迟停车请求，不等于转舵滞回 |
++
++**制动算例**：理想匀减速距离 `v²/(2a)`。从 1.2 m/s、0.5 m/s² 制动需要约 1.44 m；同样速度把减速度减到 0.25 m/s²，需要约 2.88 m。如果再有 0.1 秒响应延迟，按初速还要多走约 120 mm。这个算例未计轮滑、坡度和控制链细节，不是现场制动验收值。
++
++**货物分两个问题**：`vehicle.load.size_mm` 和 `offset_mm` 决定外伸及高度，`load.limits` 只能下调允许的运动参数。几何载荷不会自动改变质量、重心、轮压、摩擦或电机扭矩。以下示例是一段可替换的 `vehicle` 对象，不是整份任务，也不是实测推荐：
++
++```json
++{
++  "model": "mecanum",
++  "overrides": {"forward": 0.65, "lateral": 0.4, "yaw_rate": 0.8},
++  "load": {
++    "size_mm": [900, 600, 300],
++    "offset_mm": [50, 0],
++    "limits": {"forward": 0.5, "lateral": 0.25, "linear_accel": 0.35}
++  }
++}
++```
++
++默认车身上，这件货物顶面达到 950 mm，前缘在车体中心前方 500 mm，后缘在后方 400 mm；车身自身后缘为 405 mm，所以合并后的纵向包络为 905 mm。工位仍用固定中心坐标会使车头侧最前沿比空载靠前 95 mm。要保持相同机台间距，应用机台表面目标重新换算，不能简单重用空载停车中心。
++
++### 5.3 导航参数为何分车型
++
++| 底盘 | DWB 采样：纵/横/转 | DWB 预测 | MPPI 步数 × 0.05 s | 默认无进展时间 | 默认膨胀半径* |
++|---|---:|---:|---:|---:|---:|
++| 差速 | 25 / 1 / 21 | 1.7 s | 40 = 2.0 s | 12 s | 0.598 m |
++| 麦轮 | 19 / 11 / 17 | 1.7 s | 36 = 1.8 s | 12 s | 0.493 m |
++| 正交全向 | 19 / 13 / 17 | 1.6 s | 34 = 1.7 s | 12 s | 0.493 m |
++| 双舵 | 17 / 9 / 19 | 2.0 s | 44 = 2.2 s | 18 s | 0.506 m |
++
++\* 这里按无载、每个方向额外 10 mm 静态余量计算。现场尺寸搜索要求 `clearance_m.static` 至少 0.10 m，不能照抄本表。膨胀半径是代价地图参数，不是最小净距，也不是从车体边缘再加同样距离。
++
++- **为什么差速横向只有一档？** 差速不能横移，该档就是零。全向车需要横向采样。正交全向比麦轮多两档是当前试验选择，不是正交结构必然需要 13 档。名义采样组合随三项乘积增长，增加采样未必提高实际控制频率。
++- **为什么双舵预测更长？** 希望为转向和停车留出时间，但预测长度本身并不会让 MPPI 理解舵轮状态。18 秒只影响无进展判定，不应靠继续加长来掩盖反复对舵。
++- **规划器、控制器、执行器分三层**：NavFn / Smac 找路径；DWB / MPPI 选择车身速度；执行器按轮组、限速和转舵约束兑现。默认 NavFn + DWB。Smac 对差速用 Hybrid-A*，对三款全向用 2D。RPP 仅适用于差速与 Carter，本地基线只前进。内网若已改变倒车和转弯半径设置，以实际 `RUN/nav2.yaml` 为准，并检查局部控制器能否跟踪倒车段。
++- **调整入口**：车体与轮组改 `vehicle.overrides`，货物改 `vehicle.load`，采样与时间改 `configs/nav2/<车型>.json`，算法改任务 `navigation`。修改后重新准备新 RUN，核对生成的 `nav2.yaml`。不要只改发布目录中的示例 YAML。低 RTF 会限制采样和 MPPI 批量，车队退让也可能加长无进展时间。
++- **装配外观不是动力学**：`vehicle.design` 的灯具、板厚、滚子数量、外壳圆角主要用于评审。改 `roller_count` 不会改变运动学；改 `roller_angle` 会改变麦轮逆解。GLB、DXF 与 FreeCAD 宏的用途和限制见 [装配评审](DESIGN.md)。
++
++## 6. 用什么方法证明一种设计更适合现场
++
++### 6.1 从一个失败工位开始，不要一次把所有参数都改掉
++
++| 现象 | 先看什么 | 下一组对照 |
++|---|---|---|
++| 差速靠近机台后被拦截 | `failed_phase`、`blocked.phase/kind`、`fine_peak_turn_deg`、前后净距 | 固定目标和算法，比较有无预停位；若失败在 `turn`，看退出转角和扫掠，不要只改精停 |
++| 麦轮斜行变慢 | `nav_peak_wheel_request_pct`、`nav_wheel_limited_s`、四轮速度 | 保持同一斜行速度，分别开关偏航请求；复核滚子角、载荷限值和最慢轮 |
++| 正交全向直行正常、侧移有偏航 | 核对四轮 `yaw`、轮序、电机符号和有效半径 | 先独立做正反横移及原地旋转；若仿真正常而实车偏移，优先查装配和滚子阻力 |
++| 双舵任务无进展 | `nav_steer_demand_s`、`nav_align_s`、`nav_steer_brake_s`、`nav_unreachable_s` | 固定速度，对比固定方向、小幅变向、大角换向；排除让行和指令断流后再调控制器 |
++| 全车型同时变慢或摆动 | RTF、消息年龄、反馈间隔、换向次数 | 保持同一场景和任务，分别对比显示、原生采集、低 RTF 与算法开关 |
++| 预筛通过但实跑失败 | 复核载荷、地图配准、机台归属、第三维障碍以及失败阶段 | 看真实轨迹和最小净距位置。不要把找不到路、控制超时、缺证据都标成尺寸失败 |
++
++### 6.2 推荐的验收顺序
++
++1. **校准机械输入**：记录实测车身、货物外伸、轮位、轮径、编码器方向、舵角零位、实际限速；确认几何中心和对接点是否重合。
++2. **空场运动验证**：同一起点测试前进、倒车、原地正反转；全向车增加左右横移、两个对角方向和斜行加旋转。检查需求、实际车身速度、四轮或两轮反馈；差速横移请求必须拒绝。
++3. **先几何，再运动学**：先筛机台净距、通道、车高和载荷；再检查差速调整走廊、转舵限制、切入、退出和转出。预筛通过只表示值得做动态复核。
++4. **控制器对照**：选一个开阔点、一个狭窄点和一个历史失败点。固定车型、尺寸、载荷、路线和版本，先比较 DWB 与 MPPI，再切换规划器。建议先各跑 3 趟排查异常，正式样本量另定。不要拿每款车不同的成功子集排名。
++5. **全工位复核**：先单车，后多车；报告每种组合的成功趟数/总趟数、失败阶段、最差位置与角度误差、最小净距、退出完成情况和耗时。记录仿真秒与现实秒，不能把 RTF 下降误判为底盘本身变慢。
++6. **实车与现场决策**：停稳窗口至少 0.5 仿真秒，几何中心误差 ≤3 mm、最短偏航误差 ≤3°、全程零碰撞及任务附加条件是仿真判据。实车还需独立测量车和机台。对接点离旋转中心 400 mm 时，仅 3° 偏航就可产生约 `400×sin(3°)=20.9 mm` 的横向偏差；几何中心通过，不代表货叉或接口也满足 3 mm。按实际对接点另设容差和验证方法。
++
++## 7. 交付与复查
++
++- 本次从 `74682dc` 更新使用 `dist/workbench-1p2.patch.txt` 一份累计补丁，已包含四底盘优化。不要叠加旧补丁。内网已有 Kit、Jazzy、场景审计适配，先在副本预检，冲突时人工合并，尤其保留 `nav_config.py` 话题与插件适配。安装和复测见[工作台](WORKBENCH.md)。
++- 在 `production/` 运行 `python3 -B -m unittest discover -s tests -p 'test_*control.py' -v`，再执行完整回归和 `python3 -B -m vehicle_core.export_nav2 --check`。更新后重建 ROS 工作区，重启 station 与 Full Kit 扩展，使用新 RUN。旧结果不能代替新参数复测。
++- 阅读源码：[轮组与逆运动学](vehicle_core/model.py) · [执行器及精停](vehicle_core/drive.py) · [导航参数](vehicle_core/nav_config.py) · [尺寸联动和目标换算](vehicle_core/workbench.py) · [机台动作](vehicle_core/slot.py) · [批测指标](vehicle_core/batch.py) · [独立验收](evaluation/verify.py)。
++- 继续阅读：[工作台](WORKBENCH.md) · [尺寸搜索与选型](SITE_SEARCH.md) · [仿真与实车差距](SIM_TO_REAL.md) · [内网操作手册](GUIDE.md)。
+diff --git a/README.md b/README.md
+index 62e684a..ffa433f 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,9 @@
+ # 移动机器人单车与多车导航验收
+ 
++**四底盘设计与控制**　[为什么选差速、麦克纳姆、正交全向和双舵轮；轮组计算、参数影响、选型调试与内网补丁选择](CHASSIS_DESIGN_AND_CONTROL.md)。
++
++**底盘控制更新**　[双舵轮连续转舵、差速与 Carter 末端纠偏、批测诊断和内网增量合并](docs/plans/2026-12-16-chassis-control-design.md)。已有内网启动补丁时请先在副本中合并，勿覆盖现场版本。
++
+ **项目总览**　[production 项目总览与达成情况：目标、已实现功能、成果证据与未达标事项](PROJECT_REPORT.md)。
+ 
+ **今晚开发汇报**　[2026-12-16 工作总结：已完成功能、成果证据、未完成项与目标机验收顺序](TONIGHT_REPORT.md)。
+@@ -18,7 +22,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
+ 
+ 第一次使用请读 [新手与内网迁移手册](GUIDE.md)，其中包含架构图、文件索引、多车配置、资源不足时的排查方法和分阶段验收步骤。
+ 
+-**内网使用 Full Kit 扩展。** 在 Full Kit 里直接打开整场 USD 并停止时间线。准备任务后将 `production/exts` 添加到 Extensions 搜索路径，启用 MRP Full Kit，填写共享 RUN 目录并点击 Attach to current USD。单车和批次建议提前在同机容器运行一次 [station 服务](GUIDE.md#station)，Attach 时自动打开 RViz，按 Play 后自动启动导航。手动模式请取消勾选 Auto ROS + RViz。详细操作见 [手册第 5.4 节](GUIDE.md#54-启动与停止)。内网不用运行 `python.sh -m isaac_runtime.run`。
++**内网使用 Full Kit 扩展。** 宿主配置 `MRP_USD` 和 `MRP_RUNS`，从 `production/exts` 启用 `mrp.fullkit`。同机容器启动新版 [station 服务](GUIDE.md#station)，共享相同绝对路径。按[分页工作台说明](WORKBENCH.md)选任务：Prepare + Attach 自动创建新目录，按 Play 发车；Stop 后 Repeat RUN 重测，Report 看图。手动模式请取消 Auto ROS。内网不用运行 `python.sh -m isaac_runtime.run`。
+ 
+ 只能复制文本时，使用 [手册第 4 节](GUIDE.md#4-内网迁移清单) 的单文件方式。发布端运行 `python3 -B tools/pack_offline.py` 生成 `dist/production-copy.txt`。内网端只需一次粘贴，使用 Python 标准库还原。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
+ 
+@@ -111,7 +115,7 @@ Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名
+ {"vehicle":{"model":"dual_steer","overrides":{"center_x":0.07,"center_y":-0.02,"wheels":{"RearRight":{"motor_sign":-1,"radius":0.076}}}}}
+ ```
+ 
+-轮位、挂点、USD 几何、地图预检、Nav2 多边形足迹、扫掠、精停和验收都使用同一冻结参数。默认前进 0.8 m/s、后退 0.5 m/s、偏航 60°/s、线加减速 0.5 m/s²、角加减速 2 rad/s²，精停平面合速度 ≤0.05 m/s，三款全向车型横移上限 ≤0.5 m/s。任一轮触及轮速上限时按同一比例缩放车体指令，保留运动方向；所有车型都拒绝出平面命令。
++轮位、挂点、USD 几何、地图预检、Nav2 多边形足迹、扫掠、精停和验收都使用同一冻结参数。四款自研底盘默认前进上限 1.2 m/s（Carter 仍为 0.8 m/s）、后退 0.5 m/s、偏航 60°/s、线加减速 0.5 m/s²、角加减速 2 rad/s²，精停平面合速度 ≤0.05 m/s，三款全向车型横移上限 ≤0.5 m/s。任一轮触及轮速上限时按同一比例缩放车体指令，保留运动方向；所有车型都拒绝出平面命令。
+ 
+ ## 选择 Nav2 规划器和控制器
+ 
+diff --git a/WORKBENCH.md b/WORKBENCH.md
+index 70f109e..f2a3019 100644
+--- a/WORKBENCH.md
++++ b/WORKBENCH.md
+@@ -2,17 +2,26 @@
+ 
+ 适用 Isaac Sim 5.1.0 扩展模式，同机容器运行 Jazzy。保留现有 Full Kit 工作区，MRP Monitor 在左，操作面板在右。中间仍为 Kit 视口。RViz 是独立程序，需要容器具备图形权限。以下操作均在内网进行。
+ 
+-## 先跑两点
++## 第一次设置：只选一次场景和输出位置
+ 
+-1. 将单文件 TXT 全文保存成 mrp.py。选择不存在的新目录，执行以下命令。宿主与容器必须挂载相同绝对路径，包括任务、现场资产、生成的高度数据和运行目录。不要混用旧的扩展与新的 ROS 包。
++本次 `workbench-1p2.patch.txt` 是从 `74682dc` 出发的累计补丁，**包含之前的四底盘修改，不再叠加旧 patch**。补丁相对 `production/`，不是仓库根。只在内网当前可运行版的独立副本上合并。先在该副本的 `production/` 内执行（替换补丁实际位置）：
++
++```bash
++PATCH=/work/mrp/workbench-1p2.patch.txt
++patch --dry-run -p1 < "$PATCH" && patch -p1 < "$PATCH"
++```
++
++预检有冲突就不要强制套用、反向应用或整目录替换。内网的 `DockPreference` 行很可能已改过，合并 `mrp_fullkit/__init__.py` 时保留现场 `KitHost` 适配，让 `_panels()` 取代旧窗口创建，`panels.py` 是唯一自动开场景入口，移除重复的旧开场景调用。保留 `trial.py` 的 Jazzy 适配、`nav_config.py` 的现场插件、话题和 progress checker、场景碰撞体审计与看门狗。若 YAML 已单独调过，先合并生成器和现场调参，核对差异后再生成，勿直接覆盖。补丁不修改现场 USD。合并后运行：
+ 
+ ```bash
+-python3 -I mrp.py /work/mrp/production-p01
+-cd /work/mrp/production-p01
+-sha256sum -c SHA256SUMS
+ python3 -B -m unittest discover -s tests -q
++python3 -B -m vehicle_core.export_nav2 --check
+ ```
+ 
++四自研车型默认前进上限 **1.2 m/s**，倒车 0.5、全向横移 0.5、精停 0.05，Carter 前进 0.8。显式 `vehicle.overrides.forward`、载荷、轮速、低 RTF 限速仍生效。以 0.5 m/s² 制动，理想停车距离由 0.64 m 增至 1.44 m，不含通信和执行延迟。先用新 RUN 在开阔直线上核查减速，再试狭窄工位。不要用旧快照证明新速度。
++
++1. 宿主和容器挂载相同绝对路径，创建一个可写短目录如 `/work/mrp/runs`，站点只扫描它的直接子目录。配置保存在项目文件，记录保存在每次独立的 RUN。以下路径为示例。
++
+ 2. 参照 [GUIDE](GUIDE.md) 的扩展加载、ROS 工作区构建与共享目录检查。若依赖已在容器中就绪，在干净终端执行下列命令，保持 station 运行。目录仅允许可信测试人员写入。
+ 
+ ```bash
+@@ -27,27 +36,54 @@ mkdir -p /work/mrp/runs
+ python3 -B -m vehicle_core.station --runs /work/mrp/runs
+ ```
+ 
+-3. 在 Full Kit 手动打开现场 USD，加载完成后保持时间线停止。启用新目录下的 mrp.fullkit。用 [现场配置](SITE_SEARCH.md) 中的已切片地图、覆盖审核、锚点、起点和机台工位。不要把 FAB 坐标用于现场。
+-4. 用 Browse JSON 选择比较任务后点 Load project。也可选原始 warehouse.json，输入新 JSON 绝对路径，选好预览车型和尺寸，点 New from course + preview size。新任务还没有点位。文件选择器不可用时可直接粘贴本地绝对路径。
+-5. 输入两个目标。中心目标可用 Map editor，在本地浏览器输入唯一 ID，从车体几何中心拖向车头，下载任务副本，重新 Browse JSON 和 Load project。地图编辑器保存原图栅格和路径信息，请留在内网。也可在面板填地图 X、Y（米）和偏航（度），点 Add map target。JSON 偏航用弧度。机台杆面目标请按实测编辑 station_map、朝向、machine_root、gap_mm，单独做任务。不要用中心点覆盖机台标定。
+-6. RUN 填新的 /work/mrp/runs/b01。点 Diagnose，核对当前 USD、地图、临时 socket、站点路径、6 秒内心跳、包索引和显示环境变量。该检查无法确认图形授权、DDS 发现或插件成功加载。station 会在共享父目录每两秒更新 .mrp-station.json。若缺失，检查服务版本和挂载。
+-7. 点 Prepare batch，确认有效条目数，保留 Auto ROS + RViz，点 Attach 后按 Play。站点收到请求时打开 RViz。先看第二点是否复用 Nav2，再扩至九点。保持时间线播放。相邻任务仅目标和比较元数据变化时共用 Nav2，逐点清旧目标和代价地图、复位、等新扫描。更换车型、导航配置、地图或批次会重新启动。结束后保留程序，Stop 后可准备下一批。
++3. **宿主机**在启动 Isaac Sim 的同一终端执行（替换安装目录、项目与 USD 路径）。从桌面启动时也可按原方式启用扩展，首次 Browse 选配置后点 Open USD；之后会记住项目。不要同时载入两份扩展。
++
++```bash
++export MRP_USD=/work/mrp/assets/warehouse.usd
++export MRP_RUNS=/work/mrp/runs
++# 可选，固定首选项目；希望自动记住最近一次选择时不要设此项
++# export MRP_PROJECT=/work/mrp/input/nine.json
++./isaac-sim.sh --ext-folder /work/mrp/production-p01/exts --enable mrp.fullkit
++```
++
++自动开场景顺序：`MRP_USD` → `MRP_PROJECT` 所指配置 → 显式 `MRP_RUN` 的已准备场景 → 最近配置或保存的场景。配置中的相对路径按 JSON 所在目录解析。只在时间线停止、没有已打开的其他文件和未保存编辑时请求打开；现场文件缺失或与任务不符时不会自动换地图。若已打开其他场景，请先自行保存并关闭，再点 Open USD。启动和加载完成后延迟重试左右停靠，若布局被 Kit 恢复，用 **Layout / 重排**。字体不支持中文可看英文按钮和本页对照。
++
++## 平时怎么跑
++
++顶部 **Project** 选任务 JSON，**Runs parent** 是 `station --runs` 同一个父目录，不是每趟的新地址。**Current RUN** 是当前要查看/重测的记录，第一次可空着。`~/.mrp/workbench.json` 记住配置、父目录和最近记录，`MRP_RUN` 可指定已有记录。新测生成 `r-…` 子目录，自动准备并挂载，看到 **Attached** 后手动按 **Play**。挂载不是发车，加载扩展和恢复历史也不会发车。每轮结束等容器验收落盘，再 **Stop**。
++
++| 我要做什么 | 选择什么、点哪里 | Report 看到什么 |
++|---|---|---|
++| 一台车去一个点 | **Single**：填好 `course.example.json` 对应的现场配置 → Prepare + Attach。读取配置中的车，不读预览车 | 分阶段时长、实测速度峰值、终点位置和角度误差、失败原因 |
++| 同一台车独立跑多个点 | **Series**：`batch.nine.example.json` 格式，保留一种车型/载荷/算法 → Prepare + Attach。每趟从统一起点复位 | 每点耗时、误差、轨迹与故障分布 |
++| 单车 A→B→C 不复位 | **Fleet → Mission**：一个 robot、多个 tasks，用 `after` 约束顺序，按实测终点交接，不是 Series | 完成任务数、每轮误差和分阶段速度 |
++| 多车型依次跑同样的点 | **Vehicle** 选车、尺寸、载荷 → Append 到可编辑比较项目；**Batch** 读配置、设重复数和算法、Save → Prepare + Attach。仅准备用 Prepare only | 分车型逐趟对比、轮速需求、对舵制动、精停转角与轨迹 |
++| 搜索尺寸与选型 | **Search**：现场扫描 JSON → Load → 保存范围 → Screen；可选 Finer 再 Screen；有入围方案才点 Finalists，转 **Batch** 验证 | 筛选计数、选型依据与候选；预筛不等于导航通过 |
++| 同场多辆车 | **Fleet**：选 fleet 配置，Aisles 先预览，Fleet 一车一任务；有任务依赖、多轮接续改选 Mission | 交通区图、逐车误差、阶段与整队状态；不将个车通过当作整队通过 |
++| 重试失败点或恢复中断 | **Retry**：当前 RUN 指向原批次，填失败编号或留空，Retry failed / Recover 自动分配目录并挂载 | 仅重试子集，不能当作整批成绩 |
++| 动力学复核 | **PhysX**：`dynamics.example.json` 关联已验收的单趟，准备并挂载。不启动 ROS | 每秒跟踪误差峰值、轮滑峰值与行程，不算导航成绩 |
++
++**同条件再跑一次**：保留 Current RUN，点 **Repeat RUN**，挂载后按 Play。单车用已核验的 `case.json`，批次复制可运行条目的冻结输入和清单，不复制证据、锁和被静态排除的条目，无须原项目路径。场景、车型或限速快照不匹配时请按新测重新准备。车队、任务、预筛和物理回放使用新版 RUN 保存的原配置路径并检查该文件哈希，再按当前依赖重新准备；不能复现运行中临时追加的任务。旧版此类 RUN 没有配置记录，第一次需重选原项目。**换车、改点、换算法或提速**请点相应页的新测，不要点 Repeat。
++
++**只查看结果**：选 Current RUN → Report，在本地浏览器打开 `dashboard.html`（交通预览直接打开 `traffic.svg`）。批次从 `results.csv` 读取，链接原 `results.html` 和 `recommendation.html`。逐趟图最多显示前 60 条，明细表保留全量。没有 GT、未验收或无有效指标时不会补零或生成虚假轨迹；容器未写完时稍后再点 Report。原始证据和独立验收仍是判定依据。
++
++**第一次没有批测项目**：在顶部选现场 course，Vehicle 页设车型，Series 页填一个新 JSON 路径并 Create。然后添加目标 ID、地图 X/Y（m）和航向（度），点 Add；或 Map 编辑后重新选择下载的副本。机台标定目标请维护原 `station_map` 和 `gap_mm`，不要用中心点覆盖。Batch → Diagnose 检查场景、地图、socket 和 station 心跳。先做两个点，再扩展到九点。
+ 
+ ## 任务与恢复
+ 
+-- Recent # 左侧的编号从 1 开始，1 为最近记录。历史文件 ~/.mrp/recent.json 只保存最近 12 组路径。历史加载不会自动发车。Save copy 新建副本。Read、Update、Earlier、Later、Remove 按 ID 操作，保存后会修改当前可编辑任务，请先另存。原始场景、冻结任务、入围名单与旧证据保持独立。
+-- Save settings 写入重复次数和算法。Keep 保留任务设置，Default 移除统一覆盖。单车型自带 navigation 时勿同时选择统一算法。RPP 仅选差速或 Carter。多种组合仍可配置 algorithms 矩阵。
++- Recent # 左侧的编号从 1 开始，1 为最近记录。历史文件 ~/.mrp/recent.json 只保存最近 12 组路径。历史加载不会自动发车。Copy 新建副本。Read、Update、Earlier、Later、Remove 按 ID 操作，保存后会修改当前可编辑任务，请先另存。原始场景、冻结任务、入围名单与旧证据保持独立。
++- Batch 页 Save 写入重复次数和算法。Keep 保留任务设置，Default 移除统一覆盖。单车型自带 navigation 时勿同时选择统一算法。RPP 仅选差速或 Carter。多种组合仍可配置 algorithms 矩阵。
+ - Pause after target 等当前点结束且验收落盘后暂停，Resume 启动下一点。仅适用于独立批测。不要按 Kit 时间线的暂停键，物理反馈断流会触发锁停。若已是最后一点，正常结束。
+-- 单点受阻或超时须有完整隔离证据才能继续。整批结束后选新目录并用 Prepare failed runs 重试失败编号。出现 halt.json 时先排查断流、时钟、场景等故障，选新目录后用 Recover unfinished 重新验证剩余项，再手动 Attach。局部重试不会产生全场排名。地图或依赖改变后应重新切片或确认配准，再重新采集和筛选，不能手动改哈希。
+-- 窄道预览：选择 fleet 或 mission JSON，把 RUN 填成新的空目录，点 Preview fleet aisles。它只写该目录的 traffic.json 和 traffic.svg，打开交通区 SVG 供审核，不改原图也不发车。绿色点为候选临停点，不是已批准车位；先在三维场景、高度覆盖和静态净距中复核，再把选定姿态人工写入 pullouts。需要让识别结果进入运行时，编辑配置顶层 `auto_zones: true` 并重新准备到新目录，已有运行目录和冻结文件不热更新。
++- 单点受阻或超时须有完整隔离证据才能继续。整批结束后用 Retry failed 重试失败编号。出现 halt.json 时先排查断流、时钟、场景等故障，用 Recover 重新验证剩余项并自动挂载。局部重试不会产生全场排名。地图或依赖改变后应重新切片或确认配准，再重新采集和筛选，不能手动改哈希。
++- 窄道预览：选择 fleet 或 mission JSON，在 Fleet 页点 Aisles。它只写该目录的 traffic.json 和 traffic.svg，打开交通区 SVG 供审核，不改原图也不发车。绿色点为候选临停点，不是已批准车位；先在三维场景、高度覆盖和静态净距中复核，再把选定姿态人工写入 pullouts。需要让识别结果进入运行时，编辑配置顶层 `auto_zones: true` 并重新准备到新目录，已有运行目录和冻结文件不热更新。
+ - Monitor 显示进度与误差。Auto 视角在跟随和俯视之间切换。Apply view 可重新接管。RViz 的 diagnostics_view 显示分阶段轨迹、静态净距框、轮速、舵角、当前阶段误差、RTF、导航缩放和振荡标记。scan mm 为三层射线在四面条带内的投影估计，-- 代表没有有效回波。min 是截至当前的扫掠净距下界。最终机台距离看 arrival.json。前视 RGB 需显式配置 native_sensors.rgb，见 GUIDE 的视角和图像说明。
+ 
+ ## 现场三维尺寸预筛
+ 
+-1. 用可编辑 site-scan.json 加载现场输入，展开 Scan ranges，选择车型及长宽高的最小、最大、步长，单位整数 mm。点 Save scan ranges。首次只选一型、一个点和两档高度。
++1. 用可编辑 site-scan.json 加载现场输入，在 Search 页点 Load，选择车型及长宽高的最小、最大、步长，单位整数 mm。点 Save ranges。首次只选一型、一个点和两档高度。
+ 2. 清除临时预览，在原始 warehouse.json 同目录填入新的项目路径，例如 /work/mrp/input/height01.json，点 Capture 3D。它从打开的米制 Z 向上静态 USD 提取启用碰撞体的世界轴对齐包围盒，在旁边生成 height01.height.json、height01.course.json 和 height01.json。检查已审核的地面、障碍分组、静态性和依赖。大场景遍历和哈希可能暂时占用 Kit 主线程。几何存在实例、刚体、未加载载荷或审查区临时修改时请先处理。保存场景后须重采。
+-3. 选新的筛选目录，Screen map。按载荷和车体的垂直包络筛选相交碰撞体，按配准角投影到独立栅格，计算起终点、通道瓶颈、切入、旋转及退出。只有审核过的地面会被排除，近地障碍保留。原图占用不会清除，/map 保持原样。大包围盒可能填平凹槽，建议现场按杆和高度拆分碰撞体。保守粗筛可能误拒绝，不能保证实际路径可达。未采集高度文件时仅做二维筛选。
+-4. Report 打开 recommendation.html，另有可打印的 recommendation.md、逐趟 results.csv、轨迹 results.html 和 selection.json。先看各工位失败分布、最高候选和整场组合。没有运行证据时实测优选为空。最高候选仅代表已扫组合，不能把独立最大长宽高拼成新车。固定高度时可按 SITE_SEARCH 细筛，Use finalists from screen 后另选新目录 Prepare batch。
++3. 在 Search 页点 Screen。按载荷和车体的垂直包络筛选相交碰撞体，按配准角投影到独立栅格，计算起终点、通道瓶颈、切入、旋转及退出。只有审核过的地面会被排除，近地障碍保留。原图占用不会清除，/map 保持原样。大包围盒可能填平凹槽，建议现场按杆和高度拆分碰撞体。保守粗筛可能误拒绝，不能保证实际路径可达。未采集高度文件时仅做二维筛选。
++4. Report 打开 dashboard.html 后点选型依据进入 recommendation.html，另有可打印的 recommendation.md、逐趟 results.csv、轨迹 results.html 和 selection.json。先看各工位失败分布、最高候选和整场组合。没有运行证据时实测优选为空。最高候选仅代表已扫组合，不能把独立最大长宽高拼成新车。固定高度时可按 SITE_SEARCH 细筛，点 Finalists 后在 Batch 页准备并挂载。
+ 5. 预停备选在准备时生成并冻结。导航阶段连续两次扫描发现地图空闲区的异常回波时，撤销原目标、停稳、复扫，再从已经检查过的方案重发目标。全向车型可以选斜向进退。停靠后仅可在原预停位换用已验证的反向转弯。进退中遇阻先减速等待，无法清除则超时。实际每步车体扫掠与精停制动检查始终有效，已锁停的车不会自行脱困。扫描有遮挡及高度盲区，不支持随意移动正式静态机台。
+ 6. 低 RTF 在场景配置设 low_rtf 为 true，默认启用 adaptive_control。按实测 RTF 调整 Nav2 速度比例，1.5 仿真秒内累计三次方向反转会额外降速并延长确认时间。STOP 直接传递，保留实际制动约束。相同时间戳的冲突命令被拒绝。观察 results.csv 的 min_nav_scale、oscillating_samples、reversal_brakes 与每米换向次数。可设 adaptive_control 为 false 复测基线。5% RTF 下先关闭原生采集，若仍断流需检查机器负载与物理步长，切勿取消看门狗。
+ 
+diff --git a/configs/nav2/differential/navfn_dwb.yaml b/configs/nav2/differential/navfn_dwb.yaml
+index 008fde4..fcfcb77 100644
+--- a/configs/nav2/differential/navfn_dwb.yaml
++++ b/configs/nav2/differential/navfn_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.0
+       max_vel_y: 0.0
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.0
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.598
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: false
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.0, 1.0471975511965976]
++    max_velocity: [1.2, 0.0, 1.0471975511965976]
+     min_velocity: [-0.5, -0.0, -1.0471975511965976]
+     max_accel: [0.5, 0.0, 2.0]
+     max_decel: [-0.5, -0.0, -2.0]
+diff --git a/configs/nav2/differential/navfn_mppi.yaml b/configs/nav2/differential/navfn_mppi.yaml
+index 93b4c9a..83d7d3f 100644
+--- a/configs/nav2/differential/navfn_mppi.yaml
++++ b/configs/nav2/differential/navfn_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.0
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.598
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: false
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.0, 1.0471975511965976]
++    max_velocity: [1.2, 0.0, 1.0471975511965976]
+     min_velocity: [-0.5, -0.0, -1.0471975511965976]
+     max_accel: [0.5, 0.0, 2.0]
+     max_decel: [-0.5, -0.0, -2.0]
+diff --git a/configs/nav2/differential/navfn_rpp.yaml b/configs/nav2/differential/navfn_rpp.yaml
+index 503b355..8920573 100644
+--- a/configs/nav2/differential/navfn_rpp.yaml
++++ b/configs/nav2/differential/navfn_rpp.yaml
+@@ -88,8 +88,8 @@ local_costmap:
+         inflation_radius: 0.598
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -182,7 +182,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: false
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.0, 1.0471975511965976]
++    max_velocity: [1.2, 0.0, 1.0471975511965976]
+     min_velocity: [-0.5, -0.0, -1.0471975511965976]
+     max_accel: [0.5, 0.0, 2.0]
+     max_decel: [-0.5, -0.0, -2.0]
+diff --git a/configs/nav2/differential/smac_dwb.yaml b/configs/nav2/differential/smac_dwb.yaml
+index a3b77a7..9d1ecb5 100644
+--- a/configs/nav2/differential/smac_dwb.yaml
++++ b/configs/nav2/differential/smac_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.0
+       max_vel_y: 0.0
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.0
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.598
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -211,7 +211,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: false
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.0, 1.0471975511965976]
++    max_velocity: [1.2, 0.0, 1.0471975511965976]
+     min_velocity: [-0.5, -0.0, -1.0471975511965976]
+     max_accel: [0.5, 0.0, 2.0]
+     max_decel: [-0.5, -0.0, -2.0]
+diff --git a/configs/nav2/differential/smac_mppi.yaml b/configs/nav2/differential/smac_mppi.yaml
+index 4b3f85d..d2df9d7 100644
+--- a/configs/nav2/differential/smac_mppi.yaml
++++ b/configs/nav2/differential/smac_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.0
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.598
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -196,7 +196,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: false
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.0, 1.0471975511965976]
++    max_velocity: [1.2, 0.0, 1.0471975511965976]
+     min_velocity: [-0.5, -0.0, -1.0471975511965976]
+     max_accel: [0.5, 0.0, 2.0]
+     max_decel: [-0.5, -0.0, -2.0]
+diff --git a/configs/nav2/differential/smac_rpp.yaml b/configs/nav2/differential/smac_rpp.yaml
+index 81ec82e..ca57a4d 100644
+--- a/configs/nav2/differential/smac_rpp.yaml
++++ b/configs/nav2/differential/smac_rpp.yaml
+@@ -88,8 +88,8 @@ local_costmap:
+         inflation_radius: 0.598
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -185,7 +185,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: false
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.0, 1.0471975511965976]
++    max_velocity: [1.2, 0.0, 1.0471975511965976]
+     min_velocity: [-0.5, -0.0, -1.0471975511965976]
+     max_accel: [0.5, 0.0, 2.0]
+     max_decel: [-0.5, -0.0, -2.0]
+diff --git a/configs/nav2/dual_steer/navfn_dwb.yaml b/configs/nav2/dual_steer/navfn_dwb.yaml
+index 807919d..b470f34 100644
+--- a/configs/nav2/dual_steer/navfn_dwb.yaml
++++ b/configs/nav2/dual_steer/navfn_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.5
+       max_vel_y: 0.5
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.5
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.506
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/dual_steer/navfn_mppi.yaml b/configs/nav2/dual_steer/navfn_mppi.yaml
+index 8dc1936..96722f7 100644
+--- a/configs/nav2/dual_steer/navfn_mppi.yaml
++++ b/configs/nav2/dual_steer/navfn_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.5
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.506
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/dual_steer/smac_dwb.yaml b/configs/nav2/dual_steer/smac_dwb.yaml
+index ea9091f..fd40387 100644
+--- a/configs/nav2/dual_steer/smac_dwb.yaml
++++ b/configs/nav2/dual_steer/smac_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.5
+       max_vel_y: 0.5
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.5
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.506
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/dual_steer/smac_mppi.yaml b/configs/nav2/dual_steer/smac_mppi.yaml
+index 97ed841..a677221 100644
+--- a/configs/nav2/dual_steer/smac_mppi.yaml
++++ b/configs/nav2/dual_steer/smac_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.5
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.506
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 7
++      height: 7
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/mecanum/navfn_dwb.yaml b/configs/nav2/mecanum/navfn_dwb.yaml
+index d265b91..88db238 100644
+--- a/configs/nav2/mecanum/navfn_dwb.yaml
++++ b/configs/nav2/mecanum/navfn_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.5
+       max_vel_y: 0.5
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.5
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/mecanum/navfn_mppi.yaml b/configs/nav2/mecanum/navfn_mppi.yaml
+index bc2a3b4..403c089 100644
+--- a/configs/nav2/mecanum/navfn_mppi.yaml
++++ b/configs/nav2/mecanum/navfn_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.5
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/mecanum/smac_dwb.yaml b/configs/nav2/mecanum/smac_dwb.yaml
+index 235e333..22f7f3d 100644
+--- a/configs/nav2/mecanum/smac_dwb.yaml
++++ b/configs/nav2/mecanum/smac_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.5
+       max_vel_y: 0.5
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.5
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/mecanum/smac_mppi.yaml b/configs/nav2/mecanum/smac_mppi.yaml
+index d3b2ba9..e723734 100644
+--- a/configs/nav2/mecanum/smac_mppi.yaml
++++ b/configs/nav2/mecanum/smac_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.5
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/orthogonal_omni/navfn_dwb.yaml b/configs/nav2/orthogonal_omni/navfn_dwb.yaml
+index 8329904..9c4d83a 100644
+--- a/configs/nav2/orthogonal_omni/navfn_dwb.yaml
++++ b/configs/nav2/orthogonal_omni/navfn_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.5
+       max_vel_y: 0.5
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.5
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/orthogonal_omni/navfn_mppi.yaml b/configs/nav2/orthogonal_omni/navfn_mppi.yaml
+index 60e4bd1..5304bff 100644
+--- a/configs/nav2/orthogonal_omni/navfn_mppi.yaml
++++ b/configs/nav2/orthogonal_omni/navfn_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.5
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/orthogonal_omni/smac_dwb.yaml b/configs/nav2/orthogonal_omni/smac_dwb.yaml
+index 9778cca..0b689d6 100644
+--- a/configs/nav2/orthogonal_omni/smac_dwb.yaml
++++ b/configs/nav2/orthogonal_omni/smac_dwb.yaml
+@@ -37,12 +37,12 @@ controller_server:
+     FollowPath:
+       plugin: "dwb_core::DWBLocalPlanner"
+       min_vel_x: -0.5
+-      max_vel_x: 0.8
++      max_vel_x: 1.2
+       min_vel_y: -0.5
+       max_vel_y: 0.5
+       max_vel_theta: 1.0471975511965976
+       min_speed_xy: 0.0
+-      max_speed_xy: 0.8
++      max_speed_xy: 1.2
+       min_speed_theta: 0.0
+       acc_lim_x: 0.5
+       acc_lim_y: 0.5
+@@ -114,8 +114,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -208,7 +208,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/configs/nav2/orthogonal_omni/smac_mppi.yaml b/configs/nav2/orthogonal_omni/smac_mppi.yaml
+index 0cd263d..3af1108 100644
+--- a/configs/nav2/orthogonal_omni/smac_mppi.yaml
++++ b/configs/nav2/orthogonal_omni/smac_mppi.yaml
+@@ -41,7 +41,7 @@ controller_server:
+       model_dt: 0.05
+       batch_size: 1000
+       iteration_count: 1
+-      vx_max: 0.8
++      vx_max: 1.2
+       vx_min: -0.5
+       vy_max: 0.5
+       wz_max: 1.0471975511965976
+@@ -99,8 +99,8 @@ local_costmap:
+         inflation_radius: 0.493
+         cost_scaling_factor: 4.0
+       rolling_window: true
+-      width: 5
+-      height: 5
++      width: 6
++      height: 6
+ global_costmap:
+   global_costmap:
+     ros__parameters:
+@@ -193,7 +193,7 @@ velocity_smoother:
+     feedback: "OPEN_LOOP"
+     scale_velocities: true
+     odom_duration: 0.1
+-    max_velocity: [0.8, 0.5, 1.0471975511965976]
++    max_velocity: [1.2, 0.5, 1.0471975511965976]
+     min_velocity: [-0.5, -0.5, -1.0471975511965976]
+     max_accel: [0.5, 0.5, 2.0]
+     max_decel: [-0.5, -0.5, -2.0]
+diff --git a/docs/plans/2026-12-16-chassis-control-design.md b/docs/plans/2026-12-16-chassis-control-design.md
+new file mode 100644
+index 0000000..b0c7dc4
+--- /dev/null
++++ b/docs/plans/2026-12-16-chassis-control-design.md
+@@ -0,0 +1,27 @@
++# 底盘运动控制改动与内网复核（2026-12-16）
++
++**适用基线：production `74682dc`。** 这次修改仿真执行器、ROS 任务机的精停阶段和批测指标，不修改现场 USD、Nav2 YAML、桥接话题、场景审计、同戳规则、看门狗、碰撞检查或验收程序。内网已有的 Kit/Jazzy 适配不在本地基线中。不要拿整包覆盖内网工作目录。
++
++## 为什么按底盘分开处理
++
++- **双舵轮**：平面速度变化很小，也可能使某个轮位的速度方向超出单步可转范围。`vehicle_core/drive.py` 先按车身加速度、轮速限值求候选速度。若下一步舵角来不及到达，且两个轮位的目标速度方向与当前方向均相差不到 15°、目标未切换舵角分支，则求各轮在该步转舵范围内能完成的速度变化比例，取共同可行比例。用同一车身速度重新逆解并复查两个轮子的舵角，不允许分别插值轮角后强行平移。大幅换向、越过舵角限位等仍走制动、停稳、对舵流程。
++- **双舵轮静止对舵**：两个轮位的方向变化均小于 6° 时可以沿用当前对舵方向，起步各分量不得超过最新请求或逆着最新请求执行。零速指令清除参考；锁停同样清除。6° 和 15° 是这一版的仿真策略值，不是机械极限。Nav2 仍使用原有 DWB 或 MPPI，不是带舵角状态的预测控制器。
++- **差速与 Carter**：每次进入 `fine`，`trial.py` 新建 `PrecisionApproach`，在目标控制轴坐标系内计算横向误差。需要纠偏时，先沿目标朝向退到调整位置；已留足纵向距离就不再后退。在外侧转向、沿斜线直行、停稳摆正，再沿目标方向直行。斜线由转向和纵向驱动实现，不发送横移指令。对正所留的纵向距离按轮组和货物包络估计，不能保证任何布局都能通过。普通中心目标若横向修正已无必要（几何中心误差 ≤1.5 mm、角度误差 ≤0.5°、已停止），可记录 `center_hold`；机台表面目标与预停位不使用这项提前结束策略。预停位仍须精确对准再切入。
++- **麦克纳姆与正交全向**：保留原来的轮速解算与先平移后旋转的精停逻辑，作为回归对照。
++
++**空间代价**：差速纠偏需要车后自由空间。默认车型在横向偏差 5 mm 的算例中，控制轴先退至目标后约 110 mm。大偏差或载荷外伸时可能需要更多空间，规划的调整点最多在目标控制轴后 250 mm，实际倒车行程还取决于起始位置。这里不是一次性判定全段畅通：每帧仍做静态与相对扫掠、精停止动预测；遇阻锁停，不盲目重试。首选带有实测机台表面和预停位的任务，在机台外先完成对准。对于侧方或后方靠站，不要把车头方向当作机台法向，必须另测相应侧面的净距。
++
++## 内网如何合入
++
++尚未安装早期底盘补丁的 `74682dc` 版本，只用 `workbench-1p2.patch.txt`。操作和冲突处理见[分页工作台](../../WORKBENCH.md)。合并后重建 ROS 工作区、重启 station 和 Full Kit 扩展；两端必须指向同一份源码。仅更新执行器、不更新 ROS 端的 `precise_stop`，差速车仍会采用原来的纠偏方式。
++
++## 如何判断是否有效
++
++先固定场景、车辆尺寸、载荷、起点、工位、控制器、RTF 设置和重复次数。补丁前后各跑同一组，再考虑切换 DWB/MPPI。先测双舵轮直行、斜行和转弯，再测差速车原失败点、预停位切入与退出，最后复测两款固定轮全向底盘。按 `failed_phase`、`blocked.phase`、`blocked.kind` 和原始记录区分 `nav`、`fine`、`insert`、`exit`、`turn`、`depart`；不能用精停优化解释所有失败。
++
++新增 `results.csv` 列：
++
++- `nav_steer_demand_s`：双舵轮 `nav` 阶段有非零请求、非让行且有执行器状态的累计仿真秒；其中 `nav_align_s` 为对舵，`nav_steer_brake_s` 为转舵制动，`nav_unreachable_s` 为舵角不可达。无适用样本时留空，不能当成零。可将前两项之和除以请求时间，对比对舵和制动所占比例。
++- `fine_peak_turn_deg`：相对首个 `fine` 样本的最大最短偏航变化，非累计转角；`fine_exit`：任务机记录的退出原因。无精停证据时留空。
++
++**本机对照仅验证控制逻辑**：默认 60 Hz 运动学积分、0.2 m/s、20 Hz 在 30°/33° 切换的 10 秒指令，双舵轮位移由约 0.013 m 提高到 1.894 m。默认差速车仅偏侧 5 mm 的算例，最大转角从约 102.5° 降到约 4.1°，车体包络超过目标前沿的距离从约 97.4 mm 降至约 0 mm。无场景、无 Nav2、无轮胎动力学；不代表内网成功率、机台净距或实车成绩。最终仍需检查停稳窗口内 3 mm / 3°、全程零碰撞、工位净距和任务规定的进退动作。
+diff --git a/evaluation/dashboard.py b/evaluation/dashboard.py
+new file mode 100644
+index 0000000..23ddbd5
+--- /dev/null
++++ b/evaluation/dashboard.py
+@@ -0,0 +1,146 @@
++"""Generate a local read-only summary of recorded results, never a new verdict."""
++from collections import Counter
++import csv
++from html import escape
++import json
++from math import hypot, isfinite
++
++from vehicle_core.course import read_json, require, write_text
++
++
++STYLE = '''<!doctype html><html lang="zh"><meta charset="utf-8">
++<meta name="viewport" content="width=device-width,initial-scale=1"><title>MRP · 测试复盘</title>
++<style>
++:root{color-scheme:light;--bar:#257de0;--paper:white;--ink:#192731;--line:#dce3ea}
++@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bar:#338ced;--paper:#16191d;--ink:#edf2f5;--line:#485363}}
++body{margin:4% auto;padding:0 4%;max-width:1080px;font:16px/1.55 system-ui;background:var(--paper);color:var(--ink)}
++h1{font-size:26px;margin-bottom:.4em}h2{font-size:18px;margin:1.7em 0 .5em}a{color:inherit;margin-right:20px}
++.row{display:grid;grid-template-columns:minmax(7em,35%) 1fr 6em;gap:12px;align-items:center;min-height:32px}
++.row:hover,.row:focus{outline:1px solid var(--bar)}.row span,td{overflow-wrap:anywhere}.row b{text-align:right;font-variant-numeric:tabular-nums}
++i{border-left:1px solid var(--line);padding:4px 0}em{display:block;height:12px;background:var(--bar);border-radius:0 4px 4px 0}
++@media print,(forced-colors:active){em{background:none;border-bottom:5px solid currentColor}}
++section{overflow:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
++summary{cursor:pointer;margin-top:24px}small{display:block}nav{margin:1em 0}</style>'''
++
++
++def bars(title,pairs):
++    values = []
++    for label,value in pairs:
++        if value not in (None,'') and isfinite(float(value)) and float(value)>=0:
++            values.append((escape(str(label)),float(value)))
++    if not values:
++        return ''
++    peak = max(v for _,v in values) or 1
++    html = [f'<h2>{escape(title)}</h2>']
++    for label,value in values:
++        html.append(f'<div tabindex="0" class="row" title="{label} · {escape(title)}: {value:g}">'
++                    f'<span>{label}</span><i><em style="width:{100*value/peak:.4f}%"></em></i><b>{value:.5g}</b></div>')
++    return ''.join(html)
++
++
++def trial(folder,label,record):
++    row = dict(record,run=label,status=record.get('status','pending'))
++    if not record and (folder/'isaac_result.json').is_file():
++        info = read_json(folder/'isaac_result.json')
++        if info.get('fault'):
++            row['reason'] = info['fault']
++            row['status'] = 'failed'
++    path = folder/'raw_gt.jsonl'
++    times,peaks = Counter(),{}
++    last = None
++    if path.is_file() and (folder/'isaac_result.json').is_file():
++        with path.open() as stream:
++            for line in stream:
++                sample = json.loads(line)
++                phase,stamp = sample['phase'],sample['stamp_ns']
++                if last is not None:
++                    times[phase] += (stamp-last)/1e9
++                last = stamp
++                if 'measured_vxyw' in sample:
++                    speed = hypot(*sample['measured_vxyw'][:2])
++                    peaks[phase] = max(peaks.get(phase,0),speed)
++    row['detail'] = (bars(label+' · 各阶段时长 (仿真 s)',times.items())+
++                     bars(label+' · 各阶段实测平移速度峰值 (m/s)',peaks.items()))
++    return row
++
++
++def read_trials(root,prefix=''):
++    proof = read_json(root/'evaluation.json') if (root/'evaluation.json').is_file() else {}
++    if (root/'fleet.json').is_file():
++        from vehicle_core.fleet import members
++        return [trial(root/name,prefix+name,proof.get('robots',{}).get(name,{})) for name in members(root)]
++    return [trial(root,prefix+root.name,proof)]
++
++
++def generate(root):
++    html = [STYLE,f'<h1>测试复盘 · {escape(root.name)}</h1>']
++    if (root/'halt.json').exists():
++        html.append('<p>中止：'+escape(str(read_json(root/'halt.json').get('reason')))+'</p>')
++    if (root/'results.csv').is_file():
++        with (root/'results.csv').open(encoding='utf-8-sig',newline='') as stream:
++            rows = list(csv.DictReader(stream))
++        for row in rows:
++            row.pop('detail',None)
++        html.append('<nav><a href="results.html">逐趟结果与可用轨迹</a><a href="recommendation.html">选型依据</a></nav>')
++        if (root/'screen.json').exists():
++            html.append('地图预筛，不代表闭环通过。按车型统计候选次数，包含不同目标和重复项。')
++            html.append(bars('地图预筛可行次数',Counter(r['model'] for r in rows if r['status']=='screened').items()))
++        else:
++            html.append('批测快照 · 等待容器完成汇总后重新打开。各项按记录显示，不据此跨任务排名。')
++    elif (root/'mission.json').is_file():
++        state = read_json(root/'mission.json')
++        html.append(f"任务完成 {len(state['done'])} / {len(state['tasks'])} · 以下按轮次及车辆显示")
++        rows = []
++        for n,leg in enumerate(state['rounds'],1):
++            folder = (root/leg['run']).resolve(strict=True)
++            require(folder.parent==root.resolve(),'Invalid round directory')
++            rows.extend(read_trials(folder,f'R{n} / '))
++    elif (root/'dynamics.json').is_file():
++        require((root/'bench_result.json').is_file(),'Waiting for PhysX / 等待回放结束')
++        bench = read_json(root/'bench_result.json')
++        rows = [dict(bench,run='PhysX')]
++        html.append('仅为物理回放，不是导航验收。')
++        for key,title in [('travel_m','行程 (m)'),('peak_tracking_error_m','跟踪误差峰值 (m)'),
++                          ('peak_wheel_slip_m_s','轮滑速度峰值 (m/s)')]:
++            if bench.get(key) is not None:
++                html.append(f'<p>{title}：{float(bench[key]):.5g}</p>')
++        peaks = Counter()
++        if (root/'physx.jsonl').exists():
++            with (root/'physx.jsonl').open() as stream:
++                for line in stream:
++                    sample = json.loads(line)
++                    key = f"{int(sample['elapsed_s'])} s"
++                    peaks[key] = max(peaks[key],1000*sample['error_m'])
++        html.append(bars('每秒跟踪误差峰值 (mm)',peaks.items()))
++    elif (root/'manifest.json').exists() or (root/'fleet.json').exists():
++        rows = read_trials(root)
++        if (root/'evaluation.json').exists():
++            html.append('整趟验收：'+escape(str(read_json(root/'evaluation.json')['status'])))
++    elif (root/'traffic.svg').is_file():
++        return root/'traffic.svg'
++    else:
++        raise ValueError('Waiting for results / 请选择已生成结果的 RUN')
++    html.append(bars('记录状态 · 次数',Counter(r['status'] for r in rows).items()))
++    html.append('<small>pending / incomplete：待验收；screened：仅预筛；rejected：预筛排除。缺测项不画作 0。每图从 0 独立缩放，悬停查看值。</small>')
++    for r in rows:
++        r['label'] = ' · '.join(str(r[k]) for k in ('run','target','variant') if r.get(k))
++    metrics = [('position_error_mm','终点位置误差 (mm)'),('shortest_yaw_error_deg','最短航向误差 (°)'),
++               ('sim_s','仿真耗时 (s)'),('nav_align_s','导航对舵时间 (s)'),('nav_steer_brake_s','转舵制动时间 (s)'),
++               ('nav_peak_wheel_request_pct','轮速峰值需求 (%)'),('fine_peak_turn_deg','精停转角峰值 (°)')]
++    if len(rows)>60:
++        html.append('<p>逐趟图仅显示前 60 条记录，完整数据见下表。</p>')
++    for key,title in metrics:
++        html.append(bars(title,((r['label'],r.get(key)) for r in rows[:60])))
++    for r in rows:
++        html.append(r.get('detail',''))
++    html.append('<details open><summary>明细与诊断</summary><section><table><tr><th>记录</th><th>状态</th><th>原因</th>')
++    columns = [(k,t) for k,t in metrics if any(r.get(k) not in ('',None) for r in rows)]
++    html.extend('<th>'+t+'</th>' for _,t in columns)
++    html.append('</tr>')
++    for r in rows:
++        reason = next((r.get(k) for k in ('reason','isaac_fault','ros_fault','fault') if r.get(k)), '')
++        cells = [r['label'],r['status'],reason]+[r.get(k) for k,_ in columns]
++        html.append('<tr>'+''.join('<td>'+escape(str(v if v not in ('',None) else '—'))+'</td>' for v in cells)+'</tr>')
++    page = root/'dashboard.html'
++    write_text(page,''.join(html)+'</table></section></details></html>')
++    return page
+diff --git a/exts/mrp.fullkit/mrp_fullkit/__init__.py b/exts/mrp.fullkit/mrp_fullkit/__init__.py
+index 363b134..314cecc 100644
+--- a/exts/mrp.fullkit/mrp_fullkit/__init__.py
++++ b/exts/mrp.fullkit/mrp_fullkit/__init__.py
+@@ -126,7 +126,10 @@ class KitHost:
+         return SimulationManager.get_simulation_time()
+ 
+ 
+-class Extension(omni.ext.IExt):
++from .panels import Panels
++
++
++class Extension(Panels, omni.ext.IExt):
+     def on_startup(self, ext_id):
+         # Resolve the shared production modules relative to this extension, not Kit's cwd.
+         root = Path(__file__).resolve().parents[3]
+@@ -138,111 +141,7 @@ class Extension(omni.ext.IExt):
+         self._preparing = None
+         self._run = self._request_root = self._requested = None
+         self._preview = None
+-        self._window = ui.Window('MRP Full Kit', width=440, height=670,
+-                                 dockPreference=ui.DockPreference.RIGHT_TOP)
+-        self._monitor = ui.Window('MRP Monitor',width=330,height=565,
+-                                  dockPreference=ui.DockPreference.LEFT_TOP)
+-        self._dock_tries = 30
+-        self._progress_at = 0.
+-        self._rtf_sample = None
+-        with self._monitor.frame, ui.ScrollingFrame():
+-            with ui.VStack(spacing=5):
+-                with ui.HStack():
+-                    ui.Button('Pause after target',clicked_fn=lambda:self._pause(True))
+-                    ui.Button('Resume',clicked_fn=lambda:self._pause(False))
+-                ui.Label('Viewport camera')
+-                self._view = ui.ComboBox(3,'Follow','Top','Original','Auto')
+-                ui.Button('Apply view',clicked_fn=self._apply_view)
+-                self._progress = ui.Label('Idle',word_wrap=True,height=100)
+-                self._queue = ui.Label('',word_wrap=True,height=180)
+-                self._status = ui.Label('Stop the timeline before Attach.',word_wrap=True,height=150)
+-        with self._window.frame, ui.ScrollingFrame():
+-            with ui.VStack(spacing=5):
+-                ui.Label('Vehicle preview | timeline stopped | stage coordinates')
+-                self._models = ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer')
+-                self._model = ui.ComboBox(0, *self._models)
+-                self._size = self._numbers('Length / width / height (mm)', (810,510,650))
+-                self._cargo = self._numbers('Load L / W / H (mm, all 0 = empty)', (0,0,0))
+-                self._offset = self._numbers('Load offset X / Y (mm)', (0,0))
+-                self._position = self._numbers('World X / Y / floor Z (m)', (0,0,0))
+-                self._yaw = self._numbers('Yaw (degrees)', (0,))[0]
+-                with ui.HStack():
+-                    ui.Label('Scale wheel mounts and offsets')
+-                    self._linked = ui.CheckBox().model
+-                    self._linked.set_value(True)
+-                with ui.HStack():
+-                    ui.Button('Preview / update', clicked_fn=self._show_preview)
+-                    ui.Button('Remove preview', clicked_fn=self._clear_preview)
+-                ui.Label('Comparison JSON path and new batch directory below')
+-                self._config = ui.StringField().model
+-                self._history = ui.IntField().model
+-                self._history.set_value(1)
+-                with ui.HStack():
+-                    ui.Button('Browse JSON',clicked_fn=lambda:self._browse(self._config))
+-                    ui.Button('Load project',clicked_fn=lambda:self._manage('load'))
+-                    ui.Button('Recent #',clicked_fn=lambda:self._manage('recent'))
+-                with ui.CollapsableFrame('Scan ranges · min / max / step (mm)',collapsed=True):
+-                    with ui.VStack():
+-                        self._axes = {k:self._numbers(k,vals) for k,vals in (
+-                            ('length_mm',(810,950,35)),('width_mm',(510,670,40)),('height_mm',(650,650,1)))}
+-                        self._include = {}
+-                        for name in self._models:
+-                            with ui.HStack():
+-                                self._include[name] = ui.CheckBox().model
+-                                ui.Label(name)
+-                        ui.Button('Save scan ranges',clicked_fn=lambda:self._manage('ranges'))
+-                ui.Label('New JSON path for copy / height project')
+-                self._copy = ui.StringField().model
+-                ui.Button('New from course + preview size',clicked_fn=lambda:self._manage('create'))
+-                with ui.HStack():
+-                    for label,action in [('Save copy','copy'),('Map editor','editor'),('Capture 3D','height')]:
+-                        ui.Button(label,clicked_fn=lambda a=action:self._manage(a))
+-                ui.Label('Repeats / algorithm override (Keep preserves project)')
+-                self._algorithms = ['Keep','Default']+[p+'/'+c for p in ('navfn','smac') for c in ('dwb','mppi','rpp')]
+-                with ui.HStack():
+-                    self._repeats = ui.IntField().model
+-                    self._repeats.set_value(1)
+-                    self._algo = ui.ComboBox(0,*self._algorithms)
+-                    ui.Button('Save settings',clicked_fn=lambda:self._manage('settings'))
+-                with ui.HStack():
+-                    ui.Button('Append preview size', clicked_fn=self._append)
+-                    ui.Button('Add map target', clicked_fn=self._add_target)
+-                with ui.HStack():
+-                    ui.Button('Screen map', clicked_fn=self._screen)
+-                    ui.Button('Prepare batch', clicked_fn=self._prepare)
+-                with ui.HStack():
+-                    ui.Button('Load finer scan',clicked_fn=self._refine)
+-                    ui.Button('Use finalists from screen',clicked_fn=self._finalists)
+-                ui.Label('Target ID and map X / Y (m) / yaw (degrees)')
+-                with ui.HStack():
+-                    self._target = ui.StringField().model
+-                    self._goal = [ui.FloatField().model for _ in range(3)]
+-                with ui.HStack():
+-                    for action in ('read','update','earlier','later','remove'):
+-                        ui.Button(action.title(),clicked_fn=lambda a=action:self._manage(a))
+-                ui.Label('RUN, fleet or batch root directory')
+-                self._folder = ui.StringField().model
+-                self._folder.set_value(os.environ.get('MRP_RUN', ''))
+-                with ui.HStack():
+-                    ui.Button('Browse RUN',clicked_fn=lambda:self._browse(self._folder,True))
+-                    ui.Button('Diagnose',clicked_fn=lambda:self._manage('diagnose'))
+-                    ui.Button('Report',clicked_fn=lambda:self._manage('report'))
+-                ui.Button('Preview fleet aisles (fleet / mission JSON)',clicked_fn=lambda:self._manage('traffic'))
+-                ui.Label('Retry failed runs (IDs separated by spaces, blank = all)')
+-                self._retry_ids = ui.StringField().model
+-                ui.Label('New directory for retry')
+-                self._retry_root = ui.StringField().model
+-                with ui.HStack():
+-                    ui.Button('Prepare failed runs',clicked_fn=self._retry_failed)
+-                    ui.Button('Recover unfinished',clicked_fn=lambda:self._retry_failed(False))
+-                with ui.HStack():
+-                    ui.Button('Attach to current USD', clicked_fn=self._attach)
+-                    ui.Button('Abort and detach', clicked_fn=self._abort)
+-                with ui.HStack():
+-                    ui.Button('Revalidate + Attach (new run)',clicked_fn=self._revalidate)
+-                    self._auto_ros = ui.CheckBox().model
+-                    self._auto_ros.set_value(True)
+-                    ui.Label('Auto ROS + RViz')
++        self._panels()
+         self._updates = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(
+             self._update, name='mrp.fullkit.update')
+ 
+@@ -281,27 +180,21 @@ class Extension(omni.ext.IExt):
+             config = Path(self._config.as_string.strip()).expanduser()
+             root = Path(self._folder.as_string.strip()).expanduser()
+             out = Path(self._copy.as_string.strip()).expanduser()
+-            if action=='traffic':
+-                from vehicle_core.aisles import preview
+-                from queue import SimpleQueue
+-                if not config.is_absolute() or not root.is_absolute():
+-                    raise ValueError('Enter fleet JSON and a new absolute output folder')
+-                self._preparing = (self._tasks.submit(preview,config,root),action,root,SimpleQueue())
+-                self._status.text = 'Scanning site map for fleet aisles'
+-                return
+             if action=='report':
+-                report = root/'recommendation.html'
+-                if not root.is_absolute() or not report.is_file():
+-                    raise ValueError('Select a completed screen or batch')
+-                webbrowser.open(report.as_uri())
+-                self._status.text = str(report)
++                from evaluation.dashboard import generate
++                from queue import SimpleQueue
++                if not root.is_absolute() or not root.is_dir():
++                    raise ValueError('Select a RUN / 选择历史记录')
++                self._preparing = (self._tasks.submit(generate,root),action,root,SimpleQueue())
++                self._status.text = 'Building charts / 正在生成图表'
+                 return
+             if action=='recent':
+                 i = self._history.as_int
+                 if i<1:
+                     raise ValueError('History index starts at 1')
+                 config,root = map(Path,ws.read_json(ws.HISTORY)[i-1])
+-                self._folder.set_value(str(root))
++                if root.is_absolute():
++                    self._folder.set_value(str(root))
+             elif action=='create':
+                 ws.create(config,out,self._variant())
+                 config = out
+@@ -319,7 +212,8 @@ class Extension(omni.ext.IExt):
+                 return
+             elif action=='diagnose':
+                 self._clear_preview()
+-                self._status.text = ws.diagnose(config,root,KitHost())
++                from vehicle_core.launcher import absolute, destination
++                self._status.text = ws.diagnose(config,destination(absolute(self._parent.as_string)),KitHost())
+                 return
+             elif action=='ranges':
+                 ws.ranges(config,[k for k,v in self._include.items() if v.as_bool],
+@@ -338,6 +232,8 @@ class Extension(omni.ext.IExt):
+                 x,y,a = [v.as_float for v in self._goal]
+                 ws.change(config,action,self._target.as_string.strip(),[x,y,radians(a)])
+             data = ws.project(config)
++            from vehicle_core.launcher import remember
++            remember(config=config)
+             self._config.set_value(str(config))
+             if 'scan' in data:
+                 for key,fields in self._axes.items():
+@@ -354,20 +250,6 @@ class Extension(omni.ext.IExt):
+         except Exception as exc:
+             self._status.text = str(exc)
+ 
+-    def _dock(self):
+-        if self._dock_tries <= 0:
+-            return
+-        self._dock_tries -= 1
+-        try:
+-            viewport = ui.Workspace.get_window('Viewport')
+-            if viewport:
+-                self._window.dock_in(viewport,ui.DockPosition.RIGHT,.27)
+-                self._monitor.dock_in(viewport,ui.DockPosition.LEFT,.23)
+-                self._dock_tries = 0
+-        except Exception as exc:
+-            self._dock_tries = 0
+-            carb.log_warn('Dock MRP panels manually: '+str(exc))
+-
+     def _camera_index(self):
+         return self._view.model.get_item_value_model().get_value_as_int()
+ 
+@@ -444,24 +326,11 @@ class Extension(omni.ext.IExt):
+         if self._run or self._preparing:
+             return
+         try:
+-            from vehicle_core.batch import append_entry, prepare_batch
++            from vehicle_core.batch import append_entry
+             config = Path(self._config.as_string.strip()).expanduser()
+             if not config.is_absolute():
+                 raise ValueError('Enter an absolute comparison JSON path')
+-            if action in ('prepare','screen'):
+-                root = Path(self._folder.as_string.strip()).expanduser()
+-                if not root.is_absolute():
+-                    raise ValueError('Enter an absolute batch directory')
+-                from vehicle_core.workspace import remember
+-                remember(config,root)
+-                from queue import SimpleQueue
+-                updates = SimpleQueue()
+-                def notify(n,total,name):
+-                    updates.put(f'{n}/{total}  {name}')
+-                self._preparing = (self._tasks.submit(prepare_batch,config,root,screen=action=='screen',
+-                                                       progress=notify),action,root,updates)
+-                self._status.text = 'Working offline. Wait for completion before Attach.'
+-            elif action == 'variants':
++            if action == 'variants':
+                 self._status.text = append_entry(config, action, self._variant())
+             else:
+                 x,y,yaw = [v.as_float for v in self._goal]
+@@ -477,7 +346,7 @@ class Extension(omni.ext.IExt):
+         self._configure('targets')
+ 
+     def _prepare(self):
+-        self._configure('prepare')
++        self._launch('batch',False)
+ 
+     def _retry_failed(self,failed=True):
+         if self._run is not None or self._preparing:
+@@ -485,13 +354,16 @@ class Extension(omni.ext.IExt):
+         try:
+             from vehicle_core.batch import retry
+             root = Path(self._folder.as_string.strip()).expanduser()
+-            dest = Path(self._retry_root.as_string.strip()).expanduser()
++            from vehicle_core.launcher import destination, absolute
++            text = self._retry_root.as_string.strip()
++            dest = absolute(text) if text else destination(absolute(self._parent.as_string))
+             if not root.is_absolute() or not dest.is_absolute():
+                 raise ValueError('Enter absolute source and destination directories')
+             selected = self._retry_ids.as_string.split() or None
+-            rows = retry(root,dest,failed_only=failed,selected=selected if failed else None)
+-            self._folder.set_value(str(dest))
+-            self._status.text = f'{len(rows)} retries ready. Attach the new batch.'
++            from queue import SimpleQueue
++            job = self._tasks.submit(retry,root,dest,failed_only=failed,selected=selected if failed else None)
++            self._preparing = (job,'attach',dest,SimpleQueue())
++            self._status.text = 'Preparing retry / 准备重测中'
+         except Exception as exc:
+             self._status.text = str(exc)
+ 
+@@ -503,8 +375,7 @@ class Extension(omni.ext.IExt):
+             self._status.text = 'Select a completed scan with refine.json.'
+             return
+         self._config.set_value(str(root/'refine.json'))
+-        self._folder.set_value(str(root.with_name(root.name+'-fine')))
+-        self._status.text = 'Check output directory and click Screen map.'
++        self._status.text = 'Click Screen / 点击预筛'
+ 
+     def _finalists(self):
+         if self._run or self._preparing:
+@@ -514,11 +385,10 @@ class Extension(omni.ext.IExt):
+             self._status.text = 'Choose a completed screen directory with finalists.json.'
+             return
+         self._config.set_value(str(root/'finalists.json'))
+-        self._folder.set_value(str(root.with_name(root.name+'-trials')))
+-        self._status.text = 'Check output directory and click Prepare batch.'
++        self._status.text = 'Go to Batch / 转到批测页，准备并挂载'
+ 
+     def _screen(self):
+-        self._configure('screen')
++        self._launch('screen',False)
+ 
+     def _attach(self):
+         if self._run is not None or self._preparing:
+@@ -530,10 +400,15 @@ class Extension(omni.ext.IExt):
+             if not folder or not Path(folder).expanduser().is_absolute():
+                 raise ValueError('Provide the absolute prepared RUN directory')
+             root = Path(folder).expanduser().resolve(strict=True)
++            from vehicle_core.launcher import remember
++            remember(run=root)
+             self._request_root = self._requested = None
+             self._rtf_sample = None
+             self._queue.text = ''
+             host = KitHost(self._camera_index)
++            if (root/'dynamics.json').is_file() or (root/'mission.json').is_file():
++                from vehicle_core.launcher import prepared_scene
++                KitHost().check_stage(prepared_scene(root))
+             if (root/'dynamics.json').is_file():
+                 from isaac_runtime.dynamics import Bench
+                 self._run = Bench(KitHost(),root)
+@@ -561,17 +436,15 @@ class Extension(omni.ext.IExt):
+                 (root/'kit.lock').touch(exist_ok=False)
+                 self._run = session
+                 session.start_next()
+-                self._request_root = root if self._auto_ros.as_bool else None
+             else:
+                 self._run = HostedRun(host)
+                 self._run.arm(folder)
+-                if self._auto_ros.as_bool and not (root/'fleet.json').exists():
+-                    self._request_root = root
++            self._request_root = root if self._auto_ros.as_bool else None
+             if self._request_root:
+                 from vehicle_core.station import request
+                 request(self._request_root)
+                 self._requested = self._request_root
+-            self._status.text = 'Attached. Press Play in Kit.'+(' Waiting for station.' if self._requested else '')
++            self._status.text = 'Attached / 已挂载，请按 Play。'+(' Waiting for station.' if self._requested else '')
+         except Exception as exc:
+             self._finish(f'{type(exc).__name__}: {exc}')
+ 
+@@ -622,15 +495,28 @@ class Extension(omni.ext.IExt):
+             self._preparing = None
+             try:
+                 rows = job.result()
++                if action=='cancel':
++                    self._status.text = 'Not attached / 已取消挂载：'+str(root)
++                    return
++                if action=='report':
++                    import webbrowser
++                    webbrowser.open(rows.as_uri())
++                    self._status.text = str(rows)
++                    return
++                from vehicle_core.launcher import remember
++                self._folder.set_value(str(root))
++                remember(run=root)
+                 if action=='traffic':
+                     import webbrowser
+                     self._status.text = f"{len(rows['zones'])} zones. Review traffic.json before fleet preparation."
+                     webbrowser.open((root/'traffic.svg').as_uri())
+                     return
+-                eligible = sum('rejected' not in r for r in rows)
+-                self._folder.set_value(str(root))
+-                detail = ('Use finalists from screen.' if (root/'finalists.json').exists()
+-                          else 'Check results.html.' if not eligible or action=='screen' else 'Ready to attach.')
++                eligible = sum('rejected' not in r for r in rows) if rows is not None else 1
++                if action=='attach' and eligible:
++                    self._attach()
++                    return
++                detail = ('Finalists / 可载入入围方案' if (root/'finalists.json').exists() else
++                          'Report / 查看结果图' if not eligible or (root/'screen.json').exists() else 'Ready / 点击 Attach')
+                 self._status.text = f'{eligible}/{len(rows)} eligible. '+detail
+             except Exception as exc:
+                 self._status.text = str(exc)
+@@ -651,7 +537,8 @@ class Extension(omni.ext.IExt):
+                     self._display()
+                 except Exception as exc:
+                     self._progress.text = str(exc)
+-                message = ('Running' if all(c.control.connected for c in self._run.channels.values())
++                message = ('Press Play / 已挂载，请按 Play' if omni.timeline.get_timeline_interface().is_stopped()
++                           else 'Running / 运行中' if all(c.control.connected for c in self._run.channels.values())
+                            else 'Waiting for station. Check --runs and container log.' if self._requested
+                            else 'Ready. Start ROS in the container.')
+                 if self._status.text != message:
+@@ -683,9 +570,14 @@ class Extension(omni.ext.IExt):
+             self._queue.text = '\n'.join(
+                 row['target']+'  '+('rejected' if 'rejected' in row else
+                 read_json(run.root/row['run']/'evaluated.json')['status']) for row in run.rows[-9:])
+-        self._status.text = reason or 'Finished. Stop timeline, choose the next run or Revalidate + Attach.'
++        self._status.text = reason or 'Finished / 请 Stop，等待验收后点 Report；Repeat 可直接重测。'
+ 
+     def _abort(self):
++        if self._preparing:
++            job,action,root,updates = self._preparing
++            if action=='attach':
++                self._preparing = (job,'cancel',root,updates)
++                self._status.text = 'Auto-attach cancelled / 本次准备完成后不挂载'
+         if self._run:
+             self._finish('MRP trial aborted')
+ 
+diff --git a/exts/mrp.fullkit/mrp_fullkit/panels.py b/exts/mrp.fullkit/mrp_fullkit/panels.py
+new file mode 100644
+index 0000000..e2ab537
+--- /dev/null
++++ b/exts/mrp.fullkit/mrp_fullkit/panels.py
+@@ -0,0 +1,305 @@
++"""Full Kit presentation and deferred startup. No timeline ownership."""
++import os
++from pathlib import Path
++from queue import SimpleQueue
++from time import monotonic
++
++import omni.timeline
++import omni.ui as ui
++import omni.usd
++from isaacsim.core.utils.stage import is_stage_loading
++
++
++def row(*actions):
++    with ui.HStack(height=28,spacing=4):
++        for label,callback in actions:
++            ui.Button(label,clicked_fn=callback)
++
++
++def hint(text):
++    ui.Label(text,word_wrap=True,height=44)
++
++
++def field(value=''):
++    model = ui.StringField(height=24).model
++    model.set_value(value)
++    return model
++
++
++class Panels:
++    def _panels(self):
++        from vehicle_core.launcher import preferences
++        prefs = preferences()
++        self._window = ui.Window('MRP Full Kit',width=490,height=770)
++        self._monitor = ui.Window('MRP Monitor',width=340,height=625)
++        self._progress_at = 0.
++        self._rtf_sample = None
++        self._models = ('differential','mecanum','orthogonal_omni','dual_steer')
++        self._pages = []
++        self._scene_pending = None
++        self._scene_wait = None
++        self._loaded_at = None
++        self._loading = True
++        self._redock()
++        with self._monitor.frame, ui.ScrollingFrame(), ui.VStack(spacing=5):
++            hint('1 Stop 停时间线 → 2 Prepare + Attach 准备并挂载 → 3 Play 开始')
++            self._status = ui.Label('Idle / 等待任务',word_wrap=True,height=118)
++            self._progress = ui.Label('',word_wrap=True,height=70)
++            row(('Pause after target 点后暂停',lambda:self._pause(True)),('Resume 继续',lambda:self._pause(False)))
++            self._queue = ui.Label('',word_wrap=True,height=184)
++            self._view = ui.ComboBox(3,'Follow 跟车','Top 俯视','Original 原视角','Auto 自动')
++            row(('Apply view 切换',self._apply_view),('Reset layout 重排',self._redock))
++            row(('Abort 中止并卸载',self._abort))
++        with self._window.frame, ui.ScrollingFrame(), ui.VStack(spacing=5):
++            ui.Label('Project / course JSON 任务配置（只需选一次）',height=22)
++            self._config = field(os.environ.get('MRP_PROJECT') or prefs.get('config',''))
++            row(('Browse 选文件',lambda:self._browse(self._config)),('Open USD 打开场景',self._open_project),
++                ('Layout 重排',self._redock))
++            ui.Label('Runs parent 共享父目录 = station --runs',height=22)
++            parent = os.environ.get('MRP_RUNS') or prefs.get('parent','/work/mrp/runs')
++            self._parent = field(parent)
++            with ui.HStack(height=27):
++                ui.Button('Choose folder 选父目录',clicked_fn=lambda:self._browse(self._parent,True))
++                self._auto_ros = ui.CheckBox().model
++                self._auto_ros.set_value(True)
++                ui.Label('Auto ROS (station)')
++            ui.Label('Current RUN 当前记录（新测试自动分配）',height=22)
++            self._folder = field(os.environ.get('MRP_RUN') or prefs.get('run',''))
++            row(('Browse RUN 历史',lambda:self._browse(self._folder,True)),('Attach 已准备',self._attach),
++                ('Report 结果图',lambda:self._manage('report')))
++            row(('Repeat RUN 原条件重测',lambda:self._launch('repeat')),('Abort 中止',self._abort))
++            tabs = ['Single 单点','Series 连续','Batch 批测','Search 选型','Fleet 多车','Vehicle 车型','Retry 恢复','PhysX 回放']
++            for start in (0,4):
++                row(*[(tabs[i],lambda n=i:self._page(n)) for i in range(start,start+4)])
++            self._title = ui.Label('',height=25)
++            self._tabs = tabs
++            with self._page_body():
++                hint('course.json: one robot, one goal. 使用配置内的车型、起点与终点，不使用预览车。')
++                row(('Prepare + Attach 单车单点',lambda:self._launch('single')))
++                hint('New goal? 新目标可在连续页从场景新建项目，只添加一个目标。')
++            with self._page_body():
++                hint('One variant, multiple targets. 每点从相同起点复位；接续上个终点请用多车页 Mission。')
++                row(('Prepare + Attach 连续测试',lambda:self._launch('series')))
++                self._project_controls()
++            with self._page_body():
++                hint('Comparison JSON. 多车型逐趟对比，不同时发车。先在车型页添加方案，在连续页编辑目标。')
++                row(('Prepare + Attach 批测',lambda:self._launch('batch')),('Prepare only 仅准备',self._prepare))
++                self._settings_controls()
++            with self._page_body():
++                hint('Scan JSON → Screen 地图预筛 → Finer 细筛（可选）→ Finalists 入围 → Batch 批测。')
++                row(('Load 读取范围',lambda:self._manage('load')),('Screen 预筛',self._screen))
++                row(('Finer 载入细筛',self._refine),('Finalists 载入入围',self._finalists))
++                hint('Min / max / step 最小、最大、步长 (mm)。先读取再修改，保存写回原项目。')
++                self._axes = {k:self._numbers(k,v) for k,v in (
++                    ('length_mm',(810,950,35)),('width_mm',(510,670,40)),('height_mm',(650,650,1)))}
++                self._include = {}
++                for name in self._models:
++                    with ui.HStack(height=24):
++                        self._include[name] = ui.CheckBox().model
++                        ui.Label(name)
++                row(('Save ranges 保存范围',lambda:self._manage('ranges')),('Capture 3D 高度副本',lambda:self._manage('height')))
++                hint('Capture 3D uses the new JSON path on Series. 高度项目输出路径在连续页填写。')
++            with self._page_body():
++                hint('Fleet JSON: 2–9 robots, one task each. 多车同时发车或共享起点排队。')
++                row(('Aisles 通道预览',lambda:self._launch('traffic',False)),('Fleet 准备并挂载',lambda:self._launch('fleet')))
++                hint('Mission JSON: chained tasks. 任务依赖、跨轮接续，用上轮实测终点继续。')
++                row(('Mission 多轮任务准备并挂载',lambda:self._launch('mission')))
++            with self._page_body():
++                self._vehicle_controls()
++            with self._page_body():
++                hint('Batch only. 从当前 RUN 复制失败点或中断后未完成的点，不覆盖原记录。')
++                ui.Label('Failed IDs 失败编号，如 r00003 r00005，留空全部',height=24)
++                self._retry_ids = field()
++                ui.Label('Optional destination 可留空，自动生成',height=24)
++                self._retry_root = field()
++                row(('Retry failed 失败重测',lambda:self._retry_failed(True)),('Recover 未完成',lambda:self._retry_failed(False)))
++                hint('Changed scene? 场景修改后重新校验，批次须指定原项目 JSON。')
++                row(('Revalidate + Attach 重新校验并挂载',self._revalidate))
++            with self._page_body():
++                hint('dynamics.json + passed single run. 已通过的单趟做物理跟踪误差实验，不启动 ROS，不算导航通过。')
++                row(('Prepare + Attach 物理回放',lambda:self._launch('physics')))
++            self._page(0)
++        self._startup_scene(prefs)
++
++    def _vehicle_controls(self):
++        hint('Preview only. Stop 时间线后预览，追加到批测项目才参与比较。')
++        self._model = ui.ComboBox(0,*self._models)
++        self._size = self._numbers('Length / width / height 长宽高 (mm)',(810,510,650))
++        self._cargo = self._numbers('Load 货物长宽高 (mm, 0 = empty)',(0,0,0))
++        self._offset = self._numbers('Load offset 货物偏置 X / Y (mm)',(0,0))
++        self._position = self._numbers('World 世界 X / Y / floor Z (m)',(0,0,0))
++        self._yaw = self._numbers('Yaw 航向 (deg)',(0,))[0]
++        with ui.HStack(height=24):
++            ui.Label('Scale mounts 联动轮位')
++            self._linked = ui.CheckBox().model
++            self._linked.set_value(True)
++        row(('Preview 预览',self._show_preview),('Remove 移除',self._clear_preview),('Append 追加车型',self._append))
++
++    def _project_controls(self):
++        row(('Load 读取',lambda:self._manage('load')),('Map 地图编辑',lambda:self._manage('editor')))
++        with ui.HStack(height=26):
++            self._history = ui.IntField().model
++            self._history.set_value(1)
++            ui.Button('Recent # 最近项目',clicked_fn=lambda:self._manage('recent'))
++        hint('Optional new JSON 新建或另存路径。新建：上方选 course，下方填新路径，用车型页参数。')
++        self._copy = field()
++        row(('Create 新建',lambda:self._manage('create')),('Copy 另存',lambda:self._manage('copy')))
++        hint('Target ID / Map X (m) / Y (m) / yaw (deg) 目标编号、位置、朝向。增删改直接写回项目。')
++        with ui.HStack(height=26):
++            self._target = field()
++            self._goal = [ui.FloatField().model for _ in range(3)]
++        row(('Add 添加',self._add_target),('Read 读点',lambda:self._manage('read')),('Update 修改',lambda:self._manage('update')))
++        row(('Earlier 上移',lambda:self._manage('earlier')),('Later 下移',lambda:self._manage('later')),('Remove 删除',lambda:self._manage('remove')))
++
++    def _settings_controls(self):
++        hint('Repeats + algorithm 重复次数和算法。Keep 保持；Default 删除覆盖。先读取再保存。')
++        self._algorithms = ['Keep','Default']+[p+'/'+c for p in ('navfn','smac') for c in ('dwb','mppi','rpp')]
++        with ui.HStack(height=26):
++            self._repeats = ui.IntField().model
++            self._repeats.set_value(1)
++            self._algo = ui.ComboBox(0,*self._algorithms)
++        row(('Load 读取',lambda:self._manage('load')),('Save 保存',lambda:self._manage('settings')),
++            ('Diagnose 诊断',lambda:self._manage('diagnose')))
++
++    def _page_body(self):
++        body = ui.VStack(spacing=5,visible=False)
++        self._pages.append(body)
++        return body
++
++    def _page(self,index):
++        for i,body in enumerate(self._pages):
++            body.visible = i==index
++        self._title.text = self._tabs[index]
++
++    def _launch(self,mode,attach=True):
++        if self._run or self._preparing:
++            return
++        try:
++            from vehicle_core import launcher as jobs
++            if attach:
++                self._clear_preview()
++                if not omni.timeline.get_timeline_interface().is_stopped() or is_stage_loading() or self._scene_pending or self._scene_wait:
++                    raise ValueError('Wait for USD and Stop timeline / 请等场景加载完成并停止时间线')
++            parent = jobs.absolute(self._parent.as_string)
++            root = jobs.destination(parent)
++            updates = SimpleQueue()
++            def notify(n,total,name):
++                updates.put(f'{n}/{total}  {name}')
++            if mode=='repeat':
++                previous = jobs.absolute(self._folder.as_string)
++                fn,args = jobs.rerun,(previous,root,notify)
++                attach = not (previous/'screen.json').exists()
++            else:
++                config = jobs.absolute(self._config.as_string)
++                if mode=='traffic':
++                    from vehicle_core.aisles import preview
++                    fn,args = preview,(config,root)
++                else:
++                    fn,args = jobs.build,(mode,config,root,notify)
++                jobs.remember(config=config)
++            jobs.remember(parent=parent)
++            action = mode if mode=='traffic' else 'attach' if attach else 'prepare'
++            self._preparing = (self._tasks.submit(fn,*args),action,root,updates)
++            self._status.text = 'Preparing / 正在准备：'+str(root)
++        except Exception as exc:
++            self._status.text = str(exc)
++
++    def _startup_scene(self,prefs):
++        try:
++            from vehicle_core.launcher import absolute,scene,prepared_scene
++            override = os.environ.get('MRP_USD')
++            if override:
++                self._scene_pending = absolute(override)
++            elif os.environ.get('MRP_RUN') and not os.environ.get('MRP_PROJECT'):
++                self._scene_pending = prepared_scene(absolute(os.environ['MRP_RUN']))
++            elif self._config.as_string.strip():
++                self._scene_pending = scene(absolute(self._config.as_string))
++            elif prefs.get('usd'):
++                self._scene_pending = absolute(prefs['usd'])
++        except Exception as exc:
++            self._status.text = 'Select project or set MRP_USD: '+str(exc)
++
++    def _open_project(self):
++        if self._run or self._preparing or self._scene_wait:
++            return
++        try:
++            from vehicle_core.launcher import absolute,scene,remember
++            config = absolute(self._config.as_string)
++            path = scene(config)
++            self._clear_preview()
++            remember(config=config)
++            self._scene_pending = path
++            self._loaded_at = None
++        except Exception as exc:
++            self._status.text = str(exc)
++
++    def _redock(self):
++        self._dock_at = monotonic()
++        self._dock_until = self._dock_at+180
++        self._docked = self._confirm = False
++
++    def _dock(self):
++        now = monotonic()
++        try:
++            if is_stage_loading():
++                self._loading = True
++                return
++            if self._loading:
++                self._loading = False
++                self._loaded_at = now
++                self._redock()
++            if self._scene_pending or self._scene_wait:
++                if self._loaded_at is None:
++                    self._loaded_at = now
++                if now-self._loaded_at<1:
++                    return
++                self._open_if_ready(now)
++                if self._scene_wait:
++                    return
++            if self._docked or now<self._dock_at or now>self._dock_until:
++                return
++            self._dock_at = now+1
++            viewport = ui.Workspace.get_window('Viewport') or ui.Workspace.get_window('Viewport 1')
++            if viewport:
++                right_panel = self._window if hasattr(self._window,'dock_in') else ui.Workspace.get_window('MRP Full Kit')
++                left_panel = self._monitor if hasattr(self._monitor,'dock_in') else ui.Workspace.get_window('MRP Monitor')
++                if not right_panel or not left_panel:
++                    return
++                right = right_panel.dock_in(viewport,ui.DockPosition.RIGHT,.29)
++                left = left_panel.dock_in(viewport,ui.DockPosition.LEFT,.23)
++                if right is not False and left is not False:
++                    # Kit restores its saved layout after creating the viewport. Reapply once.
++                    self._docked = self._confirm
++                    self._confirm = not self._docked
++                    self._dock_at = now+4
++        except Exception as exc:
++            self._scene_pending = self._scene_wait = None
++            self._status.text = 'Scene / layout: '+str(exc)
++
++    def _open_if_ready(self,now):
++        from vehicle_core.launcher import remember
++        ctx = omni.usd.get_context()
++        stage = ctx.get_stage()
++        root = stage.GetRootLayer() if stage is not None else None
++        target = self._scene_pending or self._scene_wait[0]
++        if root and root.realPath and Path(root.realPath).resolve()==target:
++            self._scene_pending = self._scene_wait = None
++            remember(usd=target)
++            self._status.text = 'Scene ready / 场景已加载：'+target.name
++            self._redock()
++            return
++        if self._scene_wait:
++            if now>self._scene_wait[1]:
++                raise ValueError('USD not opened. Check Kit log / 请检查场景路径')
++            return
++        if not target.is_file() or target.suffix.lower() not in ('.usd','.usda','.usdc'):
++            raise ValueError('Invalid local USD: '+str(target))
++        if self._run or self._preparing or not omni.timeline.get_timeline_interface().is_stopped():
++            raise ValueError('Stop before opening USD')
++        if stage is not None and (not root.anonymous or any(l.dirty for l in stage.GetUsedLayers())):
++            raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭')
++        self._scene_pending = None
++        self._scene_wait = (target,now+180)
++        self._status.text = 'Loading / 加载中：'+target.name
++        if ctx.open_stage(str(target)) is False:
++            raise ValueError('Kit rejected '+str(target))
+diff --git a/ros2_ws/src/mrp_bringup/mrp_bringup/trial.py b/ros2_ws/src/mrp_bringup/mrp_bringup/trial.py
+index 64da65d..44fbba0 100644
+--- a/ros2_ws/src/mrp_bringup/mrp_bringup/trial.py
++++ b/ros2_ws/src/mrp_bringup/mrp_bringup/trial.py
+@@ -16,7 +16,7 @@ from rclpy.utilities import remove_ros_args
+ 
+ from mrp_bringup.bridge import Bridge, set_yaw, stamp_at
+ from vehicle_core.course import FINE_CAPTURE_M, SETTLED_SECONDS, TREE_NAME, digest, require, verify_run, write_json
+-from vehicle_core.drive import fine_command
++from vehicle_core.drive import PrecisionApproach
+ from vehicle_core.model import STOP, Pose, Twist, raw_pose, wrap
+ from vehicle_core.protocol import NANO
+ 
+@@ -321,6 +321,9 @@ class Trial:
+     def precise_stop(self):
+         bridge = self.bridge
+         goal = bridge.model.base(bridge.case.nav_goal)
++        target = bridge.case.settings.get('comparison', {}).get('target', {})
++        approach = PrecisionApproach(bridge.model, goal, gate=bool(bridge.case.entry_distance),
++                                     station='station_map' in target)
+         self.change_phase('fine')
+         deadline = bridge.sample['stamp_ns'] + 40 * NANO
+         last_seq = 0
+@@ -335,10 +338,10 @@ class Trial:
+             last_seq = sample['seq']
+             base = bridge.case.map_from_world.compose(raw_pose(sample))
+             finishing = not bridge.case.entry_distance and deadline - sample['stamp_ns'] <= NANO
+-            command, complete = fine_command(bridge.model, base, goal, Twist.from_vector(sample['drive_vxyw']),
+-                                             finishing=finishing)
++            command, complete = approach.command(base, Twist.from_vector(sample['drive_vxyw']), finishing=finishing)
+             if complete and bridge.stopped():
+-                self.evidence['fine_exit'] = 'final_second_within_tolerance' if finishing else 'converged'
++                self.evidence['fine_exit'] = ('final_second_within_tolerance' if finishing else
++                                              'center_hold' if approach.leg == 'center_hold' else 'converged')
+                 break
+             bridge.send('drive', phase='fine', source_ns=sample['stamp_ns'], twist=command.components())
+         if bridge.case.entry_distance:
+diff --git a/tests/test_chassis_control.py b/tests/test_chassis_control.py
+new file mode 100644
+index 0000000..1be81a3
+--- /dev/null
++++ b/tests/test_chassis_control.py
+@@ -0,0 +1,178 @@
++"""Controller regressions with the production 60 Hz motion integrator, without ROS."""
++import json
++import math
++from pathlib import Path
++import tempfile
++import unittest
++
++from vehicle_core.batch import metrics
++
++from vehicle_core import drive
++from vehicle_core.carter import navigation_model
++from vehicle_core.course import DT
++from vehicle_core.model import MODELS, Pose, STOP, Twist, wrap
++
++
++class ControlDiagnostics(unittest.TestCase):
++    def test_time_excludes_yields_and_stops_and_fine_angle_wraps(self):
++        model = MODELS['dual_steer']
++        case = dict(vehicle={'model': model.name}, vehicle_model=model.snapshot(), map_from_world=[0,0,0])
++        rows = []
++        for ms, mode in [(0, 'stopped'), (10, 'tracking'), (40, 'aligning'), (50, 'braking_for_steer'),
++                         (90, 'unreachable'), (120, 'aligning'), (150, 'aligning'), (160, 'fine'), (180, 'fine')]:
++            yaw = math.radians(-179 if ms == 180 else 179)
++            rows.append(dict(phase='fine' if mode=='fine' else 'nav', stamp_ns=ms*1000000,
++                             drive_vxyw=[0,0,0], demand_vxyw=[0 if ms==150 else .1,0,0], actuation=mode,
++                             yielding=ms==120, xyz=[0,0,0], xyzw=[0.,0.,math.sin(yaw/2),math.cos(yaw/2)]))
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            (root/'ros_trial.json').write_text('{}')
++            (root/'raw_gt.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
++            result = metrics(root, case)
++        self.assertAlmostEqual(result['nav_steer_demand_s'], .09)
++        self.assertAlmostEqual(result['nav_align_s'], .03)
++        self.assertAlmostEqual(result['nav_steer_brake_s'], .01)
++        self.assertAlmostEqual(result['nav_unreachable_s'], .04)
++        self.assertAlmostEqual(result['fine_peak_turn_deg'], 2.)
++
++
++class SteeringTracking(unittest.TestCase):
++    def test_direction_ripple_without_steer_brake_cycle(self):
++        for name in ('dual_steer', 'orthogonal_omni', 'mecanum'):
++            for period in (1, 2, 3, 6):
++                with self.subTest(model=name, period=period):
++                    model = MODELS[name]
++                    state = drive.Actuation.stopped(model)
++                    pose = Pose(0, 0, 0)
++                    for i in range(600):
++                        angle = math.radians(30 + 3 * ((i // period) % 2))
++                        cmd = Twist(.2 * math.cos(angle), vy=.2 * math.sin(angle))
++                        pose, state, _ = drive.motion_step(model, pose, state, cmd, DT)
++                    self.assertGreater(math.hypot(pose.x, pose.y), 1.8)
++                    self.assertAlmostEqual(pose.yaw, 0.)
++
++    def test_rolling_turn_is_one_feasible_body_twist(self):
++        model = MODELS['dual_steer']
++        state = drive.Actuation.stopped(model)
++        for tick in range(180):
++            cmd = Twist(.22, .05 if tick % 2 else .025, .021 if tick % 2 else .01)
++            old = state
++            state = drive.actuate(model, old, cmd, DT)
++            self.assertLessEqual(math.hypot(state.twist.v-old.twist.v, state.twist.vy-old.twist.vy),
++                                 model.linear_accel * DT + 1e-10)
++            self.assertLessEqual(abs(state.twist.w-old.twist.w), model.angular_accel * DT + 1e-10)
++            for wheel, a, b, rate, (vx, vy) in zip(model.wheels, old.steers, state.steers, state.rates,
++                                                   drive.contacts(model, state.twist)):
++                self.assertLessEqual(abs(b-a), wheel.steer_rate * DT + 1e-10)
++                speed = rate * wheel.motor_sign * wheel.radius
++                self.assertAlmostEqual(vx, speed * math.cos(b + wheel.yaw))
++                self.assertAlmostEqual(vy, speed * math.sin(b + wheel.yaw))
++            if tick > 60:
++                self.assertGreater(state.twist.v, .18)
++        for _ in range(60):
++            if state.twist == STOP:
++                break
++            old = state
++            state = drive.actuate(model, old, STOP, DT)
++            self.assertLess(state.twist.speed, old.twist.speed)
++        self.assertEqual(state.twist, STOP)
++
++    def test_stop_cancels_alignment_and_new_axis_cannot_launch_old_motion(self):
++        model = MODELS['dual_steer']
++        state = drive.actuate(model, drive.Actuation.stopped(model), Twist(.2, vy=.2), DT)
++        self.assertEqual(state.mode, 'aligning')
++        for stopped in (drive.actuate(model, state, STOP, DT), state.lock()):
++            self.assertEqual(stopped.twist, STOP)
++            self.assertEqual(stopped.steers, state.steers)
++            self.assertEqual(stopped.aim, STOP)
++        for _ in range(40):
++            state = drive.actuate(model, state, Twist(.1), DT)
++            self.assertEqual(state.twist.vy, 0.)
++        self.assertAlmostEqual(state.twist.v, .1)
++
++    def test_at_steering_end_stop_brakes_instead_of_crossing_limit(self):
++        model = MODELS['dual_steer']
++        state = drive.Actuation.stopped(model)
++        for angle in range(0, 106):
++            theta = math.radians(angle)
++            state = drive.actuate(model, state, Twist(.15*math.cos(theta), vy=.15*math.sin(theta)), DT)
++        self.assertAlmostEqual(state.steers[0], model.wheels[0].steer_max)
++        theta = math.radians(108)
++        state = drive.actuate(model, state, Twist(.15*math.cos(theta), vy=.15*math.sin(theta)), DT)
++        self.assertEqual(state.mode, 'braking_for_steer')
++        self.assertLessEqual(state.steers[0], model.wheels[0].steer_max)
++
++
++class DifferentialApproach(unittest.TestCase):
++    def test_center_hold_excludes_station_gate_and_offset_center_outside_band(self):
++        model = MODELS['differential']
++        goal = Pose(0., 0., 0.)
++        near = Pose(0., .001, 0.)
++        controller = drive.PrecisionApproach(model, goal, gate=False)
++        self.assertEqual(controller.command(near, STOP), (STOP, True))
++        for gate, station in ((True, False), (False, True)):
++            controller = drive.PrecisionApproach(model, goal, gate=gate, station=station)
++            self.assertFalse(controller.command(near, STOP)[1])
++        controller = drive.PrecisionApproach(model, goal, gate=True)
++        self.assertFalse(controller.command(near, STOP, finishing=True)[1])
++        controller = drive.PrecisionApproach(model, goal, gate=False)
++        self.assertFalse(controller.command(Pose(0., .001, -.008), STOP)[1])
++
++    def test_rear_obstruction_does_not_allow_a_reverse_step(self):
++        model = MODELS['differential']
++        controller = drive.PrecisionApproach(model, Pose(0., 0., 0.), gate=True)
++        pose = Pose(0., -.005, 0.)
++        cmd, done = controller.command(pose, STOP)
++        self.assertFalse(done)
++        self.assertLess(cmd.v, 0.)
++        new, state, hits = drive.checked_step(model, pose, drive.Actuation.stopped(model), cmd, DT,
++                                               lambda p, travel: ['rear'] if travel else [])
++        self.assertEqual((new, state.mode, state.twist, hits), (pose, 'locked', STOP, ['rear']))
++
++    def test_all_models_reach_gate_with_offset_and_interleaved_updates(self):
++        goal = Pose(.1, -.15, .8)
++        for model in (*MODELS.values(), navigation_model()):
++            for x, y, yaw in ((.08, .045, .1), (-.09, -.03, -.09), (-.16, .002, 0.), (.001, 0., .01)):
++                with self.subTest(model=model.name, start=(x,y,yaw)):
++                    approach = drive.PrecisionApproach(model, goal, gate=True)
++                    pose = goal.compose(Pose(x, y, yaw))
++                    state = drive.Actuation.stopped(model)
++                    for tick in range(40 * 60):
++                        if tick % 3 == 0:
++                            cmd, done = approach.command(pose, state.twist)
++                            if done:
++                                break
++                        pose, state, _ = drive.motion_step(model, pose, state, cmd, DT)
++                    self.assertTrue(done)
++                    self.assertEqual(state.twist, STOP)
++                    self.assertLess(math.hypot(pose.x-goal.x, pose.y-goal.y), .0001)
++                    self.assertLess(abs(wrap(pose.yaw-goal.yaw)), .0002)
++
++    def test_five_mm_side_error_keeps_front_out_of_machine(self):
++        for model in (MODELS['differential'], navigation_model()):
++            for side in (-.005, .005):
++                for period in (1, 3, 6):
++                    with self.subTest(model=model.name, side=side, period=period):
++                        target = Pose(1., -2., math.pi - .01)
++                        start = target.compose(Pose(0., side, 0.))
++                        pose = model.base(start)
++                        goal = model.base(target)
++                        state = drive.Actuation.stopped(model)
++                        approach = drive.PrecisionApproach(model, goal, gate=True)
++                        front = max(x for x, _ in model.footprint)
++                        for tick in range(40 * 60):
++                            if tick % period == 0:
++                                cmd, done = approach.command(pose, state.twist)
++                                self.assertEqual(cmd.vy, 0.)
++                                if done:
++                                    break
++                            pose, state, _ = drive.motion_step(model, pose, state, cmd, DT)
++                            error = goal.inverse().compose(pose)
++                            self.assertLess(abs(error.yaw), math.radians(6))
++                            self.assertLessEqual(max(error.compose(Pose(x,y,0)).x for x,y in model.footprint),
++                                                 front + .002)
++                        self.assertTrue(done)
++                        self.assertEqual(state.twist, STOP)
++                        got = model.center(pose)
++                        self.assertLess(math.hypot(got.x-target.x, got.y-target.y), .0001)
++                        self.assertLess(abs(wrap(got.yaw-target.yaw)), .0002)
+diff --git a/tests/test_fixed_omni_control.py b/tests/test_fixed_omni_control.py
+new file mode 100644
+index 0000000..ad29ad9
+--- /dev/null
++++ b/tests/test_fixed_omni_control.py
+@@ -0,0 +1,108 @@
++"""Fixed holonomic wheel constraints, without ROS or Isaac."""
++import json
++import math
++from pathlib import Path
++import tempfile
++from types import SimpleNamespace
++import unittest
++
++from vehicle_core.batch import metrics
++from vehicle_core.drive import Actuation, PrecisionApproach, motion_step, saturated
++from vehicle_core.model import MODELS, Pose, STOP, Twist, load_model
++from vehicle_core.nav_config import nav_parameters
++
++
++FIXED = ('mecanum', 'orthogonal_omni')
++
++
++class FixedWheelControl(unittest.TestCase):
++    def test_common_scale_preserves_translation_and_turn(self):
++        for name in FIXED:
++            model = MODELS[name]
++            for request in (Twist(1.2, .4, .7), Twist(-.7, .4, -.5), Twist(.65, 2., -.4)):
++                with self.subTest(name=name, request=request):
++                    bounded = model.twist(request.components())
++                    scale = bounded.v / request.v
++                    self.assertTrue(0 < scale < 1)
++                    self.assertAlmostEqual(bounded.vy, scale * request.vy)
++                    self.assertAlmostEqual(bounded.w, scale * request.w)
++                    self.assertLessEqual(bounded.speed, model.forward + 1e-12)
++                    self.assertLessEqual(abs(bounded.vy), .5 + 1e-12)
++                    self.assertLessEqual(abs(bounded.w), model.yaw_rate + 1e-12)
++                    self.assertGreaterEqual(bounded.v, -model.reverse - 1e-12)
++
++    def test_loaded_diagonal_fine_stays_on_line_in_both_directions(self):
++        for name in FIXED:
++            model = load_model({'model':name, 'load':{'size_mm':[400,300,100], 'limits':{'lateral':.02}}})
++            for side in (-1, 1):
++                with self.subTest(name=name, side=side):
++                    pose = Pose(0,0,0)
++                    state = Actuation.stopped(model)
++                    servo = PrecisionApproach(model, Pose(.08, side*.08, 0), gate=True)
++                    for tick in range(60*12):
++                        if tick % 3 == 0:
++                            command, done = servo.command(pose, state.twist)
++                            if done:
++                                break
++                            self.assertLessEqual(abs(command.vy), model.lateral+1e-12)
++                        pose, state, _ = motion_step(model, pose, state, command, 1/60)
++                        self.assertAlmostEqual(pose.x, side*pose.y, places=9)
++                    self.assertTrue(done)
++                    self.assertEqual(state.twist, STOP)
++                    self.assertLess(abs(pose.x-.08), .00005)
++
++    def test_nav2_caps_follow_the_weakest_wheel_not_a_shared_magic_speed(self):
++        for name in FIXED:
++            wheel = {'motor_sign':-1, 'radius':.06, 'max_rad_s':3.}
++            if name == 'mecanum':
++                wheel['roller_angle'] = math.radians(55)
++            m = load_model({'model':name, 'overrides':{'wheels':{'FrontLeft':wheel}}})
++            expected = [saturated(m,t).vector[i] for i,t in enumerate(
++                (Twist(m.forward),Twist(vy=m.lateral),Twist(w=m.yaw_rate)))]
++            for controller in ('mppi','dwb'):
++                with self.subTest(name=name, controller=controller):
++                    case = SimpleNamespace(model=m, frame=lambda frame: 'one/'+frame,
++                                           settings={'navigation':{'controller':controller,'planner':'navfn'}})
++                    params = nav_parameters(case)
++                    follow = params['controller_server']['ros__parameters']['FollowPath']
++                    smoother = params['velocity_smoother']['ros__parameters']
++                    keys = ('vx_max','vy_max','wz_max') if controller=='mppi' else ('max_vel_x','max_vel_y','max_vel_theta')
++                    for i,key in enumerate(keys):
++                        self.assertAlmostEqual(follow[key], expected[i])
++                        self.assertAlmostEqual(smoother['max_velocity'][i], expected[i])
++                        self.assertAlmostEqual(smoother['min_velocity'][i], -expected[i])
++                    self.assertAlmostEqual(params['behavior_server']['ros__parameters']['max_rotational_vel'], expected[2])
++
++    def test_precision_spin_respects_loaded_yaw_and_wheel_cap(self):
++        for name in FIXED:
++            model = load_model({'model':name, 'overrides':{'yaw_rate':.2, 'wheels':{'FrontRight':{'max_rad_s':.3}}}})
++            servo = PrecisionApproach(model, Pose(0,0,1.), gate=False)
++            command, done = servo.command(Pose(0,0,0), STOP)
++            self.assertFalse(done)
++            self.assertTrue(0 < command.w <= .2)
++            self.assertAlmostEqual(model.wheel_rates(command)[1], .3)
++
++    def test_requested_wheel_load_diagnostics_ignore_yields_and_fine(self):
++        for name in FIXED:
++            model = MODELS[name]
++            case = dict(vehicle={'model':name}, vehicle_model=model.snapshot(), map_from_world=[0,0,0])
++            rows = [dict(phase='fine' if ms==100 else 'nav', stamp_ns=ms*1000000, xyz=[0,0,0],
++                         xyzw=[0,0,0,1], drive_vxyw=[0,0,0], actuation='tracking', yielding=ms==80,
++                         demand_vxyw=[.6,.5,1.] if ms in (0,30) else [.62,.5,1.04]) for ms in (0,30,80,100)]
++            with tempfile.TemporaryDirectory() as tmp:
++                folder = Path(tmp)
++                (folder/'ros_trial.json').write_text('{}')
++                (folder/'raw_gt.jsonl').write_text(''.join(json.dumps(row)+'\n' for row in rows))
++                result = metrics(folder,case)
++            self.assertAlmostEqual(result['nav_wheel_limited_s'], .03 if name=='mecanum' else 0.)
++            expected = 21. if name=='mecanum' else 1.535 / math.sqrt(2) / .075
++            self.assertAlmostEqual(result['nav_peak_wheel_request_pct'], 100*expected/18.)
++
++    def test_mixed_wheel_saturation_differs_by_geometry(self):
++        request = Twist.from_vector((.6,.5,1.))
++        for name, scale in [('mecanum',18/21),('orthogonal_omni',1.)]:
++            model = MODELS[name]
++            applied = saturated(model, model.twist(request.components()))
++            for got,wanted in zip(applied.vector,request.scale(scale).vector):
++                self.assertAlmostEqual(got,wanted)
++            self.assertLessEqual(max(map(abs, model.wheel_rates(applied))),18.+1e-10)
+diff --git a/tests/test_launcher.py b/tests/test_launcher.py
+new file mode 100644
+index 0000000..43dae4a
+--- /dev/null
++++ b/tests/test_launcher.py
+@@ -0,0 +1,217 @@
++import importlib.util
++import json
++import os
++from pathlib import Path
++import sys
++from tempfile import TemporaryDirectory
++from types import SimpleNamespace
++from unittest import TestCase
++from unittest.mock import MagicMock, Mock, patch
++
++from test_production import Files, ROOT
++from evaluation.dashboard import generate
++from vehicle_core import launcher, station
++from vehicle_core.carter import navigation_model
++from vehicle_core.course import digest, read_json, verify_run, write_json
++from vehicle_core.model import MODELS, recorded_model
++
++
++class Launch(Files):
++    def setUp(self):
++        super().setUp()
++        self.job = self.work/'job.json'
++        self.data = dict(course=self.course.name, variants=[dict(id='D',vehicle=dict(model='differential'))],
++                         targets=[dict(id='A',goal_center_map=[.7,0,0]),dict(id='B',goal_center_map=[.5,0,0])])
++        write_json(self.job,self.data)
++
++    def test_speed_and_legacy_replay(self):
++        self.assertEqual(navigation_model().forward,.8)
++        for model in MODELS.values():
++            self.assertEqual((model.forward,model.reverse,model.fine_speed),(1.2,.5,.05))
++            old = dict(vehicle=dict(model=model.name),vehicle_model=dict(model.snapshot(),forward=.8))
++            self.assertEqual(recorded_model(old).forward,.8)
++            old['vehicle_model']['forward'] = .7
++            with self.assertRaises(ValueError):
++                recorded_model(old)
++
++    def test_all_four_can_reach_the_new_cap_in_straight_line(self):
++        from vehicle_core.drive import Actuation,actuate
++        for model in MODELS.values():
++            state = Actuation.stopped(model)
++            command = model.twist([2,0,0,0,0,0])
++            for _ in range(180):
++                state = actuate(model,state,command,1/60)
++                for wheel,rate in zip(model.wheels,state.rates):
++                    self.assertLessEqual(abs(rate),wheel.max_rad_s)
++            self.assertAlmostEqual(state.twist.v,1.2)
++
++    def test_shared_folder_and_persistence(self):
++        with patch.object(launcher,'PREFS',self.work/'prefs.json'):
++            launcher.remember(parent=self.work,config=self.job)
++            launcher.remember(run=self.run_dir)
++            self.assertEqual(launcher.preferences()['config'],str(self.job))
++            self.assertEqual(launcher.scene(self.job),Path(self.settings['usd']).resolve())
++            a,b = launcher.destination(self.work),launcher.destination(self.work)
++            self.assertNotEqual(a,b)
++            self.assertEqual(a.parent,self.work)
++            with self.assertRaises(ValueError):
++                launcher.absolute('')
++
++    def test_single_repeat_and_chart(self):
++        root = self.run_dir
++        launcher.build('single',self.course,root)
++        initial = digest(root/'case.json')
++        self.course.unlink()
++        launcher.rerun(root,self.work/'s')
++        self.assertEqual(verify_run(self.work/'s').model.forward,1.2)
++        self.assertEqual(digest(root/'case.json'),initial)
++        write_json(root/'isaac_result.json',dict(status='done'))
++        write_json(root/'evaluation.json',dict(status='failed',reason='<script>oops</script>',position_error_mm=7.1))
++        (root/'raw_gt.jsonl').write_text('\n'.join(json.dumps(dict(stamp_ns=t,phase='nav',measured_vxyw=[.6,.8,0]))
++                                                for t in (0,2000000000)))
++        page = generate(root).read_text()
++        self.assertIn('7.1',page)
++        self.assertIn('各阶段实测平移速度峰值',page)
++        self.assertIn('&lt;script&gt;',page)
++        self.assertNotIn('<script>',page)
++        self.assertNotIn('最短航向误差',page)
++
++    def test_series_repeat_preserves_inputs_only(self):
++        root = self.run_dir
++        rows = launcher.build('series',self.job,root)
++        self.assertEqual(len(rows),2)
++        self.job.unlink()
++        self.course.unlink()
++        (root/'kit.lock').touch()
++        (root/'r00001'/'raw_gt.jsonl').touch()
++        target = self.work/'s'
++        self.assertEqual(len(launcher.rerun(root,target)),2)
++        self.assertFalse((target/'kit.lock').exists())
++        self.assertFalse((target/'r00001'/'raw_gt.jsonl').exists())
++        self.assertEqual(digest(root/'r00002'/'manifest.json'),digest(target/'r00002'/'manifest.json'))
++        self.assertIn('results.html',generate(target).read_text())
++        with self.assertRaises(ValueError):
++            launcher.rerun(root,target)
++
++    def test_separate_screen_and_series(self):
++        self.data['variants'].append(dict(id='M',vehicle=dict(model='mecanum')))
++        write_json(self.job,self.data)
++        with self.assertRaisesRegex(ValueError,'one vehicle'):
++            launcher.build('series',self.job,self.run_dir)
++        launcher.build('screen',self.job,self.run_dir)
++        self.assertIn('不代表闭环通过',generate(self.run_dir).read_text())
++        write_json(self.job,dict(self.data,repeats=3))
++        with self.assertRaisesRegex(ValueError,'Source changed'):
++            launcher.rerun(self.run_dir,self.work/'s')
++
++    def fleet(self,mode):
++        data = read_json(ROOT/'configs/fleet.example.json')
++        data['course'] = self.course.name
++        for index,y in enumerate((-.55,.55)):
++            data['robots'][index]['start_center_map'] = [-.85,y,0.]
++            data['tasks'][index]['goal_center_map'] = [.85,y,0.]
++        write_json(self.job,data)
++        launcher.build(mode,self.job,self.run_dir)
++        (self.run_dir/('kit.lock' if mode=='mission' else 'isaac.started')).touch()
++        self.assertEqual(launcher.prepared_scene(self.run_dir),Path(self.settings['usd']).resolve())
++        station.request(self.run_dir)
++
++    def test_fleet_dispatch_waits_for_every_robot(self):
++        self.fleet('fleet')
++        robots = {name:dict(status='passed',position_error_mm=1) for name in ('robot01','robot02')}
++        with patch('vehicle_core.batch.wait_for') as wait,patch('vehicle_core.station.subprocess.run') as launch, \
++             patch('evaluation.verify.evaluate',return_value=dict(status='passed',robots=robots)):
++            launch.return_value.returncode = 0
++            station.dispatch(self.run_dir,None)
++            self.assertEqual(wait.call_count,4)
++            self.assertEqual(launch.call_count,1)
++        self.assertIn('robot02',generate(self.run_dir).read_text())
++
++    def test_mission_dispatch_uses_its_own_lock(self):
++        temp = TemporaryDirectory(dir='/tmp')
++        self.addCleanup(temp.cleanup)
++        self.run_dir = Path(temp.name)/'m'
++        self.fleet('mission')
++        with patch('vehicle_core.mission.run') as run:
++            station.dispatch(self.run_dir,None)
++            run.assert_called_once_with(self.run_dir,'false')
++            self.assertFalse((self.run_dir/'runner.lock').exists())
++        self.assertIn('R1 /',generate(self.run_dir).read_text())
++
++    def test_bench_chart_not_a_navigation_verdict(self):
++        self.run_dir.mkdir()
++        write_json(self.run_dir/'dynamics.json',{})
++        write_json(self.run_dir/'bench_result.json',dict(status='recorded',travel_m=3.2))
++        (self.run_dir/'physx.jsonl').write_text('{"elapsed_s":1,"error_m":0.012}\n')
++        html = generate(self.run_dir).read_text()
++        self.assertIn('不是导航验收',html)
++        self.assertIn('12</b>',html)
++
++
++class Startup(TestCase):
++    def setUp(self):
++        spec = importlib.util.spec_from_file_location('mock_panels',ROOT/'exts/mrp.fullkit/mrp_fullkit/panels.py')
++        self.ui = importlib.util.module_from_spec(spec)
++        mods = {name:MagicMock() for name in ('omni','omni.timeline','omni.ui','omni.usd','isaacsim.core.utils.stage')}
++        with patch.dict(sys.modules,mods):
++            spec.loader.exec_module(self.ui)
++        self.panel = self.ui.Panels()
++        self.panel._run = self.panel._preparing = self.panel._scene_wait = self.panel._scene_pending = None
++        self.panel._status = SimpleNamespace(text='')
++        self.panel._loading = True
++        self.panel._window = Mock()
++        self.panel._monitor = Mock()
++        self.ui.is_stage_loading.return_value = False
++        self.ui.monotonic = Mock(return_value=1)
++
++    def test_page_changes_hide_other_forms(self):
++        self.panel._title = SimpleNamespace(text='')
++        self.panel._tabs = list('abcdefgh')
++        self.panel._pages = [SimpleNamespace(visible=False) for _ in self.panel._tabs]
++        for index in (0,5,3,7,0):
++            self.panel._page(index)
++            self.assertEqual([i for i,p in enumerate(self.panel._pages) if p.visible],[index])
++            self.assertEqual(self.panel._title.text,self.panel._tabs[index])
++
++    def test_docking_handles_slow_layout_and_retry(self):
++        window = self.ui.ui.Workspace.get_window
++        window.return_value = None
++        self.panel._dock()
++        self.ui.monotonic.return_value = 60
++        window.return_value = Mock()
++        self.panel._window.dock_in.side_effect = [RuntimeError('busy'),True,True]
++        for second in (60,62,67,70):
++            self.ui.monotonic.return_value = second
++            self.panel._dock()
++        self.assertEqual(self.panel._monitor.dock_in.call_count,2)
++        self.assertTrue(self.panel._docked)
++
++    def test_scene_waits_opens_once_and_protects_an_existing_stage(self):
++        context = self.ui.omni.usd.get_context.return_value
++        stage = context.get_stage.return_value
++        root = stage.GetRootLayer.return_value
++        root.realPath = ''
++        root.anonymous = True
++        stage.GetUsedLayers.return_value = []
++        with TemporaryDirectory() as base,patch.object(launcher,'PREFS',Path(base)/'prefs.json'):
++            scene = Path(base).resolve()/'scene.usda'
++            scene.touch()
++            with patch.dict(os.environ,MRP_USD=str(scene)):
++                self.panel._startup_scene({})
++            self.ui.is_stage_loading.return_value = True
++            self.panel._dock()
++            context.open_stage.assert_not_called()
++            self.ui.is_stage_loading.return_value = False
++            for second in (2,4,6):
++                self.ui.monotonic.return_value = second
++                self.panel._dock()
++            context.open_stage.assert_called_once_with(str(scene))
++            root.realPath = str(scene)
++            self.panel._dock()
++            self.assertEqual(launcher.preferences()['usd'],str(scene))
++            root.realPath = '/other.usd'
++            root.anonymous = False
++            self.panel._scene_pending = scene
++            self.panel._dock()
++            self.assertIn('protected',self.panel._status.text)
++            context.open_stage.assert_called_once()
+diff --git a/tests/test_production.py b/tests/test_production.py
+index ce13e78..6ec5223 100644
+--- a/tests/test_production.py
++++ b/tests/test_production.py
+@@ -110,7 +110,7 @@ class DifferentialDrive(unittest.TestCase):
+         self.assertAlmostEqual(left, -right)
+ 
+     def test_limits_and_differential_rejection(self):
+-        self.assertEqual(MODEL.twist([2, 0, 0, 0, 0, 2]), Twist(0.8, math.pi / 3))
++        self.assertEqual(MODEL.twist([2, 0, 0, 0, 0, 2]), Twist(1.2, math.pi / 3))
+         self.assertEqual(MODEL.twist([-2, 0, 0, 0, 0, 0]), Twist(-0.5, 0))
+         self.assertEqual(MODEL.twist([-2, 0, 0, 0, 0, 0], fine=True), Twist(-0.05, 0))
+         for values in ([0, 0.001, 0, 0, 0, 0], [0, 0, 0, 0, 0, float('nan')]):
+diff --git a/tests/test_selection.py b/tests/test_selection.py
+index 28be80d..094b98f 100644
+--- a/tests/test_selection.py
++++ b/tests/test_selection.py
+@@ -39,7 +39,7 @@ class Cargo(TestCase):
+                                    gap_mm=100,machine_root='/Machine'))[0],4.4)
+ 
+     def test_invalid_profiles(self):
+-        for attrs in (dict(offset_mm=[900,0]),dict(limits={'forward':1.0}),
++        for attrs in (dict(offset_mm=[900,0]),dict(limits={'forward':1.3}),
+                       dict(limits={'linear_accel':-1}),dict(size_mm=[1,0,1])):
+             cargo = dict(size_mm=[650,450,50])
+             cargo.update(attrs)
+diff --git a/vehicle_core/batch.py b/vehicle_core/batch.py
+index 09b1db0..26b6345 100644
+--- a/vehicle_core/batch.py
++++ b/vehicle_core/batch.py
+@@ -5,7 +5,7 @@ import csv
+ from html import escape
+ from io import StringIO
+ import json
+-from math import hypot
++from math import degrees, hypot
+ from pathlib import Path
+ import re
+ from shutil import copyfile
+@@ -264,15 +264,19 @@ def completed(folder, row):
+     return True
+ 
+ 
+-def retry(root, destination, failed_only=False, selected=None):
++def retry(root, destination, failed_only=False, selected=None, *, repeat_all=False):
++    require(not repeat_all or (not failed_only and selected is None), 'repeat all or choose a retry subset')
+     if selected is not None:
+         require(failed_only and selected and len(set(selected))==len(selected),
+                 'select unique failed run IDs')
+-    require(failed_only or (root/'halt.json').is_file(), 'retry only a halted batch')
++    require(repeat_all or failed_only or (root/'halt.json').is_file(), 'retry only a halted batch')
+     pending = []
+     for row in roster(root):
+         if 'rejected' in row:
+             continue
++        if repeat_all:
++            pending.append(row)
++            continue
+         folder = root/row['run']
+         if not completed(folder,row):
+             require(not failed_only, 'finish or resume the batch before selecting failed points')
+@@ -311,9 +315,11 @@ def next_trial(root, rows):
+ 
+ 
+ def metrics(folder, case, points=None):
+-    from vehicle_core.model import raw_pose
++    from vehicle_core.model import Pose, Twist, raw_pose
+     model = recorded_model(case)
+-    from vehicle_core.model import Pose
++    fixed_omni = model.holonomic and not model.steering
++    peak_request = None
++    wheel_limited_s = 0.
+     transform = Pose(*case['map_from_world'])
+     previous = None
+     length = rotation = 0.
+@@ -323,6 +329,9 @@ def metrics(folder, case, points=None):
+     last_yaw = last_drive = None
+     nav_direction = 0
+     phase_time = {}
++    steer_time = dict(aligning=0., braking_for_steer=0., unreachable=0.)
++    nav_requested = 0.
++    fine_yaw = fine_peak = None
+     prior_stamp = None
+     direction = turn = flips = switches = 0
+     start = end = fine_start = exit_start = None
+@@ -336,13 +345,34 @@ def metrics(folder, case, points=None):
+                 start = sample['stamp_ns']
+             end = sample['stamp_ns']
+             if prior_stamp is not None:
+-                phase_time[sample['phase']] = phase_time.get(sample['phase'],0)+(end-prior_stamp)/1e9
++                dt = (end-prior_stamp)/1e9
++                phase_time[sample['phase']] = phase_time.get(sample['phase'],0)+dt
++                # The sample describes execution over the preceding step. Do
++                # not blame congestion or requested stops on the steering gear.
++                if (sample['phase']=='nav' and not sample.get('yielding')
++                        and any(sample.get('demand_vxyw', ())) and sample.get('actuation')):
++                    if model.steering:
++                        nav_requested += dt
++                        mode = sample['actuation']
++                        if mode in steer_time:
++                            steer_time[mode] += dt
++                    elif fixed_omni:
++                        # Demand is already body-limited, but precedes wheel saturation.
++                        rates = model.wheel_rates(Twist.from_vector(sample['demand_vxyw']))
++                        ratio = max(abs(r)/w.max_rad_s for r,w in zip(rates, model.wheels))
++                        peak_request = max(peak_request or 0., ratio)
++                        if ratio > 1. + 1e-9:
++                            wheel_limited_s += dt
+             prior_stamp = end
+             if exit_start is None and sample['phase']=='exit':
+                 exit_start = end
+             if fine_start is None and sample['phase']=='fine':
+                 fine_start = end
+             pose = model.center(raw_pose(sample))
++            if sample['phase']=='fine':
++                if fine_yaw is None:
++                    fine_yaw, fine_peak = pose.yaw, 0.
++                fine_peak = max(fine_peak, degrees(abs(wrap(pose.yaw-fine_yaw))))
+             if points is not None:
+                 mapped = transform.compose(pose)
+                 points.append((round(mapped.x,5),round(mapped.y,5),round(mapped.yaw,6),
+@@ -380,7 +410,14 @@ def metrics(folder, case, points=None):
+         return {}
+     trial = read_json(folder/'ros_trial.json')
+     timing = trial.get('timing',[])
+-    return dict(nav_short_yaw_changes=rapid_yaw,nav_short_drive_changes=rapid_drive,
++    return dict(fine_peak_turn_deg=fine_peak, fine_exit=trial.get('fine_exit'),
++                nav_peak_wheel_request_pct=100*peak_request if peak_request is not None else None,
++                nav_wheel_limited_s=wheel_limited_s if peak_request is not None else None,
++                nav_steer_demand_s=nav_requested if nav_requested else None,
++                nav_align_s=steer_time['aligning'] if nav_requested else None,
++                nav_steer_brake_s=steer_time['braking_for_steer'] if nav_requested else None,
++                nav_unreachable_s=steer_time['unreachable'] if nav_requested else None,
++                nav_short_yaw_changes=rapid_yaw,nav_short_drive_changes=rapid_drive,
+                 oscillating_samples=sum(bool(t.get('oscillating')) for t in timing),
+                 min_nav_scale=min((t['nav_scale'] for t in timing if 'nav_scale' in t),default=None),
+                 reversal_brakes=max((t.get('reversal_brakes',0) for t in timing),default=0),
+diff --git a/vehicle_core/carter.py b/vehicle_core/carter.py
+index fe724a9..36c619f 100644
+--- a/vehicle_core/carter.py
++++ b/vehicle_core/carter.py
+@@ -60,7 +60,7 @@ def navigation_model():
+     wheels = tuple(Wheel(name, 0., direction * AXLE_Y, radius=RADIUS, width=WIDTH)
+                    for name, direction in (('Left', 1), ('Right', -1)))
+     # Scan is a virtual scene query from the calibrated comparison vehicle, not official sensor data.
+-    return Vehicle('carter', wheels, length=hi[0] - lo[0], width=hi[1] - lo[1], height=hi[2] - lo[2],
++    return Vehicle('carter', wheels, forward=0.8, length=hi[0] - lo[0], width=hi[1] - lo[1], height=hi[2] - lo[2],
+                    center_x=(hi[0] + lo[0]) / 2, center_y=(hi[1] + lo[1]) / 2,
+                    lateral=0., scan_height=.350, bottom_z=lo[2])
+ 
+diff --git a/vehicle_core/drive.py b/vehicle_core/drive.py
+index e92824e..506363a 100644
+--- a/vehicle_core/drive.py
++++ b/vehicle_core/drive.py
+@@ -16,6 +16,8 @@ class Actuation:
+     rates: tuple
+     steers: tuple
+     mode: str
++    # Only a steering reference while stationary, never a queued drive command.
++    aim: Twist = STOP
+ 
+     @classmethod
+     def stopped(cls, model):
+@@ -23,7 +25,7 @@ class Actuation:
+         return cls(STOP, zeros, zeros, 'stopped')
+ 
+     def lock(self):
+-        return replace(self, twist=STOP, rates=(0.0,) * len(self.rates), mode='locked')
++        return replace(self, twist=STOP, rates=(0.0,) * len(self.rates), mode='locked', aim=STOP)
+ 
+ 
+ def limited_twist(old, demanded, model, dt):
+@@ -70,13 +72,59 @@ def aligned(model, twist, options, mode):
+                      tuple(angle for angle, _ in options), mode)
+ 
+ 
++def nearby_motion(model, old, new, angle):
++    # Compare directed contact velocities, not just body heading: yaw can
++    # reverse one wheel even when the translational demand barely changes.
++    for (x, y), (u, v) in zip(contacts(model, old), contacts(model, new)):
++        if x*u + y*v <= cos(angle) * hypot(x, y) * hypot(u, v):
++            return False
++    return True
++
++
++def rolling_step(model, actual, step, dt):
++    # Both wheels must describe ONE rigid-body twist. Interpolate in body
++    # velocity space, not joint space. The segment preserves acceleration,
++    # wheel speed and body speed bounds because both endpoints satisfy them.
++    options = steer_targets(model, step, actual.steers)
++    if all(target and abs(target[0]-angle) <= wheel.steer_rate*dt + 1e-12
++           for wheel, angle, target in zip(model.wheels, actual.steers, options)):
++        return aligned(model, step, options, 'stopped' if step == STOP else 'tracking')
++    return None
++
++
++def steering_fraction(model, actual, desired, step, dt):
++    # Restrict rolling corrections to nearby directions on the same steering
++    # branch. Intersect each contact velocity segment with its reachable cone.
++    if not nearby_motion(model, actual.twist, desired, pi/12):
++        return 0.
++    targets = steer_targets(model, desired, actual.steers)
++    fraction = 1.
++    for wheel, old, angle, target, new in zip(model.wheels, contacts(model, actual.twist),
++                                              actual.steers, targets, contacts(model, step)):
++        if not target or abs(target[0]-angle) > pi/12:
++            return 0.
++        delta = abs(atan2(old[0]*new[1] - old[1]*new[0], old[0]*new[0] + old[1]*new[1]))
++        limit = wheel.steer_rate * dt
++        if delta > limit:
++            # Signed distances of the endpoints to the limiting ray.
++            inside = hypot(*old) * sin(limit)
++            outside = hypot(*new) * sin(delta-limit)
++            fraction = min(fraction, inside / (inside + outside))
++    return fraction
++
++
+ def steer_actuate(model, actual, desired, dt):
+     if desired == STOP or actual.twist != STOP:
+         step = limited_twist(actual.twist, desired, model, dt)
+-        options = steer_targets(model, step, actual.steers)
+-        if all(target and abs(target[0] - angle) <= wheel.steer_rate * dt + 1e-12
+-               for wheel, angle, target in zip(model.wheels, actual.steers, options)):
+-            return aligned(model, step, options, 'stopped' if step == STOP else 'tracking')
++        result = rolling_step(model, actual, step, dt)
++        if result:
++            return result
++        fraction = steering_fraction(model, actual, desired, step, dt)
++        if 0 < fraction < 1:
++            candidate = Twist.from_vector(tuple(a + fraction*(b-a) for a,b in zip(actual.twist.vector, step.vector)))
++            result = rolling_step(model, actual, candidate, dt)
++            if result:
++                return result
+         # The new twist cannot be executed from these joint angles this tick.
+         # Retain the previous feasible directions while decelerating to rest.
+         brake = limited_twist(actual.twist, STOP, model, dt)
+@@ -85,15 +133,23 @@ def steer_actuate(model, actual, desired, dt):
+ 
+     options = steer_targets(model, desired, actual.steers)
+     if any(target is None for target in options):
+-        return replace(actual, mode='unreachable')
++        return replace(actual, mode='unreachable', aim=STOP)
++    # Finish a nearly identical alignment instead of chasing every new sample.
++    # Scale the launch against the LIVE command; never resurrect a stopped or
++    # reversed axis. STOP above discards the reference even while aligning.
++    if actual.aim != STOP and nearby_motion(model, actual.aim, desired, pi/30):
++        ratios = [b/a for a,b in zip(actual.aim.vector, desired.vector) if a]
++        if min(ratios) > 0:
++            desired = actual.aim.scale(min(1., min(ratios)))
++            options = steer_targets(model, desired, actual.steers)
+     if any(abs(target[0] - angle) > wheel.steer_rate * dt + 1e-12
+            for wheel, angle, target in zip(model.wheels, actual.steers, options)):
+         angles = tuple(angle + clamp(target[0] - angle, -wheel.steer_rate * dt, wheel.steer_rate * dt)
+                        for wheel, angle, target in zip(model.wheels, actual.steers, options))
+-        return replace(actual, steers=angles, mode='aligning')
++        return replace(actual, steers=angles, mode='aligning', aim=desired)
+     # Complete the steer step with zero drive; move only on the next, aligned tick.
+     if any(abs(option[0] - angle) > 1e-12 for option, angle in zip(options, actual.steers)):
+-        return replace(actual, steers=tuple(option[0] for option in options), mode='aligning')
++        return replace(actual, steers=tuple(option[0] for option in options), mode='aligning', aim=desired)
+     step = limited_twist(STOP, desired, model, dt)
+     return aligned(model, step, steer_targets(model, step, actual.steers), 'tracking')
+ 
+@@ -149,6 +205,91 @@ def measured_twist(before, after, dt):
+                  (-sin(middle) * dx + cos(middle) * dy) / scale)
+ 
+ 
++class PrecisionApproach:
++    """One instance per fine phase. All poses are drive-base poses, not centres."""
++    def __init__(self, model, goal, *, gate, station=False):
++        self.model, self.goal, self.gate = model, goal, gate
++        self.station = station
++        self.leg = 'start'
++        self.heading = 0.
++        self.back = 0.
++        self.run_in = .04
++
++    def command(self, pose, actual, *, finishing=False):
++        if self.model.holonomic:
++            return fine_command(self.model, pose, self.goal, actual, finishing=finishing and not self.gate)
++        # In goal coordinates +X is the docking direction. Don't pivot towards
++        # a tiny lateral residual at the machine face. Leave room for a short
++        # diagonal leg, then finish parallel to X. The normal sweeps and stop
++        # prediction still apply to every leg, including reverse motion.
++        rel = self.goal.inverse().compose(pose)
++        if finishing and not self.gate:
++            center = self.model.center(pose)
++            target = self.model.center(self.goal)
++            if hypot(center.x-target.x, center.y-target.y) <= .003 and abs(rel.yaw) <= pi/60:
++                return STOP, actual == STOP
++        if self.leg in ('start', 'center_hold'):
++            if actual != STOP:
++                return STOP, False
++            if abs(rel.y) <= FINE_XY_M / 2:
++                self.leg = 'straight'
++            else:
++                # A plain centre goal already well inside the acceptance band
++                # need not reverse for sub-mm lateral error. Never do this for
++                # a station or a gate feeding the stricter insertion corridor.
++                center, target = self.model.center(pose), self.model.center(self.goal)
++                if (not self.gate and not self.station and abs(rel.yaw) <= pi/360 and
++                        hypot(center.x-target.x, center.y-target.y) <= .0015):
++                    self.leg = 'center_hold'
++                    return STOP, True
++                # Reserve room to straighten the front corner before the last
++                # leg. Use the actual axle-relative envelope, including cargo.
++                span = clamp(14 * abs(rel.y), .03, .13)
++                front = max(x for x, _ in self.model.footprint)
++                width = max(abs(y) for _, y in self.model.footprint)
++                angle = min(atan2(abs(rel.y), span), atan2(width, front))
++                swing = width*sin(angle) + front*(cos(angle)-1)
++                self.run_in = clamp(swing + .005, .04, .12)
++                self.back = self.run_in + span
++                self.leg = 'back' if rel.x > -self.back else 'diagonal'
++        if self.leg == 'back':
++            if rel.x > -self.back + .00001:
++                return self._line(rel, actual, 0., -self.back-rel.x), False
++            if actual != STOP:
++                return STOP, False
++            self.leg = 'diagonal'
++        if self.leg == 'diagonal':
++            self.heading = atan2(-rel.y, -self.run_in-rel.x)
++            self.leg = 'cross'
++        if self.leg == 'cross':
++            along = (-self.run_in-rel.x)*cos(self.heading) - rel.y*sin(self.heading)
++            if along > .00001:
++                return self._line(rel, actual, self.heading, along), False
++            if actual != STOP:
++                return STOP, False
++            self.leg = 'straight'
++        command = self._line(rel, actual, 0., -rel.x)
++        if command == STOP and actual == STOP:
++            if hypot(rel.x, rel.y) <= FINE_XY_M:
++                return STOP, True
++            # A delayed sample may have left cross-track error. Recompute
++            # from GT at rest, never try to turn sideways at the goal.
++            self.leg = 'start'
++        return command, False
++
++    def _line(self, rel, actual, heading, remaining):
++        angle = wrap(heading-rel.yaw)
++        if abs(angle) > .00004:
++            if actual.speed:
++                return STOP
++            limit = min(.35, self.model.yaw_rate)
++            return Twist(w=clamp(3*angle, -limit, limit))
++        if actual.w or abs(remaining) <= .00001:
++            return STOP
++        speed = self.model.fine_speed
++        return Twist(v=clamp(3*remaining, -min(speed, self.model.reverse), min(speed, self.model.forward)))
++
++
+ def fine_command(model, pose, goal, actual, *, finishing=False):
+     """Convert fresh raw-GT error to executable commands, without teleporting the body."""
+     if finishing:
+@@ -167,7 +308,11 @@ def fine_command(model, pose, goal, actual, *, finishing=False):
+         heading = wrap(goal.yaw - pose.yaw)
+         if abs(heading) <= FINE_YAW_RAD:
+             return STOP, actual == STOP
+-        return Twist(0.0, clamp(2.0 * heading, -0.35, 0.35)), False
++        turn = min(.35, model.yaw_rate)
++        command = Twist(w=clamp(2.0 * heading, -turn, turn))
++        if model.holonomic and not model.steering:
++            command = saturated(model, command)
++        return command, False
+     speed = min(model.fine_speed, 2 * distance, sqrt(2 * model.linear_accel * distance))
+     if model.holonomic:
+         # First translate without changing the body yaw, then rotate in place.
+@@ -176,7 +321,10 @@ def fine_command(model, pose, goal, actual, *, finishing=False):
+             return STOP, False
+         c, s = cos(pose.yaw), sin(pose.yaw)
+         lateral = (-s * dx + c * dy) * speed / distance
+-        return Twist((c * dx + s * dy) * speed / distance, 0.0, lateral), False
++        command = Twist((c * dx + s * dy) * speed / distance, 0.0, lateral)
++        if not model.steering:
++            command = saturated(model, model.twist(command.components(), fine=True))
++        return command, False
+     heading = wrap(atan2(dy, dx) - pose.yaw)
+     direction = 1
+     if abs(heading) > pi / 2:
+diff --git a/vehicle_core/launcher.py b/vehicle_core/launcher.py
+new file mode 100644
+index 0000000..a1d0b38
+--- /dev/null
++++ b/vehicle_core/launcher.py
+@@ -0,0 +1,119 @@
++"""Kit-independent launch recipes. Never reuse an output directory or edit a frozen case."""
++from pathlib import Path
++from uuid import uuid4
++
++from vehicle_core.course import digest, prepare, read_json, require, write_json
++
++PREFS = Path.home()/'.mrp'/'workbench.json'
++
++
++def preferences():
++    try:
++        data = read_json(PREFS)
++        return {k:v for k,v in data.items() if isinstance(v,str)}
++    except (OSError, ValueError, AttributeError):
++        return {}
++
++
++def remember(**values):
++    PREFS.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
++    write_json(PREFS,dict(preferences(),**{k:str(v) for k,v in values.items()}))
++
++
++def absolute(text):
++    path = Path(text.strip()).expanduser()
++    require(path.is_absolute(), 'Select an absolute path / 请选择绝对路径')
++    return path.resolve()
++
++
++def destination(parent):
++    require(parent.is_absolute() and parent.is_dir(), 'Choose shared runs folder / 选择 station 的共享父目录')
++    # Unix socket paths have a strict byte budget; creation itself is exclusive.
++    return parent/('r-'+uuid4().hex[:10])
++
++
++def scene(config):
++    data = read_json(config)
++    if 'physics' in data:
++        config = config.parent/data['run']/'case.json'
++        data = read_json(config)
++    elif 'course' in data:
++        config = config.parent/data['course']
++        data = read_json(config)
++    require(data.get('usd'), 'Fill in the course USD / 请先填写场景路径')
++    return (config.parent/data['usd']).resolve(strict=True)
++
++
++def prepared_scene(root):
++    if (root/'mission.json').is_file():
++        leg = read_json(root/'mission.json')['rounds'][0]['run']
++        require(leg=='leg0001','Unexpected first mission leg')
++        root = root/leg
++    if (root/'fleet.json').is_file():
++        from vehicle_core.fleet import members
++        root = root/next(iter(members(root)))
++    elif (root/'batch.json').is_file():
++        from vehicle_core.batch import roster
++        row = next((r for r in roster(root) if 'rejected' not in r),None)
++        require(row,'No eligible trials')
++        root = root/row['run']
++    return scene(root/('dynamics.json' if (root/'dynamics.json').is_file() else 'case.json'))
++
++
++def build(mode,config,root,progress=None):
++    from vehicle_core.batch import entries, prepare_batch
++    from vehicle_core.experiments import choices
++    require(config.is_absolute() and config.is_file() and config.suffix=='.json', 'Choose project JSON')
++    require(root.is_absolute() and not root.exists(), 'Choose a new output folder')
++    signature = digest(config)
++    data = read_json(config)
++    rows = None
++    if mode=='single':
++        require('vehicle' in data and 'goal_center_map' in data and not {'comparison','vehicle_model','fleet'} & data.keys(),
++                'Single: use a course JSON with start, goal and vehicle / 请选择单点场景配置')
++        prepare(config,root)
++    elif mode in ('batch','series','screen'):
++        require('variants' in data or 'scan' in data, 'Choose comparison JSON / 选择批测项目')
++        if mode=='series':
++            require('variants' in data and len(choices(data,entries))==1,
++                    'Series requires one vehicle/load/algorithm. Use Batch for combinations.')
++        rows = prepare_batch(config,root,screen=mode=='screen',progress=progress)
++    elif mode=='fleet':
++        from vehicle_core.fleet import prepare_fleet
++        require(len(data['robots'])==len(data['tasks']) and not any(t.get('after') for t in data['tasks']),
++                'Use Mission for task dependencies or multiple rounds')
++        prepare_fleet(config,root)
++    elif mode=='mission':
++        from vehicle_core.mission import prepare_mission
++        prepare_mission(config,root)
++    elif mode=='physics':
++        from isaac_runtime.dynamics import prepare as bench
++        bench(config,root)
++    else:
++        raise ValueError('Unknown test mode')
++    require(signature==digest(config),'Project changed during preparation; discard this RUN')
++    write_json(root/'workbench.json',dict(mode=mode,source=str(config),sha256=signature))
++    return rows
++
++
++def rerun(previous,root,progress=None):
++    from vehicle_core.batch import retry
++    from vehicle_core.course import verify_run
++    require(previous.is_absolute() and previous.is_dir() and root.is_absolute() and not root.exists(),
++            'Choose previous RUN and a new destination')
++    if (previous/'batch.json').is_file():
++        # Also works for old batches, shortlists and failed-only subsets without a project file.
++        return retry(previous,root,repeat_all=True)
++    if (previous/'manifest.json').is_file():
++        verify_run(previous)
++        source = previous/'case.json'
++        data = read_json(source)
++        require(not {'comparison','fleet'} & data.keys(), 'Choose the parent batch/fleet, not one member')
++        prepare(source,root,data)
++        return None
++    require((previous/'workbench.json').is_file(), 'Legacy fleet/mission: prepare from original JSON once')
++    recipe = read_json(previous/'workbench.json')
++    config = absolute(recipe['source'])
++    require(recipe['mode'] in ('fleet','mission','screen','physics') and digest(config)==recipe['sha256'],
++            'Source changed. Review it and prepare a new test / 原配置已变更，请重新准备')
++    return build(recipe['mode'],config,root,progress)
+diff --git a/vehicle_core/model.py b/vehicle_core/model.py
+index 629532b..5205d9f 100644
+--- a/vehicle_core/model.py
++++ b/vehicle_core/model.py
+@@ -154,7 +154,7 @@ class Vehicle:
+     center_x: float = -0.120  # Centre behind the front drive axle (+X forward).
+     center_y: float = 0.0
+     scan_height: float = 0.350
+-    forward: float = 0.800
++    forward: float = 1.200
+     reverse: float = 0.500
+     lateral: float = 0.500
+     yaw_rate: float = pi / 3
+@@ -228,9 +228,18 @@ class Vehicle:
+         forward = self.fine_speed if fine else self.forward
+         reverse = self.fine_speed if fine else self.reverse
+         lateral = min(self.fine_speed, self.lateral) if fine else self.lateral
++        limit = self.fine_speed if fine else max(self.forward, self.reverse, self.lateral)
++        if self.holonomic and not self.steering:
++            # Fixed wheel rows are linear in (vx, vy, wz). Keep direction and
++            # curvature when a load or an axis limit reduces one component.
++            scale = 1.
++            for magnitude, cap in ((abs(vx), forward if vx >= 0 else reverse), (abs(vy), lateral),
++                                   (abs(wz), self.yaw_rate), (hypot(vx, vy), limit)):
++                if magnitude > cap:
++                    scale = min(scale, cap / magnitude)
++            return Twist(vx * scale, wz * scale, vy * scale)
+         x, y = clamp(vx, -reverse, forward), clamp(vy, -lateral, lateral)
+         length = hypot(x, y)
+-        limit = self.fine_speed if fine else max(self.forward, self.reverse, self.lateral)
+         factor = min(1.0, limit / length) if length else 1.0
+         return Twist(x * factor, clamp(wz, -self.yaw_rate, self.yaw_rate), y * factor)
+ 
+@@ -388,6 +397,10 @@ def recorded_model(case):
+     if (spec['model']=='differential' and 'center_x' not in overrides and
+             case['vehicle_model']['center_x']==.120):
+         spec = dict(spec,overrides=dict(overrides,center_x=.120))
++    # An older RUN may have inherited the previous 0.8 m/s default. Replay only.
++    if (spec['model'] in MODELS and 'forward' not in overrides and
++            case['vehicle_model']['forward']==.8):
++        spec = dict(spec,overrides=dict(spec.get('overrides',{}),forward=.8))
+     model = load_model(spec)
+     if model.snapshot()!=case['vehicle_model']:
+         raise ValueError('evidence vehicle model differs from the frozen snapshot')
+diff --git a/vehicle_core/nav_config.py b/vehicle_core/nav_config.py
+index cf3ae18..cc17e48 100644
+--- a/vehicle_core/nav_config.py
++++ b/vehicle_core/nav_config.py
+@@ -123,6 +123,14 @@ def nav_parameters(case):
+     model = case.model
+     top = [float(model.forward), float(model.lateral), float(model.yaw_rate)]
+     bottom = [-float(model.reverse), -float(model.lateral), -float(model.yaw_rate)]
++    if model.holonomic and not model.steering:
++        # DWB/MPPI expose independent axes. Derive pure-axis limits from the
++        # actual rolling rows; combined twists still need wheel saturation.
++        for axis, column in enumerate(zip(*model.fixed_rows())):
++            cap = min(w.radius * w.max_rad_s / abs(gain)
++                      for w, gain in zip(model.wheels, column) if gain)
++            top[axis] = min(top[axis], cap)
++            bottom[axis] = max(bottom[axis], -cap)
+     accel = [float(model.linear_accel), float(model.linear_accel) if model.holonomic else 0.0, float(model.angular_accel)]
+     choice = navigation_selection(case.settings, model)
+     profile = vehicle_profile(model, case.settings)
+@@ -218,7 +226,7 @@ def nav_parameters(case):
+             behavior_plugins=['spin', 'backup', 'drive_on_heading', 'wait'],
+             spin={'plugin': 'nav2_behaviors::Spin'}, backup={'plugin': 'nav2_behaviors::BackUp'},
+             drive_on_heading={'plugin': 'nav2_behaviors::DriveOnHeading'}, wait={'plugin': 'nav2_behaviors::Wait'},
+-            max_rotational_vel=float(model.yaw_rate), min_rotational_vel=min(0.15,float(model.yaw_rate)),
++            max_rotational_vel=top[2], min_rotational_vel=min(0.15, top[2]),
+             rotational_acc_lim=float(model.angular_accel)),
+         'velocity_smoother': node(
+             enable_stamped_cmd_vel=True, smoothing_frequency=30.0, odom_topic='odom', feedback='OPEN_LOOP',
+diff --git a/vehicle_core/station.py b/vehicle_core/station.py
+index b0472fa..ce41242 100644
+--- a/vehicle_core/station.py
++++ b/vehicle_core/station.py
+@@ -36,10 +36,16 @@ def fresh_run(previous, config=None):
+     return target
+ 
+ 
++def inputs(root):
++    for name,lock in [('mission.json','kit.lock'),('fleet.json','isaac.started'),
++                      ('batch.json','kit.lock'),('manifest.json','isaac.started')]:
++        if (root/name).is_file():
++            return root/name,root/lock
++    raise ValueError('No prepared run')
++
++
+ def request(root):
+-    batch = (root/'batch.json').is_file()
+-    source = root/('batch.json' if batch else 'manifest.json')
+-    lock = root/('kit.lock' if batch else 'isaac.started')
++    source,lock = inputs(root)
+     require(lock.exists() and not (root/'runner.lock').exists(),'run is not awaiting ROS')
+     write_json(root/'ros.request',dict(input_sha256=digest(source)))
+ 
+@@ -82,34 +88,50 @@ class Observer:
+ 
+ 
+ def dispatch(root,observer):
+-    batch = (root/'batch.json').is_file()
+-    with (root/'runner.lock').open('x'):
+-        try:
+-            source = root/('batch.json' if batch else 'manifest.json')
+-            lock = root/('kit.lock' if batch else 'isaac.started')
+-            require(not (root/'halt.json').exists() and lock.exists(),'Kit not attached')
+-            require(read_json(root/'ros.request')==dict(input_sha256=digest(source)),'changed request')
+-            if batch:
+-                drive_series(root,'false',observer)
+-            else:
+-                from evaluation.verify import evaluate
+-                from vehicle_core.batch import wait_for
+-                if observer:
++    source,lock = inputs(root)
++    batch = source.name=='batch.json'
++    if source.name!='mission.json':
++        (root/'runner.lock').touch(exist_ok=False)
++    try:
++        require(not (root/'halt.json').exists() and lock.exists(),'Kit not attached')
++        require(read_json(root/'ros.request')==dict(input_sha256=digest(source)),'changed request')
++        rviz = 'true' if observer else 'false'
++        if source.name=='mission.json':
++            from vehicle_core.mission import run
++            if observer:
++                observer.close()
++            run(root,rviz)  # mission.run owns runner.lock and checks every round
++            return
++        if batch:
++            drive_series(root,'false',observer)
++        else:
++            from evaluation.verify import evaluate
++            from vehicle_core.batch import wait_for
++            from vehicle_core.fleet import members
++            fleet = source.name=='fleet.json'
++            folders = [root/name for name in members(root)] if fleet else [root]
++            if observer:
++                if fleet:
++                    observer.close()
++                else:
+                     observer.show(root)
+-                wait_for(root,root/'io.sock',300)
+-                code = subprocess.run(['ros2','launch','mrp_bringup','single_course.launch.py',
+-                                       'run:='+str(root),'rviz:=false']).returncode
+-                wait_for(root,root/'isaac_result.json',30)
+-                result = evaluate(root)
+-                write_json(root/'evaluation.json',result)
+-                require(not code and result.get('arrival'),'single run failed, inspect evidence')
+-        except (Exception,KeyboardInterrupt) as exc:
+-            if not (root/'halt.json').exists():
+-                write_json(root/'halt.json',dict(reason=str(exc) or 'interrupted'))
+-            raise
+-        finally:
+-            if batch:
+-                report(root)
++            for folder in folders:
++                wait_for(root,folder/'io.sock',300)
++            code = subprocess.run(['ros2','launch','mrp_bringup','single_course.launch.py',
++                                   'run:='+str(root),'rviz:='+(rviz if fleet else 'false')]).returncode
++            for folder in folders:
++                wait_for(root,folder/'isaac_result.json',60)
++            result = evaluate(root)
++            write_json(root/'evaluation.json',result)
++            require(not code and (result.get('status')=='passed' if fleet else result.get('arrival')),
++                    'run failed, inspect evidence')
++    except (Exception,KeyboardInterrupt) as exc:
++        if not (root/'halt.json').exists():
++            write_json(root/'halt.json',dict(reason=str(exc) or 'interrupted'))
++        raise
++    finally:
++        if batch:
++            report(root)
+ 
+ 
+ def heartbeat(parent,rviz,stop):

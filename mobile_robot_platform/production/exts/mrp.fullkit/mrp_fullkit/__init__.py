@@ -126,7 +126,10 @@ class KitHost:
         return SimulationManager.get_simulation_time()
 
 
-class Extension(omni.ext.IExt):
+from .panels import Panels
+
+
+class Extension(Panels, omni.ext.IExt):
     def on_startup(self, ext_id):
         # Resolve the shared production modules relative to this extension, not Kit's cwd.
         root = Path(__file__).resolve().parents[3]
@@ -138,111 +141,7 @@ class Extension(omni.ext.IExt):
         self._preparing = None
         self._run = self._request_root = self._requested = None
         self._preview = None
-        self._window = ui.Window('MRP Full Kit', width=440, height=670,
-                                 dockPreference=ui.DockPreference.RIGHT_TOP)
-        self._monitor = ui.Window('MRP Monitor',width=330,height=565,
-                                  dockPreference=ui.DockPreference.LEFT_TOP)
-        self._dock_tries = 30
-        self._progress_at = 0.
-        self._rtf_sample = None
-        with self._monitor.frame, ui.ScrollingFrame():
-            with ui.VStack(spacing=5):
-                with ui.HStack():
-                    ui.Button('Pause after target',clicked_fn=lambda:self._pause(True))
-                    ui.Button('Resume',clicked_fn=lambda:self._pause(False))
-                ui.Label('Viewport camera')
-                self._view = ui.ComboBox(3,'Follow','Top','Original','Auto')
-                ui.Button('Apply view',clicked_fn=self._apply_view)
-                self._progress = ui.Label('Idle',word_wrap=True,height=100)
-                self._queue = ui.Label('',word_wrap=True,height=180)
-                self._status = ui.Label('Stop the timeline before Attach.',word_wrap=True,height=150)
-        with self._window.frame, ui.ScrollingFrame():
-            with ui.VStack(spacing=5):
-                ui.Label('Vehicle preview | timeline stopped | stage coordinates')
-                self._models = ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer')
-                self._model = ui.ComboBox(0, *self._models)
-                self._size = self._numbers('Length / width / height (mm)', (810,510,650))
-                self._cargo = self._numbers('Load L / W / H (mm, all 0 = empty)', (0,0,0))
-                self._offset = self._numbers('Load offset X / Y (mm)', (0,0))
-                self._position = self._numbers('World X / Y / floor Z (m)', (0,0,0))
-                self._yaw = self._numbers('Yaw (degrees)', (0,))[0]
-                with ui.HStack():
-                    ui.Label('Scale wheel mounts and offsets')
-                    self._linked = ui.CheckBox().model
-                    self._linked.set_value(True)
-                with ui.HStack():
-                    ui.Button('Preview / update', clicked_fn=self._show_preview)
-                    ui.Button('Remove preview', clicked_fn=self._clear_preview)
-                ui.Label('Comparison JSON path and new batch directory below')
-                self._config = ui.StringField().model
-                self._history = ui.IntField().model
-                self._history.set_value(1)
-                with ui.HStack():
-                    ui.Button('Browse JSON',clicked_fn=lambda:self._browse(self._config))
-                    ui.Button('Load project',clicked_fn=lambda:self._manage('load'))
-                    ui.Button('Recent #',clicked_fn=lambda:self._manage('recent'))
-                with ui.CollapsableFrame('Scan ranges · min / max / step (mm)',collapsed=True):
-                    with ui.VStack():
-                        self._axes = {k:self._numbers(k,vals) for k,vals in (
-                            ('length_mm',(810,950,35)),('width_mm',(510,670,40)),('height_mm',(650,650,1)))}
-                        self._include = {}
-                        for name in self._models:
-                            with ui.HStack():
-                                self._include[name] = ui.CheckBox().model
-                                ui.Label(name)
-                        ui.Button('Save scan ranges',clicked_fn=lambda:self._manage('ranges'))
-                ui.Label('New JSON path for copy / height project')
-                self._copy = ui.StringField().model
-                ui.Button('New from course + preview size',clicked_fn=lambda:self._manage('create'))
-                with ui.HStack():
-                    for label,action in [('Save copy','copy'),('Map editor','editor'),('Capture 3D','height')]:
-                        ui.Button(label,clicked_fn=lambda a=action:self._manage(a))
-                ui.Label('Repeats / algorithm override (Keep preserves project)')
-                self._algorithms = ['Keep','Default']+[p+'/'+c for p in ('navfn','smac') for c in ('dwb','mppi','rpp')]
-                with ui.HStack():
-                    self._repeats = ui.IntField().model
-                    self._repeats.set_value(1)
-                    self._algo = ui.ComboBox(0,*self._algorithms)
-                    ui.Button('Save settings',clicked_fn=lambda:self._manage('settings'))
-                with ui.HStack():
-                    ui.Button('Append preview size', clicked_fn=self._append)
-                    ui.Button('Add map target', clicked_fn=self._add_target)
-                with ui.HStack():
-                    ui.Button('Screen map', clicked_fn=self._screen)
-                    ui.Button('Prepare batch', clicked_fn=self._prepare)
-                with ui.HStack():
-                    ui.Button('Load finer scan',clicked_fn=self._refine)
-                    ui.Button('Use finalists from screen',clicked_fn=self._finalists)
-                ui.Label('Target ID and map X / Y (m) / yaw (degrees)')
-                with ui.HStack():
-                    self._target = ui.StringField().model
-                    self._goal = [ui.FloatField().model for _ in range(3)]
-                with ui.HStack():
-                    for action in ('read','update','earlier','later','remove'):
-                        ui.Button(action.title(),clicked_fn=lambda a=action:self._manage(a))
-                ui.Label('RUN, fleet or batch root directory')
-                self._folder = ui.StringField().model
-                self._folder.set_value(os.environ.get('MRP_RUN', ''))
-                with ui.HStack():
-                    ui.Button('Browse RUN',clicked_fn=lambda:self._browse(self._folder,True))
-                    ui.Button('Diagnose',clicked_fn=lambda:self._manage('diagnose'))
-                    ui.Button('Report',clicked_fn=lambda:self._manage('report'))
-                ui.Button('Preview fleet aisles (fleet / mission JSON)',clicked_fn=lambda:self._manage('traffic'))
-                ui.Label('Retry failed runs (IDs separated by spaces, blank = all)')
-                self._retry_ids = ui.StringField().model
-                ui.Label('New directory for retry')
-                self._retry_root = ui.StringField().model
-                with ui.HStack():
-                    ui.Button('Prepare failed runs',clicked_fn=self._retry_failed)
-                    ui.Button('Recover unfinished',clicked_fn=lambda:self._retry_failed(False))
-                with ui.HStack():
-                    ui.Button('Attach to current USD', clicked_fn=self._attach)
-                    ui.Button('Abort and detach', clicked_fn=self._abort)
-                with ui.HStack():
-                    ui.Button('Revalidate + Attach (new run)',clicked_fn=self._revalidate)
-                    self._auto_ros = ui.CheckBox().model
-                    self._auto_ros.set_value(True)
-                    ui.Label('Auto ROS + RViz')
+        self._panels()
         self._updates = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(
             self._update, name='mrp.fullkit.update')
 
@@ -281,27 +180,21 @@ class Extension(omni.ext.IExt):
             config = Path(self._config.as_string.strip()).expanduser()
             root = Path(self._folder.as_string.strip()).expanduser()
             out = Path(self._copy.as_string.strip()).expanduser()
-            if action=='traffic':
-                from vehicle_core.aisles import preview
-                from queue import SimpleQueue
-                if not config.is_absolute() or not root.is_absolute():
-                    raise ValueError('Enter fleet JSON and a new absolute output folder')
-                self._preparing = (self._tasks.submit(preview,config,root),action,root,SimpleQueue())
-                self._status.text = 'Scanning site map for fleet aisles'
-                return
             if action=='report':
-                report = root/'recommendation.html'
-                if not root.is_absolute() or not report.is_file():
-                    raise ValueError('Select a completed screen or batch')
-                webbrowser.open(report.as_uri())
-                self._status.text = str(report)
+                from evaluation.dashboard import generate
+                from queue import SimpleQueue
+                if not root.is_absolute() or not root.is_dir():
+                    raise ValueError('Select a RUN / 选择历史记录')
+                self._preparing = (self._tasks.submit(generate,root),action,root,SimpleQueue())
+                self._status.text = 'Building charts / 正在生成图表'
                 return
             if action=='recent':
                 i = self._history.as_int
                 if i<1:
                     raise ValueError('History index starts at 1')
                 config,root = map(Path,ws.read_json(ws.HISTORY)[i-1])
-                self._folder.set_value(str(root))
+                if root.is_absolute():
+                    self._folder.set_value(str(root))
             elif action=='create':
                 ws.create(config,out,self._variant())
                 config = out
@@ -319,7 +212,8 @@ class Extension(omni.ext.IExt):
                 return
             elif action=='diagnose':
                 self._clear_preview()
-                self._status.text = ws.diagnose(config,root,KitHost())
+                from vehicle_core.launcher import absolute, destination
+                self._status.text = ws.diagnose(config,destination(absolute(self._parent.as_string)),KitHost())
                 return
             elif action=='ranges':
                 ws.ranges(config,[k for k,v in self._include.items() if v.as_bool],
@@ -338,6 +232,8 @@ class Extension(omni.ext.IExt):
                 x,y,a = [v.as_float for v in self._goal]
                 ws.change(config,action,self._target.as_string.strip(),[x,y,radians(a)])
             data = ws.project(config)
+            from vehicle_core.launcher import remember
+            remember(config=config)
             self._config.set_value(str(config))
             if 'scan' in data:
                 for key,fields in self._axes.items():
@@ -353,20 +249,6 @@ class Extension(omni.ext.IExt):
             self._status.text = f"{config.name} | {data.get('algorithms','project defaults')}"
         except Exception as exc:
             self._status.text = str(exc)
-
-    def _dock(self):
-        if self._dock_tries <= 0:
-            return
-        self._dock_tries -= 1
-        try:
-            viewport = ui.Workspace.get_window('Viewport')
-            if viewport:
-                self._window.dock_in(viewport,ui.DockPosition.RIGHT,.27)
-                self._monitor.dock_in(viewport,ui.DockPosition.LEFT,.23)
-                self._dock_tries = 0
-        except Exception as exc:
-            self._dock_tries = 0
-            carb.log_warn('Dock MRP panels manually: '+str(exc))
 
     def _camera_index(self):
         return self._view.model.get_item_value_model().get_value_as_int()
@@ -444,24 +326,11 @@ class Extension(omni.ext.IExt):
         if self._run or self._preparing:
             return
         try:
-            from vehicle_core.batch import append_entry, prepare_batch
+            from vehicle_core.batch import append_entry
             config = Path(self._config.as_string.strip()).expanduser()
             if not config.is_absolute():
                 raise ValueError('Enter an absolute comparison JSON path')
-            if action in ('prepare','screen'):
-                root = Path(self._folder.as_string.strip()).expanduser()
-                if not root.is_absolute():
-                    raise ValueError('Enter an absolute batch directory')
-                from vehicle_core.workspace import remember
-                remember(config,root)
-                from queue import SimpleQueue
-                updates = SimpleQueue()
-                def notify(n,total,name):
-                    updates.put(f'{n}/{total}  {name}')
-                self._preparing = (self._tasks.submit(prepare_batch,config,root,screen=action=='screen',
-                                                       progress=notify),action,root,updates)
-                self._status.text = 'Working offline. Wait for completion before Attach.'
-            elif action == 'variants':
+            if action == 'variants':
                 self._status.text = append_entry(config, action, self._variant())
             else:
                 x,y,yaw = [v.as_float for v in self._goal]
@@ -477,7 +346,7 @@ class Extension(omni.ext.IExt):
         self._configure('targets')
 
     def _prepare(self):
-        self._configure('prepare')
+        self._launch('batch',False)
 
     def _retry_failed(self,failed=True):
         if self._run is not None or self._preparing:
@@ -485,13 +354,16 @@ class Extension(omni.ext.IExt):
         try:
             from vehicle_core.batch import retry
             root = Path(self._folder.as_string.strip()).expanduser()
-            dest = Path(self._retry_root.as_string.strip()).expanduser()
+            from vehicle_core.launcher import destination, absolute
+            text = self._retry_root.as_string.strip()
+            dest = absolute(text) if text else destination(absolute(self._parent.as_string))
             if not root.is_absolute() or not dest.is_absolute():
                 raise ValueError('Enter absolute source and destination directories')
             selected = self._retry_ids.as_string.split() or None
-            rows = retry(root,dest,failed_only=failed,selected=selected if failed else None)
-            self._folder.set_value(str(dest))
-            self._status.text = f'{len(rows)} retries ready. Attach the new batch.'
+            from queue import SimpleQueue
+            job = self._tasks.submit(retry,root,dest,failed_only=failed,selected=selected if failed else None)
+            self._preparing = (job,'attach',dest,SimpleQueue())
+            self._status.text = 'Preparing retry / 准备重测中'
         except Exception as exc:
             self._status.text = str(exc)
 
@@ -503,8 +375,7 @@ class Extension(omni.ext.IExt):
             self._status.text = 'Select a completed scan with refine.json.'
             return
         self._config.set_value(str(root/'refine.json'))
-        self._folder.set_value(str(root.with_name(root.name+'-fine')))
-        self._status.text = 'Check output directory and click Screen map.'
+        self._status.text = 'Click Screen / 点击预筛'
 
     def _finalists(self):
         if self._run or self._preparing:
@@ -514,11 +385,10 @@ class Extension(omni.ext.IExt):
             self._status.text = 'Choose a completed screen directory with finalists.json.'
             return
         self._config.set_value(str(root/'finalists.json'))
-        self._folder.set_value(str(root.with_name(root.name+'-trials')))
-        self._status.text = 'Check output directory and click Prepare batch.'
+        self._status.text = 'Go to Batch / 转到批测页，准备并挂载'
 
     def _screen(self):
-        self._configure('screen')
+        self._launch('screen',False)
 
     def _attach(self):
         if self._run is not None or self._preparing:
@@ -530,10 +400,15 @@ class Extension(omni.ext.IExt):
             if not folder or not Path(folder).expanduser().is_absolute():
                 raise ValueError('Provide the absolute prepared RUN directory')
             root = Path(folder).expanduser().resolve(strict=True)
+            from vehicle_core.launcher import remember
+            remember(run=root)
             self._request_root = self._requested = None
             self._rtf_sample = None
             self._queue.text = ''
             host = KitHost(self._camera_index)
+            if (root/'dynamics.json').is_file() or (root/'mission.json').is_file():
+                from vehicle_core.launcher import prepared_scene
+                KitHost().check_stage(prepared_scene(root))
             if (root/'dynamics.json').is_file():
                 from isaac_runtime.dynamics import Bench
                 self._run = Bench(KitHost(),root)
@@ -561,17 +436,15 @@ class Extension(omni.ext.IExt):
                 (root/'kit.lock').touch(exist_ok=False)
                 self._run = session
                 session.start_next()
-                self._request_root = root if self._auto_ros.as_bool else None
             else:
                 self._run = HostedRun(host)
                 self._run.arm(folder)
-                if self._auto_ros.as_bool and not (root/'fleet.json').exists():
-                    self._request_root = root
+            self._request_root = root if self._auto_ros.as_bool else None
             if self._request_root:
                 from vehicle_core.station import request
                 request(self._request_root)
                 self._requested = self._request_root
-            self._status.text = 'Attached. Press Play in Kit.'+(' Waiting for station.' if self._requested else '')
+            self._status.text = 'Attached / 已挂载，请按 Play。'+(' Waiting for station.' if self._requested else '')
         except Exception as exc:
             self._finish(f'{type(exc).__name__}: {exc}')
 
@@ -622,15 +495,28 @@ class Extension(omni.ext.IExt):
             self._preparing = None
             try:
                 rows = job.result()
+                if action=='cancel':
+                    self._status.text = 'Not attached / 已取消挂载：'+str(root)
+                    return
+                if action=='report':
+                    import webbrowser
+                    webbrowser.open(rows.as_uri())
+                    self._status.text = str(rows)
+                    return
+                from vehicle_core.launcher import remember
+                self._folder.set_value(str(root))
+                remember(run=root)
                 if action=='traffic':
                     import webbrowser
                     self._status.text = f"{len(rows['zones'])} zones. Review traffic.json before fleet preparation."
                     webbrowser.open((root/'traffic.svg').as_uri())
                     return
-                eligible = sum('rejected' not in r for r in rows)
-                self._folder.set_value(str(root))
-                detail = ('Use finalists from screen.' if (root/'finalists.json').exists()
-                          else 'Check results.html.' if not eligible or action=='screen' else 'Ready to attach.')
+                eligible = sum('rejected' not in r for r in rows) if rows is not None else 1
+                if action=='attach' and eligible:
+                    self._attach()
+                    return
+                detail = ('Finalists / 可载入入围方案' if (root/'finalists.json').exists() else
+                          'Report / 查看结果图' if not eligible or (root/'screen.json').exists() else 'Ready / 点击 Attach')
                 self._status.text = f'{eligible}/{len(rows)} eligible. '+detail
             except Exception as exc:
                 self._status.text = str(exc)
@@ -651,7 +537,8 @@ class Extension(omni.ext.IExt):
                     self._display()
                 except Exception as exc:
                     self._progress.text = str(exc)
-                message = ('Running' if all(c.control.connected for c in self._run.channels.values())
+                message = ('Press Play / 已挂载，请按 Play' if omni.timeline.get_timeline_interface().is_stopped()
+                           else 'Running / 运行中' if all(c.control.connected for c in self._run.channels.values())
                            else 'Waiting for station. Check --runs and container log.' if self._requested
                            else 'Ready. Start ROS in the container.')
                 if self._status.text != message:
@@ -683,9 +570,14 @@ class Extension(omni.ext.IExt):
             self._queue.text = '\n'.join(
                 row['target']+'  '+('rejected' if 'rejected' in row else
                 read_json(run.root/row['run']/'evaluated.json')['status']) for row in run.rows[-9:])
-        self._status.text = reason or 'Finished. Stop timeline, choose the next run or Revalidate + Attach.'
+        self._status.text = reason or 'Finished / 请 Stop，等待验收后点 Report；Repeat 可直接重测。'
 
     def _abort(self):
+        if self._preparing:
+            job,action,root,updates = self._preparing
+            if action=='attach':
+                self._preparing = (job,'cancel',root,updates)
+                self._status.text = 'Auto-attach cancelled / 本次准备完成后不挂载'
         if self._run:
             self._finish('MRP trial aborted')
 

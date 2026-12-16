@@ -16,7 +16,7 @@ from rclpy.utilities import remove_ros_args
 
 from mrp_bringup.bridge import Bridge, set_yaw, stamp_at
 from vehicle_core.course import FINE_CAPTURE_M, SETTLED_SECONDS, TREE_NAME, digest, require, verify_run, write_json
-from vehicle_core.drive import fine_command
+from vehicle_core.drive import PrecisionApproach
 from vehicle_core.model import STOP, Pose, Twist, raw_pose, wrap
 from vehicle_core.protocol import NANO
 
@@ -321,6 +321,9 @@ class Trial:
     def precise_stop(self):
         bridge = self.bridge
         goal = bridge.model.base(bridge.case.nav_goal)
+        target = bridge.case.settings.get('comparison', {}).get('target', {})
+        approach = PrecisionApproach(bridge.model, goal, gate=bool(bridge.case.entry_distance),
+                                     station='station_map' in target)
         self.change_phase('fine')
         deadline = bridge.sample['stamp_ns'] + 40 * NANO
         last_seq = 0
@@ -335,10 +338,10 @@ class Trial:
             last_seq = sample['seq']
             base = bridge.case.map_from_world.compose(raw_pose(sample))
             finishing = not bridge.case.entry_distance and deadline - sample['stamp_ns'] <= NANO
-            command, complete = fine_command(bridge.model, base, goal, Twist.from_vector(sample['drive_vxyw']),
-                                             finishing=finishing)
+            command, complete = approach.command(base, Twist.from_vector(sample['drive_vxyw']), finishing=finishing)
             if complete and bridge.stopped():
-                self.evidence['fine_exit'] = 'final_second_within_tolerance' if finishing else 'converged'
+                self.evidence['fine_exit'] = ('final_second_within_tolerance' if finishing else
+                                              'center_hold' if approach.leg == 'center_hold' else 'converged')
                 break
             bridge.send('drive', phase='fine', source_ns=sample['stamp_ns'], twist=command.components())
         if bridge.case.entry_distance:

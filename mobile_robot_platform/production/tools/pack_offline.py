@@ -8,7 +8,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = (
-    'README.md', 'GUIDE.md', 'SITE_SEARCH.md', 'WORKBENCH.md', 'DESIGN.md', 'SIM_TO_REAL.md', 'TONIGHT_REPORT.md', 'PROJECT_REPORT.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
+    'README.md', 'GUIDE.md', 'SITE_SEARCH.md', 'WORKBENCH.md', 'DESIGN.md', 'SIM_TO_REAL.md', 'TONIGHT_REPORT.md', 'PROJECT_REPORT.md', 'DEVELOPMENT_REPORT.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
+    'docs/plans/2026-12-16-chassis-control-design.md', 'CHASSIS_DESIGN_AND_CONTROL.md', 'docs/PRODUCTION_WEEKLY.md',
     'tools/sim2real_examples.py', *('scenes/FAB/'+f for f in (
         'FAB.usda','FAB.png','FAB.yaml','course.json','six.json','faces.json','middle.svg','sizes.json','scan.json','plan.svg','fit.csv','layout.json')),
     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',

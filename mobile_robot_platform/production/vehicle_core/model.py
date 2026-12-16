@@ -154,7 +154,7 @@ class Vehicle:
     center_x: float = -0.120  # Centre behind the front drive axle (+X forward).
     center_y: float = 0.0
     scan_height: float = 0.350
-    forward: float = 0.800
+    forward: float = 1.200
     reverse: float = 0.500
     lateral: float = 0.500
     yaw_rate: float = pi / 3
@@ -228,9 +228,18 @@ class Vehicle:
         forward = self.fine_speed if fine else self.forward
         reverse = self.fine_speed if fine else self.reverse
         lateral = min(self.fine_speed, self.lateral) if fine else self.lateral
+        limit = self.fine_speed if fine else max(self.forward, self.reverse, self.lateral)
+        if self.holonomic and not self.steering:
+            # Fixed wheel rows are linear in (vx, vy, wz). Keep direction and
+            # curvature when a load or an axis limit reduces one component.
+            scale = 1.
+            for magnitude, cap in ((abs(vx), forward if vx >= 0 else reverse), (abs(vy), lateral),
+                                   (abs(wz), self.yaw_rate), (hypot(vx, vy), limit)):
+                if magnitude > cap:
+                    scale = min(scale, cap / magnitude)
+            return Twist(vx * scale, wz * scale, vy * scale)
         x, y = clamp(vx, -reverse, forward), clamp(vy, -lateral, lateral)
         length = hypot(x, y)
-        limit = self.fine_speed if fine else max(self.forward, self.reverse, self.lateral)
         factor = min(1.0, limit / length) if length else 1.0
         return Twist(x * factor, clamp(wz, -self.yaw_rate, self.yaw_rate), y * factor)
 
@@ -388,6 +397,10 @@ def recorded_model(case):
     if (spec['model']=='differential' and 'center_x' not in overrides and
             case['vehicle_model']['center_x']==.120):
         spec = dict(spec,overrides=dict(overrides,center_x=.120))
+    # An older RUN may have inherited the previous 0.8 m/s default. Replay only.
+    if (spec['model'] in MODELS and 'forward' not in overrides and
+            case['vehicle_model']['forward']==.8):
+        spec = dict(spec,overrides=dict(spec.get('overrides',{}),forward=.8))
     model = load_model(spec)
     if model.snapshot()!=case['vehicle_model']:
         raise ValueError('evidence vehicle model differs from the frozen snapshot')

@@ -123,6 +123,14 @@ def nav_parameters(case):
     model = case.model
     top = [float(model.forward), float(model.lateral), float(model.yaw_rate)]
     bottom = [-float(model.reverse), -float(model.lateral), -float(model.yaw_rate)]
+    if model.holonomic and not model.steering:
+        # DWB/MPPI expose independent axes. Derive pure-axis limits from the
+        # actual rolling rows; combined twists still need wheel saturation.
+        for axis, column in enumerate(zip(*model.fixed_rows())):
+            cap = min(w.radius * w.max_rad_s / abs(gain)
+                      for w, gain in zip(model.wheels, column) if gain)
+            top[axis] = min(top[axis], cap)
+            bottom[axis] = max(bottom[axis], -cap)
     accel = [float(model.linear_accel), float(model.linear_accel) if model.holonomic else 0.0, float(model.angular_accel)]
     choice = navigation_selection(case.settings, model)
     profile = vehicle_profile(model, case.settings)
@@ -218,7 +226,7 @@ def nav_parameters(case):
             behavior_plugins=['spin', 'backup', 'drive_on_heading', 'wait'],
             spin={'plugin': 'nav2_behaviors::Spin'}, backup={'plugin': 'nav2_behaviors::BackUp'},
             drive_on_heading={'plugin': 'nav2_behaviors::DriveOnHeading'}, wait={'plugin': 'nav2_behaviors::Wait'},
-            max_rotational_vel=float(model.yaw_rate), min_rotational_vel=min(0.15,float(model.yaw_rate)),
+            max_rotational_vel=top[2], min_rotational_vel=min(0.15, top[2]),
             rotational_acc_lim=float(model.angular_accel)),
         'velocity_smoother': node(
             enable_stamped_cmd_vel=True, smoothing_frequency=30.0, odom_topic='odom', feedback='OPEN_LOOP',

@@ -41,7 +41,7 @@ controller_server:
       model_dt: 0.05
       batch_size: 1000
       iteration_count: 1
-      vx_max: 0.8
+      vx_max: 1.2
       vx_min: -0.5
       vy_max: 0.0
       wz_max: 1.0471975511965976
@@ -99,8 +99,8 @@ local_costmap:
         inflation_radius: 0.598
         cost_scaling_factor: 4.0
       rolling_window: true
-      width: 5
-      height: 5
+      width: 7
+      height: 7
 global_costmap:
   global_costmap:
     ros__parameters:
@@ -193,7 +193,7 @@ velocity_smoother:
     feedback: "OPEN_LOOP"
     scale_velocities: false
     odom_duration: 0.1
-    max_velocity: [0.8, 0.0, 1.0471975511965976]
+    max_velocity: [1.2, 0.0, 1.0471975511965976]
     min_velocity: [-0.5, -0.0, -1.0471975511965976]
     max_accel: [0.5, 0.0, 2.0]
     max_decel: [-0.5, -0.0, -2.0]
