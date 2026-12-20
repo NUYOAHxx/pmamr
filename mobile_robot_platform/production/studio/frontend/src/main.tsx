@@ -1,0 +1,1272 @@
+import { DesignDrive } from './PhysicalProfile'
+import { mappingIssue, driveLabel } from './JointMapping'
+import RobotTrial from './RobotTrial'
+import Validation from './Validation'
+import Guide from './Guide'
+import Projects from './Projects'
+import { Tuning } from './Tuning'
+import { Fleet, snapshot } from './Advanced'
+import Matrix from './Matrix'
+import { useEffect, useState, useMemo } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Undo2,
+  Redo2,
+  House,
+  ListChecks,
+  BookOpen,
+  Activity,
+  ArrowRight,
+  Box,
+  CheckCircle2,
+  ChevronsRight,
+  Clipboard,
+  Copy,
+  FolderOpen,
+  Hexagon,
+  History as Clock,
+  Layers3,
+  Factory,
+  Map,
+  Monitor,
+  Save,
+  ShieldCheck,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
+import {
+  api,
+  standardSize,
+  message,
+  models,
+  type Draft,
+  type Prepared,
+  type Setup,
+  type Station,
+  type Project,
+  type Check,
+} from './api'
+import { Assembly, RoutePreview, VehicleForm, NavigationForm } from './Workspace'
+import RouteEditor, { countVisits } from './RouteEditor'
+import History from './History'
+import SceneEditor, { type Survey } from './SceneEditor'
+import Simulation from './Simulation'
+import './style.css'
+import './workflow.css'
+import './studioLayout.css'
+
+const order = [8, 2, 1, 6, 0, 9, 5, 3]
+const pages = [
+  ['任务设计', Map],
+  ['车辆设计', Box],
+  ['项目与资源', FolderOpen],
+  ['结果分析', Clock],
+  ['环境与验收', Activity],
+  ['仿真运行', Monitor],
+  ['场景设计', Factory],
+  ['使用指南', BookOpen],
+  ['工作首页', House],
+  ['试验与选型', ListChecks],
+] as const
+const tips = [
+  '安排每台车的到站顺序和循环次数。完成后进入试验与选型。',
+  '按实际轮组生成装配，设计参数与单车试验共用。',
+  '复用车辆与场景，管理项目版本和回收站。',
+  '选择一条记录，先看验收状态和关键指标，再查看明细、回放或准备重测。',
+  '检查服务连接，准备标准试验并复核联合仿真证据。',
+  '选好试验并挂载场景后，仍需确认启动。关闭页面不会停止正在运行的试验。',
+  '在画布上布置车辆和工位，划定通行区域。切换二维和三维时保留同一套坐标。',
+  '从创建项目到验收结果，了解每一步要做什么。',
+  '新建场景项目，或从最近的设计继续工作。',
+  '沿用当前任务，或比较不同方案。准备只生成试验，进入「仿真运行」确认后才会启动 Isaac Sim。',
+]
+function PathText({ value }: { value: string }) {
+  const [feedback, set] = useState('复制完整路径')
+  return (
+    <div className="copy">
+      <code>{value.split('/').at(-1) || value}</code>
+      <button
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value)
+            set('已复制')
+          } catch {
+            window.prompt('请复制完整路径', value)
+          }
+        }}
+      >
+        <Copy />
+        {feedback}
+      </button>
+    </div>
+  )
+}
+function Environment({ station: s }: { station?: Station }) {
+  const [engine, setEngine] = useState<{
+    online: boolean
+    timeline?: string
+    busy?: boolean
+    run?: string
+    message?: string
+  }>()
+  useEffect(() => {
+    const ctrl = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function checkEngine() {
+      try {
+        const status = await api<NonNullable<typeof engine>>('kit', undefined, ctrl.signal)
+        if (!ctrl.signal.aborted) setEngine(status)
+      } catch {
+        if (!ctrl.signal.aborted) setEngine({ online: false })
+      }
+      if (!ctrl.signal.aborted) timer = setTimeout(checkEngine, 3000)
+    }
+    checkEngine()
+    return () => {
+      ctrl.abort()
+      clearTimeout(timer)
+    }
+  }, [])
+  return (
+    <section className="card padded env">
+      <div className="auditStats">
+        <div>
+          <span>Isaac Sim</span>
+          <b>{!engine ? '正在连接' : engine.online ? '已连接' : '未连接'}</b>
+        </div>
+        <div>
+          <span>时间线</span>
+          <b>
+            {!engine?.online
+              ? '待连接'
+              : engine.busy
+                ? '已占用'
+                : engine.timeline === 'stopped'
+                  ? '已停止'
+                  : engine.timeline === 'playing'
+                    ? '播放中'
+                    : '请核对'}
+          </b>
+        </div>
+        <div>
+          <span>ROS 2 · 导航服务</span>
+          <b>{s?.online ? '在线' : '未连接'}</b>
+        </div>
+        <div>
+          <span>通信目录</span>
+          <b>{!s ? '待检查' : s.socket_ok ? '路径可用' : '路径过长'}</b>
+        </div>
+      </div>
+      <details>
+        <summary>服务详情与试验目录</summary>
+        <p>
+          {engine?.online ? engine.run : engine?.message}　{s?.reason}
+        </p>
+        {s?.online && (
+          <p>
+            RViz · {s.rviz ? '启用' : '未启用'}　显示环境 · {s.display ? '已配置' : '未配置'}
+            <br />
+            {s.packages.join(' · ') || '未报告已安装的插件'}
+          </p>
+        )}
+        {s && <PathText value={s.path} />}
+        <p>连接中断时仍可准备试验。挂载和启动导航试验前会复查服务与依赖。</p>
+      </details>
+    </section>
+  )
+}
+function App() {
+  const [sceneReady, reportScene] = useState(false)
+  const [baseMode, editBase] = useState(false)
+  const [carIndex, selectCar] = useState(0)
+  const [sceneTool, setSceneTool] = useState('')
+  const [flat, toggleFlat] = useState(false)
+  function arrange(tool: string) {
+    nav(6)
+    setSceneTool(tool)
+  }
+
+  const [past, setPast] = useState<Draft[]>([]),
+    [future, setFuture] = useState<Draft[]>([])
+  function replaceDraft(d: Draft) {
+    setPast([])
+    setFuture([])
+    change(d)
+  }
+  const [chosen, choose] = useState(() => sessionStorage.getItem('mrp.lastRun') || '')
+  useEffect(() => {
+    if (chosen) sessionStorage.setItem('mrp.lastRun', chosen)
+    else sessionStorage.removeItem('mrp.lastRun')
+  }, [chosen])
+  const [survey, measure] = useState<Survey[] | null>(null)
+  const [setup, init] = useState<Setup>(),
+    [station, report] = useState<Station>(),
+    [draft, change] = useState<Draft>(),
+    [project, link] = useState<Project>()
+  const [viewingUsd, viewUsd] = useState(false)
+  const nav = (n: number) => {
+    if (n === 6 && page !== 6) reportScene(false)
+    if (n === 1) editBase(false)
+    setSceneTool('')
+    viewUsd(false)
+    go(n)
+    window.scrollTo(0, 0)
+  }
+  const [page, go] = useState(8),
+    [busy, working] = useState(''),
+    [error, warn] = useState(''),
+    [result, ready] = useState<Prepared>()
+  const [validation, validated] = useState<{
+    draft: Draft
+    check?: Check
+    issue?: string
+  }>()
+  useEffect(() => {
+    api<Setup>('start')
+      .then((data) => {
+        init(data)
+        const chosen = data.projects.find(
+          (p) =>
+            p.id === localStorage.getItem('mrp.current') &&
+            data.templates.some((t) => t.draft.source === p.draft.source),
+        )
+        link(chosen)
+        change(chosen?.draft || data.templates[0]?.draft)
+      })
+      .catch((e) => warn(message(e)))
+    const poll = () =>
+      api<Station>('station')
+        .then(report)
+        .catch(() => report(undefined))
+    poll()
+    const timer = setInterval(poll, 3000)
+    return () => clearInterval(timer)
+  }, [])
+  const memberIndex =
+    page === 1 && !baseMode && draft?.mode === 'fleet'
+      ? Math.min(carIndex, (draft.fleet_plan?.jobs.length ?? 0) - 1)
+      : -1
+  const editing = useMemo(() => {
+    if (!draft || memberIndex < 0) return draft
+    const plan = draft.fleet_plan!
+    const row = plan.jobs[memberIndex]
+    const member = plan.profiles?.[memberIndex] ?? snapshot(draft)
+    return {
+      ...draft,
+      vehicle_source: 'design' as const,
+      robot_plan: null,
+      design_physics: null,
+      ...member,
+      start: row.slice(0, 3),
+      goal: row.slice(3, 6),
+    }
+  }, [draft, memberIndex])
+  const [vehicleStatus, vehicleChecked] = useState<{ input: Draft; error: string }>()
+  useEffect(() => {
+    if (page !== 1 || !editing || (editing.vehicle_source === 'supplier' && !editing.robot_plan?.key)) return
+    const ctrl = new AbortController()
+    const timer = setTimeout(
+      () =>
+        api('vehicle-check', editing, ctrl.signal)
+          .then(() => {
+            if (!ctrl.signal.aborted) vehicleChecked({ input: editing, error: '' })
+          })
+          .catch((e) => {
+            if (!ctrl.signal.aborted) vehicleChecked({ input: editing, error: message(e) })
+          }),
+      300,
+    )
+    return () => {
+      ctrl.abort()
+      clearTimeout(timer)
+    }
+  }, [editing, page])
+  useEffect(() => {
+    if (!draft || ![0, 6, 9].includes(page) || draft.mode === 'fleet') return
+    const ctrl = new AbortController()
+    const id = setTimeout(
+      () =>
+        api<Check>('check', draft, ctrl.signal)
+          .then((check) => validated({ draft, check }))
+          .catch((e) => {
+            if (!ctrl.signal.aborted) validated({ draft, issue: message(e) })
+          }),
+      280,
+    )
+    return () => {
+      clearTimeout(id)
+      ctrl.abort()
+    }
+  }, [draft, page])
+  const t = setup?.templates.find((item) => item.draft.source === draft?.source)
+  const dirty = !!draft && draft !== (project?.draft || t?.draft)
+  useEffect(() => {
+    function guard(e: BeforeUnloadEvent) {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    if (dirty || survey) window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [dirty, survey])
+  if (!setup || !draft || !t)
+    return (
+      <section className="padded">
+        {error || setup?.warnings.join(' · ') || (setup ? '没有可用场景，请检查模板。' : '正在加载项目…')}
+        {(error || setup) && <button onClick={() => window.location.reload()}>重新连接</button>}
+      </section>
+    )
+  const edit = (patch: Partial<Draft>) => {
+    // Freeze legacy shared settings before the first edit to the default vehicle.
+    const plan = draft.fleet_plan
+    const fleet_plan =
+      plan && !plan.profiles ? { ...plan, profiles: plan.jobs.map(() => snapshot(draft)) } : plan
+    setPast((items) => [...items.slice(-49), draft])
+    setFuture([])
+    change({
+      ...draft,
+      fleet_plan,
+      ...(!draft.stops?.length && patch.stops?.length && !draft.route ? { single_goal: true } : {}),
+      ...patch,
+    })
+    warn('')
+  }
+  const props = { draft, edit, template: t }
+  const runPrepared = (id: string) => {
+    choose(id)
+    nav(5)
+  }
+  async function prepareFleet() {
+    if (!project || !draft || busy || !setup) return
+    working('准备车队')
+    warn('')
+    try {
+      let saved = project
+      if (dirty) {
+        saved = await api<Project>(`projects?project=${project.id}&revision=${project.revision}`, draft)
+        init({ ...setup, projects: [saved, ...setup.projects.filter((p) => p.id !== saved.id)] })
+        link(saved)
+        replaceDraft(saved.draft)
+        localStorage.setItem('mrp.current', saved.id)
+      }
+      const result = await api<Prepared>(`projects/${saved.id}/prepare-fleet?revision=${saved.revision}`, {})
+      ready(result)
+    } catch (e) {
+      warn(message(e))
+    } finally {
+      working('')
+    }
+  }
+  const singleGoal = draft.single_goal && !draft.route && draft.mode === 'single'
+  const current = validation?.draft === draft ? validation : undefined,
+    check = current?.check
+  const supplier = draft.vehicle_source === 'supplier'
+  const activeVehicle = editing!
+  const missing =
+    mappingIssue(activeVehicle, t.original) ||
+    (vehicleStatus?.input === activeVehicle ? vehicleStatus.error : '正在检查车辆参数…')
+  const isVendor = activeVehicle.vehicle_source === 'supplier'
+  const plan = draft.fleet_plan
+  const profiles = plan?.profiles ?? plan?.jobs.map(() => snapshot(draft)) ?? []
+  const updateVehicle = (patch: Partial<Draft>) => {
+    if (memberIndex < 0 || !plan) return edit(patch)
+    const updated = snapshot({ ...activeVehicle, ...patch })
+    edit({ fleet_plan: { ...plan, profiles: profiles.map((p, i) => (i === memberIndex ? updated : p)) } })
+  }
+  const vehicleProps = { draft: activeVehicle, edit: updateVehicle, template: t }
+  const vehicleKey = [project?.id, memberIndex, activeVehicle.source, isVendor].join(':')
+
+  const mode = draft.mode ?? 'single'
+  const stops = draft.stops ?? []
+  const jobs = draft.fleet_plan?.jobs ?? []
+  const selection = { carIndex: Math.min(carIndex, Math.max(0, jobs.length - 1)), selectCar }
+  const vehicle = supplier
+    ? (draft.robot_plan?.name || '待选厂商车') +
+      ' · ' +
+      driveLabel(draft) +
+      ' · ' +
+      (models[draft.model] || models[t.original])
+    : (draft.design_physics ? '自建 PhysX · ' : '') +
+      (draft.vendor?.product || models[draft.model === 'original' ? t.original : draft.model])
+  const xy = (pose: number[]) =>
+    pose
+      .slice(0, 2)
+      .map((v) => v.toFixed(2))
+      .join(', ') + ' m'
+  const taskSummary =
+    mode === 'fleet'
+      ? (jobs.length || 1) +
+        ' 辆车 · ' +
+        (draft.fleet_plan?.supply
+          ? '双车补料'
+          : draft.fleet_plan?.dispatch === 'rounds'
+            ? '分轮调度'
+            : '异步巡回')
+      : mode === 'single' && draft.route
+        ? draft.route.ids.length + ' 站 × ' + draft.route.cycles + ' 圈 · ' + countVisits(draft.route) + ' 段'
+        : stops.length && !singleGoal
+          ? mode === 'matrix'
+            ? '全部 ' + stops.length + ' 个工位 × 每站 ' + (draft.station_repeats ?? 1) + ' 趟'
+            : stops.length + ' 站 × ' + (draft.station_repeats ?? 1) + ' 趟 · 逐站复位'
+          : '临时终点'
+  const compatible = setup.api_version === 29
+  function open(d: Draft, p?: Project, target = 1) {
+    if (p && p.id === project?.id && (dirty || survey)) {
+      nav(target)
+      return
+    }
+    if ((dirty || survey) && !confirm('当前有未保存的修改或未应用的配准试算，放弃并切换项目？')) return
+    measure(null)
+    localStorage.setItem('mrp.current', p?.id || '')
+    selectCar(0)
+    replaceDraft(d)
+    link(p)
+    warn('')
+    choose('')
+    nav(target)
+  }
+  async function create(d: Draft, page: number) {
+    if (!setup || busy || !compatible) return
+    if ((dirty || survey) && !confirm('当前修改尚未保存，放弃并新建项目？')) return
+    working('新建项目')
+    try {
+      const saved = await api<Project>('projects', d)
+      init({ ...setup, projects: [saved, ...setup.projects] })
+      measure(null)
+      link(saved)
+      selectCar(0)
+      replaceDraft(saved.draft)
+      localStorage.setItem('mrp.current', saved.id)
+      choose('')
+      warn('')
+      nav(page)
+    } catch (e) {
+      warn(message(e))
+    } finally {
+      working('')
+    }
+  }
+  async function manage(p: Project, action: string) {
+    if (!setup || busy || !compatible) return
+    const removing = action === 'archive'
+    if (removing && project?.id === p.id && (dirty || survey)) {
+      warn('请先保存当前修改并处理配准试算，再移入回收站。')
+      return
+    }
+    if (
+      action !== 'restore' &&
+      !confirm(
+        (removing ? '移入回收站，可恢复' : '永久删除，不可恢复') +
+          '：' +
+          p.draft.name +
+          ' #' +
+          p.id.slice(0, 8) +
+          '？历史试验不会删除。',
+      )
+    )
+      return
+    working('更新项目')
+    try {
+      const updated = await api<Project>(
+        'projects/' + p.id + '/recycle?revision=' + p.revision + '&action=' + action,
+        {},
+      )
+      const list = setup.projects.filter((v) => v.id !== p.id),
+        trash = (setup.trash ?? []).filter((v) => v.id !== p.id)
+      if (removing) trash.unshift(updated)
+      if (action === 'restore') list.unshift(updated)
+      init({ ...setup, projects: list, trash })
+      if (removing && project?.id === p.id) {
+        link(undefined)
+        selectCar(0)
+        replaceDraft(setup.templates[0].draft)
+        localStorage.removeItem('mrp.current')
+        choose('')
+      }
+      warn('')
+    } catch (e) {
+      warn(message(e))
+    } finally {
+      working('')
+    }
+  }
+  async function submit(action: '保存' | '另存' | '准备') {
+    if (!setup || !draft || busy || !compatible) return
+    working(action)
+    warn('')
+    try {
+      let saved = project
+      if (dirty || !saved || action === '另存') {
+        const overwrite = saved && action !== '另存' ? `?project=${saved.id}&revision=${saved.revision}` : ''
+        saved = await api<Project>(
+          'projects' + overwrite,
+          action === '另存' ? { ...draft, name: draft.name.slice(0, 75) + ' · 副本' } : draft,
+        )
+        const id = saved.id
+        init({
+          ...setup,
+          projects: [saved, ...setup.projects.filter((p) => p.id !== id)],
+        })
+        link(saved)
+        replaceDraft(saved.draft)
+        localStorage.setItem('mrp.current', id)
+      }
+      if (action === '准备')
+        ready(await api<Prepared>(`projects/${saved.id}/prepare?revision=${saved.revision}`, {}))
+    } catch (e) {
+      warn(message(e))
+    } finally {
+      working('')
+    }
+  }
+  return (
+    <>
+      <div className="shell" inert={!!busy || !!result}>
+        <aside>
+          <div className="brand">
+            <Hexagon />
+            <span>
+              MRP <em>Studio</em>
+            </span>
+          </div>
+          <small className="sub">ROBOT ENGINEERING</small>
+          <small className="group">工作空间</small>
+          <nav>
+            {order.map((i) => {
+              const [name, Icon] = pages[i]
+              return (
+                <button
+                  key={name}
+                  aria-current={page === i ? 'page' : undefined}
+                  className={page === i ? 'active' : ''}
+                  onClick={() => nav(i)}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              )
+            })}
+            <button className={page === 4 ? 'active' : ''} onClick={() => nav(4)}>
+              <ShieldCheck />
+              环境与验收
+            </button>
+            <button className={page === 7 ? 'active' : ''} onClick={() => nav(7)}>
+              <BookOpen />
+              使用指南
+            </button>
+          </nav>
+          <div className="foot">
+            <button onClick={() => nav(4)}>
+              <i className={station?.online ? 'dot on' : 'dot'} />
+              {station?.online ? '导航服务在线' : '导航服务未连接'}
+            </button>
+            <small>MRP Studio　·　v1.0</small>
+          </div>
+        </aside>
+        <main>
+          {(page !== 8 || dirty) && [0, 1, 2, 6, 8, 9].includes(page) && (
+            <header>
+              <div>
+                <span>项目</span>
+                <ChevronsRight />
+                <input
+                  aria-label="项目名称"
+                  maxLength={80}
+                  value={draft.name}
+                  onChange={(e) => edit({ name: e.target.value })}
+                />
+                <small>{dirty ? '未保存' : project ? '已保存 · v' + project.revision : '新草稿'}</small>
+              </div>
+              <div>
+                <button
+                  title="撤销上次编辑"
+                  aria-label="撤销"
+                  disabled={!past.length || !!survey}
+                  onClick={() => {
+                    change(past.at(-1)!)
+                    setPast(past.slice(0, -1))
+                    setFuture([draft, ...future])
+                    warn('')
+                  }}
+                >
+                  <Undo2 />
+                </button>
+                <button
+                  title="重做"
+                  aria-label="重做"
+                  disabled={!future.length || !!survey}
+                  onClick={() => {
+                    change(future[0])
+                    setFuture(future.slice(1))
+                    setPast([...past, draft])
+                    warn('')
+                  }}
+                >
+                  <Redo2 />
+                </button>
+                <button onClick={() => submit('保存')} disabled={!dirty && !!project}>
+                  <Save />
+                  保存项目
+                </button>
+                {project && (
+                  <button onClick={() => submit('另存')}>
+                    <Copy />
+                    另存
+                  </button>
+                )}
+              </div>
+            </header>
+          )}
+          <article>
+            {!compatible && (
+              <div className="alert">页面与后台版本不一致。请重启 Studio 后刷新，暂时仅查看已有记录。</div>
+            )}
+            <div className="heading">
+              <div>
+                <small>
+                  STUDIO　/　
+                  {page === 7 ? '帮助' : page === 4 ? '环境' : '0' + (order.indexOf(page) + 1)}
+                </small>
+                <h1>{pages[page][0]}</h1>
+                <p>
+                  {page === 1
+                    ? '选择要配置的车辆，再核对底盘、驱动和导航参数。切换车型会保留起点和路线。'
+                    : tips[page]}
+                </p>
+              </div>
+              {page === 8 && (
+                <button className="primary" onClick={() => nav(2)}>
+                  项目与资源 <ArrowRight />
+                </button>
+              )}
+              {page === 6 && !viewingUsd && (
+                <button className="primary" disabled={!sceneReady || !!survey} onClick={() => nav(0)}>
+                  下一步 · 任务设计 <ArrowRight />
+                </button>
+              )}
+              {page === 0 && (
+                <button
+                  className="primary"
+                  disabled={!!survey || (mode === 'fleet' && jobs.length < 2)}
+                  onClick={() => nav(9)}
+                >
+                  下一步 · 试验与选型 <ArrowRight />
+                </button>
+              )}
+              {page === 9 && (
+                <button className="primary" onClick={() => nav(5)}>
+                  查看已准备的试验 <ArrowRight />
+                </button>
+              )}
+              {page === 5 && (
+                <button className="primary" onClick={() => nav(3)}>
+                  结果分析 <ArrowRight />
+                </button>
+              )}
+              {page === 3 && <button onClick={() => nav(9)}>返回试验与选型</button>}
+              {page === 2 && (
+                <button className="primary" onClick={() => nav(8)}>
+                  新建场景项目
+                </button>
+              )}
+              {page === 1 && (
+                <button disabled={!!missing} title={missing} className="primary" onClick={() => nav(6)}>
+                  下一步 · 场景设计 <ArrowRight />
+                </button>
+              )}
+            </div>
+            {error && <div className="alert">{error}</div>}
+            {[0, 1, 6, 9].includes(page) && !viewingUsd && (
+              <div className="designTrail" aria-label="当前设计">
+                {([1, 6, 0, 9] as const).map((n, i) => (
+                  <button key={n} aria-current={n === page ? 'step' : undefined} onClick={() => nav(n)}>
+                    <small>
+                      0{i + 1} · {pages[n][0]}
+                    </small>
+                    <b>
+                      {
+                        [
+                          mode === 'fleet' && jobs.length ? jobs.length + ' 辆 · 按车配置' : vehicle,
+                          survey ? '配准待确认' : t.name + ' · ' + stops.length + ' 个工位',
+                          taskSummary,
+                          mode === 'fleet'
+                            ? '全队预检与规模试验'
+                            : mode === 'matrix'
+                              ? '生成与筛选方案'
+                              : '核对并准备',
+                        ][i]
+                      }
+                    </b>
+                  </button>
+                ))}
+              </div>
+            )}
+            {page === 8 && chosen && (
+              <div className="card padded resumeRun">
+                <b>最近选择 · {chosen}</b>
+                <button onClick={() => nav(5)}>返回仿真运行</button>
+                <button onClick={() => nav(3)}>查看对应结果</button>
+              </div>
+            )}
+            {page === 4 && (
+              <>
+                <Environment station={station} />
+                {compatible && (
+                  <Validation
+                    station={station}
+                    open={runPrepared}
+                    history={(id) => {
+                      choose(id)
+                      nav(3)
+                    }}
+                  />
+                )}
+              </>
+            )}
+
+            {survey && page !== 6 && (
+              <div className="alert">
+                配准试算尚未计入项目。准备试验前，请在「场景设计 → 地图配准」应用或放弃试算。
+                {page !== 6 && <button onClick={() => nav(6)}>返回配准</button>}
+              </div>
+            )}
+            {page === 6 && (
+              <SceneEditor
+                {...selection}
+                flat={flat}
+                toggleFlat={toggleFlat}
+                sceneTool={sceneTool}
+                projects={setup.projects}
+                key={draft.source}
+                {...props}
+                survey={survey}
+                measure={measure}
+                reportScene={reportScene}
+                viewingUsd={viewingUsd}
+                viewUsd={viewUsd}
+                check={check}
+                issue={current?.issue}
+              />
+            )}
+            {(page === 0 || page === 9) && (
+              <section className="flowHead card">
+                <div className="flowChoices">
+                  {(['single', 'fleet', 'matrix'] as const)
+                    .filter((k) => page === 9 || k !== 'matrix' || mode === 'matrix')
+                    .map((k) => (
+                      <button
+                        key={k}
+                        aria-pressed={mode === k}
+                        onClick={() => {
+                          if (mode !== k) edit({ mode: k })
+                        }}
+                      >
+                        <strong>
+                          {k === 'single'
+                            ? page === 0
+                              ? '单车任务'
+                              : '单车试验'
+                            : k === 'fleet'
+                              ? page === 0
+                                ? '多车任务'
+                                : '车队试验'
+                              : page === 0
+                                ? '选型目标'
+                                : '对比选型'}
+                        </strong>
+                        <small>
+                          {k === 'single'
+                            ? '单点、逐站或巡回'
+                            : k === 'fleet'
+                              ? '多台车各自执行任务'
+                              : page === 0
+                                ? '共用起点与测试目标'
+                                : '比较车型、尺寸和导航'}
+                        </small>
+                      </button>
+                    ))}
+                </div>
+                {page === 9 && <button onClick={() => nav(0)}>返回任务设计</button>}
+              </section>
+            )}
+            {page === 0 && (
+              <div className="flowContext">
+                <strong>{taskSummary}</strong>
+                <span>
+                  {mode === 'fleet' ? '车队独立配置' : vehicle}　·　工位库 {stops.length} 个
+                </span>
+                {mode !== 'fleet' && <button onClick={() => nav(1)}>修改车辆</button>}
+                <button onClick={() => nav(6)}>返回场景设计 · 编辑位置与车辆</button>
+              </div>
+            )}
+            {(page < 2 || page === 6 || page === 9) && station?.socket_ok === false && (
+              <div className="alert">目录太长，无法创建通信接口。请联系管理员缩短试验目录路径。</div>
+            )}
+            {page === 1 && (
+              <>
+                <section className="card vehicleOrigin" aria-label="车辆来源">
+                  <div className="vehicleTarget">
+                    {mode === 'fleet' && profiles.length > 0 ? (
+                      <label>
+                        正在编辑
+                        <select
+                          value={memberIndex}
+                          onChange={(e) => {
+                            const i = +e.target.value
+                            editBase(i < 0)
+                            if (i >= 0) selectCar(i)
+                          }}
+                        >
+                          {profiles.map((v, i) => (
+                            <option key={i} value={i}>
+                              车 {i + 1} ·{' '}
+                              {v.vehicle_source === 'supplier'
+                                ? v.robot_plan?.name || '待选模型'
+                                : models[v.model === 'original' ? t.original : v.model]}
+                            </option>
+                          ))}
+                          <option value={-1}>单车方案与新增车辆默认值</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <h3>车辆来源</h3>
+                    )}
+                  </div>
+                  <div className="flowChoices">
+                    <button
+                      aria-pressed={!isVendor}
+                      onClick={() => isVendor && updateVehicle({ vehicle_source: 'design' })}
+                    >
+                      <strong>参数化建模</strong>
+                      <small>按尺寸和轮组生成车辆</small>
+                    </button>
+                    <button
+                      aria-pressed={isVendor}
+                      onClick={() => !isVendor && updateVehicle({ vehicle_source: 'supplier' })}
+                    >
+                      <strong>厂商模型</strong>
+                      <small>由 Isaac Sim 加载 URDF 或 USD</small>
+                    </button>
+                  </div>
+                  {memberIndex >= 0 && (
+                    <label>
+                      复制车型与导航
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const origin =
+                            e.target.value === 'base'
+                              ? draft
+                              : setup.projects.find((p) => p.id === e.target.value)?.draft
+                          if (
+                            origin &&
+                            confirm('替换车 ' + (memberIndex + 1) + ' 的车型与导航参数？保留位置和路线。')
+                          )
+                            updateVehicle(snapshot(origin))
+                        }}
+                      >
+                        <option disabled value="">
+                          从已有方案选择…
+                        </option>
+                        <option value="base">当前单车方案</option>
+                        {setup.projects
+                          .filter((p) => p.draft.model !== 'original' || p.draft.source === draft.source)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.draft.name} · #{p.id.slice(0, 6)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                </section>
+                {missing && missing !== '正在检查车辆参数…' && (
+                  <p className="alert" role="status">
+                    {missing}
+                  </p>
+                )}
+                {memberIndex >= 0 &&
+                  plan &&
+                  profiles.some(
+                    (p) =>
+                      !p.vendor &&
+                      p.vehicle_source !== 'supplier' &&
+                      p.model !== 'original' &&
+                      p.size.some((v, i) => v !== standardSize[i]),
+                  ) && (
+                    <details className="fleetPreset">
+                      <summary>车队批量尺寸设置</summary>
+                      <button
+                        onClick={() => {
+                          if (confirm('将车队中未绑定规格表的参数化车辆统一改为 840 × 510 × 612 mm？'))
+                            edit({
+                              fleet_plan: {
+                                ...plan,
+                                profiles: profiles.map((p) =>
+                                  p.vendor || p.vehicle_source === 'supplier' || p.model === 'original'
+                                    ? p
+                                    : { ...p, size: standardSize },
+                                ),
+                              },
+                            })
+                        }}
+                      >
+                        全队参数化车辆恢复预设尺寸
+                      </button>
+                    </details>
+                  )}
+                {isVendor ? (
+                  compatible && (
+                    <RobotTrial key={vehicleKey} {...vehicleProps} page={1} nav={nav} open={runPrepared} />
+                  )
+                ) : (
+                  <div className="workspace vehicleWorkspace" key={vehicleKey}>
+                    <Assembly {...vehicleProps} />
+                    <section className="card inspector">
+                      <div>
+                        <VehicleForm {...vehicleProps} />
+                      </div>
+                      <div>
+                        <DesignDrive {...vehicleProps} />
+                      </div>
+                      <div>
+                        <Tuning {...vehicleProps} section="motion" />
+                      </div>
+                      <div>
+                        <NavigationForm {...vehicleProps} member={memberIndex >= 0} />
+                        <Tuning {...vehicleProps} section="nav_tuning" />
+                      </div>
+                    </section>
+                  </div>
+                )}
+              </>
+            )}
+            {(page === 0 || page === 9) && (
+              <div className={page === 9 ? 'trialReview' : page === 0 ? 'workspace trials' : 'workspace'}>
+                <div>
+                  {page === 9 ? (
+                    <section className="card padded reviewBrief">
+                      <h3>1 · 核对{mode === 'matrix' ? '选型基准' : '任务'}</h3>
+                      <strong>{taskSummary}</strong>
+                      <dl>
+                        <dt>项目</dt>
+                        <dd>{draft.name}</dd>
+                        <dt>场景</dt>
+                        <dd>{t.name}</dd>
+                        {!!draft.keepouts?.length && (
+                          <>
+                            <dt>禁行区</dt>
+                            <dd>{draft.keepouts.length} 个 · 写入试验地图</dd>
+                          </>
+                        )}
+                        {mode === 'fleet' ? (
+                          <>
+                            <dt>交通区</dt>
+                            <dd>
+                              {draft.fleet_plan?.zones.length ?? 0} 个
+                              {draft.fleet_plan?.auto ? ' · 自动分析通道' : ''}
+                            </dd>
+                          </>
+                        ) : (
+                          <>
+                            <dt>车辆</dt>
+                            <dd>
+                              {vehicle} · {draft.size.join(' × ')} mm
+                            </dd>
+                            <dt>导航</dt>
+                            <dd>
+                              {draft.planner.toUpperCase()} / {draft.controller.toUpperCase()} · {draft.speed}{' '}
+                              m/s
+                            </dd>
+                            <dt>起点</dt>
+                            <dd>{xy(draft.start)}</dd>
+                            <dt>目标</dt>
+                            <dd>
+                              {mode === 'single' && draft.route
+                                ? draft.route.ids.join(' → ') + (draft.route.return_home ? ' → 起点' : '')
+                                : stops.length && !singleGoal
+                                  ? stops.map((s) => s.id).join('、')
+                                  : xy(draft.goal)}
+                            </dd>
+                          </>
+                        )}
+                      </dl>
+                      {mode === 'matrix' && (
+                        <p>
+                          各方案使用相同起点，{stops.length ? '逐个测试全部工位' : '驶向地图目标'}
+                          。不沿用巡回顺序或车队调度。
+                        </p>
+                      )}
+                      {dirty && (
+                        <p>
+                          {mode === 'single'
+                            ? '准备时将保存当前项目。'
+                            : '设计尚未保存。要下次继续编辑，请先点击顶部「保存项目」。'}
+                        </p>
+                      )}
+                      <div className="actions">
+                        <button onClick={() => nav(0)}>
+                          {mode === 'fleet' ? '编辑车辆与路线' : '修改任务'}
+                        </button>
+                        <button onClick={() => nav(6)}>修改场景与工位</button>
+                      </div>
+                      {supplier && compatible && !survey && mode === 'single' && (
+                        <details className="flowExtra">
+                          <summary>可选 · 厂商模型物理检查</summary>
+                          <RobotTrial {...props} page={9} nav={nav} open={runPrepared} />
+                        </details>
+                      )}
+                      <button className="wide" onClick={() => nav(4)}>
+                        <ShieldCheck />
+                        联合仿真验收 · FAB 标准试验
+                      </button>
+                    </section>
+                  ) : (
+                    <RoutePreview {...selection} {...props} docks={check?.stations} />
+                  )}
+                  {(page !== 9 || mode === 'single') && !(page === 0 && mode === 'fleet') && (
+                    <div className="card preflight">
+                      <h3>
+                        {current?.issue ? <TriangleAlert /> : <ShieldCheck />}
+                        {check
+                          ? mode === 'fleet'
+                            ? '默认车型预检通过，实际任务请做全队预检'
+                            : '输入预检通过'
+                          : current?.issue
+                            ? mode === 'fleet'
+                              ? '当前为默认车型，车队请以全队预检为准'
+                              : '请修正配置'
+                            : '校验输入中…'}
+                      </h3>
+                      {current?.issue && <div className="alert">{current.issue}</div>}
+                      {check && (
+                        <div className="blocks">
+                          {[
+                            ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
+                            ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
+                            ['理论制动距离', check.stopping_m.toFixed(2) + ' m'],
+                            ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
+                          ].map(([label, val]) => (
+                            <div key={label}>
+                              <small>{label}</small>
+                              <strong>{val}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
+                    </div>
+                  )}
+                </div>
+                <div className="trialControls">
+                  {mode === 'single' && (
+                    <section className="card padded">
+                      {page === 0 && (
+                        <RouteEditor
+                          arrange={arrange}
+                          stops={draft.stops ?? []}
+                          route={draft.route}
+                          singleGoal={!!singleGoal}
+                          selectGoal={() => edit({ single_goal: true, route: null })}
+                          change={(route) => edit({ route, single_goal: false })}
+                        />
+                      )}
+                      {page === 0 && !singleGoal && !draft.route && !!draft.stops?.length && (
+                        <label>
+                          每站独立重复次数
+                          <select
+                            value={draft.station_repeats ?? 1}
+                            onChange={(e) => edit({ station_repeats: +e.target.value })}
+                          >
+                            {Array.from({ length: 10 }, (_, i) => (
+                              <option key={i} value={i + 1}>
+                                {i + 1} 次
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {page !== 0 && (
+                        <>
+                          <h3>2 · 准备单车试验</h3>
+                          <p>
+                            {check
+                              ? '输入预检通过。准备后可前往仿真运行，挂载场景并确认启动。'
+                              : current?.issue
+                                ? '请先修正输入预检中的问题。'
+                                : '正在核对车辆和目标位置…'}
+                          </p>
+                          <button
+                            className="primary"
+                            disabled={!compatible || !!survey || !check || station?.socket_ok === false}
+                            onClick={() => submit('准备')}
+                          >
+                            <Layers3 />
+                            {draft.route
+                              ? '准备单车巡回'
+                              : !singleGoal && draft.stops?.length
+                                ? `准备 ${draft.stops.length} 个工位 · ${draft.stops.length * (draft.station_repeats ?? 1)} 趟`
+                                : '准备单车试验'}{' '}
+                            <ArrowRight />
+                          </button>
+                        </>
+                      )}
+                    </section>
+                  )}
+                  {page === 0 && mode === 'matrix' && (
+                    <section className="card padded">
+                      <h3>设置共同测试条件</h3>
+                      <p>
+                        {stops.length
+                          ? '使用场景中的共同起点，每个方案都会测试全部工位。'
+                          : '所有方案共用场景中的起点和临时终点。'}
+                      </p>
+                      <p>下一步选择要比较的车型、尺寸和导航策略。切回单车或多车可继续编辑原任务。</p>
+                    </section>
+                  )}
+                  {page === 9 && compatible && !survey && mode === 'matrix' && (
+                    <Matrix runPrepared={runPrepared} key={draft.source} {...props} />
+                  )}
+                  {compatible && !survey && mode === 'fleet' && (
+                    <Fleet
+                      {...selection}
+                      arrange={arrange}
+                      runPrepared={runPrepared}
+                      review={page === 9}
+                      {...props}
+                      editVehicle={() => nav(1)}
+                      prepareFleet={prepareFleet}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+            {page === 7 && <Guide nav={nav} />}
+            {(page === 2 || page === 8) && (
+              <Projects
+                key={page}
+                home={page === 8}
+                apply={(profile) => {
+                  edit(profile)
+                  nav(1)
+                  editBase(true)
+                }}
+                setup={setup}
+                draft={draft}
+                current={project}
+                open={open}
+                create={create}
+                manage={manage}
+                navigate={(target, selected) => {
+                  if (selected && selected !== mode) edit({ mode: selected })
+                  if (target === 3) choose('')
+                  nav(target)
+                }}
+                view={() => {
+                  go(6)
+                  viewUsd(true)
+                }}
+              />
+            )}
+            {page === 3 && (
+              <History
+                initial={chosen}
+                run={runPrepared}
+                prepare={() => nav(9)}
+                repeat={async (id, subset, limit, policy) => {
+                  if (busy) return
+                  working('新建试验')
+                  warn('')
+                  try {
+                    ready(
+                      await api<Prepared>(
+                        limit
+                          ? `finalists/${encodeURIComponent(id)}?limit=${limit}&policy=${policy ?? 'speed'}`
+                          : `repeat/${encodeURIComponent(id)}?subset=${subset}`,
+                        {},
+                      ),
+                    )
+                  } catch (e) {
+                    warn(message(e))
+                  } finally {
+                    working('')
+                  }
+                }}
+              />
+            )}
+            {page === 5 && (
+              <Simulation
+                initial={chosen}
+                prepare={() => nav(9)}
+                environment={() => nav(4)}
+                station={station}
+                remember={choose}
+                history={(name) => {
+                  choose(name)
+                  nav(3)
+                }}
+              />
+            )}
+          </article>
+        </main>
+      </div>
+      {busy && (
+        <div className="overlay">
+          <div className="card padded">正在{busy}…</div>
+        </div>
+      )}
+      {result && (
+        <div className="overlay">
+          <section className="card padded" role="dialog" aria-label="准备完成">
+            <div className="bar">
+              <h3>
+                <CheckCircle2 />
+                试验已准备并通过输入校验
+              </h3>
+              <button aria-label="关闭" onClick={() => ready(undefined)}>
+                <X />
+              </button>
+            </div>
+
+            {!!result.skipped && (
+              <div className="alert">
+                {result.skipped} 趟未通过通行预检，批次将跳过这些试验。请查看运行记录。
+              </div>
+            )}
+            <p>
+              本次试验 {result.id} 已准备，尚未启动。进入「仿真运行」，确认仿真引擎与导航服务
+              已连接，选择「打开场景并挂载」，就绪后再启动仿真。
+            </p>
+            <details>
+              <summary>核对场景与试验路径</summary>
+              <PathText value={result.usd} />
+              <PathText value={result.path} />
+              <p>请保留原场景和试验目录。修改设计后需重新准备试验。</p>
+            </details>
+            <button
+              className="primary"
+              onClick={() => {
+                choose(result.id)
+                ready(undefined)
+                nav(5)
+              }}
+            >
+              <Monitor />
+              仿真运行
+            </button>
+            <button
+              onClick={() => {
+                choose(result.id)
+                ready(undefined)
+                nav(3)
+              }}
+            >
+              <Clipboard />
+              查看运行记录
+            </button>
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

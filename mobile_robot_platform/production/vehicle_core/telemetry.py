@@ -89,6 +89,7 @@ def diagnostics(samples, case, center_in_map, colliders=None):
                 'incomplete sweep timing evidence')
         if previous is not None:
             require(wall > previous, 'wall clock not monotonic')
+        if previous is not None and samples[index-1]['phase'] in ACTIVE:
             require(wall-previous <= FEEDBACK_TIMEOUT*1e9, 'feedback stalled between active samples')
             intervals.append((wall-previous)/1e6)
         previous = wall

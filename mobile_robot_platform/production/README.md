@@ -1,5 +1,7 @@
 # 移动机器人单车与多车导航验收
 
+**MRP Studio 0.8 开发版**　[启动与操作说明](studio/README.md) · [现场 USD](docs/studio/studio-usd.png) · [车辆结构设计](docs/studio/studio-mechanics.png) · [载荷](docs/studio/studio-load.png) · [三维布局](docs/studio/studio-scene.png) · [地图配准](docs/studio/studio-fit.png) · [工位设计](docs/studio/studio-station.png)。可用 OpenUSD 读取可信根场景，编辑参数化 FAB 和四种自研车辆，导入厂商外观和产品规格，准备单点、重复工位、车型矩阵和车队试验。`MRP_STUDIO=1` 时暂停两个旧窗口，由 Web 发起单车、批次、车队与 PhysX 挂载，提供监控和结果回放，Kit 执行仿真。旧模式仍可恢复。三维预览和准备完成均不等于物理仿真通过。
+
 **开发周报与七篇日报**　[PDF 正式汇报](docs/PRODUCTION_WEEKLY.pdf) · [HTML 离线图文版](docs/PRODUCTION_WEEKLY.html) · [Markdown 可编辑版](docs/PRODUCTION_WEEKLY.md)。单文件迁移包仅附文字版，PDF 和 HTML 请从仓库 `docs/` 目录单独下载。
 
 **四底盘设计与控制**　[为什么选差速、麦克纳姆、正交全向和双舵轮；轮组计算、参数影响、选型调试与内网补丁选择](CHASSIS_DESIGN_AND_CONTROL.md)。
@@ -84,14 +86,18 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 在正式任务文件中填写 `vehicle.model`。准备程序按车型自动加载 [configs/nav2/](configs/nav2/) 下的同名 JSON，结合任务的 `navigation` 和车型限值生成完整的 ROS 参数文件 `$RUN/nav2.yaml`。JSON 只保存可调项，不能直接传给 ROS。切换车型或修改参数后使用新的运行目录。车身、轮位和限速仍由 `vehicle` 决定，避免在导航配置中重复维护。
 
-下表给出试验初值。参考 Isaac Sim 5.1.0 Jazzy 的 `carter_navigation/params/carter_navigation_params.yaml`，保留 20 Hz 控制、差速 DWB 的 1.7 秒预测窗口。膨胀半径按实际包络计算。实际轮廓、速度、GT 和扫描来自当前实例。全向车增加横移采样，双舵轮留出对舵时间，Carter 的较大纵向偏置由足迹和目标换算处理。
+麦克纳姆、正交全向和双舵轮的 `nav_tuning.travel_mode` 默认为 0。直路默认使用 `FollowPath` 前进和转向。弯道或前方近障时请求切换到 `Maneuver`，允许控制器选择横移、斜行或倒车。恢复畅通后回到直路模式。Nav2 报告成功、车辆停稳且距导航目标不超过 0.20 m 后，精停控制接管，允许横移、斜行和倒车。存在切入计划时，导航目标是切入前的对准点，按已校验的路线切入和退出。模式 1 为自由全向，模式 2 全程禁横移，进出工位仅使用纵向方案。差速与 Carter 保持原控制逻辑。新试验在 `case.json` 中记录 `travel_policy`，旧试验保留原有快照。
+
+行驶策略为 `adaptive` 时，各车按自己的路径和激光扫描切换。路径预看距离为 1 m 加制动距离，最多 2.5 m。检测到前方路径转向至少 25°，或沿路径方向的障碍净距不超过 0.45 m 加上 0.25 秒行程和制动距离时，请求全向机动。连续 0.6 秒未再触发后恢复直路模式。阈值是仿真调试初值。切换不改变碰撞监控、轮速限制和速度平滑。各车 `ros_trial.json` 的 `travel_changes` 记录请求和仿真时间，实际运动以 `raw_gt.jsonl` 为准。旧版 `forward` 试验保留原来的限制，请重新准备。
+
+下表给出试验初值。参考 Isaac Sim 5.1.0 Jazzy 的 `carter_navigation/params/carter_navigation_params.yaml`，保留 20 Hz 控制、差速 DWB 的 1.7 秒预测窗口。膨胀半径按实际包络计算。实际轮廓、速度、GT 和扫描来自当前实例。全向车在转弯绕障或自由全向模式增加横移采样，双舵轮留出对舵时间，Carter 的较大纵向偏置由足迹和目标换算处理。
 
 | 车型配置 | 局部 / 全局膨胀半径 (m) | DWB 采样 (纵 / 横 / 转) | DWB 预测 (s) | MPPI 步数 (每步 0.05 s) |
 | --- | --- | --- | --- | --- |
 | [differential](configs/nav2/differential.json) | 0.598 / 0.598 | 25 / 1 / 21 | 1.7 | 40 |
-| [mecanum](configs/nav2/mecanum.json) | 0.493 / 0.493 | 19 / 11 / 17 | 1.7 | 36 |
-| [orthogonal_omni](configs/nav2/orthogonal_omni.json) | 0.493 / 0.493 | 19 / 13 / 17 | 1.6 | 34 |
-| [dual_steer](configs/nav2/dual_steer.json) | 0.506 / 0.506 | 17 / 9 / 19 | 2.0 | 44 |
+| [mecanum](configs/nav2/mecanum.json) | 0.493 / 0.493 | 19 / 1 / 17 | 1.7 | 36 |
+| [orthogonal_omni](configs/nav2/orthogonal_omni.json) | 0.493 / 0.493 | 19 / 1 / 17 | 1.6 | 34 |
+| [dual_steer](configs/nav2/dual_steer.json) | 0.506 / 0.506 | 17 / 1 / 19 | 2.0 | 44 |
 | [carter](configs/nav2/carter.json) | 0.652 / 0.652 | 21 / 1 / 23 | 1.7 | 40 |
 
 默认取控制原点到加上静态余量后最远包络角点的距离，按毫米向上取整。包含轮组、载荷、偏置。默认差速车前端 525 mm，半宽 255 mm，静态余量 10 mm，计算为 598 mm。可在单车任务顶层填 `"inflation_m": {"local": 0.6, "global": 0.7}`，省略的一侧仍自动计算。膨胀代价不代表允许接触距离。局部窗口至少 5 米，随外廓、制动距离及预测时域增大。更新后重新 prepare 才会生成新的任务快照。
@@ -141,7 +147,7 @@ python3 -B -m vehicle_core.export_nav2 --check
 | 字段 | 可选值 | 车型与行为 |
 | --- | --- | --- |
 | `planner` | `navfn`（默认）、`smac` | `smac` 对差速和 Carter 使用 Hybrid-A*，对全向车型使用 Smac 2D；2D 路径不保证转舵可行。 |
-| `controller` | `dwb`（默认）、`mppi`、`rpp` | MPPI 对差速和 Carter 使用 `DiffDrive`，对全向车型使用 `Omni`。RPP 只允许用于差速和 Carter，因为它不发横移命令。 |
+| `controller` | `dwb`（默认）、`mppi`、`rpp` | MPPI 默认使用 `DiffDrive`，全向车型转弯绕障或选择自由全向时使用 `Omni`。RPP 只允许用于差速和 Carter，因为它不发横移命令。 |
 
 可以选 `smac + mppi`、`smac + rpp`、`navfn + rpp` 等兼容组合。RPP 的路径跟踪仅前进：与 Smac 配对时采用 `DUBIN`；Smac + MPPI/DWB 的差速路径允许 `REEDS_SHEPP` 倒车。Hybrid-A* 最小转弯半径初值是 0.40 m，需要现场调参，不代表实车最小半径。MPPI 的 `Omni` 不预测双舵轮对舵所需时间，执行器仍可能先停车对舵。
 
@@ -270,3 +276,18 @@ python3 -B -m unittest discover -s tests -v
 ```
 
 本机检查覆盖四车型的配置、合成运动、碰撞锁停、证据复算和差速回归，并静态检查 Python、ROS 包清单和 launch 接口。没有在本机运行 Isaac、ROS 或 Nav2。目标机需要提供正式 USD、地图、配准与路线，逐车型验证 5.1.0 仿真时钟、PhysX 查询、USD 轮关节变换与回读，核对 Jazzy 的公用 launch、`TwistStamped`、TF/QoS、`LaserScan`、里程计横向分量和 `JointState`，再检查 Nav2 参数和完整 3 mm / 3° / 零碰撞结果。合成样本通过不代表正式场景通过。
+
+## 可独立运行的运动控制与物理导航
+
+从本目录运行 `python -m evaluation.standard_motion` 即可检查四种底盘的运动学、轮速反算、停车与精停。命令输出 JSON，失败时退出码为 1。此检查不需要 Studio、ROS 或 Isaac Sim。物理联合验证流程见 [验收清单](studio/VALIDATION.md)。
+
+| 能力 | 实现位置 |
+| --- | --- |
+| 几何与驱动参数 | `vehicle_core.mechanics` 解析稀疏参数，`vehicle_core.physics` 验证动力学配置和关节映射 |
+| 任务与试验 | `vehicle_core.routes.prepare_jobs` 编译固定分配、分轮和异步路线，`vehicle_core.experiments.comparison_grid` 展开测试组合 |
+| 运动执行 | `vehicle_core.drive` 提供统一速度解算、执行及反馈反算，`vehicle_core.travel` 根据路径与净距限制速度 |
+| 机构与反馈 | `isaac_runtime.dynamics.build` 供回放台架和自建关节导航复用，`isaac_runtime.joint_drive` 服务自建车与厂商车 |
+| 独立验收与排名 | `evaluation.verify`、`evaluation.motion` 和 `evaluation.ranking` 从试验记录重算指标，按相同工位与重复次数筛选候选 |
+| 操作客户端 | `studio` 管理项目、转接输入和 API、调用已有准备和执行接口、呈现诊断与验收结果 |
+
+自建动态车通过 vehicle.physics 配置启用，厂商动态车通过 vehicle.supplier_asset.joints 配置启用，两者互斥。默认保留旧项目运动学行为。动力学机构使用简化车身和接触几何，载荷为固定刚体，不能替代实车标定。

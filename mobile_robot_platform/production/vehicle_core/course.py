@@ -322,6 +322,17 @@ def map_assets(settings, base):
             image_key: asset(base, settings[image_key], ('.pgm', '.png') if image_key == 'map_image' else ('.pgm',))}
 
 
+def supplier_file(spec):
+    require(isinstance(spec, dict) and set(spec) in ({"path","sha256","rotation"},{"path","sha256","rotation","joints","body"})
+            and isinstance(spec["path"], str) and type(spec["rotation"]) is int
+            and spec["rotation"] in (0, 90, 180, 270), "厂商模型配置无效")
+    path = Path(spec["path"])
+    require(path.is_absolute() and path.suffix.lower() in {".usd", ".usda", ".usdc", ".usdz", ".urdf"}
+            and not path.is_symlink() and path.is_file() and digest(path) == spec["sha256"],
+            f"厂商模型已变更或缺失，请重新准备试验 · {path.name}")
+    return path
+
+
 def load_case(path, settings=None, *, grids=None):
     if settings is None:
         settings = read_json(path)
@@ -343,6 +354,20 @@ def load_case(path, settings=None, *, grids=None):
             grids[pair] = load_grid(*pair)
         grid = grids[pair]
     model = load_model(settings.get('vehicle'))
+    for row in [settings, *settings.get('parked', [])]:
+        if 'physics' in row['vehicle']:
+            from vehicle_core.physics import parameters
+            require('supplier_asset' not in row['vehicle'],'不能同时指定两种物理机构')
+            require('shared_start' not in settings.get('fleet',{}),'物理车辆需要独立起点')
+            parameters(load_model(row['vehicle']),row['vehicle']['physics'])
+        if 'supplier_asset' in row['vehicle']:
+            spec = row['vehicle']['supplier_asset']
+            supplier_file(spec)
+            if 'joints' in spec:
+                from vehicle_core.joint_drive import validate_mapping
+                validate_mapping(spec['joints'],load_model(row['vehicle']))
+                require(isinstance(spec['body'],str) and spec['body'].isidentifier(), '需要底盘刚体名称')
+                require('shared_start' not in settings.get('fleet',{}),'原车需要独立起点，不能在运行时瞬移')
     require(settings.get('visual_detail','full') in ('full','compact'),'invalid visual_detail')
     if 'native_sensors' in settings:
         from isaac_runtime.sensors import validate
@@ -375,6 +400,24 @@ def load_case(path, settings=None, *, grids=None):
         from vehicle_core.heights import projection
         profile = assets['height_profile'] = asset(path.parent,settings['height_profile'],('.json',))
         grid = projection(profile,assets['usd'],settings,model,grid,grids if grids is not None else {})
+    audit_grid = grid
+    if settings.get('keepouts'):
+        from vehicle_core.workspace_plan import masked_cells
+        assets['site_yaml'] = asset(path.parent,settings['site_yaml'],('.yaml','.yml'))
+        assets['site_image'] = asset(path.parent,settings['site_image'],('.pgm','.png'))
+        pair = (assets['site_yaml'],assets['site_image'])
+        source = grids.get(pair) if grids is not None else None
+        if source is None:
+            source = load_grid(*pair)
+            if grids is not None:
+                grids[pair] = source
+        require((source.width,source.height,source.resolution,source.origin)==
+                (original_grid.width,original_grid.height,original_grid.resolution,original_grid.origin)
+                and masked_cells(source,settings['keepouts'])==original_grid.data,
+                '禁行地图与项目原图或区域不一致')
+        audit_grid = source
+        if 'height_profile' in settings:
+            audit_grid = projection(profile,assets['usd'],settings,model,source,grids if grids is not None else {})
     for label,pose in (('start',start),('goal',goal)):
         require(grid.footprint_free(pose,model,gaps['static']),label+' vehicle footprint is not map-free')
     group = settings.get('fleet', {})
@@ -404,6 +447,9 @@ def load_case(path, settings=None, *, grids=None):
     if 'comparison' in settings and 'station_map' in settings['comparison']['target']:
         gap = settings['comparison']['target']['gap_mm']/1000.
         require(gaps['static'] < gap <= distance, 'station gap must exceed static clearance and fit measurement range')
+    if 'patrol' in group:
+        from vehicle_core.patrol import validate
+        validate(settings, model, grid)
     machines = coverage.get('machine_roots', [])
     require(isinstance(machines, list), 'machine_roots must be a list')
     if machines:
@@ -426,11 +472,11 @@ def load_case(path, settings=None, *, grids=None):
         require(min(extents) > 0 and xyz[2] - extents[2] > settings['floor_z_m'], 'invalid overlap probe geometry')
         expected = probe['expected_obstacle_root']
         if expected is None:
-            require(grid.at(*grid.coordinates(*xyz[:2])) == 0, 'clear probe must lie in a free cell')
+            require(audit_grid.at(*audit_grid.coordinates(*xyz[:2])) == 0, 'clear probe must lie in a free cell')
             clear = True
         else:
             require(expected in obstacles, 'overlap probe references an unknown obstacle root')
-            require(grid.at(*grid.coordinates(*xyz[:2])) == 100, 'blocked probe must lie in an occupied cell')
+            require(audit_grid.at(*audit_grid.coordinates(*xyz[:2])) == 100, 'blocked probe must lie in an occupied cell')
             witnessed.add(expected)
     require(clear and witnessed == set(obstacles), 'need a clear overlap probe and a blocked probe per obstacle root')
     ray = coverage['ray_probe']
@@ -450,13 +496,15 @@ def load_case(path, settings=None, *, grids=None):
                 'entry requires an independent front station')
         if adaptive:
             from vehicle_core.slot import search
+            from vehicle_core.nav_config import travel_policy
             require(.08 <= distance <= .6 and abs(distance*100-round(distance*100))<1e-8,
                     'adaptive entry requires 80–600 mm in 10 mm increments')
             from vehicle_core.traffic import parked_vehicles
             parked = [m.envelope_pose(base) for m,base in parked_vehicles(settings).values()]
             direction = target.get('turn_direction','auto')
             plan = search(grid,model,goal,distance,gaps['static'],start,FINE_CAPTURE_M,
-                          parked,gaps['vehicle'],direction)
+                          parked,gaps['vehicle'],direction,
+                          allow_side=travel_policy(model, settings) != 'no_strafe')
             require(comp.setdefault('entry_plan',plan)==plan,'frozen entry plan differs from map search')
         else:
             from vehicle_core.slot import entry
@@ -480,13 +528,15 @@ def prepare(case_path, run_dir, settings=None):
 
 
 def freeze(case, run_dir, hashes=None):
-    from vehicle_core.nav_config import nav_parameters, navigation_selection, parameter_yaml
+    from vehicle_core.nav_config import nav_parameters, navigation_selection, parameter_yaml, travel_policy
     case.settings['navigation'] = navigation_selection(case.settings, case.model)
+    case.settings['travel_policy'] = travel_policy(case.model, case.settings)
     if case.settings.get('comparison',{}).get('adaptive_entry'):
         from vehicle_core.live_bay import options
         case.settings['comparison']['entry_options'] = options(case)
     params = parameter_yaml(nav_parameters(case))
-    tree = (Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / TREE_NAME).read_text()
+    tree_file = 'adaptive.xml' if case.settings['travel_policy'] == 'adaptive' else TREE_NAME
+    tree = (Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / tree_file).read_text()
     require(len(str(run_dir / 'io.sock').encode()) < 100, 'choose a shorter absolute run path for the Unix socket')
     if hashes is None:
         hashes = {}
@@ -508,7 +558,7 @@ def freeze(case, run_dir, hashes=None):
     })
 
 
-def verify_run(run_dir, verify_assets=True):
+def verify_run(run_dir, verify_assets=True, *, grids=None):
     manifest = read_json(run_dir / 'manifest.json')
     require(manifest['reference'] == REFERENCE, 'run is for the wrong runtime versions')
     schema = manifest.get('evidence_schema')
@@ -520,7 +570,13 @@ def verify_run(run_dir, verify_assets=True):
     require(manifest['nav2_sha256'] == digest(run_dir / PARAMS_NAME), 'Nav2 parameter snapshot changed')
     if not verify_assets:
         return manifest
-    case = load_case(run_dir / CASE_NAME)
+    case = load_case(run_dir / CASE_NAME, grids=grids)
+    if 'travel_policy' in case.settings:
+        from vehicle_core.nav_config import travel_policy
+        policy = travel_policy(case.model, case.settings)
+        stored = case.settings['travel_policy']
+        require(stored == policy or (policy == 'adaptive' and stored == 'forward'),
+                'frozen travel policy differs from navigation settings')
     require(manifest['map_data_sha256'] == sha256(case.grid.data).hexdigest(), 'prepared map grid changed')
     require(not case.turn or 'entry_plan' in read_json(run_dir / CASE_NAME)['comparison'],
             'adaptive case has no frozen entry plan')

@@ -13,7 +13,30 @@ from vehicle_core.protocol import NANO
 from vehicle_core.traffic import check_sweeps
 
 
-def verify_frames(streams, models, settings=None, departures=None):
+def check_recovery(rows, previous):
+    """Check the synchronized peer hold, independently of the Nav2 action log."""
+    active = [(name, row['retreat']) for name,row in rows.items() if row.get('retreat')]
+    require(len(active)<=1, 'simultaneous fleet retreats')
+    if not active:
+        return
+    name, req = active[0]
+    peer = req['winner']
+    row = rows[name]
+    require(peer in rows and peer != name and req['owner']==name and row['phase']=='nav'
+            and req.get('visit',0)==row.get('visit',0), 'invalid retreat participants or visit')
+    require(0 <= row['stamp_ns'] - req['token'] < 45*NANO, 'retreat outside recovery window')
+    prior = previous.get(name,{}).get('retreat')
+    if prior:
+        require(all(req[k]==prior[k] for k in ('winner','bay','token')), 'changed retreat assignment')
+    if req['state']=='retreat':
+        require(rows[peer].get('yielding') is True, 'passing vehicle released during retreat')
+    elif req['state']=='hold':
+        require(row.get('yielding') is True and not any(row['drive_vxyw']), 'refuge hold lost')
+    else:
+        require(req['state']=='resume', 'unknown recovery phase')
+
+
+def verify_frames(streams, models, settings=None, departures=None, supply=None, traffic=None, clock=None):
     names = list(models)
     queue = None
     if settings:
@@ -28,6 +51,29 @@ def verify_frames(streams, models, settings=None, departures=None):
         require(None not in lines, 'fleet trace lengths differ')
         rows = {name: json.loads(line) for name, line in zip(names, lines)}
         require(len({row['stamp_ns'] for row in rows.values()}) == 1, 'fleet clock mismatch')
+        if clock is not None:
+            stamp=rows[names[0]]['stamp_ns']
+            if not clock and any(row['phase']=='nav' for row in rows.values()):
+                clock['start']=stamp
+            if clock and 'end' not in clock and all(row['phase']=='done' and
+                    row.get('visit',0)+1==row.get('visit_count',1) for row in rows.values()):
+                clock['end']=stamp
+        check_recovery(rows,previous)
+        if supply is not None:
+            from vehicle_core.supply import A, B
+            b = rows[B]
+            stamp = b["stamp_ns"]
+            supply.setdefault("first",stamp)
+            if rows[A]["dispatched"]:
+                supply.setdefault("resume",stamp)
+            if b["dispatched"]:
+                if b.get("alternate"):
+                    supply["alternate"] = True
+                supply["dispatch"].setdefault(b["visit"], stamp)
+            if b.get("arrival_sha256"):
+                supply["arrival"][b["visit"]] = stamp
+                if b["visit"] == 3:
+                    supply["parked"] = models[B].envelope_pose(Pose(*settings[B]["map_from_world"]).compose(raw_pose(b)))
         moves = {}
         if queue:
             expected = queue.candidate(previous)
@@ -59,13 +105,24 @@ def verify_frames(streams, models, settings=None, departures=None):
                         f'{name} moved before fleet reset')
             before = previous.get(name, row)
             delta = (row['stamp_ns'] - before['stamp_ns']) / NANO
+            if traffic is not None:
+                stats = traffic.setdefault(name, dict(yield_ns=0, reservation_ns=0, retreats=0))
+                elapsed = row['stamp_ns'] - before['stamp_ns']
+                if before.get('yielding') and before['phase']=='nav':
+                    stats['yield_ns'] += elapsed
+                if before['phase']=='ready' and not before['dispatched'] and 'visit' in before:
+                    stats['reservation_ns'] += elapsed
+                if row.get('retreat') and row['retreat']['token']==row['stamp_ns']:
+                    stats['retreats'] += 1
             speeds = [item['drive_vxyw'] for item in (before, row)]
+            if 'physical' in row:
+                speeds.append(row['measured_vxyw'])
             reach = delta * (max(hypot(*speed[:2]) for speed in speeds)
                              + radii[name] * max(abs(speed[2]) for speed in speeds))
             if row['reset'] and queue:
                 before = row
             elif row['reset']:
-                require(hypot(*(new-old for new, old in zip(row['xyz'][:2], before['xyz'][:2]))) <= 1e-6,
+                require(hypot(*(new-old for new, old in zip(row['xyz'][:2], before['xyz'][:2]))) <= (.00005 if 'physical' in row else 1e-6),
                         'fleet reset moved a staged robot')
             moves[name] = models[name].envelope_pose(raw_pose(before)), reach
         check_sweeps(moves, settings[names[0]].get('clearance_m', {}).get('vehicle', .01) if settings else .01)
@@ -97,5 +154,11 @@ def recompute_fleet(root):
             models[name] = recorded_model(case)
             settings[name] = case
             streams[name] = stack.enter_context((root / name / 'raw_gt.jsonl').open(encoding='utf-8'))
-        frames = verify_frames(streams, models, settings, departures)
-    return {'status': 'passed', 'robots': results, 'synchronized_frames': frames, 'departures': departures}
+        supply = dict(arrival={}, dispatch={}) if any(s["fleet"].get("supply") for s in settings.values()) else None
+        traffic, clock = {}, {}
+        frames = verify_frames(streams, models, settings, departures, supply, traffic, clock)
+        if supply is not None:
+            from vehicle_core.supply import verify
+            verify(read_json(root / "supply.json"), supply, settings, models)
+    return {'status': 'passed', 'robots': results, 'synchronized_frames': frames, 'departures': departures, 'traffic': traffic,
+            'elapsed_s': (clock['end']-clock['start'])/NANO if 'end' in clock else None}

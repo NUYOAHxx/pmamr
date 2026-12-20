@@ -1,4 +1,4 @@
-"""Prepare a common scene and one immutable task per robot."""
+"""Prepare a common scene and one immutable task or ordered patrol per robot."""
 import argparse
 from copy import deepcopy
 from pathlib import Path
@@ -29,6 +29,10 @@ def prepare_fleet(config, root, *, common_settings=None):
     require('fleet' not in common and not root.exists(), 'use a single course template and a new run directory')
     robots = {row['robot']: row for row in data['robots']}
     require(len(robots) == len(data['robots']), 'duplicate robot')
+    patrol = any("patrol" in robot for robot in robots.values())
+    if patrol:
+        require("shared_start" not in data and
+                all(r.get("patrol") for r in robots.values()), "patrol requires separate starts and all routes")
     policy = shared_policy(data, robots) if 'shared_start' in data else None
     for robot in robots.values():
         if policy:
@@ -47,13 +51,26 @@ def prepare_fleet(config, root, *, common_settings=None):
         settings = deepcopy(common)
         settings.update(robot=name, vehicle=robot['vehicle'], start_center_map=robot['start_center_map'],
                         goal_center_map=jobs[name]['goal_center_map'])
+        if patrol:
+            settings['fleet'] = dict(patrol=robot['patrol'])
+            if data.get('supply'):
+                settings['fleet']['supply'] = True
+                if "standby" in robot:
+                    settings["fleet"]["standby"] = robot["standby"]
+        if 'comparison' in jobs[name]:
+            settings['comparison'] = jobs[name]['comparison']
         if 'navigation' in robot:
             settings['navigation'] = robot['navigation']
+        if 'nav_tuning' in robot:
+            settings['nav_tuning'] = robot['nav_tuning']
         if 'native_sensors' in robot:
             settings['native_sensors'] = robot['native_sensors']
         if policy:
             settings['fleet'] = dict(shared_start=policy, parking_center_map=robot['parking_center_map'])
-        cases[name] = load_case(source, settings)
+        try:
+            cases[name] = load_case(source, settings)
+        except ValueError as exc:
+            raise ValueError(f"{name}：{exc}") from exc
     if policy:
         parked = parked_vehicles(next(iter(cases.values())).settings)
         for index, (name, case) in enumerate(cases.items()):
@@ -68,6 +85,9 @@ def prepare_fleet(config, root, *, common_settings=None):
                 require(not overlap(other.model.envelope_pose(other.model.base(other.start)),
                                     case.model.envelope_pose(case.model.base(case.goal)), gap),
                         f'{name} destination blocks later departure')
+    if data.get("supply"):
+        from vehicle_core.supply import validate
+        validate({n:c.settings for n,c in cases.items()}, {n:c.model for n,c in cases.items()})
     analysis = None
     require(type(data.get('auto_zones',False)) is bool,'auto_zones must be boolean')
     if data.get('auto_zones'):
@@ -106,8 +126,11 @@ def load_fleet(root):
     jobs = {name: case.settings['fleet']['task'] for name, case in cases.items()}
     dependencies = schedule(cases, jobs)
     reference = cases[min(cases)]
+    from vehicle_core.recovery import validate_bays
+    validate_bays(reference.settings["fleet"].get("pullouts",{}),cases)
     for name, case in cases.items():
         group = case.settings['fleet']
+        require(('patrol' in group) == ('patrol' in reference.settings['fleet']), 'inconsistent patrol roster')
         require(group.get('pullouts',{}) == reference.settings['fleet'].get('pullouts',{}), 'pullout mismatch')
         require(group.get('roster') == sorted(cases), 'prepare a fresh fleet run with the current model roster')
         require(group.get('shared_start') == reference.settings['fleet'].get('shared_start'), 'queue mismatch')
@@ -119,6 +142,9 @@ def load_fleet(root):
                     'physics_scene_prim', 'map_from_world', 'coverage',
                     'registration_anchors'):
             require(case.settings[key] == reference.settings[key], f'fleet mismatch: {key}')
+    if any(c.settings["fleet"].get("supply") for c in cases.values()):
+        from vehicle_core.supply import validate
+        validate({n:c.settings for n,c in cases.items()}, {n:c.model for n,c in cases.items()})
     return cases
 
 

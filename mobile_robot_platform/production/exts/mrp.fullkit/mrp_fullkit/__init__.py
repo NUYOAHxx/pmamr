@@ -141,7 +141,26 @@ class Extension(Panels, omni.ext.IExt):
         self._preparing = None
         self._run = self._request_root = self._requested = None
         self._preview = None
-        self._panels()
+        self._studio = None
+        self._web = os.environ.get('MRP_STUDIO') == '1'
+        if self._web:
+            # Do not construct either window, restore a previous RUN, or auto-open a stage.
+            # A socket failure must not silently hand control back to the legacy panels.
+            from types import SimpleNamespace
+            self._status = SimpleNamespace(text='等待 Studio 选择试验')
+            self._scene_pending = self._scene_wait = None
+            try:
+                from studio.bridge import KitBridge
+                from isaac_runtime.hosted import HostedBatch
+                parent = Path(os.environ['MRP_RUNS'])
+                if not parent.is_absolute():
+                    raise ValueError('MRP_RUNS must be an absolute directory')
+                self._studio = KitBridge(parent, self, omni.timeline.get_timeline_interface(),
+                                         omni.usd.get_context(), is_stage_loading, HostedBatch)
+            except Exception as exc:
+                carb.log_error('[MRP] Studio bridge unavailable: '+str(exc))
+        else:
+            self._panels()
         self._updates = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(
             self._update, name='mrp.fullkit.update')
 
@@ -251,6 +270,8 @@ class Extension(Panels, omni.ext.IExt):
             self._status.text = str(exc)
 
     def _camera_index(self):
+        if self._web:
+            return self._studio.view_index
         return self._view.model.get_item_value_model().get_value_as_int()
 
     def _apply_view(self):
@@ -390,30 +411,36 @@ class Extension(Panels, omni.ext.IExt):
     def _screen(self):
         self._launch('screen',False)
 
-    def _attach(self):
+    def _attach(self,folder=None):
         if self._run is not None or self._preparing:
             return
         try:
             from isaac_runtime.hosted import HostedRun, HostedBatch, HostedMission
             self._clear_preview()
-            folder = self._folder.get_value_as_string().strip()
+            if not self._web:
+                folder = self._folder.get_value_as_string().strip()
             if not folder or not Path(folder).expanduser().is_absolute():
                 raise ValueError('Provide the absolute prepared RUN directory')
             root = Path(folder).expanduser().resolve(strict=True)
-            from vehicle_core.launcher import remember
-            remember(run=root)
+            if not self._web:
+                from vehicle_core.launcher import remember
+                remember(run=root)
+                self._rtf_sample = None
+                self._queue.text = ''
             self._request_root = self._requested = None
-            self._rtf_sample = None
-            self._queue.text = ''
             host = KitHost(self._camera_index)
             if (root/'dynamics.json').is_file() or (root/'mission.json').is_file():
                 from vehicle_core.launcher import prepared_scene
                 KitHost().check_stage(prepared_scene(root))
             if (root/'dynamics.json').is_file():
                 from isaac_runtime.dynamics import Bench
-                self._run = Bench(KitHost(),root)
+                from vehicle_core.course import read_json
+                from isaac_runtime.supplier import NativeTrial
+                trial = NativeTrial if "supplier" in read_json(root/"dynamics.json") else Bench
+                self._run = trial(KitHost(),root)
                 self._run.arm()
-                self._status.text = 'PhysX experiment attached. Press Play. No ROS required.'
+                self._status.text = ('厂商原车已加载，请核对起点和姿态后启动。' if trial is NativeTrial
+                                     else 'PhysX experiment attached. Press Play. No ROS required.')
                 return
             elif (root/'mission.json').is_file():
                 if (root/'halt.json').exists() or (root/'complete.json').exists():
@@ -439,7 +466,7 @@ class Extension(Panels, omni.ext.IExt):
             else:
                 self._run = HostedRun(host)
                 self._run.arm(folder)
-            self._request_root = root if self._auto_ros.as_bool else None
+            self._request_root = root if self._web or self._auto_ros.as_bool else None
             if self._request_root:
                 from vehicle_core.station import request
                 request(self._request_root)
@@ -485,7 +512,13 @@ class Extension(Panels, omni.ext.IExt):
             self._queue.text = f'{index+1}/{len(run.rows)}  '+run.rows[index]['variant']+'\n'+'\n'.join(labels)
 
     def _update(self, event):
-        self._dock()
+        if not self._web:
+            self._dock()
+        if self._studio is not None:
+            try:
+                self._studio.poll()
+            except Exception as exc:
+                carb.log_error('[MRP] Studio update: '+str(exc))
         if self._preparing:
             job, action, root, updates = self._preparing
             while not updates.empty():
@@ -530,13 +563,20 @@ class Extension(Panels, omni.ext.IExt):
             if self._run.closed:
                 self._finish(self._run.fault)
             elif getattr(self._run,'pause_requested',False) and (self._run.root/'paused').exists():
-                self._progress.text = 'Paused between targets. Keep timeline playing.'
-                self._status.text = 'Resume to start next target.'
+                if not self._web:
+                    self._progress.text = 'Paused between targets. Keep timeline playing.'
+                self._status.text = '批次已暂停，继续后进入下一目标。' if self._web else 'Resume to start next target.'
             elif self._run.channels:
                 try:
-                    self._display()
+                    if self._web:
+                        self._studio.observe(self._run)
+                    else:
+                        self._display()
                 except Exception as exc:
-                    self._progress.text = str(exc)
+                    if self._web:
+                        carb.log_warn('[MRP] Studio monitor: '+str(exc))
+                    else:
+                        self._progress.text = str(exc)
                 message = ('Press Play / 已挂载，请按 Play' if omni.timeline.get_timeline_interface().is_stopped()
                            else 'Running / 运行中' if all(c.control.connected for c in self._run.channels.values())
                            else 'Waiting for station. Check --runs and container log.' if self._requested
@@ -556,6 +596,8 @@ class Extension(Panels, omni.ext.IExt):
                 reason = run.fault or reason
             except Exception as exc:
                 reason = f'{reason or "Exit"}: {exc}'
+        if self._studio is not None:
+            self._studio.release(run)
         if reason and self._requested and not (self._requested/'halt.json').exists():
             from vehicle_core.course import write_json
             write_json(self._requested/'halt.json',dict(reason=reason))
@@ -564,6 +606,9 @@ class Extension(Panels, omni.ext.IExt):
         self._requested = None
         if reason:
             carb.log_error('[MRP] ' + reason)
+        if self._web:
+            self._status.text = reason or '仿真已结束，请在运行记录中确认独立验收结果。'
+            return
         self._progress.text = 'Stopped' if reason else 'Finished | idle'
         if not reason and hasattr(run,'rows'):
             from vehicle_core.course import read_json
@@ -587,8 +632,15 @@ class Extension(Panels, omni.ext.IExt):
         self._tasks.shutdown(wait=False,cancel_futures=True)
         self._clear_preview()
         self._abort()
-        self._monitor.destroy()
-        self._window.destroy()
-        self._window = None
+        if self._studio is not None:
+            try:
+                self._studio.close()
+            except OSError as exc:
+                carb.log_error('[MRP] Studio close: '+str(exc))
+            self._studio = None
+        if not self._web:
+            self._monitor.destroy()
+            self._window.destroy()
+            self._window = None
         if self._path and self._path in sys.path:
             sys.path.remove(self._path)

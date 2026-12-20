@@ -20,12 +20,13 @@ def options(case):
     for ratio in (.8,.6,.4):
         distances.append((max(.08,round(primary['back_m']*ratio,2)),request))
     candidates = [(d,direction,0) for d,direction in distances]
-    if case.model.holonomic:
+    allow_side = case.settings.get('travel_policy') != 'no_strafe'
+    if case.model.holonomic and allow_side:
         candidates += [(primary['back_m'],request,sign) for sign in (-1,1)]
     for d,direction,sign in candidates:
         try:
             plan = search(case.planning_grid,case.model,case.goal,d,gap['static'],case.start,
-                          FINE_CAPTURE_M,parked,gap['vehicle'],direction,side_sign=sign)
+                          FINE_CAPTURE_M,parked,gap['vehicle'],direction,side_sign=sign,allow_side=allow_side)
         except ValueError:
             continue
         if not any(all(p[k]==plan[k] for k in ('back_m','lateral_m','turn_rad')) for p in result):

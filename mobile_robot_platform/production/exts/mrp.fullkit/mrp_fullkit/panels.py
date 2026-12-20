@@ -91,7 +91,7 @@ class Panels:
                 row(('Finer 载入细筛',self._refine),('Finalists 载入入围',self._finalists))
                 hint('Min / max / step 最小、最大、步长 (mm)。先读取再修改，保存写回原项目。')
                 self._axes = {k:self._numbers(k,v) for k,v in (
-                    ('length_mm',(810,950,35)),('width_mm',(510,670,40)),('height_mm',(650,650,1)))}
+                    ('length_mm',(840,980,35)),('width_mm',(510,670,40)),('height_mm',(612,612,1)))}
                 self._include = {}
                 for name in self._models:
                     with ui.HStack(height=24):
@@ -124,7 +124,7 @@ class Panels:
     def _vehicle_controls(self):
         hint('Preview only. Stop 时间线后预览，追加到批测项目才参与比较。')
         self._model = ui.ComboBox(0,*self._models)
-        self._size = self._numbers('Length / width / height 长宽高 (mm)',(810,510,650))
+        self._size = self._numbers('Length / width / height 长宽高 (mm)',(840,510,612))
         self._cargo = self._numbers('Load 货物长宽高 (mm, 0 = empty)',(0,0,0))
         self._offset = self._numbers('Load offset 货物偏置 X / Y (mm)',(0,0))
         self._position = self._numbers('World 世界 X / Y / floor Z (m)',(0,0,0))
@@ -284,9 +284,10 @@ class Panels:
         target = self._scene_pending or self._scene_wait[0]
         if root and root.realPath and Path(root.realPath).resolve()==target:
             self._scene_pending = self._scene_wait = None
-            remember(usd=target)
+            if not getattr(self,'_web',False):
+                remember(usd=target)
+                self._redock()
             self._status.text = 'Scene ready / 场景已加载：'+target.name
-            self._redock()
             return
         if self._scene_wait:
             if now>self._scene_wait[1]:

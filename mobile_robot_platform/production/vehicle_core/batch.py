@@ -21,10 +21,11 @@ from vehicle_core.screening import Corridor
 from vehicle_core.nav_config import navigation_selection
 
 
-def entries(rows):
+def entries(rows, *, stations=False):
     require(isinstance(rows, list) and rows, 'empty comparison list')
     ids = [row['id'] for row in rows]
-    require(all(isinstance(key, str) and re.fullmatch('[A-Za-z0-9_][A-Za-z0-9_-]*', key) for key in ids)
+    pattern = '[一-鿿A-Za-z0-9_][一-鿿A-Za-z0-9_-]*' if stations else '[A-Za-z0-9_][A-Za-z0-9_-]*'
+    require(all(isinstance(key, str) and re.fullmatch(pattern, key) for key in ids)
             and len(set(ids)) == len(ids), 'use unique alphanumeric ids')
     return rows
 
@@ -53,7 +54,7 @@ def append_entry(config, key, entry):
         require(key == 'targets', 'unknown list')
         target_center(None, entry)
     data[key].append(entry)
-    entries(data[key])
+    entries(data[key], stations=key=="targets")
     write_json(config, data)
     return f"Saved {entry['id']} to {config.name}"
 
@@ -80,7 +81,7 @@ def prepare_batch(config, root, screen=False, progress=None):
             hashes[config] = digest(config)
             require(read_json(config)==original,'search config changed during site validation')
     require('fleet' not in common and not root.exists(), 'use a common single course and a new batch directory')
-    targets = entries(data['targets'])
+    targets = entries(data['targets'], stations=True)
     variants = choices(data, entries)
     repeats = data.get('repeats', 1)
     require(type(repeats) is int and repeats > 0, 'positive repeats required')
@@ -264,7 +265,8 @@ def completed(folder, row):
     return True
 
 
-def retry(root, destination, failed_only=False, selected=None, *, repeat_all=False):
+def retry(root, destination, failed_only=False, selected=None, *, repeat_all=False, variants=None):
+    require(variants is None or (repeat_all and variants), 'missing finalist selection')
     require(not repeat_all or (not failed_only and selected is None), 'repeat all or choose a retry subset')
     if selected is not None:
         require(failed_only and selected and len(set(selected))==len(selected),
@@ -275,6 +277,8 @@ def retry(root, destination, failed_only=False, selected=None, *, repeat_all=Fal
         if 'rejected' in row:
             continue
         if repeat_all:
+            if variants is not None and row["variant"] not in variants:
+                continue
             pending.append(row)
             continue
         folder = root/row['run']
@@ -286,6 +290,7 @@ def retry(root, destination, failed_only=False, selected=None, *, repeat_all=Fal
             if result['status']=='failed' and (selected is None or row['run'] in selected):
                 require(digest(folder/'raw_gt.jsonl')==result['raw_sha256'],'failed trial GT changed')
                 pending.append(row)
+    require(variants is None or variants == {r["variant"] for r in pending}, 'finalist variants changed')
     require(selected is None or set(selected)=={r['run'] for r in pending},'selection contains ineligible runs')
     require(pending and not destination.exists(), 'need eligible trials and a new destination')
     new_directory(destination, len(pending))
@@ -537,6 +542,12 @@ def report(root):
     rows = [summarize(root,row,tracks) for row in source]
     from evaluation.selection import classify, LABELS
     for row in rows:
+        block = row.get('blocked')
+        if block:
+            row.update(block_kind=block.get('kind'),block_phase=block.get('phase'),
+                       block_ns=block.get('stamp_ns'),block_hits=' | '.join(map(str,block.get('hits',[]))))
+            if block.get('center_map'):
+                row['block_x_m'],row['block_y_m']=block['center_map'][:2]
         code = classify(row)
         row.update(failure_code=code,failure_label=LABELS.get(code,''))
     keys = list(dict.fromkeys(k for row in rows for k in row))

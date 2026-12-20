@@ -1,0 +1,228 @@
+.shell > aside {
+  overflow-y: auto;
+}
+.designTrail,
+.auditStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.designTrail {
+  gap: 0;
+  margin: 0 0 16px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.designTrail button {
+  display: grid;
+  min-width: 0;
+  text-align: left;
+  justify-content: stretch;
+  gap: 4px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  border-radius: 0;
+  padding: 10px 15px;
+}
+.designTrail button + button {
+  border-left: 1px solid var(--line);
+}
+.designTrail button:hover,
+.designTrail [aria-current='step'] {
+  background: #e6f5f1;
+  border-bottom-color: #098471;
+  color: #076d61;
+}
+.designTrail b {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.designTrail small {
+  color: #547081;
+  letter-spacing: 0.25px;
+}
+.env,
+.resumeRun {
+  margin-bottom: 16px;
+}
+.resumeRun,
+.auditActions,
+.acceptance .bar,
+.auditFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.resumeRun b {
+  margin-right: auto;
+}
+.acceptance .bar,
+.auditFooter {
+  justify-content: space-between;
+}
+.acceptance .bar h3 {
+  margin: 0;
+}
+.auditActions {
+  min-width: 0;
+  max-width: 100%;
+}
+.auditActions select {
+  width: auto;
+  max-width: 100%;
+}
+.env details,
+.acceptance details {
+  margin: 14px 0 0;
+}
+.env summary,
+.acceptance summary {
+  color: #076d61;
+  font-weight: 650;
+  cursor: pointer;
+}
+.acceptance > .auditStats {
+  margin: 18px 0 24px;
+}
+.auditStats > div {
+  display: grid;
+  gap: 7px;
+  background: #f2f7f9;
+  border-radius: 7px;
+  padding: 14px;
+  align-content: start;
+}
+.auditStats span,
+.acceptance small {
+  font-size: 12px;
+  color: #536e7d;
+}
+.auditStats strong {
+  font-size: 23px;
+  color: #184454;
+  font-variant-numeric: tabular-nums;
+}
+.auditStats progress {
+  width: 100%;
+  height: 6px;
+  accent-color: #008673;
+}
+.auditRow,
+.auditManual {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  grid-template-columns: 30px minmax(0, 1fr) minmax(118px, 0.4fr) minmax(185px, auto);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.auditRow .auditActions {
+  justify-content: flex-end;
+}
+.auditNo {
+  font: 600 13px monospace;
+  color: #648698;
+}
+.acceptance small {
+  display: block;
+  margin-top: 4px;
+}
+.acceptance strong small {
+  display: inline;
+}
+.acceptance [data-state='passed'] {
+  color: #007664;
+}
+.auditIssue,
+.acceptance [data-state='failed'],
+.acceptance [data-state='invalid'],
+.acceptance [data-state='halted'] {
+  color: #ad4319;
+}
+.auditIssue {
+  grid-column: 2/-1;
+  margin: 0;
+}
+.auditManual {
+  grid-template-columns: 1fr auto;
+}
+.auditManual:first-of-type {
+  margin-top: 15px;
+}
+.auditEdit {
+  display: grid;
+  gap: 8px;
+  width: min(380px, 38vw);
+}
+.auditEdit textarea {
+  font: inherit;
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 6px;
+  min-height: 78px;
+  resize: vertical;
+}
+.auditFooter {
+  border-radius: 8px;
+  background: #e8f5f1;
+  padding: 16px;
+  margin-top: 18px;
+}
+@media (max-width: 1050px) {
+  .designTrail,
+  .auditStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .auditRow {
+    grid-template-columns: 24px 1fr auto;
+  }
+  .auditRow .auditActions {
+    grid-column: 2/-1;
+    justify-content: start;
+  }
+}
+@media (max-width: 650px) {
+  .auditManual {
+    grid-template-columns: 1fr;
+  }
+  .auditEdit {
+    width: 100%;
+  }
+  .auditRow {
+    grid-template-columns: 1fr auto;
+  }
+  .auditNo {
+    display: none;
+  }
+  .auditRow .auditActions,
+  .auditIssue {
+    grid-column: 1/-1;
+  }
+}
+.acceptance details.motionResults {
+  margin: 0 0 20px;
+}
+.acceptance .motionResults p {
+  font-size: 13px;
+}
+@media (min-width: 1051px) and (max-height: 850px) {
+  .shell > aside {
+    padding-block: 16px;
+  }
+  .shell > aside .group {
+    margin-top: 20px;
+  }
+  .shell > aside nav button {
+    padding-block: 9px;
+  }
+}

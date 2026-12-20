@@ -19,24 +19,31 @@ def dispatch(robots,tasks,done,grid,gaps):
     require(1 <= len(robots) <= 9,'mission needs 1–9 robots')
     ids = [t['id'] for t in tasks]
     require(len(set(ids))==len(ids) and all(isinstance(i,str) and i for i in ids),'duplicate or empty job')
-    require(done <= set(ids), 'unknown completed job')
+    known = set(ids)
+    require(done <= known, 'unknown completed job')
     ready = []
     for task in tasks:
         require(type(task['priority']) is int and isinstance(task['eligible'],list) and task['eligible']
                 and set(task['eligible'])<=robots.keys() and isinstance(task.get('after',[]),list)
-                and set(task.get('after',[]))<=set(ids) and isinstance(task['resources'],list),'bad task')
+                and set(task.get('after',[]))<=known and isinstance(task['resources'],list),'bad task')
         vector(task['goal_center_map'],3,'goal')
         if task['id'] not in done and set(task.get('after',[]))<=done:
             ready.append(task)
     # Reject a cycle even if some unrelated jobs could run first.
     pending = {t['id']: set(t.get('after', [])) - done for t in tasks if t['id'] not in done}
-    while pending:
-        available = {name for name, deps in pending.items() if not deps}
-        require(available, 'cyclic mission dependencies')
-        for name in available:
-            del pending[name]
-        for deps in pending.values():
-            deps.difference_update(available)
+    children = {}
+    for name, deps in pending.items():
+        for dep in deps:
+            children.setdefault(dep, []).append(name)
+    available = [name for name, deps in pending.items() if not deps]
+    while available:
+        name = available.pop()
+        del pending[name]
+        for child in children.get(name, ()):
+            pending[child].remove(name)
+            if not pending[child]:
+                available.append(child)
+    require(not pending, 'cyclic mission dependencies')
     ready.sort(key=lambda job:(-job['priority'],job['id']))
     models = {name:load_model(row['vehicle']) for name,row in robots.items()}
     starts = {name:Pose(*row['start_center_map']) for name,row in robots.items()}
@@ -115,7 +122,7 @@ def _unique(rows):
     require(len({row['robot'] for row in rows})==len(rows),'duplicate robot')
     for row in rows:
         require(re.fullmatch('[a-z][a-z0-9_]*', row['robot']) and
-                set(row) <= {'robot','vehicle','navigation','native_sensors','start_center_map','parking_center_map'},
+                set(row) <= {'robot','vehicle','navigation','nav_tuning','native_sensors','start_center_map','parking_center_map'},
                 'invalid mission robot or unexpected scene override')
     return rows
 
@@ -165,8 +172,10 @@ def _advance(root,data):
     if len(jobs)==1:
         name = next(iter(jobs))
         robot = robots[name]
-        common.update({k:robot[k] for k in ('robot','vehicle','navigation','native_sensors','start_center_map')
+        common.update({k:robot[k] for k in ('robot','vehicle','navigation','nav_tuning','native_sensors','start_center_map')
                        if k in robot},goal_center_map=jobs[name]['goal_center_map'])
+        if 'comparison' in jobs[name]:
+            common['comparison'] = jobs[name]['comparison']
         prepare(source,folder,common)
     else:
         cfg = root/(folder.name+'.json')
@@ -210,6 +219,8 @@ def verify_leg(root, data):
         case = read_json(path/'case.json')
         cases[name] = case
         task = tasks[job]
+        if 'comparison' in task:
+            require(case.get('comparison') == task['comparison'], 'mission station mismatch')
         require(case['robot'] == name and name in task['eligible'] and set(task.get('after',[])) <= set(data['done'])
                 and case['goal_center_map'] == task['goal_center_map']
                 and case['start_center_map'] == leg['starts'][name] == data['robots'][name]['start_center_map']
@@ -246,6 +257,12 @@ def finish(root,data,result):
         data['robots'][name].pop('parking_center_map',None)
         data['robots'][name]['start_center_map'] = arrivals[name]
         data['done'].append(task)
+    # Keep a compact per-visit summary for the Studio index. Full evidence stays in the leg.
+    for name, task in leg['jobs'].items():
+        proof = saved['robots'][name] if len(leg['jobs'])>1 else saved
+        leg.setdefault('measurements', {})[task] = {
+            key: proof[key] for key in ('position_error_mm', 'shortest_yaw_error_deg', 'sim_s') if key in proof
+        }
     leg['evaluation_sha256'] = digest(root/leg['run']/'evaluation.json')
     advance(root,data)
 

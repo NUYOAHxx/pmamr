@@ -65,3 +65,57 @@ def choices(data, entries):
                 'only must list existing variant IDs')
         base = [v for v in base if v['id'] in chosen]
     return base
+
+
+def comparison_grid(model, size, planner, controller, plan, *, original=None, fixed=False, limit=96):
+    """Generate bounded dimension and algorithm combinations independently of any UI."""
+    dimensions = []
+    for lo,hi,step in plan['axes']:
+        require(0 <= hi-lo <= 5000 and step >= 1,'请核对上下限和步长')
+        dimensions.append([lo+i*step for i in range(1+int((hi-lo)/step))])
+    require(len(dimensions)==len(size)==3,'需要长宽高三个扫描范围')
+    loads = [False,True] if plan.get('loads') and model!='original' and not fixed else [None]
+    rows = []
+    names = (plan.get('models') or list(MODELS)) if plan['all'] and not fixed else [model]
+    require(len(names)==len(set(names)) and (names==[model] or set(names)<=MODELS.keys()),'车型选择无效')
+    for name in names:
+        actual = original if name=='original' else name
+        require(actual in MODELS or actual=='carter','未知车型')
+        data = {'variants':[dict(id='candidate',vehicle=dict(model=actual))]}
+        if plan['nav']:
+            data['algorithms'] = dict(planners=plan.get('planners') or list(PLANNER_PACKAGES),
+                                      controllers=plan.get('controllers') or list(CONTROLLER_PACKAGES))
+        algorithms = choices(data,list)
+        offsets = [[0]]*3 if fixed or name=='original' else dimensions
+        for length,width,height,variant,loaded in product(*offsets,algorithms,loads):
+            if len(rows)>=limit:
+                return dict(count_exceeded=True,rows=[])
+            nav = variant.get('navigation',dict(planner=planner,controller=controller))
+            if nav['controller']=='rpp' and actual not in ('differential','carter'):
+                continue
+            rows.append(dict(model=name,**nav,loaded=loaded,size=[a+b for a,b in zip(size,(length,width,height))]))
+    require(rows,'未找到兼容组合，全向底盘请选择 DWB 或 MPPI')
+    return dict(count_exceeded=False,rows=rows)
+
+
+def capacity_cases(stations, available, minimum, maximum, cycles):
+    """Compare the same ordered workload on prefixes of a staged fleet."""
+    require(2 <= minimum < maximum <= min(9,available), '请选择至少两种车队规模，且不能超过已布置的车辆数')
+    require(maximum <= len(stations) <= 24, '每台车至少分配一个工位，请增加工位或降低车辆数上限')
+    require(len(stations)==len(set(stations)), '工位编号重复')
+    require(1<=cycles<=10, '循环次数应为 1 至 10')
+    return [dict(count=n, routes=[dict(ids=stations[i::n], cycles=cycles, return_home=True)
+                                  for i in range(n)]) for n in range(minimum,maximum+1)]
+
+
+def coverage(rows):
+    """Group screen outcomes before assigning fresh IDs to shortlisted variants."""
+    groups = {}
+    for row in rows:
+        g = groups.setdefault(row['variant'],dict(variant=row['variant'], passed=0,total=0, failures=[]))
+        g['total']+=1
+        if row.get('rejected'):
+            g['failures'].append(dict(target=row['target'], reason=row['rejected']))
+        else:
+            g['passed']+=1
+    return list(groups.values())

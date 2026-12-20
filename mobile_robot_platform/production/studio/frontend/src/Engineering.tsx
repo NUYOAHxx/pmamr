@@ -1,0 +1,896 @@
+import { useEffect, useRef, useState } from 'react'
+import { Box, MapPin, Focus, RotateCcw, Ruler, MousePointer2, Plus, Trash2 } from 'lucide-react'
+import { api, message, models, type Draft, type Project, type Scene, type VehicleProfile } from './api'
+import { snapshot } from './Advanced'
+import { Numeric, type Props } from './Workspace'
+import PlanCanvas, { type Mark, type PathLine } from './PlanCanvas'
+import type { AssemblyData } from './VehicleStage'
+import './engineering.css'
+
+type Review = {
+  unused: Record<string, string[]>
+  centers: Record<string, number[]>
+  points: [string, number[]][]
+  notes: string[]
+}
+const colors = [
+  '#08796f',
+  '#295fac',
+  '#9d4d81',
+  '#a55a12',
+  '#494ba2',
+  '#0085a5',
+  '#956523',
+  '#655692',
+  '#517d29',
+]
+const kinds: Record<string, string> = {
+  junction: '交叉口',
+  lane_x: '横向通道',
+  lane_y: '纵向通道',
+  keep: '禁行区',
+}
+const setAt = <T,>(list: T[], i: number, v: T) => list.map((a, k) => (k === i ? v : a))
+const toPose = (p: number[]) => p.map((v) => +v.toFixed(5))
+const geometry = (v: VehicleProfile) => JSON.stringify([v.model, v.size, v.structure, v.speed, v.motion])
+export default function Engineering({
+  draft: d,
+  edit,
+  template,
+  projects,
+  scene,
+  matrix,
+
+  initial,
+  carIndex: idx,
+  selectCar: choose,
+  flat,
+  toggleFlat: toggle,
+  addingCar,
+  equipment,
+  moveEquipment,
+  stopPanel,
+}: Props & {
+  projects: Project[]
+  scene: Scene
+  matrix?: number[]
+  initial: string
+  carIndex: number
+  selectCar: (i: number) => void
+  flat: boolean
+  toggleFlat: (v: boolean) => void
+  addingCar: boolean
+  equipment: React.ReactNode
+  moveEquipment: (name: string, x: number, y: number) => void
+  stopPanel: (idx: number, choose: (i: number) => void, center?: number[]) => React.ReactNode
+}) {
+  const [tool, useTool] = useState(addingCar ? 'vehicle' : 'select'),
+    [active, select] = useState(initial)
+  const [repeatPlacement, repeat] = useState(false)
+  const [library, chooseModel] = useState(0),
+    [kind, zoneType] = useState('keep'),
+    [focus, locate] = useState(0),
+    [reset, home] = useState(0)
+  const [envelope, outline] = useState(true),
+    [paths, trace] = useState(true),
+    [measurement, measure] = useState<number[][]>([])
+  const [review, show] = useState<Review[]>([]),
+    [issue, fail] = useState(''),
+    [loading, wait] = useState(true),
+    [error, warn] = useState('')
+  const [shapes, load] = useState<Record<string, AssemblyData>>({}),
+    [loadError, reject] = useState('')
+  const inspector = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (inspector.current) inspector.current.scrollTop = 0
+  }, [active, tool])
+  const plan = d.fleet_plan ?? { jobs: [], zones: [], auto: false, dispatch: 'async' as const }
+  const fleet = d.mode === 'fleet',
+    members = !!(fleet && plan.jobs.length)
+  const profiles = plan.profiles ?? plan.jobs.map(() => snapshot(d)),
+    routes = plan.routes ?? plan.jobs.map(() => null)
+  const displayed = members ? profiles : [snapshot(d)],
+    car = Math.min(idx, displayed.length - 1)
+  const bays = plan.bays ?? []
+  const stops = d.stops ?? [],
+    keep = d.keepouts ?? [],
+    areas = [...plan.zones, ...keep.map((bounds) => ({ kind: 'keep', bounds }))]
+  const libraryRows = [
+    { name: '当前车辆设计', profile: snapshot(d) },
+    ...projects.flatMap((p) =>
+      [snapshot(p.draft), ...(p.draft.fleet_plan?.profiles ?? [])]
+        .map((v, i) => ({
+          name: p.draft.name + (i ? ' · 车 ' + i : ''),
+          profile: snapshot({
+            ...p.draft,
+            vehicle_source: 'design',
+            robot_plan: null,
+            design_physics: null,
+            ...v,
+          }),
+          source: p.draft.source,
+        }))
+        .filter((r) => r.profile.model !== 'original' || r.source === d.source),
+    ),
+  ]
+  const source = libraryRows[library] ?? libraryRows[0]
+  const title = (v: VehicleProfile) =>
+    v.vehicle_source === 'supplier'
+      ? v.robot_plan?.name || '待选厂商车'
+      : v.vendor?.product || models[v.model === 'original' ? template.original : v.model]
+  const keys = displayed.map(geometry)
+  useEffect(() => {
+    const c = new AbortController()
+    reject('')
+    Promise.all(
+      [...new Set(keys)].map(
+        async (key) =>
+          [
+            key,
+            await api<AssemblyData>('assembly/parts', { ...d, ...displayed[keys.indexOf(key)] }, c.signal),
+          ] as const,
+      ),
+    )
+      .then((data) => {
+        if (!c.signal.aborted) load(Object.fromEntries(data))
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) reject(message(e))
+      })
+    return () => c.abort()
+  }, [keys.join('|'), d.source])
+  useEffect(() => {
+    const c = new AbortController()
+    wait(true)
+    fail('')
+    const id = setTimeout(
+      () =>
+        api<Review[]>('layout-review', d, c.signal)
+          .then((rows) => {
+            if (!c.signal.aborted) show(rows)
+          })
+          .catch((e) => {
+            if (!c.signal.aborted) {
+              fail(message(e))
+              show([])
+            }
+          })
+          .finally(() => {
+            if (!c.signal.aborted) wait(false)
+          }),
+      140,
+    )
+    return () => {
+      clearTimeout(id)
+      c.abort()
+    }
+  }, [d])
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        useTool('select')
+        warn('')
+      }
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [])
+  const row = (i: number) => (members ? plan.jobs[i] : [...d.start, ...d.goal, 1])
+  const route = (i: number) => (members ? routes[i] : d.mode !== 'matrix' ? d.route : null)
+  const resetStops = !members && !!stops.length && (!d.single_goal || d.mode === 'matrix') && !route(0)
+  const marks: Mark[] = [],
+    lines: PathLine[] = []
+  const pick = (key: string) => {
+    select(key)
+    useTool('select')
+    warn('')
+    if (/^(car|goal)/.test(key)) choose(+key.replace(/\D/g, ''))
+  }
+  const startTool = (s: string) => {
+    useTool(tool === s ? 'select' : s)
+    warn('')
+  }
+  const vehicleKey = (i: number) => 'car' + i
+  displayed.forEach((v, i) => {
+    const pose = row(i).slice(0, 3),
+      color = colors[i],
+      r = review[i],
+      assembly = shapes[keys[i]]
+    marks.push({
+      pose,
+      key: vehicleKey(i),
+      color,
+      title: members ? '车 ' + (i + 1) : '起点',
+      assembly,
+      bad: r?.notes.some((n) => n.startsWith('起点')),
+    })
+    if (!route(i) && !resetStops)
+      marks.push({
+        key: 'goal' + i,
+        pose: row(i).slice(3, 6),
+        title: members ? '临时终点 ' + (i + 1) : '临时终点',
+        color,
+        assembly: i === car ? assembly : undefined,
+        bad: r?.notes.some((n) => n.startsWith('目标') || n.startsWith('最终')),
+      })
+    if (paths && r?.points.length) {
+      const coords = r.points.map((p) => p[1])
+      if (resetStops) coords.forEach((pt) => lines.push({ points: [pose, pt], color }))
+      else
+        lines.push({
+          points: [
+            pose,
+            ...coords,
+            ...((route(i)?.cycles ?? 1) > 1 && !route(i)?.return_home ? [coords[0]] : []),
+          ],
+          color,
+        })
+    }
+  })
+  stops.forEach((s, i) => {
+    const pose =
+      s.goal_center_map ??
+      review[car]?.centers[s.id] ??
+      s.station_map ??
+      scene.faces.find((f) => f.id === s.face)?.station_map
+    if (!pose) return
+    const order = route(car)
+      ?.ids.map((id, k) => (id === s.id ? k + 1 : 0))
+      .filter(Boolean)
+    marks.push({
+      key: 'stop' + i,
+      pose,
+      title: (order?.length ? order.join('/') + ' · ' : '') + s.id,
+      color: '#94520e',
+      locked: !s.goal_center_map,
+      bad: !!review[car]?.unused[s.id] || review[car]?.notes.some((n) => n.startsWith(s.id + ' ·')),
+    })
+    if (active === 'stop' + i)
+      marks.push({
+        key: 'ghost',
+        title: '',
+        pose,
+        color: colors[car],
+        assembly: shapes[keys[car]],
+        ghost: true,
+      })
+  })
+  areas.forEach(({ kind, bounds: [x, y, u, v] }, i) =>
+    marks.push({
+      key: 'zone' + i,
+      title: kinds[kind] + ' ' + (kind === 'keep' ? i - plan.zones.length + 1 : i + 1),
+      color: kind === 'keep' ? '#b33546' : '#415bb2',
+      pose: [(x + u) / 2, (y + v) / 2, 0],
+      zone: [u - x, v - y],
+    }),
+  )
+  if (members)
+    bays.forEach((pose, i) =>
+      marks.push({
+        key: 'bay' + i,
+        title: '退让位 ' + (i + 1),
+        color: '#713da2',
+        pose,
+        bad: review.some((r) => r.notes.some((n) => n.startsWith('退让位 ' + (i + 1) + ' ·'))),
+      }),
+    )
+  if (measurement.length) lines.push({ points: measurement, color: '#213951' })
+  const selected =
+      marks.find((m) => m.key === active) ?? marks.find((m) => m.key === 'car' + car) ?? marks[0],
+    index = +selected.key.replace(/\D/g, ''),
+    zone = selected.zone ? areas[index] : undefined,
+    stop = selected.key.startsWith('stop') ? stops[index] : undefined
+  // Undoing an insertion can invalidate the selected object and its placement tool.
+  useEffect(() => {
+    if (!['stations', 'equipment', 'traffic'].includes(active) && selected.key !== active) {
+      select(selected.key)
+      useTool('select')
+      warn('')
+    }
+  }, [active, selected.key])
+  const fleetEdit = (args: Partial<NonNullable<Draft['fleet_plan']>>) =>
+    edit({ fleet_plan: { ...plan, profiles, routes, ...args } })
+  function updateArea(i: number, bounds: number[]) {
+    if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return warn('最大坐标须大于最小坐标')
+    if (i < plan.zones.length) fleetEdit({ zones: setAt(plan.zones, i, { ...plan.zones[i], bounds }) })
+    else edit({ keepouts: setAt(keep, i - plan.zones.length, bounds) })
+  }
+  function positionPatch(key: string, p: number[]): Partial<Draft> {
+    const i = +key.replace(/\D/g, ''),
+      point = toPose(p)
+    if (key.startsWith('bay')) return { fleet_plan: { ...plan, bays: setAt(bays, i, point) } }
+    if (key.startsWith('stop')) return { stops: setAt(stops, i, { ...stops[i], goal_center_map: point }) }
+    const goal = key.startsWith('goal')
+    if (!members) return goal ? { goal: point } : { start: point }
+    const next = row(i).slice()
+    next.splice(goal ? 3 : 0, 3, ...point)
+    return { fleet_plan: { ...plan, profiles, routes, jobs: setAt(plan.jobs, i, next) } }
+  }
+  const [live, indicate] = useState('')
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  function hover(key?: string, p?: number[]) {
+    if (!key || !p) {
+      pending.current?.abort()
+      pending.current = null
+      indicate('')
+      return
+    }
+    if (key.startsWith('zone') || pending.current) return
+    const ctrl = new AbortController()
+    pending.current = ctrl
+    api<Review[]>('layout-review', { ...d, ...positionPatch(key, p) }, ctrl.signal)
+      .then((r) => {
+        if (!ctrl.signal.aborted)
+          indicate(
+            (key.startsWith('stop') ? r[car]?.unused[stops[Number(key.slice(4))]?.id]?.[0] : '') ||
+              r.flatMap((item, i) => item.notes.map((n) => '车 ' + (i + 1) + ' · ' + n))[0] ||
+              '当前停车空间可用',
+          )
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (pending.current === ctrl) pending.current = null
+      })
+  }
+  function commit(key: string, p: number[]) {
+    const i = +key.replace(/\D/g, ''),
+      point = toPose(p)
+    if (key.startsWith('zone')) {
+      const [x, y, u, v] = areas[i].bounds,
+        dx = (u - x) / 2,
+        dy = (v - y) / 2
+      updateArea(i, toPose([p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy]))
+    } else edit(positionPatch(key, point))
+  }
+  function place(p: number[], end: number[], action = tool) {
+    const inside = (v: number[]) =>
+      v[0] >= scene.origin[0] &&
+      v[0] <= scene.origin[0] + scene.width &&
+      v[1] >= scene.origin[1] &&
+      v[1] <= scene.origin[1] + scene.height
+    if (action !== 'measure' && (!inside(p) || (action === 'zone' && !inside(end))))
+      return warn('请在地图边界内放置对象')
+    const [x, y] = toPose(p)
+    if (action === 'vehicle' || !end.length) {
+      if (plan.supply || plan.jobs.length >= 9) return warn('补料任务固定两辆车，普通车队最多九辆车')
+      if (
+        !fleet &&
+        plan.jobs.length &&
+        !confirm('已有车队。将切回车队并追加一辆车，单车方案保持不变。继续？')
+      )
+        return
+      const first = !plan.jobs.length
+      const jobs = first ? [[...d.start, ...d.goal, 1]] : plan.jobs
+      const next = jobs.length
+      edit({
+        mode: 'fleet',
+        fleet_plan: {
+          ...plan,
+          jobs: [...jobs, [x, y, 0, ...d.goal, 1]],
+          profiles: [...(first ? [snapshot(d)] : profiles), source.profile],
+          routes: [...(first ? [d.route ?? null] : routes), null],
+        },
+      })
+      pick('car' + next)
+      useTool('goal')
+    } else if (action === 'bay' && members) {
+      if (bays.length >= 16) return warn('最多放置 16 个退让位')
+      fleetEdit({ bays: [...bays, [x, y, 0]] })
+      pick('bay' + bays.length)
+    } else if (action === 'stop') {
+      warn('')
+      if (stops.length >= 24) return warn('最多设置 24 个工位')
+      if (d.entry_mm && !confirm('自由点不支持机台切入，添加后会清除切入距离，继续吗？')) return
+      let n = 1
+      while (stops.some((s) => s.id === 'S' + n)) n++
+      edit({
+        stops: [...stops, { id: 'S' + n, goal_center_map: [x, y, p[2] ?? 0], gap_mm: 120, side: 'front' }],
+        entry_mm: null,
+      })
+      if (!repeatPlacement || active !== 'stations' || stops.length >= 23) pick('stop' + stops.length)
+    } else if (action === 'goal' || action === 'start') {
+      const key = action === 'goal' ? 'goal' + car : 'car' + car
+      commit(key, [x, y, row(car)[action === 'goal' ? 5 : 2]])
+      pick(key)
+    } else if (action === 'measure') {
+      measure([p, end])
+      useTool('select')
+    } else if (action === 'zone') {
+      const [u, v] = toPose(end),
+        bounds = [Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)]
+      if (Math.min(Math.abs(x - u), Math.abs(y - v)) < 0.05) return warn('按住鼠标拖出矩形，边长至少 5 cm')
+      if ((kind === 'keep' ? keep : plan.zones).length >= 32) return warn('同类区域最多 32 个')
+      if (kind === 'keep') {
+        edit({ keepouts: [...keep, bounds] })
+        pick('zone' + areas.length)
+      } else {
+        fleetEdit({ zones: [...plan.zones, { kind, bounds }] })
+        pick('zone' + plan.zones.length)
+      }
+    }
+  }
+  function face(id: string) {
+    const existing = stops.findIndex((v) => v.face === id)
+    if (existing >= 0)
+      return repeatPlacement ? warn('这个机台面已有工位，请选择其他停靠面。') : pick('stop' + existing)
+    warn('')
+    if (stops.length >= 24) return warn('最多设置 24 个工位')
+    let name = id
+    while (stops.some((v) => v.id === name)) name += 'A'
+    edit({
+      stops: [
+        ...stops,
+        { id: name, face: id, side: 'front', gap_mm: Math.max(120, template.clearance * 1000 + 20) },
+      ],
+    })
+    if (!repeatPlacement || active !== 'stations' || stops.length >= 23) pick('stop' + stops.length)
+  }
+  const hints: Record<string, string> = {
+    bay: '在通道旁的空地点击放置。全队共用，请留出驶入和重新汇入的空间。',
+    face: '点击黄色停靠面绑定机台。停车中心根据车辆外廓和净距计算。',
+    select: '拖动车辆或自由工位调整位置，橙色手柄调整朝向。设备已锁定。',
+    vehicle: '点击地面添加车辆。首次添加保留原起点车辆，自动切换多车任务。',
+    stop: '点击地面创建自由工位。按 Esc 取消。',
+    start: '点击地面更新所选车起点。',
+    goal:
+      '点击地面设置' + (members ? '车 ' + (car + 1) : '本车') + ' 的临时终点，或取消后去任务设计选择工位。',
+    zone: kinds[kind] + ' · 在地面按住并拖出矩形，松开完成。',
+    measure: '在地面按住并拖动，测量平面距离。',
+  }
+  const notes = review.flatMap((r, i) => r.notes.map((text) => ({ i, text })))
+  return (
+    <div className="engineering">
+      <div className="planBar">
+        {!!plan.jobs.length && (
+          <button
+            onClick={() => {
+              edit({ mode: fleet ? 'single' : 'fleet' })
+              pick('car0')
+            }}
+          >
+            {fleet ? '查看单车方案' : '返回车队 · ' + plan.jobs.length + ' 辆'}
+          </button>
+        )}
+        <div className="segment">
+          {['三维', '二维地图'].map((n, i) => (
+            <button key={n} className={flat === !!i ? 'selected' : ''} onClick={() => toggle(!!i)}>
+              {n}
+            </button>
+          ))}
+        </div>
+        <button
+          title="选择和拖动"
+          className={tool === 'select' && !['traffic', 'stations', 'equipment'].includes(active) ? 'on' : ''}
+          onClick={() => pick('car' + car)}
+        >
+          <MousePointer2 />
+          选择
+        </button>
+
+        <button className={active === 'stations' ? 'on' : ''} onClick={() => pick('stations')}>
+          <MapPin />
+          添加工位
+        </button>
+        <button
+          disabled={!!plan.supply || plan.jobs.length >= 9}
+          className={tool === 'vehicle' ? 'on' : ''}
+          onClick={() => {
+            select('car' + car)
+            startTool('vehicle')
+          }}
+        >
+          <Plus />
+          添加车辆
+        </button>
+        <button className={active === 'traffic' ? 'on' : ''} onClick={() => pick('traffic')}>
+          交通规则
+        </button>
+        <button className={tool === 'measure' ? 'on' : ''} onClick={() => startTool('measure')}>
+          <Ruler />
+          测距
+        </button>
+        <button title="定位所选对象" onClick={() => locate(focus + 1)}>
+          <Focus />
+        </button>
+        <button title="恢复全景" onClick={() => home(reset + 1)}>
+          <RotateCcw />
+        </button>
+      </div>
+      <div className="planGrid">
+        <div className="stageCard card">
+          <div className="planHint">
+            {error ||
+              live ||
+              (tool === 'select' && active === 'stations'
+                ? '在右侧选择自由工位或机台面，再到画布上放置。'
+                : tool === 'select' && active === 'equipment'
+                  ? '设备编辑已开启。选择车辆或结束编辑即可重新锁定设备。'
+                  : hints[tool])}{' '}
+            {tool !== 'select' && (
+              <button onClick={() => startTool(tool)}>
+                {repeatPlacement && ['stop', 'face'].includes(tool) ? '完成放置' : '取消'}
+              </button>
+            )}
+          </div>
+
+          <PlanCanvas
+            {...{
+              scene,
+              matrix,
+              flat,
+              marks,
+              lines,
+              active: ['equipment', 'stations', 'traffic'].includes(active) ? active : selected.key,
+              tool,
+              pick,
+
+              equipment: (name, x, y) => {
+                pick('equipment')
+                moveEquipment(name, x, y)
+              },
+              face,
+              hover,
+              commit,
+              place,
+              focus,
+              envelope,
+              reset,
+            }}
+          />
+          <div className="planFoot">
+            <label>
+              <input type="checkbox" checked={envelope} onChange={() => outline(!envelope)} />
+              包络与转弯范围
+            </label>
+            <label>
+              <input type="checkbox" checked={paths} onChange={() => trace(!paths)} />
+              任务连线
+            </label>
+            <small>虚线表示到站顺序，不代表导航路径</small>
+            {!!measurement.length && (
+              <button onClick={() => measure([])}>
+                距离{' '}
+                {Math.hypot(
+                  measurement[0][0] - measurement[1][0],
+                  measurement[0][1] - measurement[1][1],
+                ).toFixed(3)}{' '}
+                m ×
+              </button>
+            )}
+          </div>
+          <div className={'layoutStatus ' + (issue || error || loadError || notes.length ? 'bad' : '')}>
+            {error ||
+              issue ||
+              loadError ||
+              (loading
+                ? '正在核对停车空间…'
+                : notes.length
+                  ? notes.length + ' 项空间提示'
+                  : '起点与目标静态检查通过')}
+            {!loading &&
+              notes.map(({ i, text }, k) => (
+                <button key={k} onClick={() => pick('car' + i)}>
+                  车 {i + 1} · {text}
+                </button>
+              ))}
+          </div>
+        </div>
+        <section ref={inspector} className="planInspector card">
+          <h3>
+            <Box />
+            场景对象
+          </h3>
+          {(active.startsWith('car') || tool === 'vehicle') && (
+            <details open={tool === 'vehicle'}>
+              <summary>车辆库 · 添加或替换</summary>{' '}
+              <label>
+                车辆库
+                <select value={library} onChange={(e) => chooseModel(+e.target.value)}>
+                  {libraryRows.map((r, i) => (
+                    <option key={i} value={i}>
+                      {r.name} · {title(r.profile)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                draggable
+                onDragStart={(e) => e.dataTransfer.setData('text/plain', 'mrp-car')}
+                disabled={!!plan.supply || plan.jobs.length >= 9}
+                onClick={() => useTool('vehicle')}
+              >
+                {tool === 'vehicle' ? '请在画布点击起点' : '拖入画布或点击添加'} · {title(source.profile)}
+              </button>
+            </details>
+          )}{' '}
+          <div className="objectGroups">
+            {[
+              ['起点车辆', 'car'],
+              ['临时终点', 'goal'],
+              ['停靠工位', 'stop'],
+              ['交通区', 'zone'],
+              ['退让位', 'bay'],
+            ].map(([name, prefix]) => {
+              const items = marks.filter((m) => !m.ghost && m.key.startsWith(prefix))
+              if (!items.length) return null
+              return (
+                <div key={prefix} className="objectGroup">
+                  <small>
+                    {name} · {items.length}
+                  </small>
+                  <div className="objectItems">
+                    {items.map((m) => (
+                      <button key={m.key} aria-pressed={active === m.key} onClick={() => pick(m.key)}>
+                        <i style={{ background: m.bad ? '#b33546' : m.color }} />
+                        {m.title}
+                        {prefix === 'car' ? ' · ' + title(displayed[+m.key.slice(3)]) : ''}
+                        {m.bad ? ' · 请检查' : ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          {equipment && (
+            <button
+              className="fixtureEdit"
+              aria-pressed={active === 'equipment'}
+              onClick={() => pick(active === 'equipment' ? 'car' + car : 'equipment')}
+            >
+              {active === 'equipment' ? '结束布局编辑并锁定设备' : '高级 · 编辑示例场景设备'}
+            </button>
+          )}
+          <div className="objectDivider" />
+          {active === 'traffic' ? (
+            <>
+              <h3>划定通行区域</h3>
+              <small>禁行区对所有车辆生效。交叉口、通道和退让位用于多车调度。</small>
+              <div className="areaTools">
+                {['keep', 'junction', 'lane_x', 'lane_y'].map((k) => (
+                  <button
+                    key={k}
+                    aria-pressed={tool === 'zone' && kind === k}
+                    onClick={() => {
+                      zoneType(k)
+                      useTool('zone')
+                    }}
+                  >
+                    {kinds[k]}
+                  </button>
+                ))}
+              </div>
+              {members && (
+                <button
+                  disabled={bays.length >= 16}
+                  className={tool === 'bay' ? 'primary' : ''}
+                  onClick={() => startTool('bay')}
+                >
+                  添加退让位
+                </button>
+              )}
+              <small>选好区域类型后在画布拖出矩形。点已有区域可调整边界或删除。</small>
+            </>
+          ) : active === 'equipment' ? (
+            equipment
+          ) : active === 'stations' ? (
+            <>
+              <h3>添加工位 · {stops.length} / 24</h3>
+              <label className="toggle">
+                <input type="checkbox" checked={repeatPlacement} onChange={(e) => repeat(e.target.checked)} />
+                连续放置多个工位
+              </label>
+              {repeatPlacement && (
+                <small>选好类型后连续点选，按 Esc 完成。选中工位即可修改名称和朝向。</small>
+              )}
+              <button
+                disabled={stops.length >= 24}
+                className={tool === 'stop' ? 'primary' : ''}
+                onClick={() => startTool('stop')}
+              >
+                自由工位 · 在地面选点
+              </button>
+              {!!scene.faces.length && (
+                <button
+                  disabled={stops.length >= 24}
+                  className={tool === 'face' ? 'primary' : ''}
+                  onClick={() => startTool('face')}
+                >
+                  机台面 · 点选黄色标记
+                </button>
+              )}
+              {stopPanel(-1, (i) => pick(i < 0 ? 'stations' : 'stop' + i))}
+            </>
+          ) : (
+            <>
+              <h3>{selected.title} · 属性</h3>
+              {zone ? (
+                <>
+                  {zone.kind !== 'keep' && (
+                    <label>
+                      交通区类型
+                      <select
+                        value={zone.kind}
+                        onChange={(e) =>
+                          fleetEdit({
+                            zones: setAt(plan.zones, index, { ...plan.zones[index], kind: e.target.value }),
+                          })
+                        }
+                      >
+                        {Object.entries(kinds)
+                          .filter(([k]) => k !== 'keep')
+                          .map(([k, v]) => (
+                            <option value={k} key={k}>
+                              {v}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {zone.bounds.map((n, k) => (
+                    <Numeric
+                      key={selected.key + k}
+                      value={n}
+                      label={['最小 X', '最小 Y', '最大 X', '最大 Y'][k] + ' (m)'}
+                      step={0.05}
+                      set={(v) => updateArea(index, setAt(zone.bounds, k, v))}
+                    />
+                  ))}
+                  <small>
+                    {zone.kind === 'keep'
+                      ? '全部导航试验使用禁行地图，原始地图保持不变。'
+                      : '仅多车任务启用通行协调，通道允许同向跟车。'}
+                  </small>
+                  <button
+                    onClick={() => {
+                      if (index < plan.zones.length)
+                        fleetEdit({ zones: plan.zones.filter((_, k) => k !== index) })
+                      else edit({ keepouts: keep.filter((_, k) => k !== index - plan.zones.length) })
+                      pick('car' + car)
+                    }}
+                  >
+                    <Trash2 />
+                    移除区域
+                  </button>
+                </>
+              ) : (
+                <>
+                  {!selected.locked && (
+                    <div className="poseRow">
+                      {selected.pose.map((v, k) => (
+                        <Numeric
+                          key={selected.key + k}
+                          label={['X (m)', 'Y (m)', '航向 (°)'][k]}
+                          value={k === 2 ? (v * 180) / Math.PI : v}
+                          step={k === 2 ? 1 : 0.01}
+                          set={(n) =>
+                            commit(
+                              selected.key,
+                              setAt(
+                                selected.pose,
+                                k,
+                                k === 2
+                                  ? Math.atan2(Math.sin((n * Math.PI) / 180), Math.cos((n * Math.PI) / 180))
+                                  : n,
+                              ),
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {selected.key.startsWith('bay') ? (
+                    <>
+                      <small>
+                        车队共用 ·
+                        持续阻塞时由导航驶入。请放在主通道外，避开出入口和工位。可拖动圆点调整停车朝向。
+                      </small>
+                      <button
+                        onClick={() => {
+                          fleetEdit({ bays: bays.filter((_, k) => k !== index) })
+                          pick('car' + car)
+                        }}
+                      >
+                        移除退让位
+                      </button>
+                    </>
+                  ) : stop ? (
+                    <>
+                      {members && (
+                        <small>当前按车 {car + 1} 预览。修改工位会同步更新使用它的所有路线。</small>
+                      )}
+                      {review[car]?.unused[stop.id]?.map((note) => (
+                        <div key={note} className="layoutStatus bad">
+                          {note}（未加入本车任务）
+                        </div>
+                      ))}
+                      {selected.locked && <small>停车中心随车身包络及机台净距更新。</small>}
+                      {members && (
+                        <label>
+                          预览停车包络
+                          <select value={car} onChange={(e) => choose(+e.target.value)}>
+                            {displayed.map((v, i) => (
+                              <option key={i} value={i}>
+                                车 {i + 1} · {title(v)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+
+                      {stopPanel(
+                        index,
+                        (i) => pick(i < 0 ? 'stations' : 'stop' + i),
+                        loading ? undefined : review[car]?.centers[stop.id],
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <small>
+                        {title(displayed[car])} · {displayed[car].size.join(' × ')} mm ·{' '}
+                        {displayed[car].planner.toUpperCase()} / {displayed[car].controller.toUpperCase()}
+                      </small>
+                      {selected.key.startsWith('car') && (
+                        <button onClick={() => startTool('start')}>点选起点</button>
+                      )}
+
+                      {selected.key.startsWith('goal') && (
+                        <>
+                          <small>临时终点只供本车单次使用。需要复用时可存为工位，在任务设计中选用。</small>
+                          <button onClick={() => place(selected.pose, selected.pose, 'stop')}>
+                            另存为工位
+                          </button>
+                        </>
+                      )}
+                      {!route(car) && !resetStops && (
+                        <button onClick={() => startTool('goal')}>移动临时终点</button>
+                      )}
+                      {!members && (
+                        <button
+                          onClick={() => {
+                            const key = selected.key.startsWith('goal') ? 'goal' : 'start'
+                            edit({ [key]: template.draft[key] })
+                          }}
+                        >
+                          恢复模板{selected.key.startsWith('goal') ? '临时终点' : '起点'}
+                        </button>
+                      )}
+                      {members && selected.key.startsWith('car') && (
+                        <>
+                          <button
+                            onClick={() => {
+                              if (confirm('用车辆库所选车型及导航配置替换本车，保留路线和起点？'))
+                                fleetEdit({ profiles: setAt(profiles, car, source.profile) })
+                            }}
+                          >
+                            应用所选车型
+                          </button>
+                          <button
+                            disabled={plan.supply}
+                            onClick={() => {
+                              if (!confirm('移除本车和对应任务？')) return
+                              const omit = <T,>(a: T[]) => a.filter((_, i) => i !== car)
+                              fleetEdit({
+                                jobs: omit(plan.jobs),
+                                profiles: omit(profiles),
+                                routes: omit(routes),
+                              })
+                              pick('car0')
+                            }}
+                          >
+                            移除本车
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}{' '}
+        </section>
+      </div>
+    </div>
+  )
+}

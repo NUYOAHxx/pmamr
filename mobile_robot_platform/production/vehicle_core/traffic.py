@@ -197,7 +197,12 @@ def schedule(cases, jobs):
         boxes[name] = [case.model.envelope_pose(case.model.base(point))
                        for point in (getattr(case, 'staging', case.start), case.goal)]
     for left, right in combinations(sorted(cases), 2):
-        for first, second in zip(boxes[left], boxes[right]):
+        for index, (first, second) in enumerate(zip(boxes[left], boxes[right])):
+            if index and 'patrol' in getattr(cases[left], 'settings', {}).get('fleet', {}):
+                # Intermediate destinations are reserved at runtime. Final parking must be disjoint.
+                a,b = cases[left],cases[right]
+                first,second = (c.model.envelope_pose(c.model.base(Pose(*c.settings['fleet']['patrol'][-1]['goal_center_map'])))
+                                for c in (a,b))
             margin = getattr(cases[left], 'settings', {}).get('clearance_m', {}).get('vehicle', .01)
             require(not overlap(first, second, max(.03, margin)), f'unsafe parking or staging positions: {left}, {right}')
         first, second = cases[left], cases[right]
@@ -229,13 +234,35 @@ def zone_box(zone):
     return Pose((x+u)/2,(y+v)/2,zone.get('heading_rad',0.)),(u-x)/2,(v-y)/2
 
 
-def zone_holds(zones, states, order, aligning=(),paths=None):
+class TrafficQueue:
+    """Sim-time admission queues. Never displace an occupant or weaken sweep guards."""
+    def __init__(self):
+        self.arrivals = {}
+        self.occupants = {}
+        self.reasons = {}
+
+    def decide(self, stamp, states, order, zones, aligning, gap, exempt=()):
+        self.reasons = {}
+        self.blockers = {}
+        self.stamp = stamp
+        self.exempt = exempt
+        return yield_set(states, order, zones, aligning, gap, queue=self)
+
+    def rank(self, key, inside, approaching):
+        prior = self.arrivals.get(key, {})
+        since = self.arrivals[key] = {n: prior.get(n, self.stamp) for n in approaching}
+        self.occupants[key] = set(inside)
+        # Preserve task priority for recent requests. Older requests proceed FIFO.
+        approaching.sort(key=lambda n: min(since[n] + 6_000_000_000, self.stamp))
+
+
+def zone_holds(zones, states, order, aligning=(),paths=None, queue=None):
     waiting = set()
     if not zones:
         return waiting
     if paths is None:
         paths = {k:forecast(*v) for k,v in states.items()}
-    for zone in zones.values():
+    for key, zone in zones.items():
         area = zone_box(zone)
         heading = area[0].yaw + (pi/2 if zone['kind']=='lane_y' else 0.)
         inside, approaching = [], []
@@ -243,6 +270,11 @@ def zone_holds(zones, states, order, aligning=(),paths=None):
         for name in order:
             model, pose, twist = states[name]
             if twist == STOP or name in aligning:
+                # A brief controller stop inside a crossing does not surrender it.
+                if (queue and name in queue.occupants.get(key, ()) and name not in queue.exempt
+                        and overlap(model.envelope_pose(pose), area)):
+                    inside.append(name)
+                    directions[name] = 0
                 continue
             future = increment(pose, twist, 2.)
             if hypot(pose.x-area[0].x,pose.y-area[0].y)>hypot(*area[1:])+2*twist.speed+max(hypot(*p) for p in model.footprint)+.05:
@@ -253,13 +285,23 @@ def zone_holds(zones, states, order, aligning=(),paths=None):
                 inside.append(name)
             elif any(overlap(box, area, 0.04) for box in paths[name]):
                 approaching.append(name)
+        if queue:
+            queue.rank(key, inside, approaching)
         if not approaching:
             continue
         holders = inside or [approaching.pop(0)]
+        close_convoy = False
         for name in approaching:
-            if (zone['kind'] == 'junction'
-                    or any(directions[name] * directions[owner] <= 0 for owner in holders)):
+            opposed = any(directions[name] * directions[owner] <= 0 for owner in holders)
+            if zone['kind'] == 'junction' or opposed or close_convoy:
                 waiting.add(name)
+                if queue:
+                    label = '交叉口' if zone['kind']=='junction' else '通道'
+                    zone_id = str(int(key[1:])+1) if key.startswith('Z') and key[1:].isdigit() else key
+                    queue.blockers.setdefault(name,set()).update(holders)
+                    queue.reasons.setdefault(name, f"{label} {zone_id} · 等待 {'、'.join(holders)} 通行")
+                    if opposed and queue.stamp - queue.arrivals[key][name] >= 6_000_000_000:
+                        close_convoy = True
     return waiting
 
 
@@ -269,10 +311,15 @@ def forecast(model, pose, twist):
     return [model.envelope_pose(increment(pose, twist, tick * 0.1)) for tick in range(21)]
 
 
-def yield_set(states, order, zones=None, aligning=None, margin=.01):
+def yield_set(states, order, zones=None, aligning=None, margin=.01, *, queue=None):
     aligning = aligning or {}
     paths = {name: forecast(*state) for name, state in states.items()}
-    waiting = zone_holds(zones, states, order, aligning,paths) if zones else set()
+    waiting = zone_holds(zones, states, order, aligning, paths, queue) if zones else set()
+    def hold(name, other, reason):
+        waiting.add(name)
+        if queue:
+            queue.blockers.setdefault(name,set()).add(other)
+            queue.reasons.setdefault(name, f"{reason} · {other}")
     for owner, sweep in aligning.items():
         for name, path in paths.items():
             if name == owner or name in aligning or states[name][2] == STOP:
@@ -280,9 +327,9 @@ def yield_set(states, order, zones=None, aligning=None, margin=.01):
             if overlap(path[0], sweep, margin):
                 # A neighbour already in the turn must be allowed to clear it.
                 if any(overlap(box, path[0], margin) for box in paths[owner]):
-                    waiting.add(owner)
+                    hold(owner, name, '转向空间被占用')
             elif any(overlap(box, sweep, margin) for box in path):
-                waiting.add(name)
+                hold(name, owner, '让出转向空间')
     for name in waiting:
         paths[name] = [paths[name][0]] * len(paths[name])
     for _ in order:
@@ -300,18 +347,19 @@ def yield_set(states, order, zones=None, aligning=None, margin=.01):
                     horizon = 0.2 + brake / 2
                     if any(overlap(box, paths[fixed][0], margin) for tick, box in enumerate(paths[moving])
                            if tick * 0.1 <= horizon):
-                        waiting.add(moving)
+                        hold(moving, fixed, '制动距离内有车')
                         paths[moving] = [paths[moving][0]] * len(paths[moving])
                 continue
             clearance = margin if overlap(paths[winner][0], paths[loser][0], margin + .07) else margin + .07
             if not any(overlap(first, second, clearance) for first, second in zip(paths[winner], paths[loser])):
                 continue
             if not any(overlap(position, paths[loser][0], clearance) for position in paths[winner]):
-                waiting.add(loser)
+                hold(loser, winner, '预测轨迹交叉，优先放行')
             elif not any(overlap(position, paths[winner][0], clearance) for position in paths[loser]):
-                waiting.add(winner)
+                hold(winner, loser, '等待前车驶离')
             else:
-                waiting.update((winner, loser))
+                hold(winner, loser, '相向阻塞')
+                hold(loser, winner, '相向阻塞')
             for name in (winner, loser):
                 if name in waiting:
                     paths[name] = [paths[name][0]] * len(paths[name])

@@ -1,0 +1,991 @@
+import { useState, useEffect, useRef } from 'react'
+import { Activity, Box, Pause, Play, RefreshCw, Square } from 'lucide-react'
+import {
+  request,
+  api,
+  labels,
+  message,
+  models,
+  type Run,
+  type Prepared,
+  type RecordData,
+  type Station,
+} from './api'
+
+type Check = {
+  id: string
+  scope: string
+  count: number
+  packages: string[]
+  profiles: {
+    robot: string
+    model: string
+    supplier_name?: string
+    physical?: boolean
+    planner: string
+    controller: string
+    requested_mm: number
+    planned_mm: number
+    policy: string
+    count: number
+  }[]
+}
+const policies: Record<string, string> = {
+  adaptive: '直行优先 · 自适应',
+  omni: '自由全向',
+  no_strafe: '禁止横移',
+  forward: '直行优先',
+  standard: '标准',
+  legacy: '原配置',
+}
+const reasons: Record<string, string> = {
+  start: '直行优先 · 开始导航',
+  bend: '全向机动 · 前方弯道',
+  obstacle: '全向机动 · 前方净距不足',
+  clear: '恢复直行优先',
+}
+const actions: Record<string, string> = {
+  aligning: '对舵',
+  braking_for_steer: '对舵前制动',
+  tracking: '跟踪',
+  stopped: '已停车',
+  unreachable: '转向不可达',
+}
+type Sample = {
+  retreat?: { bay: number[]; since: number; state: string } | null
+  wait?: string
+  wait_s?: number
+  request?: string
+  phase_s?: number
+  minimum?: { static?: number; peer?: number }
+  progress?: { number: number; total: number; cycle: number; target: string; waiting: boolean } | null
+  robot: string
+  phase: string
+  mode: string
+  supplier_name?: string
+  physical?: boolean
+  target_rates?: number[]
+  model: string
+  connected: boolean
+  center: number[]
+  seconds: number
+  measured: number[]
+  demand?: number[]
+  drive?: number[]
+  error_mm: number
+  error_deg: number
+  rtf: number | null
+  velocity_gap?: number | null
+  wheels: number[]
+  steer: number[]
+}
+type Kit = {
+  diagnosis?: { title: string; page: string; action: string; fault: string } | null
+  supply?: {
+    standby?: string | null
+    action: string
+    label: string
+    events: import('./api').SupplyEvent[]
+    occupied: boolean
+    stations: string[]
+  }
+  supplier?: {
+    model: string
+    body: string
+    phase: string
+    seconds: number
+    travel: number
+    motion: number
+    rates: Record<string, number>
+  }
+  bench?: boolean
+  online: boolean
+  message: string
+  run: string
+  token: string
+  busy: boolean
+  controlled: boolean
+  loading: boolean
+  timeline: 'stopped' | 'paused' | 'playing'
+  usd: string
+  auto_ros: boolean
+  batch: boolean
+  pause_requested: boolean
+  member: string
+  queue?: {
+    number: number
+    total: number
+    target: string
+    variant: string
+    paused: boolean
+    evaluating: boolean
+    upcoming: string[]
+  }
+  pending: string
+  started: boolean
+  camera_available: boolean
+  view: string
+  vehicles: Sample[]
+}
+const phases: Record<string, string> = {
+  idle: '等待连接',
+  ready: '准备发车',
+  nav_stop: '导航停车',
+  nav: '导航',
+  fine: '精停',
+  insert: '切入',
+  settle: '停稳',
+  exit: '退出',
+  turn: '转向',
+  depart: '驶离',
+  done: '行程结束',
+}
+const angle = (v: number) => ((v * 180) / Math.PI).toFixed(1) + '°'
+
+export default function Simulation({
+  initial,
+  prepare,
+  environment,
+  station,
+  remember,
+  history,
+}: {
+  initial: string
+  prepare: () => void
+  environment: () => void
+  station?: Station
+  remember: (id: string) => void
+  history: (name: string) => void
+}) {
+  const [kit, setKit] = useState<Kit>(),
+    [runs, setRuns] = useState<Run[]>([]),
+    [selected, select] = useState(initial)
+  const [listed, setListed] = useState(false)
+  const [error, warn] = useState(''),
+    [busy, wait] = useState(false),
+    [version, refresh] = useState(0)
+  const [check, setCheck] = useState<Check>()
+  const [issue, setIssue] = useState('')
+  const [held, hold] = useState(() => sessionStorage.getItem('mrp.activeRun') || '')
+  const lastRun = useRef(held)
+  function latch(name: string) {
+    lastRun.current = name
+    if (name) sessionStorage.setItem('mrp.activeRun', name)
+    else sessionStorage.removeItem('mrp.activeRun')
+  }
+  function receive(state?: Kit) {
+    if (state?.online) {
+      latch(state.pending || (state.controlled ? state.run : ''))
+      hold('')
+      if (lastRun.current) select(lastRun.current)
+    } else if (lastRun.current) {
+      hold(lastRun.current)
+    }
+    setKit(state)
+  }
+  const [proof, setProof] = useState<RecordData>()
+  useEffect(() => {
+    const ctrl = new AbortController()
+    api<Run[]>('runs', undefined, ctrl.signal)
+      .then((items) => {
+        if (ctrl.signal.aborted) return
+        const allowed = items.filter(
+          (r) =>
+            r.source === 0 && ['single', 'batch', 'fleet', 'mission', 'physics', 'supplier'].includes(r.kind),
+        )
+        setRuns(allowed)
+        setListed(true)
+        select((s) => s || allowed.find((r) => r.status === 'prepared')?.id || allowed[0]?.id || '')
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) warn(message(e))
+      })
+    return () => ctrl.abort()
+  }, [version])
+  useEffect(() => {
+    if (busy) return
+    const ctrl = new AbortController()
+    let timer: number
+    async function poll() {
+      let online = false
+      try {
+        const state = await api<Kit>('kit', undefined, ctrl.signal)
+        if (ctrl.signal.aborted) return
+        receive(state)
+        online = state.online
+      } catch {
+        if (!ctrl.signal.aborted) receive()
+      }
+      if (!ctrl.signal.aborted) timer = window.setTimeout(poll, online ? 500 : 2500)
+    }
+    poll()
+    return () => {
+      ctrl.abort()
+      clearTimeout(timer)
+    }
+  }, [busy, version])
+  useEffect(() => {
+    if (held) remember(held)
+    else if (kit?.controlled) remember(kit.run)
+    else if (selected) remember(selected)
+  }, [kit?.controlled, kit?.run, selected, remember, held])
+  const pending = !!kit?.pending
+  const name = held || kit?.pending || (kit?.controlled ? kit.run : selected)
+  const owned = !!(kit?.online && kit.controlled && kit.run === name)
+  useEffect(() => {
+    setProof(undefined)
+    if (!name || owned || pending || held) return
+    const ctrl = new AbortController()
+    let timer: number
+    async function collect() {
+      try {
+        const row = await api<RecordData>('runs/0/' + encodeURIComponent(name), undefined, ctrl.signal)
+        if (ctrl.signal.aborted) return
+        setProof(row)
+        setRuns((items) => items.map((item) => (item.id === row.id ? { ...item, status: row.status } : item)))
+        if (['running', 'pending', 'incomplete'].includes(row.status))
+          timer = window.setTimeout(collect, 2500)
+      } catch (e) {
+        if (!ctrl.signal.aborted) warn(message(e))
+      }
+    }
+    collect()
+    return () => {
+      ctrl.abort()
+      clearTimeout(timer)
+    }
+  }, [name, owned, pending, held, version])
+  const checking = proof?.id === name && proof.status === 'prepared' && !owned && !pending && !held
+  useEffect(() => {
+    setCheck(undefined)
+    setIssue('')
+    if (!checking) return
+    const ctrl = new AbortController()
+    api<Check>('preflight/' + encodeURIComponent(name), undefined, ctrl.signal)
+      .then((result) => {
+        if (!ctrl.signal.aborted) setCheck({ ...result, id: name })
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) setIssue(message(e))
+      })
+    return () => ctrl.abort()
+  }, [checking, name, version])
+  const verified = checking && check?.id === name ? check : undefined
+  const missing = station?.online
+    ? (verified?.packages.filter((n) => !station.packages?.includes(n)) ?? [])
+    : []
+  const checkBlock =
+    checking && !verified
+      ? issue || '正在校验试验输入…'
+      : missing.length
+        ? '缺少导航组件 ' + missing.join('、')
+        : ''
+
+  async function send(action: string) {
+    if (busy || held || !name) return
+    if (
+      action === 'abort' &&
+      !pending &&
+      !confirm('中止 ' + name + '？本次运行将保留中止记录，不能原地继续。')
+    )
+      return
+    if (action === 'play' && !confirm('确认启动 ' + name + ' 的物理仿真？请勿在单趟中暂停时间线。')) return
+    wait(true)
+    warn('')
+    try {
+      if (action === 'repeat') {
+        const created = await api<Prepared>('repeat/' + encodeURIComponent(name), {})
+        select(created.id)
+        remember(created.id)
+        refresh((n) => n + 1)
+      } else {
+        latch(name)
+        const state = await api<Kit>('kit', { action, run: name, token: kit?.token })
+        receive(state)
+        if (state.controlled) {
+          select(state.run)
+          remember(state.run)
+        }
+      }
+    } catch (e) {
+      warn(message(e))
+      if (action !== 'repeat') receive()
+    } finally {
+      wait(false)
+    }
+  }
+  const idle = kit?.online && !kit.busy && !kit.loading && kit.timeline === 'stopped'
+  const nativeRobot = owned ? !!kit?.supplier : proof?.id === name && proof.kind === 'supplier'
+  const bench = owned ? kit?.bench : proof?.id === name && ['physics', 'supplier'].includes(proof.kind)
+  const canOpen = idle && !!verified
+  const usable = canOpen && !checkBlock
+  const record = !owned && proof?.id === name ? proof : undefined
+  const archived = !!record && record.status !== 'prepared'
+  const readyRuns = runs.filter((r) => r.status === 'prepared')
+  const pastRuns = runs.filter((r) => r.status !== 'prepared')
+  const blocker = !name
+    ? listed
+      ? '还没有试验，请先在「试验与选型」准备。'
+      : '正在读取试验列表…'
+    : !record
+      ? '正在核对试验记录…'
+      : checkBlock
+        ? checkBlock
+        : !kit?.online
+          ? '等待 Isaac Sim 连接。请启动仿真引擎并启用 Studio 连接。'
+          : kit.loading
+            ? '正在加载场景，请稍候。'
+            : kit.busy
+              ? '仿真引擎正被其他任务占用。'
+              : kit.timeline !== 'stopped'
+                ? '请先停止其他任务的时间线。'
+                : !kit.auto_ros
+                  ? '自动启动导航服务未启用，请检查 Auto ROS 设置。'
+                  : !bench && !station?.online
+                    ? '等待导航服务连接，请检查服务状态。'
+                    : ''
+  const phase = held
+    ? '连接中断，正在复核「' + held + '」。仿真可能仍在运行，已锁定操作，不会重发指令。'
+    : owned && kit?.diagnosis
+      ? '试验发生故障，请查看诊断和记录。'
+      : pending
+        ? '正在加载场景，加载完成后将自动挂载。'
+        : owned
+          ? kit?.started
+            ? kit.queue?.paused
+              ? '批次已暂停，可继续执行。'
+              : kit.queue?.evaluating
+                ? '正在验收当前目标，请等待。'
+                : '仿真已启动，请查看车辆状态和运行进度。'
+            : !bench && !station?.online
+              ? '试验已挂载，等待导航服务连接。'
+              : kit?.timeline !== 'stopped'
+                ? '试验已挂载，等待时间线停止。'
+                : '试验已挂载。核对场景后，点击「启动仿真」。'
+          : archived
+            ? ['pending', 'running', 'incomplete'].includes(record.status)
+              ? '记录尚未完成，请检查运行状态。此时不能重复挂载。'
+              : '当前记录已使用。可查看结果，或选择另一条已准备的试验。'
+            : blocker || '已具备挂载条件。请先保存并关闭其他场景，再打开本次场景。'
+  return (
+    <div className="workspace runWorkspace">
+      <section className="card inspector">
+        <div>
+          <h3>
+            <Box />1 · 选择试验
+          </h3>
+          <label>
+            已准备 {readyRuns.length} 项 · 其他记录 {pastRuns.length} 项
+            <select
+              value={name}
+              disabled={busy || owned || pending || !!held}
+              onChange={(e) => {
+                select(e.target.value)
+                remember(e.target.value)
+                warn('')
+              }}
+            >
+              {!runs.some((r) => r.id === name) && <option value={name}>{name || '请先准备试验'}</option>}
+              {[readyRuns, pastRuns].map(
+                (group, i) =>
+                  group.length > 0 && (
+                    <optgroup key={i} label={i ? '其他记录 · 仅查看' : '可挂载的试验'}>
+                      {group.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.id} · {labels[r.kind] || r.kind} · {labels[r.status] || r.status}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ),
+              )}
+            </select>
+          </label>
+          {listed && name && !owned && !held && !pending && !runs.some((r) => r.id === name) && (
+            <p className="alert">当前试验已不在列表中，请刷新或选择其他试验。</p>
+          )}
+          {name && (
+            <small className="runId">
+              {name} ·{' '}
+              {owned
+                ? '已挂载'
+                : pending
+                  ? '等待挂载'
+                  : record
+                    ? labels[record.status] || record.status
+                    : '读取中'}
+            </small>
+          )}
+          {!held && !owned && !pending && (
+            <button className="wide" disabled={busy} onClick={prepare}>
+              {readyRuns.length ? '去准备其他试验' : '去试验与选型'}
+            </button>
+          )}
+        </div>
+        <div>
+          <h3>
+            {pending
+              ? '2 · 等待挂载'
+              : owned
+                ? kit?.started
+                  ? '3 · 运行控制'
+                  : '3 · 确认启动'
+                : archived
+                  ? '查看记录'
+                  : '2 · 挂载场景'}
+          </h3>
+          {!archived && (
+            <div className="runChecks">
+              <span data-ok={!!kit?.online}>Isaac Sim · {kit?.online ? '已连接' : '未连接'}</span>
+              <span data-ok={!!bench || !!station?.online}>
+                {bench ? '动力学试验 · 无需导航' : '导航服务 · ' + (station?.online ? '在线' : '未连接')}
+              </span>
+            </div>
+          )}
+          {verified?.profiles.some((v) => v.physical) && (
+            <p className="flowNote">
+              物理驱动 ·{' '}
+              {verified.profiles
+                .filter((v) => v.physical)
+                .map((v) =>
+                  v.supplier_name ? '原车关节驱动 · ' + v.supplier_name : '自建 PhysX · ' + models[v.model],
+                )
+                .filter((v, i, a) => a.indexOf(v) === i)
+                .join('、')}
+              。挂载时检查物理机构，启动后读取实测反馈。
+            </p>
+          )}
+          {verified && (
+            <details className="runPreflight">
+              <summary>
+                {nativeRobot
+                  ? verified.scope
+                  : '输入校验通过 · ' + verified.scope + ' ' + verified.count + ' 项'}
+              </summary>
+              {verified.profiles.map((v, i) => (
+                <p key={i}>
+                  {v.robot} · {v.physical && !v.supplier_name && '自建 PhysX · '}
+                  {v.supplier_name &&
+                    v.supplier_name + (v.physical ? ' · 原车关节驱动 · ' : ' · 等效驱动 · ')}
+                  {models[v.model] || v.model} {v.count > 1 ? '× ' + v.count : ''}
+                  <br />
+                  {v.planner.toUpperCase()} / {v.controller.toUpperCase()} · {policies[v.policy] || v.policy}
+                  {v.requested_mm > 0 && (
+                    <>
+                      <br />
+                      切入设定 {v.requested_mm} mm · 初始规划 {v.planned_mm} mm
+                    </>
+                  )}
+                </p>
+              ))}
+              <small>
+                {nativeRobot
+                  ? '已核对场景和车辆根文件。挂载时由 Isaac Sim 检查依赖、碰撞体和关节。'
+                  : '仅核对已保存的输入。场景锚点、实际运动和停车精度由仿真及验收确认。'}
+              </small>
+            </details>
+          )}
+          {record?.metrics['试验来源'] && (
+            <p>
+              试验来源 · {record.metrics['试验来源']}
+              <br />
+              <small>使用准备时保存的配置。修改设计后需要重新准备。</small>
+            </p>
+          )}
+          <p role="status" className="flowNote">
+            {phase}
+          </p>
+          {error && <p className="alert">{error}</p>}
+          {!owned &&
+            !pending &&
+            !archived &&
+            name &&
+            (missing.length > 0 || !kit?.online || !kit.auto_ros || (!bench && !station?.online)) && (
+              <button disabled={busy} onClick={environment}>
+                检查服务连接
+              </button>
+            )}
+          {!held && !owned && !pending && !archived && !!name && (
+            <>
+              <button
+                className="primary wide"
+                disabled={busy || !usable || !kit?.auto_ros || (!bench && !station?.online)}
+                onClick={() => send('setup')}
+              >
+                {nativeRobot ? '打开场景并加载原车' : '打开场景并挂载'}
+              </button>
+              <p>
+                {nativeRobot
+                  ? 'Isaac Sim 将在项目起点加载所选模型。请核对放置与碰撞空间。'
+                  : bench
+                    ? '挂载时复核单车验收与轮速记录。'
+                    : '挂载时自动请求导航服务。'}
+                挂载后需单独确认启动。
+              </p>
+              <details>
+                <summary>分步操作</summary>
+                <button className="wide" disabled={busy || !canOpen} onClick={() => send('open')}>
+                  仅打开对应场景
+                </button>
+                <button
+                  className="wide"
+                  disabled={busy || !usable || !kit?.auto_ros || (!bench && !station?.online) || !kit.usd}
+                  onClick={() => send('attach')}
+                >
+                  {nativeRobot ? '加载原车到当前场景' : bench ? '挂载动力学试验' : '挂载并请求 ROS'}
+                </button>
+              </details>
+            </>
+          )}
+          {pending && <p>取消自动挂载不会中断场景加载。</p>}
+          {owned && !kit?.started && (
+            <button
+              className="primary wide"
+              disabled={
+                busy ||
+                !!kit?.diagnosis ||
+                kit?.loading ||
+                kit?.timeline !== 'stopped' ||
+                (!bench && !station?.online)
+              }
+              onClick={() => send('play')}
+            >
+              启动仿真 <Play />
+            </button>
+          )}
+          {owned && kit?.batch && (
+            <button
+              className="wide"
+              disabled={busy || kit.timeline !== 'playing'}
+              onClick={() => send(kit.pause_requested ? 'resume' : 'pause_after')}
+            >
+              {kit.pause_requested ? '继续批次' : '本目标完成后暂停'}
+              <Pause />
+            </button>
+          )}
+          {(owned || pending) && (
+            <button className="wide" disabled={busy} onClick={() => send('abort')}>
+              {pending ? '取消自动挂载' : '中止试验'}
+              <Square />
+            </button>
+          )}
+          {busy ? (
+            <p>等待控制回执，请勿重复操作。</p>
+          ) : (
+            owned && <p>请勿在单趟中暂停时间线。卸载试验后，Studio 只停止自己启动且场景未变的播放。</p>
+          )}
+        </div>
+        {owned && kit && !nativeRobot && (
+          <div>
+            <label>
+              仿真视口相机
+              <select
+                disabled={busy || !kit.camera_available}
+                value={kit.view}
+                onChange={(e) => send(e.target.value)}
+              >
+                <option value="view_auto">自动 · 导航跟车 / 停靠俯视</option>
+                <option value="view_follow">跟车</option>
+                <option value="view_top">俯视</option>
+                <option value="view_original">原视角</option>
+              </select>
+            </label>
+            <p>{kit.camera_available ? '切换仿真视角，不改变仿真轨迹。' : '等待 仿真视口及车辆相机就绪。'}</p>
+          </div>
+        )}
+        {!owned && !pending && record && (
+          <div>
+            <button
+              className={archived ? 'primary wide' : 'wide'}
+              disabled={busy}
+              onClick={() => history(name)}
+            >
+              {archived ? '查看本次结果' : '查看试验记录'}
+            </button>
+            <button
+              className="wide"
+              hidden={!['single', 'batch'].includes(record.kind)}
+              disabled={busy}
+              onClick={() => send('repeat')}
+            >
+              按原配置新建试验
+            </button>
+          </div>
+        )}
+      </section>
+      <section className="card padded livePanel">
+        <div className="bar">
+          <h3>
+            <Activity /> {kit?.online ? 'Isaac Sim 已连接' : '等待 Isaac Sim 连接'}
+          </h3>
+          <button
+            disabled={busy}
+            onClick={() => {
+              warn('')
+              refresh((n) => n + 1)
+            }}
+          >
+            <RefreshCw />
+            刷新
+          </button>
+        </div>
+        {owned && kit?.supplier && (
+          <section className="telemetry">
+            <h3>
+              {kit.supplier.model} · {kit.supplier.phase}
+            </h3>
+            <p>跟踪刚体 {kit.supplier.body}</p>
+            <p>
+              仿真 {kit.supplier.seconds.toFixed(2)} s　水平行程 {kit.supplier.travel.toFixed(3)} m
+            </p>
+            {Object.entries(kit.supplier.rates).map(([k, v]) => (
+              <small key={k}>
+                {k} 目标 {v} rad/s　
+              </small>
+            ))}
+          </section>
+        )}
+        {owned && kit?.supply && (
+          <section className="card padded livePanel">
+            <h3>双车补料 · {kit.supply.occupied ? '交接位已锁定' : '交接位未占用'}</h3>
+            <p>B 路线 · {kit.supply.stations.join(' → ')}</p>
+            {kit.supply.events.map((e) => (
+              <p key={e.label}>
+                {(e.stamp_ns / 1e9).toFixed(2)} s · {e.label}
+              </p>
+            ))}
+            {kit.supply.action === 'reserve' && kit.supply.standby && (
+              <button
+                disabled={busy || kit.timeline !== 'playing'}
+                onClick={() => {
+                  if (confirm('确认备用位可用并预约 ' + kit.supply!.standby + '？')) send('supply_alternate')
+                }}
+              >
+                预约备用位 · {kit.supply.standby}
+              </button>
+            )}
+            {kit.supply.action ? (
+              <button
+                className="primary"
+                disabled={busy || kit.timeline !== 'playing'}
+                onClick={() => {
+                  if (confirm('请核实实际状态后确认：' + kit.supply!.label))
+                    send('supply_' + kit.supply!.action)
+                }}
+              >
+                {kit.supply.label}
+                {kit.supply.action === 'reserve' ? ' · ' + kit.supply.stations[3] : ''}
+              </button>
+            ) : (
+              <p>
+                {kit.supply.events.length < 8 ? '等待车辆到位 · ' : ''}
+                {kit.supply.label}
+              </p>
+            )}
+          </section>
+        )}
+        {kit?.diagnosis ? (
+          <div className="alert">
+            <strong>{kit.diagnosis.title}</strong>
+            <p>{kit.diagnosis.fault}</p>
+            <p>
+              建议检查 · {kit.diagnosis.page} · {kit.diagnosis.action}
+            </p>
+          </div>
+        ) : (
+          kit?.message && <p>{kit.message}</p>
+        )}
+        <Viewport online={!!kit?.online} />
+        {kit?.online ? (
+          <>
+            <div className="blocks">
+              <div>
+                <small>时间线</small>
+                <strong>{{ playing: '运行', paused: '暂停', stopped: '已停止' }[kit.timeline]}</strong>
+              </div>
+              <div>
+                <small>控制状态</small>
+                <strong>
+                  {pending
+                    ? '等待挂载'
+                    : owned
+                      ? 'Studio 任务'
+                      : kit.busy
+                        ? '其他任务占用'
+                        : kit.loading
+                          ? '加载中'
+                          : '空闲'}
+                </strong>
+              </div>
+              <div>
+                <small>Auto ROS</small>
+                <strong>{bench ? '无需导航' : kit.auto_ros ? '开启' : '关闭'}</strong>
+              </div>
+            </div>
+            <p className="path">当前 USD · {kit.usd?.split('/').at(-1) || '未打开根场景'}</p>
+            {kit.queue && (
+              <section className="telemetry">
+                <h3>
+                  {kit.batch ? '批次序号' : '巡回已完成'} {kit.queue.number} / {kit.queue.total}　·　
+                  {kit.queue.target}
+                </h3>
+                <p>
+                  {kit.queue.variant}　/　{kit.member}　·　
+                  {kit.queue.paused
+                    ? '已暂停 · 请保持物理时间线运行'
+                    : kit.queue.evaluating
+                      ? '等待本目标验收'
+                      : kit.pause_requested
+                        ? '本目标结束后暂停'
+                        : kit.timeline === 'playing'
+                          ? '执行中'
+                          : '已挂载'}
+                </p>
+                {kit.queue.upcoming.length > 0 && <p>后续目标　{kit.queue.upcoming.join(' → ')}</p>}
+              </section>
+            )}
+            {owned &&
+              kit.vehicles.map((v) => (
+                <section className="telemetry" key={v.robot}>
+                  <h3>
+                    {v.robot} · {v.physical && !v.supplier_name && '自建 PhysX · '}
+                    {v.supplier_name &&
+                      v.supplier_name + (v.physical ? ' · 原车关节驱动 · ' : ' · 等效驱动 · ')}
+                    {models[v.model] || v.model} · {phases[v.phase] || v.phase}
+                  </h3>
+                  <p>
+                    {v.progress && (
+                      <strong>
+                        第 {v.progress.cycle} 圈 · {v.progress.target} · {v.progress.number}/
+                        {v.progress.total} 段 ·{' '}
+                        {v.progress.waiting
+                          ? '等待工位放行'
+                          : v.phase === 'done'
+                            ? v.progress.number === v.progress.total
+                              ? '已停放'
+                              : '本站到达'
+                            : '执行中'}
+                        <br />
+                      </strong>
+                    )}
+                    {v.connected ? 'ROS 已连接' : '等待 ROS'} · 仿真 {v.seconds.toFixed(2)} s ·{' '}
+                    {actions[v.mode] || v.mode}
+                    {v.phase_s != null && <> · 本阶段 {v.phase_s.toFixed(1)} s</>}
+                  </p>
+                  {v.wait && (
+                    <p className="flowNote">
+                      {v.wait} · {(v.wait_s ?? 0).toFixed(1)} s
+                      {v.retreat && (
+                        <>
+                          {' '}
+                          · 退让位 (
+                          {v.retreat.bay
+                            .slice(0, 2)
+                            .map((n) => n.toFixed(2))
+                            .join('，')}
+                          ) m · 恢复用时 {Math.max(0, v.seconds - v.retreat.since).toFixed(1)} / 45 s
+                        </>
+                      )}
+                      {v.wait.includes('持续阻塞') && (
+                        <>
+                          <br />
+                          检查通道净宽和退让位，调整后重新准备试验。
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {v.request && reasons[v.request] && (
+                    <p>导航请求 · {reasons[v.request]}。实际运动请核对实测速度。</p>
+                  )}
+                  {v.minimum && (
+                    <p>
+                      累计最小净距下界　{v.minimum.static != null && <>环境 {v.minimum.static} mm　</>}
+                      {v.minimum.peer != null && <>车辆 {v.minimum.peer} mm</>}
+                    </p>
+                  )}
+                  <div className="blocks">
+                    <div>
+                      <small>实测速度</small>
+                      <strong>{Math.hypot(v.measured[0], v.measured[1]).toFixed(3)} m/s</strong>
+                    </div>
+                    <div>
+                      <small>车身中心 X / Y（m）</small>
+                      <strong>
+                        {v.center
+                          .slice(0, 2)
+                          .map((n) => n.toFixed(3))
+                          .join(' / ')}
+                      </strong>
+                    </div>
+                    <div>
+                      <small>朝向</small>
+                      <strong>{angle(v.center[2])}</strong>
+                    </div>
+                  </div>
+                  <div className="blocks">
+                    <div>
+                      <small>阶段目标距离</small>
+                      <strong>{v.error_mm.toFixed(2)} mm</strong>
+                    </div>
+                    <div>
+                      <small>阶段航向误差</small>
+                      <strong>{v.error_deg.toFixed(3)}°</strong>
+                    </div>
+                    <div>
+                      <small>实时率 RTF</small>
+                      <strong>{v.rtf == null ? '—' : (v.rtf * 100).toFixed(1) + '%'}</strong>
+                    </div>
+                  </div>
+                  <p>阶段误差按当前导航、切入或退出目标计算，非最终验收结果。</p>
+                  <div className="table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>速度</th>
+                          <th>纵向 m/s</th>
+                          <th>横向 m/s</th>
+                          <th>角速度 rad/s</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[v.demand, v.drive, v.measured].map(
+                          (values, i) =>
+                            values && (
+                              <tr key={i}>
+                                <td>{['指令', '驱动', '实测'][i]}</td>
+                                {values.map((x, j) => (
+                                  <td key={j}>{x.toFixed(3)}</td>
+                                ))}
+                              </tr>
+                            ),
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  {v.velocity_gap != null && <p>轮式里程计与刚体速度差　{v.velocity_gap.toFixed(3)} m/s</p>}
+                  {v.physical && v.target_rates && (
+                    <p>目标轮速 rad/s　{v.target_rates.map((n) => n.toFixed(2)).join('　')}</p>
+                  )}
+                  <p>
+                    {v.physical ? '实测轮速' : '轮速'} rad/s　{v.wheels.map((n) => n.toFixed(2)).join('　')}
+                  </p>
+                  {v.steer.length > 0 && <p>舵角　{v.steer.map(angle).join('　')}</p>}
+                </section>
+              ))}
+          </>
+        ) : (
+          <p>连接后可查看仿真画面、车辆位置和运行进度。</p>
+        )}
+        {record && Object.keys(record.metrics).length > 0 && (
+          <>
+            <h3>记录摘要 · {labels[record.status] || record.status}</h3>
+            <div className="blocks">
+              {Object.entries(record.metrics).map(([key, value]) => (
+                <div key={key}>
+                  <small>{key}</small>
+                  <strong>{value}</strong>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function Viewport({ online }: { online: boolean }) {
+  const [native, enable] = useState(false)
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    if (!native || !online) {
+      enable(false)
+      return
+    }
+    const c = new AbortController()
+    let timer: number,
+      url = ''
+    async function next() {
+      try {
+        const res = await request('viewport', undefined, c.signal)
+        const blob = await res.blob()
+        if (c.signal.aborted || !image.current) return
+        if (url) URL.revokeObjectURL(url)
+        url = URL.createObjectURL(blob)
+        image.current.src = url
+        timer = window.setTimeout(next, 250)
+      } catch (e) {
+        if (!c.signal.aborted) {
+          warn(message(e))
+          enable(false)
+        }
+      }
+    }
+    next()
+    return () => {
+      c.abort()
+      clearTimeout(timer)
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [native, online])
+  const video = useRef<HTMLVideoElement>(null)
+  const [active, set] = useState(false),
+    [note, warn] = useState('')
+  useEffect(() => {
+    const el = video.current!
+    return () => {
+      ;(el.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop())
+    }
+  }, [])
+  async function share() {
+    const el = video.current!
+    if (active) {
+      ;(el.srcObject as MediaStream)?.getTracks().forEach((t) => t.stop())
+      el.srcObject = null
+      set(false)
+      return
+    }
+    try {
+      warn('')
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'window' },
+        audio: false,
+      })
+      if (!video.current) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      el.srcObject = stream
+      set(true)
+      stream.getVideoTracks()[0].onended = () => {
+        el.srcObject = null
+        set(false)
+      }
+    } catch {
+      warn('未共享窗口，请选择 Isaac Sim 窗口并允许浏览器共享。')
+    }
+  }
+  return (
+    <div className="previewOptions">
+      <button
+        disabled={!online || active}
+        onClick={() => {
+          warn('')
+          enable(!native)
+        }}
+      >
+        {native ? '停止视口预览' : '预览仿真视口'}
+      </button>
+      {native && <img ref={image} style={{ width: '100%' }} alt="等待当前渲染帧" />}
+      <button disabled={native} onClick={share}>
+        {active ? '停止窗口预览' : '选择 Isaac 窗口实时预览'}
+      </button>
+      <p>
+        {note ||
+          (native
+            ? '按需获取仿真画面，可能降低仿真实时率。'
+            : '可预览仿真视口，或共享应用窗口。切页自动停止。')}
+      </p>
+      <video hidden={!active} style={{ width: '100%' }} ref={video} muted playsInline autoPlay controls />
+    </div>
+  )
+}

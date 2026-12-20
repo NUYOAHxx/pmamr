@@ -132,7 +132,7 @@ class Trial:
         expected = bridge.model.base(bridge.case.start)
         got = bridge.case.map_from_world.compose(raw_pose(reset_raw))
         require(tuple(reset_raw['drive_vxyw']) == STOP.vector and hypot(got.x - expected.x, got.y - expected.y) <= 0.001
-                and abs(wrap(got.yaw - expected.yaw)) <= 0.001 and not any(reset_raw['steer_rad'])
+                and abs(wrap(got.yaw - expected.yaw)) <= 0.001 and max(map(abs,reset_raw['steer_rad'])) <= (.005 if 'physical' in reset_raw else 0)
                 and not any(reset_raw['wheel_position_rad']), 'vehicle or wheel reset differs from registered start')
         self.evidence['reset_seq'] = reset_raw['seq']
         bridge.nav = None
@@ -163,6 +163,7 @@ class Trial:
         bridge.own_goal = bridge.nav = None
         bridge.route_after = bridge.sample['stamp_ns']+1
         goal = bridge.model.base(center)
+        bridge.begin_route()
         msg = NavigateToPose.Goal()
         msg.behavior_tree = str(bridge.run_dir/TREE_NAME)
         msg.pose.header.frame_id = 'map'
@@ -200,7 +201,7 @@ class Trial:
         self.route_wait(lambda: b.sample.get('retreat',{}).get('state')=='resume',1000)
         b.send('resumed',token=token)
         self.route_wait(lambda: not b.sample.get('retreat'),5)
-        result = self.redirect(b.case.goal)
+        result = self.redirect(b.case.nav_goal)
         log.update(resume_uuid=b.own_goal.hex(),resume_ns=b.sample['stamp_ns'])
         self.evidence['goal_uuid'] = b.own_goal.hex()
         return result
@@ -238,6 +239,7 @@ class Trial:
     def navigate(self):
         bridge = self.bridge
         goal = bridge.model.base(bridge.case.nav_goal)
+        bridge.begin_route()
         msg = NavigateToPose.Goal()
         msg.behavior_tree = str(bridge.run_dir / TREE_NAME)
         msg.pose.header.frame_id = 'map'
@@ -323,7 +325,8 @@ class Trial:
         goal = bridge.model.base(bridge.case.nav_goal)
         target = bridge.case.settings.get('comparison', {}).get('target', {})
         approach = PrecisionApproach(bridge.model, goal, gate=bool(bridge.case.entry_distance),
-                                     station='station_map' in target)
+                                     station='station_map' in target,
+                                     allow_side=bridge.case.settings.get('travel_policy') != 'no_strafe')
         self.change_phase('fine')
         deadline = bridge.sample['stamp_ns'] + 40 * NANO
         last_seq = 0
@@ -331,14 +334,23 @@ class Trial:
             bridge.tick()
             require(rclpy.ok(),'ROS unavailable')
             if bridge.sample['stamp_ns'] >= deadline:
-                raise TargetFailure('precision_timeout','precision approach did not converge')
+                from vehicle_core.visual import goal_errors
+                last = bridge.sample
+                base = bridge.case.map_from_world.compose(raw_pose(last))
+                mm, deg = goal_errors(bridge.model, base, bridge.case.nav_goal)
+                raise TargetFailure('precision_timeout',
+                                    f'精停 40 秒未收敛，位置误差 {mm:.2f} mm，航向误差 {deg:.3f}°，'
+                                    f'动作 {last["actuation"]}，阶段 {approach.leg}')
             sample = bridge.sample
             if sample['seq'] == last_seq:
                 continue
             last_seq = sample['seq']
             base = bridge.case.map_from_world.compose(raw_pose(sample))
             finishing = not bridge.case.entry_distance and deadline - sample['stamp_ns'] <= NANO
-            command, complete = approach.command(base, Twist.from_vector(sample['drive_vxyw']), finishing=finishing)
+            current = Twist.from_vector(sample['drive_vxyw'])
+            if 'physical' in sample:
+                current = STOP if bridge.stopped() else Twist.from_vector(sample['measured_vxyw'])
+            command, complete = approach.command(base, current, finishing=finishing)
             if complete and bridge.stopped():
                 self.evidence['fine_exit'] = ('final_second_within_tolerance' if finishing else
                                               'center_hold' if approach.leg == 'center_hold' else 'converged')
@@ -370,8 +382,44 @@ class Trial:
                 self.traverse('turn',pivot)
                 self.traverse('depart',end)
         self.change_phase('done')
-        if 'fleet' in bridge.case.settings:
+        if 'fleet' in bridge.case.settings and 'patrol' not in bridge.case.settings['fleet']:
             self.wait_fleet(lambda: bridge.sample['fleet_done'], 'fleet finish timeout')
+
+    def patrol(self, visits):
+        from vehicle_core.patrol import select_visit
+        b = self.bridge
+        results = self.evidence['visits'] = []
+        for index, visit in enumerate(visits):
+            if index:
+                b.send('advance', visit=index)
+                self.wait(lambda: b.sample.get('visit') == index and b.sample['phase'] == 'ready'
+                          and b.stopped(), 5, 'missing independent patrol handoff')
+                select_visit(b.case, index)
+                b.nav = b.own_goal = self.goal_handle = None
+                b.route_after = b.sample['stamp_ns']
+                b.guard.reset_direction()
+                b.prepare_display()
+                self.record('ready')
+                self.wait_fleet(lambda: b.sample['dispatched'], 'shared destination occupied too long')
+                if b.sample.get("alternate"):
+                    require(index==3 and b.case.settings["fleet"].get("standby"),"unknown standby")
+                    visit = b.case.settings["fleet"]["standby"]
+                    b.case.settings.update(visit)
+                    b.prepare_display()
+                self.clear_costmaps()
+            require(b.sample.get('visit') == index and b.sample['dispatched'], 'wrong patrol release')
+            self.navigate()
+            self.precise_stop()
+            require(b.sample.get('visit') == index and b.sample.get('arrival') and b.stopped(),
+                    'missing stop measurement')
+            results.append(dict(index=index, target=visit['comparison']['target']['id'],
+                                **{k:self.evidence[k] for k in ('nav_status','nav_error_code',
+                                   'settled_seq','settle_phase_ns','goal_uuid',
+                                   'costmaps_cleared_ns','post_clear_scan_ns') if k in self.evidence}))
+        # Keep the shared clock, TF, obstacle scans and heartbeat alive while parked.
+        while not b.sample['fleet_done']:
+            require(rclpy.ok() and b.stopped(), 'parked vehicle unavailable')
+            b.tick()
 
     def stop_and_cancel(self, reason):
         bridge = self.bridge
@@ -423,8 +471,12 @@ def run_one(run_dir, owner, series_mode, previous_stop=None):
         evidence['preflight_wall_s'] = time.monotonic()-start_wall
         if previous_stop is not None:
             evidence['handoff_wall_s'] = time.monotonic()-previous_stop
-        trial.navigate()
-        trial.precise_stop()
+        visits = case.settings.get('fleet', {}).get('patrol')
+        if visits:
+            trial.patrol(visits)
+        else:
+            trial.navigate()
+            trial.precise_stop()
         evidence['status'] = 'finished'
     except (Exception, KeyboardInterrupt) as exc:
         evidence['fault'] = f'{type(exc).__name__}: {exc}'
@@ -443,6 +495,7 @@ def run_one(run_dir, owner, series_mode, previous_stop=None):
         if bridge:
             evidence['plan_observations'] = bridge.plan_observations
             evidence['timing'] = bridge.timing
+            evidence['travel_changes'] = bridge.travel_changes
         write_json(run_dir / 'ros_trial.json', evidence)
         if bridge and bridge.wire:
             bridge.wire.close()

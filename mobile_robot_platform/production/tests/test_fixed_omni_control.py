@@ -62,7 +62,8 @@ class FixedWheelControl(unittest.TestCase):
             for controller in ('mppi','dwb'):
                 with self.subTest(name=name, controller=controller):
                     case = SimpleNamespace(model=m, frame=lambda frame: 'one/'+frame,
-                                           settings={'navigation':{'controller':controller,'planner':'navfn'}})
+                                           settings={'nav_tuning':{'travel_mode':1},
+                                                     'navigation':{'controller':controller,'planner':'navfn'}})
                     params = nav_parameters(case)
                     follow = params['controller_server']['ros__parameters']['FollowPath']
                     smoother = params['velocity_smoother']['ros__parameters']

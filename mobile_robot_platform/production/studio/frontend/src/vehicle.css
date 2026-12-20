@@ -1,0 +1,127 @@
+.vehicleEditor .assemblyToolbar,
+.vehicleEditor .assemblyToolbar > div,
+.vehicleEditor .bar,
+.vehicleEditor .segment {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.vehicleEditor .assemblyToolbar,
+.vehicleEditor .bar {
+  justify-content: space-between;
+  gap: 9px;
+}
+.vehicleEditor .assemblyToolbar {
+  padding: 9px 18px;
+  background: #f9fbfc;
+  border-block: 1px solid var(--line);
+}
+.vehicleEditor .assemblyToolbar label,
+.vehicleEditor .structureInputs label {
+  margin: 0;
+}
+.vehicleEditor .assemblyToolbar input[type='range'] {
+  padding: 0;
+  margin: 0;
+  max-width: 100px;
+  accent-color: var(--accent);
+}
+.vehicleEditor .assemblyToolbar button,
+.vehicleEditor .structureForm .bar button {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.vehicleEditor .vehicleFrame {
+  position: relative;
+  background: #eff4f6;
+  min-height: 64px;
+}
+.vehicleStage {
+  height: clamp(290px, 39vh, 550px);
+  cursor: grab;
+}
+.vehicleStage:active {
+  cursor: grabbing;
+}
+.vehicleStage canvas {
+  display: block;
+  touch-action: none;
+}
+.vehicleFrame > small,
+.vehicleFrame > .partTag {
+  position: absolute;
+  pointer-events: none;
+  left: 14px;
+  top: 12px;
+  background: #ffffffdb;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  max-width: calc(100% - 28px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.vehicleFrame > .partTag {
+  top: auto;
+  bottom: 12px;
+  color: #fff;
+  background: #135654ef;
+}
+.structureForm {
+  padding: 16px 18px 0;
+}
+.structureInputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr));
+  gap: 10px;
+  margin: 15px 0 5px;
+}
+.structureInputs label {
+  font-size: 12px;
+}
+.structureInputs input {
+  font-variant-numeric: tabular-nums;
+}
+.structureInputs .tuned input {
+  border-color: var(--accent);
+  background: #eef9f7;
+}
+.structureInputs small {
+  display: block;
+  margin-top: 4px;
+  min-height: 18px;
+  font-size: 11px;
+}
+.structureInputs small button {
+  font-size: 11px;
+  color: var(--accent);
+  border: none;
+  background: none;
+  padding: 0;
+  gap: 3px;
+}
+.structureInputs small svg {
+  width: 12px;
+  height: 12px;
+}
+.structureForm p,
+.vehicleEditor > p,
+.vehicleEditor details {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.vehicleEditor details {
+  border-top: 1px solid var(--line);
+}
+.vehicleEditor summary {
+  cursor: pointer;
+  padding: 12px 19px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.vehicleEditor details iframe {
+  width: 100%;
+  height: 680px;
+  border: none;
+}

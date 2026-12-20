@@ -8,17 +8,11 @@ from pathlib import Path
 from vehicle_core.course import digest,read_json,require,verify_run,write_json
 from vehicle_core.model import Pose,raw_pose,wrap
 from vehicle_core.casters import layout
-from vehicle_core.visual import frame_bottom
+from vehicle_core.visual import frame_bottom, roller_train
+from vehicle_core.geometry import surface as mesh_surface
 
 
-def parameters(model,settings):
-    require(model.name!='carter','Carter needs a separate native asset calibration')
-    required={'body_kg','wheel_kg','cargo_kg','static_mu','dynamic_mu','torque_nm','drive_damping'}
-    require(set(settings)==required and all(type(v) in (int,float) and isfinite(v)
-            and (v>=0 if k=='cargo_kg' else v>0) for k,v in settings.items()),'invalid dynamics parameters')
-    require(settings['static_mu']>=settings['dynamic_mu'] and bool(model.payload)==bool(settings['cargo_kg']),
-            'friction coefficients or cargo mass mismatch')
-    return settings
+from vehicle_core.physics import COM, INERTIA, principal, parameters
 
 
 def prepare(config,root):
@@ -62,12 +56,12 @@ def wheel_slip(before,after,wheel,dt):
     return dict(omega_rad_s=rate,slip_m_s=slip)
 
 
-def build(stage,case,p):
+def build(stage,case,p,root='/MRP_PhysX'):
     from pxr import Gf,UsdGeom,UsdPhysics as P,UsdShade
     m = case.model
     start = case.map_from_world.inverse().compose(m.base(case.start))
-    root = '/MRP_PhysX'
-    require(not stage.GetPrimAtPath(root),'bench root in use')
+    parameters(m,p)
+    require(not stage.GetPrimAtPath(root),'physical vehicle root in use')
     UsdGeom.Xform.Define(stage,root)
     mat = UsdShade.Material.Define(stage,root+'/Rubber')
     surface = P.MaterialAPI.Apply(mat.GetPrim())
@@ -112,6 +106,15 @@ def build(stage,case,p):
             j.CreateAxisAttr(axis)
         return j
     body = rigid('Base',0,0,0,0,p['body_kg'])
+    if COM <= p.keys():
+        mass = P.MassAPI(body)
+        mass.CreateCenterOfMassAttr(Gf.Vec3f(m.center_x+p["com_x_mm"]*.001,
+                                             m.center_y+p["com_y_mm"]*.001,p["com_z_mm"]*.001))
+        if INERTIA <= p.keys():
+            values,axes = principal(p)
+            mass.CreateDiagonalInertiaAttr(Gf.Vec3f(*values.tolist()))
+            rotation = Gf.Matrix3d(*axes.T.flatten().tolist()).ExtractRotation().GetQuat()
+            mass.CreatePrincipalAxesAttr(Gf.Quatf(rotation))
     bottom = frame_bottom(m)
     shape(body,UsdGeom.Cube,(m.length,m.width,m.height-bottom),(m.center_x,m.center_y,(m.height+bottom)/2))
     if m.payload:
@@ -145,20 +148,26 @@ def build(stage,case,p):
         motor.CreateMaxForceAttr(float(p['torque_nm']))
         controls.append((motor.CreateTargetVelocityAttr(0.),steering.CreateTargetPositionAttr(0.) if steering else None))
         if rollers:
-            # Passive spherical rollers with one free spin axis, tangent to the rim.
-            for i in range(16):
-                theta = i*pi/8
-                contact = r*.14
-                dx,dz = (r-contact)*cos(theta),(r-contact)*sin(theta)
-                label = name+'Roller'+str(i)
-                roller = rigid(label,wheel.x+dx*cos(wheel.yaw),wheel.y+dx*sin(wheel.yaw),r+dz,
-                               wheel.yaw,p['wheel_kg']*.2/16)
-                shape(roller,UsdGeom.Sphere,(contact,),rubber=True)
-                j = joint(P.RevoluteJoint,label,rotor,roller,(dx,0,dz),axis='Y')
-                angle = wheel.roller_inclination
-                axis = Gf.Vec3d(-sin(theta)*sin(angle),cos(angle),cos(theta)*sin(angle))
-                q = Gf.Rotation(Gf.Vec3d(0,1,0),axis)
-                frame = Gf.Quatf(q.GetQuat())
+            # Use the same barrel shape, stagger and axle orientation as the design.
+            parts = [part for part in roller_train(m,wheel) if part.name.startswith('Roller')]
+            for part in parts:
+                dx,dy,dz = part.position
+                label = name+part.name
+                c,s = cos(wheel.yaw),sin(wheel.yaw)
+                roller = rigid(label,wheel.x+dx*c-dy*s,wheel.y+dx*s+dy*c,r+dz,
+                               wheel.yaw,p['wheel_kg']*.2/len(parts))
+                geom = UsdGeom.Mesh.Define(stage,str(roller.GetPath())+'/Geometry')
+                points,faces = mesh_surface(part.size,cylinder=True,corner=part.corner)
+                geom.CreatePointsAttr([Gf.Vec3f(*v) for v in points])
+                geom.CreateFaceVertexCountsAttr([len(f) for f in faces])
+                geom.CreateFaceVertexIndicesAttr([i for f in faces for i in f])
+                geom.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+                frame = Gf.Quatf(part.rotation[3],Gf.Vec3f(*part.rotation[:3]))
+                geom.AddOrientOp().Set(frame)
+                P.CollisionAPI.Apply(geom.GetPrim())
+                P.MeshCollisionAPI.Apply(geom.GetPrim()).CreateApproximationAttr('convexHull')
+                UsdShade.MaterialBindingAPI.Apply(geom.GetPrim()).Bind(mat,materialPurpose='physics')
+                j = joint(P.RevoluteJoint,label,rotor,roller,part.position,axis='Z')
                 j.GetLocalRot0Attr().Set(frame)
                 j.CreateLocalRot1Attr(frame)
     for c in layout(m):

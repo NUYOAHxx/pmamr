@@ -1,0 +1,49 @@
+#usda 1.0
+(
+    defaultPrim = "Robot"
+    metersPerUnit = 0.001
+    kilogramsPerUnit = 1
+    upAxis = "Z"
+)
+def Xform "Robot" {
+    def Xform "Body" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]) {
+        float physics:mass = 80
+        point3f physics:centerOfMass = (10, 0, 280)
+        float3 physics:diagonalInertia = (3600000,6400000,6100000)
+        quatf physics:principalAxes = (1,0,0,0)
+        def Cube "Shell" {
+            double size = 1
+            double3 xformOp:translate = (0,0,346)
+            float3 xformOp:scale = (840,510,532)
+            uniform token[] xformOpOrder = ["xformOp:translate","xformOp:scale"]
+        }
+    }
+    def Cylinder "Left" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]) {
+        float physics:mass = 2
+        double height = 40
+        double radius = 75
+        uniform token axis = "Y"
+        double3 xformOp:translate = (120,210,75)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def Cylinder "Right" (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]) {
+        float physics:mass = 2
+        double height = 40
+        double radius = 75
+        uniform token axis = "Y"
+        double3 xformOp:translate = (120,-210,75)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def PhysicsRevoluteJoint "DriveLeft" {
+        rel physics:body0 = </Robot/Body>
+        rel physics:body1 = </Robot/Left>
+        uniform token physics:axis = "Y"
+        point3f physics:localPos0 = (120,210,75)
+    }
+    def PhysicsRevoluteJoint "DriveRight" {
+        rel physics:body0 = </Robot/Body>
+        rel physics:body1 = </Robot/Right>
+        uniform token physics:axis = "Y"
+        point3f physics:localPos0 = (120,-210,75)
+    }
+}

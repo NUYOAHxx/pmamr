@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<robot name="Sample840">
+  <link name="body">
+    <visual><origin xyz="0 0 0.346"/><geometry><box size="0.84 0.51 0.532"/></geometry></visual>
+    <inertial><origin xyz="0.01 0 0.28"/><mass value="80"/>
+      <inertia ixx="3.6" iyy="6.4" izz="6.1" ixy="0.1" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <link name="left">
+    <visual><origin rpy="1.5707963267948966 0 0"/><geometry><cylinder radius="0.075" length="0.04"/></geometry></visual>
+    <inertial><mass value="2"/><inertia ixx="0.003" iyy="0.0056" izz="0.003" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="right">
+    <visual><origin rpy="1.5707963267948966 0 0"/><geometry><cylinder radius="0.075" length="0.04"/></geometry></visual>
+    <inertial><mass value="2"/><inertia ixx="0.003" iyy="0.0056" izz="0.003" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="drive_left" type="continuous">
+    <parent link="body"/><child link="left"/><origin xyz="0.12 0.21 0.075"/><axis xyz="0 1 0"/><limit velocity="18" effort="12"/>
+  </joint>
+  <joint name="drive_right" type="continuous">
+    <parent link="body"/><child link="right"/><origin xyz="0.12 -0.21 0.075"/><axis xyz="0 1 0"/><limit velocity="18" effort="12"/>
+  </joint>
+</robot>

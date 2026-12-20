@@ -140,7 +140,7 @@ class Station(Files):
         module.remove_ros_args.return_value = ['single_trial','--run',str(self.run_dir/'r00001'),
                                                '--series-end','r00009']
         bridge = module.Bridge.return_value
-        bridge.plan_observations,bridge.timing = [],[]
+        bridge.plan_observations,bridge.timing,bridge.travel_changes = [],[],[]
         bridge.goals.get_subscription_count.return_value = 0
         def confirm(root,row):
             folder = root/row['run']
@@ -183,7 +183,7 @@ class Station(Files):
                                                '--series-end','r00009']
         bridge = module.Bridge.return_value
         bridge.case.settings = {'comparison':{}}
-        bridge.plan_observations,bridge.timing = [],[]
+        bridge.plan_observations,bridge.timing,bridge.travel_changes = [],[],[]
         bridge.goals.get_subscription_count.return_value = 0
         def confirm(root,row):
             evidence = read_json(root/row['run']/'ros_trial.json')

@@ -280,10 +280,15 @@ class CommandOwnership(unittest.TestCase):
 
 
 class OfflineAcceptance(Files):
-    def write_observations(self, error_m=0.0, model_name='differential', bay=False, adaptive=False):
+    def write_observations(self, error_m=0.0, model_name='differential', bay=False, adaptive=False, patrol=False):
         offset = {} if model_name == 'differential' else {'center_x': 0.07, 'center_y': -0.04}
         self.settings['vehicle'] = {'model': model_name, 'overrides': offset}
         self.settings['start_center_map'] = [0.2, 0.2, 0.0]
+        if patrol:
+            visits = [dict(goal_center_map=goal, comparison=dict(variant=self.settings['robot'],repeat=1,
+                       target=dict(id=label,goal_center_map=goal))) for label,goal in
+                      [('A',self.settings['goal_center_map']), ('B',[-.25,.20,-3.141])]]
+            self.settings.update(fleet=dict(patrol=visits),comparison=visits[0]['comparison'])
         if bay:
             self.settings.update(map_from_world=[0,0,0],goal_center_map=[.9,.2,0.])
             self.settings['coverage']['machine_roots'] = ['/World/Wall']
@@ -387,6 +392,38 @@ class OfflineAcceptance(Files):
                     traverse(phase,target)
             sample('done')
             event('done')
+        if patrol:
+            (self.run_dir/'arrival.json').rename(self.run_dir/'arrival-000.json')
+            proofs = [dict(index=0, target='A', goal_uuid='a', nav_status=4, nav_error_code=0,
+                           settled_seq=stop_seq,settle_phase_ns=settle_ns)]
+            boundary = len(samples)
+            sample('ready')
+            event('ready')
+            cleared = samples[-1]['stamp_ns']
+            sample('ready')
+            scanned = samples[-1]['stamp_ns']
+            event('goal_sent')
+            end = model.base(Pose(*visits[1]['goal_center_map']))
+            move('nav', Pose(end.x+.08,end.y,end.yaw))
+            sample('nav_stop')
+            event('nav_stop')
+            event('nav_stopped')
+            move('fine',end)
+            sample('settle')
+            event('settle')
+            second = samples[-1]['stamp_ns']
+            for _ in range(30):
+                stopped = sample('settle')
+            sample('done')
+            event('done')
+            for i,row in enumerate(samples):
+                row.update(visit=int(i>=boundary),visit_count=2,dispatched=row['phase']!='idle')
+            proof = capture(case.settings,model,samples[-1],{'/World/Wall':['/World/Wall']},lambda *args:[])
+            write_json(self.run_dir/'arrival-001.json',proof)
+            samples[-1]['arrival_sha256'] = digest(self.run_dir/'arrival-001.json')
+            proofs.append(dict(index=1,target='B',goal_uuid='b',nav_status=4,nav_error_code=0,
+                               settled_seq=stopped,settle_phase_ns=second,
+                               costmaps_cleared_ns=cleared,post_clear_scan_ns=scanned))
         (self.run_dir / 'raw_gt.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in samples))
         write_json(self.run_dir / 'isaac_result.json', {'status': 'done', 'collision_count': 0, 'last_seq': len(samples),
                                                        'case_sha256': case_hash})
@@ -397,6 +434,10 @@ class OfflineAcceptance(Files):
         probes = [{'probe': name, 'hits': hits} for name, hits in (
             ('overlap', []), ('overlap', ['/World/Wall']), ('start', []), ('goal', []),
             ('floor_start', ['/World/Floor']), ('floor_goal', ['/World/Floor']))]
+        if patrol:
+            trial_path = self.run_dir/'ros_trial.json'
+            write_json(trial_path,dict(read_json(trial_path),visits=proofs))
+            probes.extend([dict(probe='visit1',hits=[]),dict(probe='floor_visit1',hits=['/World/Floor'])])
         if case.turn:
             for i,_ in enumerate(case.settings['comparison']['entry_options']):
                 for label in ('gate','pivot','departure'):
@@ -414,6 +455,16 @@ class OfflineAcceptance(Files):
             'colliders': {'floors': ['/World/Floor'], 'floor_tops_m': {'/World/Floor': case.settings['floor_z_m']},
                           'obstacles': {'/World/Wall': ['/World/Wall']}},
             'probes': probes, 'anchors': anchors})
+
+    def test_patrol_evidence_and_no_reset_between_targets(self):
+        self.write_observations(patrol=True)
+        result = evaluate(self.run_dir)
+        self.assertEqual(result['status'],'passed',result)
+        self.assertEqual([row['target'] for row in result['visits']],['A','B'])
+        self.assertLess(result['visits'][0]['stop_ns'],result['visits'][1]['stop_ns'])
+        first = self.run_dir/'arrival-000.json'
+        write_json(first,{})
+        self.assertEqual(evaluate(self.run_dir)['status'],'invalid')
 
     def test_adaptive_exit_requires_completed_turn_and_departure(self):
         self.write_observations(bay=True,adaptive=True)
@@ -471,13 +522,23 @@ class OfflineAcceptance(Files):
         for index, name in enumerate(('mecanum', 'orthogonal_omni', 'dual_steer')):
             with self.subTest(vehicle=name):
                 self.run_dir = self.work / str(index)
+                # Synthetic navigation here deliberately translates sideways.
+                self.settings['nav_tuning'] = {'travel_mode': 1}
                 self.write_observations(model_name=name)
                 result = evaluate(self.run_dir)
                 self.assertEqual(result['status'], 'passed', result)
                 self.assertEqual(result['vehicle'], name)
                 self.assertLess(result['position_error_m'], .003)
 
+    def test_no_strafe_policy_rejects_synthetic_sideways_navigation(self):
+        self.settings['nav_tuning'] = {'travel_mode': 2}
+        self.write_observations(model_name='mecanum')
+        result = evaluate(self.run_dir)
+        self.assertEqual(result['status'], 'invalid')
+        self.assertIn('lateral motion outside', result['reason'])
+
     def test_swerve_evidence_rejects_lateral_motion_while_aligning(self):
+        self.settings['nav_tuning'] = {'travel_mode': 1}
         self.write_observations(model_name='dual_steer')
         path = self.run_dir / 'raw_gt.jsonl'
         samples = [json.loads(line) for line in path.read_text().splitlines()]
@@ -493,6 +554,21 @@ class OfflineAcceptance(Files):
         result = evaluate(self.run_dir)
         self.assertEqual(result['status'], 'failed', result)
         self.assertGreater(result['position_error_m'], 0.003)
+
+    def test_acceptance_replay_compares_saved_verdict_and_raw_evidence(self):
+        from evaluation.acceptance import replay
+        self.write_observations()
+        saved=evaluate(self.run_dir)
+        path=self.run_dir/'evaluation.json'
+        write_json(path,saved)
+        self.assertEqual(replay(self.run_dir)['status'],'passed')
+        write_json(path,dict(saved,position_error_mm=999))
+        with self.assertRaisesRegex(ValueError,'不一致'):
+            replay(self.run_dir)
+        write_json(path,saved)
+        (self.run_dir/'raw_gt.jsonl').write_text('')
+        with self.assertRaises(ValueError):
+            replay(self.run_dir)
 
     def test_missing_or_edited_arrival_is_invalid(self):
         self.write_observations()

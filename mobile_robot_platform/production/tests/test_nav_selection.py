@@ -43,9 +43,9 @@ class NavSelection(Files):
                 self.assertTrue(planner['plugin'].endswith('SmacPlanner2D' if model.holonomic else 'SmacPlannerHybrid'))
                 if not model.holonomic:
                     self.assertEqual(planner['motion_model_for_search'], 'REEDS_SHEPP')
-                self.assertEqual(controller['motion_model'], 'Omni' if model.holonomic else 'DiffDrive')
-                self.assertEqual(controller['vy_max'], model.lateral)
-                self.assertEqual(controller['vx_min'], -model.reverse)
+                self.assertEqual(controller['motion_model'], 'DiffDrive')
+                self.assertEqual(controller['vy_max'], 0.)
+                self.assertEqual(controller['vx_min'], 0. if model.holonomic else -model.reverse)
                 self.assertEqual(controller['az_max'], model.angular_accel)
                 self.assertTrue(controller['CostCritic']['consider_footprint'])
                 self.assertTrue(params['controller_server']['ros__parameters']['enable_stamped_cmd_vel'])

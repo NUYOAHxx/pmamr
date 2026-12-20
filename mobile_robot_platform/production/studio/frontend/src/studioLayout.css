@@ -1,0 +1,178 @@
+.heading {
+  align-items: center;
+  gap: 14px;
+}
+.heading > div {
+  min-width: 0;
+  flex: 1 1 300px;
+}
+.heading > button {
+  flex: none;
+  margin-left: auto;
+}
+.heading p {
+  max-width: 64em;
+}
+.vehicleOrigin label {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 5px;
+}
+.vehicleOrigin select {
+  min-width: 0;
+  max-width: 100%;
+}
+.vehicleTarget {
+  max-width: 100%;
+}
+.vehicleOrigin .flowChoices {
+  flex: 1 1 350px;
+}
+.vehicleOrigin .flowChoices button {
+  min-width: 0;
+  flex: 1;
+}
+.vehicleWorkspace {
+  grid-template-columns: minmax(0, 1fr) clamp(335px, 28vw, 440px);
+}
+.vehicleWorkspace > * {
+  min-width: 0;
+}
+.vehicleWorkspace .inspector .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 85px), 1fr));
+  gap: 8px;
+}
+.vehicleWorkspace .inspector .fields > * {
+  min-width: 0;
+}
+.vehicleEditor > .supplier {
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.vehicleEditor > .supplier .bar,
+.modelActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vehicleEditor > .supplier .bar h3 {
+  margin: 0 auto 0 0;
+}
+.modelActions button {
+  font-size: 13px;
+  padding: 9px;
+}
+.physicalGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 12px 10px;
+  align-items: end;
+}
+.physicalGrid label {
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  line-height: 1.4;
+  font-size: 13px;
+}
+.physicalGrid input {
+  min-width: 0;
+  width: 100%;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.jointSetup label.toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.jointSetup label.toggle input {
+  margin: 0;
+  width: auto;
+}
+.routeVehicle:focus {
+  outline: none;
+}
+.routeVehicle:focus-visible :is(polyline, line, rect, circle) {
+  stroke: #007568;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+.routeVehicle:focus-visible text {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.memberSummary {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-block: 10px;
+}
+.memberSummary small {
+  color: #3c5666;
+}
+.memberSummary button {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+@media (max-width: 1020px) {
+  .workspace.vehicleWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 740px) {
+  .heading > div {
+    flex-basis: 100%;
+  }
+  .heading > button {
+    width: 100%;
+  }
+  .vehicleOrigin .flowChoices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .vehicleOrigin .flowChoices button {
+    padding: 9px;
+  }
+  .vehicleTarget {
+    width: 100%;
+  }
+  .vehicleOrigin {
+    gap: 12px;
+    padding: 14px;
+  }
+}
+.fleetPreset {
+  margin: 0 0 14px;
+  color: #436476;
+  font-size: 13px;
+}
+.fleetPreset summary {
+  cursor: pointer;
+}
+.vehicleSetup .vendorChassis > details > summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--accent);
+}
+.vehicleSetup .structureForm .bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vehicleSetup .structureForm {
+  padding-inline: 0;
+}
+.vehicleSetup .vendorChassis .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(85px, 100%), 1fr));
+}
+.vehicleSetup .vendorChassis .fields label {
+  min-width: 0;
+}

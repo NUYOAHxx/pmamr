@@ -155,7 +155,7 @@ def steer_actuate(model, actual, desired, dt):
 
 
 def actuate(model, actual, demand, dt):
-    if dt <= 0:
+    if not 0 < dt < float('inf'):
         raise ValueError('actuation requires positive elapsed simulation time')
     desired = saturated(model, model.twist(demand.components()))
     if model.steering:
@@ -170,6 +170,14 @@ def increment(pose, velocity, dt):
     dx = (velocity.v * cos(half) - velocity.vy * sin(half)) * scale
     dy = (velocity.v * sin(half) + velocity.vy * cos(half)) * scale
     return pose.compose(Pose(dx, dy, velocity.w * dt))
+
+
+def measured_drive(model, rates, steers):
+    """Common feedback contract, including fixed-wheel and steerable inverse odometry."""
+    from math import isfinite
+    if not all(isfinite(x) for x in (*rates,*steers)):
+        raise ValueError("invalid measured wheel state")
+    return model.forward_map(rates,steers)
 
 
 def motion_step(model, pose, current, demand, dt):
@@ -207,7 +215,8 @@ def measured_twist(before, after, dt):
 
 class PrecisionApproach:
     """One instance per fine phase. All poses are drive-base poses, not centres."""
-    def __init__(self, model, goal, *, gate, station=False):
+    def __init__(self, model, goal, *, gate, station=False, allow_side=True):
+        self.allow_side = allow_side
         self.model, self.goal, self.gate = model, goal, gate
         self.station = station
         self.leg = 'start'
@@ -216,7 +225,7 @@ class PrecisionApproach:
         self.run_in = .04
 
     def command(self, pose, actual, *, finishing=False):
-        if self.model.holonomic:
+        if self.model.holonomic and self.allow_side:
             return fine_command(self.model, pose, self.goal, actual, finishing=finishing and not self.gate)
         # In goal coordinates +X is the docking direction. Don't pivot towards
         # a tiny lateral residual at the machine face. Leave room for a short
@@ -286,7 +295,7 @@ class PrecisionApproach:
             return Twist(w=clamp(3*angle, -limit, limit))
         if actual.w or abs(remaining) <= .00001:
             return STOP
-        speed = self.model.fine_speed
+        speed = min(self.model.fine_speed, sqrt(2*self.model.linear_accel*abs(remaining)))
         return Twist(v=clamp(3*remaining, -min(speed, self.model.reverse), min(speed, self.model.forward)))
 
 

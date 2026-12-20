@@ -65,8 +65,20 @@ class Wire:
         self.sock.close()
 
 
+def check_travel(policy, phase, twist):
+    # Older frozen runs have no policy and retain their recorded Nav2 behaviour.
+    if policy not in ('forward', 'no_strafe'):
+        return
+    if phase in ('nav', 'nav_stop') and twist.v < -1e-7:
+        raise ValueError('reverse motion during forward navigation')
+    if (phase in ('nav', 'nav_stop') or policy == 'no_strafe') and abs(twist.vy) > 1e-7:
+        raise ValueError('lateral motion outside permitted docking phases')
+
+
 class Ownership:
-    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False, bay=False, slope=0., turn=0.):
+    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False, bay=False, slope=0., turn=0., visits=1, travel_policy=None):
+        self.travel_policy = travel_policy
+        self.visit, self.visits = 0, visits
         self.transitions = TURN_PHASE if turn else BAY_PHASE if bay else NEXT_PHASE
         self.slope, self.turn = slope, turn
         self.low_rtf = low_rtf
@@ -165,6 +177,13 @@ class Ownership:
                 return False
             self._phase('ready')
             return True
+        elif kind == 'advance':
+            if (self.phase != 'done' or actual != STOP or self.demand != STOP or ack < self.phase_stamp
+                    or type(msg['visit']) is not int or msg['visit'] != self.visit + 1
+                    or msg['visit'] >= self.visits):
+                raise ValueError('invalid patrol handoff')
+            self.visit += 1
+            self._phase('ready')
         elif kind == 'phase' and self.transitions.get(self.phase) == msg['phase']:
             if msg['phase'] in ('fine','insert','settle','exit','turn','depart','done') and actual != STOP:
                 raise ValueError('phase transfer requires exact stopped state')
@@ -181,6 +200,7 @@ class Ownership:
                     or ack < self.last_drive_ack):
                 raise ValueError('expired or replayed drive command')
             demand = self.model.twist(msg['twist'], fine=self.phase != 'nav')
+            check_travel(self.travel_policy, self.phase, demand)
             if self.phase == 'turn' and (demand.speed or demand.w*self.turn < 0 or abs(demand.w)>.3):
                 raise ValueError('invalid exit rotation')
             slope = 0. if self.phase == 'depart' else self.slope
@@ -223,7 +243,8 @@ class Ownership:
         return 2.0 if self.low_rtf and self.phase == 'nav' else COMMAND_TIMEOUT
 
     def target(self, wall):
-        if self.connected and (self.queued or self.phase not in ('idle', 'done', 'fault')):
+        if self.connected and (self.queued or self.phase not in ('idle', 'done', 'fault') or
+                               (self.phase == 'done' and self.visit + 1 < self.visits)):
             if wall - self.ack_wall > FEEDBACK_TIMEOUT or self.stamp - self.ack > FEEDBACK_TIMEOUT * NANO:
                 self.stop('vehicle feedback acknowledgement lost')
         if self.phase in CONTROL_PHASES:
@@ -236,7 +257,7 @@ class Ownership:
         return self.demand
 
 
-def validate_sample(sample, model):
+def validate_sample(sample, model, travel_policy=None):
     if not isinstance(sample, dict) or sample.get('kind') != 'sample' or sample.get('model') != model.name:
         raise ValueError('expected a vehicle feedback sample')
     for key in ('seq', 'stamp_ns', 'phase_stamp_ns', 'collision_count'):
@@ -266,9 +287,17 @@ def validate_sample(sample, model):
         raise ValueError(f"vehicle did not return healthy feedback: {sample['fault'] or 'coverage or collision'}")
     drive = Twist.from_vector(sample['drive_vxyw'])
     demand = Twist.from_vector(sample['demand_vxyw'])
+    check_travel(travel_policy, sample['phase'], demand)
+    check_travel(travel_policy, sample['phase'], drive)
     limited = model.twist(demand.components(), fine=sample['phase'] in ('fine','insert','exit','turn','depart'))
     if max(abs(a-b) for a,b in zip(demand.vector, limited.vector)) > 1e-7:
         raise ValueError('recorded command exceeds configured limits')
+    if 'physical' in sample:
+        from vehicle_core.joint_drive import validate_feedback
+        validate_feedback(sample,model)
+        data = sample['physical']
+        sample = dict(sample, wheel_rad_s=data['target_rates'], steer_rad=data['target_angles'],
+                      steer_rad_s=data['target_steer_rates'])
     rates, angles = sample['wheel_rad_s'], sample['steer_rad']
     allowed = model.twist(drive.components(), fine=sample['phase'] in ('fine','insert','exit','turn','depart'))
     if max(abs(a - b) for a, b in zip(allowed.vector, drive.vector)) > 1e-7:

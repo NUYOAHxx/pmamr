@@ -75,7 +75,7 @@ def clear_peers(model, goal, gate, turn, parked, gap):
             all(free(base.compose(Pose(0,0,turn*(i+.5)/90)),radius*abs(turn)/180) for i in range(90)))
 
 
-def search(grid, model, goal, preferred, margin, start, capture, parked=(), gap=.01, direction='auto', *, side_sign=0):
+def search(grid, model, goal, preferred, margin, start, capture, parked=(), gap=.01, direction='auto', *, side_sign=0, allow_side=True):
     """Prefer the full normal stroke, then the smallest feasible along-rod offset."""
     from vehicle_core.drive import steer_targets
     if not grid.footprint_free(goal,model,margin+.003):
@@ -87,7 +87,7 @@ def search(grid, model, goal, preferred, margin, start, capture, parked=(), gap=
         return not model.steering or all(steer_targets(model,cmd,zeros))
     if not reachable(Twist(-1.)):
         raise ValueError('blocked relative sweep: cannot steer for departure')
-    offsets = (0., .25, -.25, .5, -.5, .75, -.75, 1., -1., 1.5, -1.5, 2., -2.) if model.holonomic else (0.,)
+    offsets = (0., .25, -.25, .5, -.5, .75, -.75, 1., -1., 1.5, -1.5, 2., -2.) if model.holonomic and allow_side else (0.,)
     for mm in range(round(preferred*1000), 79, -10):
         back = mm / 1000
         for ratio in offsets:

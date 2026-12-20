@@ -74,7 +74,7 @@ class VehicleProfiles(TestCase):
                     layer = params[key][key]['ros__parameters']['inflation_layer']
                     self.assertEqual(layer['inflation_radius'], profile[scope + '_inflation_m'])
                 self.assertEqual([dwb[key] for key in ('vx_samples', 'vy_samples', 'vtheta_samples')],
-                                 profile['dwb_samples'])
+                                 [profile['dwb_samples'][0], 1, profile['dwb_samples'][2]])
                 self.assertEqual(dwb['sim_time'], profile['dwb_sim_time_s'])
                 self.assertEqual(render(model, {'controller': 'mppi'})[2]['time_steps'], profile['mppi_time_steps'])
                 if not model.holonomic:

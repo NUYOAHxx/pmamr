@@ -4,7 +4,7 @@ from html import escape
 from math import isfinite
 
 
-LABELS = dict(assembly='轮组或车身装配',start='起点净距',goal='停靠净距',entry='切入或预停空间',
+LABELS = dict(keepout='禁行区保护',assembly='轮组或车身装配',start='起点净距',goal='停靠净距',entry='切入或预停空间',
               turn='转向空间或倒出通道',corridor='地图断开或通道过窄',static='静态障碍拦截',
               peer='车辆避障拦截',braking='制动空间不足',navigation='导航失败或超时',
               precision='精停对准',insert='切入控制',exit='退回预停位',rotation='转向控制',
@@ -22,7 +22,7 @@ def classify(row):
         return 'assembly'
     kind = (row.get('blocked') or {}).get('kind')
     if kind:
-        return {'fine_braking_static':'braking','peer':'peer','static':'static'}.get(kind,'other')
+        return {'keepout':'keepout','fine_braking_static':'braking','peer':'peer','static':'static'}.get(kind,'other')
     reason = str(row.get('reason','')).lower()
     if status=='rejected':
         if reason.startswith('blocked relative sweep') and not ('no turn' in reason or 'cannot steer' in reason):
@@ -137,3 +137,27 @@ def panel(summary):
                         f'<td>{escape(v["variant"])}</td><td>{dims}</td></tr>')
         body.append('</table></details>')
     return ''.join(body)
+
+
+def screen_overview(rows):
+    """Reconstruct only geometry results. A screen can never count as acceptance."""
+    from evaluation.comparison import standings
+    normalized = []
+    tight = {}
+    for row in rows:
+        status = 'rejected' if row.get('rejected') else 'screened' if row.get('screened') is True else 'invalid'
+        normalized.append(dict(row, status=status))
+        if status != 'screened':
+            continue
+        key = row['target']
+        upper, required = row.get('corridor_upper_mm'), row.get('required_width_mm')
+        if not all(type(v) in (float,int) and isfinite(v) for v in (upper,required)):
+            continue
+        other = tight.get(key)
+        if not other or upper-required < other['upper']-other['required']:
+            tight[key] = dict(target=key, variant=row['variant'], upper=upper, required=required,
+                              review=bool(row.get('turn_review') or any(row.get(k)!='clear'
+                                          for k in ('start_spin','goal_spin','bottleneck_spin'))))
+    report = standings(normalized)
+    return dict(maxima=report['maxima'],coverage=report['model_coverage'],
+                corridors=sorted(tight.values(),key=lambda v:v['upper']-v['required']))

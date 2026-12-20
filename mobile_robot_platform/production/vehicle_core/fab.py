@@ -112,16 +112,9 @@ def layout(cfg):
     return w,h,solids,targets
 
 
-def build(cfg, out):
+def write_scene(cfg,out,w,h,boxes,targets):
+    """Rasterize and author the same validated solids for the CLI and Studio."""
     from PIL import Image
-    w,h,boxes,targets = layout(cfg)
-    variants = []
-    for name in MODELS:
-        for size in cfg['sizes_mm']:
-            vehicle = dict(model=name)
-            sized_vehicle(vehicle,size)
-            variants.append(dict(id=name+'_'+'x'.join(map(str,size)),vehicle=vehicle,dimensions_mm=size,linked=True))
-    require(variants and len({v['id'] for v in variants})==len(variants),'empty or duplicate sizes')
     out.mkdir(parents=True,exist_ok=False)
     image = Image.new('L',(w//CELL,h//CELL),254)
     usd = ['''#usda 1.0
@@ -183,6 +176,20 @@ free_thresh: 0.196
                 physics_scene_prim='/FAB/Physics',map_from_world=[0,0,0],registration_anchors=anchors,
                 clearance_m=dict(static=.10,vehicle=.05),coverage=coverage,start_center_map=start,
                 goal_center_map=target_center(MODEL,targets[0]))
+    return case
+
+
+def build(cfg, out):
+    w,h,boxes,targets = layout(cfg)
+    variants = []
+    for name in MODELS:
+        for size in cfg['sizes_mm']:
+            vehicle = dict(model=name)
+            sized_vehicle(vehicle,size)
+            variants.append(dict(id=name+'_'+'x'.join(map(str,size)),vehicle=vehicle,dimensions_mm=size,linked=True))
+    require(variants and len({v['id'] for v in variants})==len(variants),'empty or duplicate sizes')
+    case = write_scene(cfg,out,w,h,boxes,targets)
+    start = case['start_center_map']
     write_json(out/'layout.json', cfg)
     write_json(out/'course.json',case)
     for filename,subset in [('six.json',targets[::2]),('faces.json',targets)]:

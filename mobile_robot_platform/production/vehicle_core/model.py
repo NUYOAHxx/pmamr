@@ -312,7 +312,7 @@ def load_model(selection):
     if isinstance(selection, dict) and selection.get('model') == 'carter':
         from vehicle_core.carter import calibrated_model
         return calibrated_model(selection)
-    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides', 'load', 'design'}
+    if (not isinstance(selection, dict) or selection.keys() - {'model', 'overrides', 'load', 'design', 'supplier_asset', 'physics'}
             or not isinstance(selection.get('model'), str) or selection['model'] not in MODELS):
         raise ValueError(f'choose a vehicle.model from {", ".join(MODELS)}')
     base = MODELS[selection['model']]

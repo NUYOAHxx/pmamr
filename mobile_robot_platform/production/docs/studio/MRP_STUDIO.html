@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MRP Studio · AMR 仿真工作台｜交互原型</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;--nav:#101f31;--ink:#182f44;--muted:#586e83;--line:#dce4ec;--blue:#205cd6;--teal:#087766;background:#f3f6fa;color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{border:1px solid var(--line);background:white;border-radius:7px;display:inline-flex;justify-content:center;align-items:center;gap:7px;padding:7px 13px;font-weight:550;transition:background .15s}
+button:hover:not(:disabled){background:#edf4ff;border-color:#c8d9f5;color:var(--blue)}
+button:disabled{opacity:.58;cursor:not-allowed}
+:focus-visible{outline:3px solid #5b9afa;outline-offset:3px}
+svg.ico{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.primary{background:var(--blue);color:white;border-color:var(--blue)}
+.primary:hover:not(:disabled){background:#174ab5;color:white;border-color:#174ab5}
+.plain{background:transparent;border-color:transparent}
+.small,small{font-size:12px;color:var(--muted)}
+.mono{font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+.flex,.between,.tools,.tags{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.tools,.tags{flex-wrap:wrap}
+.muted{color:var(--muted)}
+h1,h2,h3,p{margin:0}
+h1{font-size:25px;letter-spacing:-.6px}
+h2{font-size:16px}
+h3{font-size:14px}
+.brand{display:flex;gap:10px;align-items:center;color:white;font-size:19px;font-weight:700;letter-spacing:-.4px;padding:23px 8px 25px}
+.brand svg{width:32px}
+.nav{position:fixed;left:0;top:0;bottom:0;width:196px;background:var(--nav);color:#c2d0df;padding:0 14px 16px;display:flex;flex-direction:column;overflow:auto}
+.nav button{color:inherit;justify-content:flex-start;gap:12px;width:100%;border:0;background:transparent;padding:10px 14px;margin:1px 0;font-weight:450;white-space:nowrap}
+.nav button:hover:not(:disabled){color:white;background:#203852}
+.nav button.active{color:white;background:#245dd1;font-weight:600}
+.nav label{display:block;font-size:11px;color:#8ca3b8;letter-spacing:2px;margin:18px 13px 7px}
+.nav .bottom{margin-top:auto;border-top:1px solid #2d3f51;padding-top:12px}
+.version{font-size:11px;letter-spacing:1px;color:#96aabd;padding:8px 13px}
+.shell{margin-left:196px}
+.top{min-height:62px;background:white;border-bottom:1px solid var(--line);padding:8px 26px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top .project{padding-left:3px}
+.top .vline{height:17px;width:1px;background:#d5dee8}
+.dot{display:inline-block;width:7px;height:7px;border-radius:100%;background:#8da1b2;margin-right:6px}
+.badge{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;font-weight:550;background:#e7efff;color:#2153b6;padding:3px 9px;border-radius:5px}
+.badge.gold{background:#fff1d6;color:#885706}
+.badge.ok{background:#dcf4ee;color:#096c5f}
+.badge.grey{color:#42596f;background:#edf1f6}
+main{padding:22px 26px 26px;max-width:1840px;margin:auto}
+.headline{margin-bottom:19px;gap:16px}
+.headline p{margin-top:4px;color:var(--muted);font-size:13px}
+.card{border-radius:12px;border:1px solid var(--line);background:white;box-shadow:0 2px 4px #344e6905;min-width:0}
+.pad{padding:20px}
+.cardhead{padding:14px 18px;min-height:53px}
+.cardhead button{padding:5px 9px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 305px;gap:16px;align-items:start}
+.stack{display:grid;gap:16px;min-width:0}
+.steps{display:flex;gap:0;padding:15px 22px;margin-bottom:16px}
+.step{display:flex;align-items:center;flex:1;gap:8px;color:#62768c;font-size:13px;white-space:nowrap}
+.step:last-child{flex:none}
+.step:not(:last-child):after{content:'';margin:0 14px 0 6px;flex:1;border-top:1px dashed #c1d0df}
+.step b{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;color:#647890;background:#eef2f7;font:600 12px ui-monospace,monospace}
+.step.live{color:var(--blue);font-weight:650}
+.live b{background:var(--blue);color:white;box-shadow:0 0 0 4px #edf3ff}
+.step.done{color:var(--teal)}
+.done b{background:#ddf4ed;color:var(--teal)}
+.map{position:relative;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#f3f7fa;overflow:hidden}
+.site{display:block;width:100%;height:auto;max-height:57vh;min-height:310px;user-select:none}
+.mapTools{position:absolute;right:12px;bottom:12px;display:grid;gap:4px}
+.mapTools button{padding:5px;border:1px solid #cfdae4;border-radius:6px;box-shadow:0 2px 4px #1020330a}
+.legend{padding:12px 16px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.legend span{display:flex;gap:6px;align-items:center}
+.key{display:inline-block;width:20px;border-top:3px solid #225dd7}
+.key.back{border-top:3px dashed #07866e}
+.key.wait{height:11px;width:14px;background:#dff3eb;border:1px dashed #108474;border-radius:2px}
+.key.cut{height:11px;width:14px;background:repeating-linear-gradient(135deg,#fff4d5 0 3px,#cc9238 3px 5px);border:1px solid #e0c797}
+.tabs{display:flex;align-items:center;gap:21px;border-bottom:1px solid var(--line);padding:0 18px}
+.tabs button{padding:15px 0 12px;color:var(--muted);background:none;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:13px}
+.tabs button.active{border-color:var(--blue);color:var(--blue);font-weight:650}
+.tabs button:hover:not(:disabled){background:none}
+.detail{padding:18px}
+.subhead{font-size:11px;font-weight:650;color:#677e96;letter-spacing:1.2px;margin-bottom:8px}
+.focus{background:#edf4ff;border-radius:9px;padding:14px;color:#23466e;margin:16px 0}
+.focus h2{color:#164996;margin-bottom:6px}
+.focus p{font-size:13px;line-height:1.7}
+.focus.warn{background:#fff5df;color:#825619}
+.focus.warn h2{color:#87550d}
+.vehicle{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid #e8eef4}
+.vehicle .letter{width:37px;height:37px;display:grid;place-items:center;border-radius:10px;background:#d7f1ec;color:var(--teal);font:700 17px ui-monospace,monospace}
+.vehicle.b .letter{background:#e3ecff;color:#2156c6}
+.vehicle div:nth-child(2){flex:1}
+.vehicle strong{font-size:14px}
+.vehicle small{display:block}
+.pairs{display:grid;gap:10px;margin:17px 0}
+.pairs div{display:flex;justify-content:space-between;gap:14px}
+.pairs span{color:var(--muted)}
+.pairs b{font-weight:550;text-align:right}
+.action{width:100%;padding:11px 6px;font-size:14px}
+.hint{color:var(--muted);font-size:12px;line-height:1.75;margin-top:9px}
+.hint a{color:var(--blue)}
+.soft{border:1px solid #dce6ed;background:#f6f9fc;border-radius:8px;padding:13px;font-size:13px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 0;border-bottom:1px solid #e5edf5;cursor:pointer}
+.switch small{display:block;margin-top:3px}
+.switch input{appearance:none;position:relative;width:34px;height:20px;flex:none;border-radius:18px;background:#c2cfdc;cursor:pointer;margin:0}
+.switch input:checked{background:var(--blue)}
+.switch input:before{content:'';position:absolute;background:white;width:14px;height:14px;top:3px;left:3px;border-radius:100%}
+.switch input:checked:before{left:17px}
+.switch input:disabled{opacity:.45;cursor:not-allowed}
+.event{display:flex;gap:13px;align-items:baseline;padding:9px 0;font-size:13px;border-bottom:1px solid #edf1f5}
+.event:last-child{border:0}
+.event .mono{font-size:11px;color:var(--muted);flex:none}
+.event b{color:#294b7f;white-space:nowrap}
+.logs{padding:4px 18px 10px;max-height:226px;overflow:auto}
+.tabBody{padding:12px 18px}
+.table{overflow:auto}
+table{border-collapse:collapse;font-size:13px;width:100%}
+td,th{padding:11px;text-align:left;border-bottom:1px solid #e6edf4}
+th{font-weight:550;background:#f4f7fb;color:#536c83;white-space:nowrap}
+td:first-child{font-weight:600}
+tr:last-child td{border:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.cards .card{padding:20px;display:block;text-align:left}
+.cards h2{margin:12px 0 8px}
+.cards p{font-weight:400;color:var(--muted)}
+.blueicon{width:40px;height:40px;display:grid;place-items:center;color:var(--blue);background:#e8efff;border-radius:12px}
+.blueicon svg{width:23px;height:23px}
+.hero{display:flex;justify-content:space-between;align-items:center;gap:22px;background:linear-gradient(110deg,#132c48,#184b70);padding:30px;color:white;overflow:hidden}
+.hero p{margin:12px 0 18px;color:#cee0f1;max-width:520px}
+.hero button{color:#164c9d}
+.hero svg:not(.ico){max-width:38%;min-width:180px}
+.hero h2{font-size:23px}
+.fields{display:grid;gap:16px}
+.fields label{display:block;font-size:13px;font-weight:600}
+.fields select,.fields input:not([type=range]),select.sel{border:1px solid #cbd7e3;background:#fff;padding:8px;border-radius:6px;font-weight:400;width:100%;margin-top:5px}
+.fields input[type=range]{width:100%;accent-color:var(--blue)}
+.fields output{float:right;font-family:ui-monospace,monospace;color:#1955c8}
+.fields .switch{display:flex}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:14px;margin:14px 0}
+.stats .soft{display:grid;gap:4px;color:#506a80}
+.stats b{color:var(--ink);font-size:21px}
+.bar{width:100%;background:#edf2f7;border-radius:4px;overflow:hidden;height:13px}
+.bar div{background:#205cd6;height:100%}
+.chiprow{display:flex;gap:7px;flex-wrap:wrap}
+.chiprow button{font-size:12px;padding:5px 10px}
+.chiprow .chosen{color:#1b50aa;border-color:#8eaff0;background:#edf3ff}
+dialog{width:min(530px,92%);border-radius:16px;border:0;padding:22px;box-shadow:0 20px 80px #0b263b2b;color:var(--ink)}
+dialog::backdrop{background:#0f223859;backdrop-filter:blur(3px)}
+dialog h2{font-size:19px}
+dialog p{margin:14px 0}
+dialog .soft{margin-top:14px}
+dialog .between{margin-bottom:13px}
+.foot{font-size:12px;color:#62768a;margin-top:16px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}
+#toast{position:fixed;z-index:10;bottom:26px;left:50%;transform:translateX(-50%);background:#18324a;color:white;padding:11px 18px;border-radius:9px;box-shadow:0 4px 22px #162b3b22;pointer-events:none}
+#toast:empty{display:none}
+.dashline{stroke-dasharray:9 8;animation:move 1.6s linear infinite}
+@keyframes move{to{stroke-dashoffset:-34}
+}
+.map [data-info]{cursor:pointer}
+.map [data-info]:hover{filter:brightness(.94)}
+.sect{margin-bottom:14px}
+.sceneNote{font-size:12px;color:#536778;padding:0 18px 13px}
+.routebtn{font-size:12px}
+.navtoggle{display:none}
+.navshade{display:none}
+button .ico+span{flex:none}
+@media(min-width:1600px){.grid{grid-template-columns:minmax(0,1fr) 348px}
+.detail{padding:22px}
+.cardhead{padding:17px 22px}
+}
+@media(max-width:1230px){.nav{width:168px;padding:0 8px}
+.shell{margin-left:168px}
+.top,main{padding-left:16px;padding-right:16px}
+.grid{grid-template-columns:minmax(0,1fr) 280px;gap:13px}
+.legend{gap:11px}
+.headline p{max-width:465px}
+.cardhead{padding:11px 13px}
+.step:not(:last-child):after{margin:0 7px}
+.steps{padding:13px}
+.brand{font-size:18px}
+}
+@media(max-width:1050px){.navtoggle{display:inline-flex}
+.nav{display:none}
+.shell{margin:0}
+.menu .nav{display:flex;z-index:8;width:205px}
+.menu .navshade{display:block;position:fixed;inset:0;background:#10223559;z-index:7}
+.top .optional{display:none}
+}
+@media(max-width:850px){.grid{display:flex;flex-direction:column}
+.grid>*{width:100%}
+.grid .inspector{order:-1}
+.grid .inspector .detail{padding:12px 16px}
+.inspector .vehicle,.inspector .pairs{display:none}
+.inspector .focus{margin:8px 0}
+.inspector .focus h2{font-size:15px}
+.steps{overflow:auto}
+.step{gap:6px}
+.step:not(:last-child):after{min-width:6px}
+.headline{align-items:start;flex-wrap:wrap}
+.site{min-height:0}
+.hero{flex-wrap:wrap}
+.hero svg:not(.ico){max-width:100%}
+.tabs{gap:14px}
+.mapTools{position:static;display:flex;justify-content:end;padding:4px 9px}
+.cardhead{flex-wrap:wrap}
+.top{flex-wrap:wrap;gap:6px}
+main{padding:16px 12px}
+.top .project{font-size:13px}
+.top .tools{gap:4px}
+.hero{padding:22px}
+.navtoggle{padding:6px}
+.top .plain{padding:6px}
+}
+@media(max-width:540px){.top .project{max-width:155px}
+.top .status{display:none}
+.top .tools{font-size:12px}
+.top .vline{display:none}
+.top .badge{padding:3px 6px}
+h1{font-size:22px}
+.headline{gap:10px;margin-bottom:12px}
+.step{font-size:12px}
+.steps{padding:10px}
+.step b{width:19px;height:19px;font-size:10px}
+.cardhead button{font-size:12px}
+.legend{gap:8px;padding:10px}
+.tabs{gap:14px;overflow:auto}
+.tabs button{flex:none}
+.pad{padding:15px}
+.event{gap:8px}
+.event .mono{display:none}
+}
+@media(prefers-reduced-motion:reduce){.dashline{animation:none}
+}
+
+@media(max-width:620px){.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 6px}
+.step:not(:last-child):after{display:none}
+.top .project{max-width:none}
+.top{justify-content:space-between}
+.top .flex{gap:3px}
+.top .tools .plain{font-size:12px}
+.top .tools{justify-content:space-between;width:100%}
+.site{max-height:none}
+.switch small{font-weight:400}
+}
+
+</style></head>
+<body><div class="navshade" onclick="document.body.classList.remove('menu')"></div><aside class="nav" id="nav"></aside><div class="shell"><header class="top" id="top"></header><main id="main"></main></div><dialog id="dialog"></dialog><div id="toast" role="status"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), paths={home:'M3 10L12 3 21 10V21H15V14H9V21H3Z',box:'M12 2L22 7V17L12 22 2 17V7ZM2 7L12 12 22 7M12 12V22M7 4.5L17 9.5',map:'M3 5L9 3 15 5 21 3V19L15 21 9 19 3 21ZM9 3V19M15 5V21',tasks:'M9 5H21M9 12H21M9 19H21M3 5L4 6 6 3M3 12L4 13 6 10M3 19L4 20 6 17',tune:'M3 6H7M11 6H21M3 12H14M18 12H21M3 18H5M9 18H21M7 4H11V8H7ZM14 10H18V14H14ZM5 16H9V20H5Z',link:'M3 3H10V9H3ZM14 15H21V21H14ZM10 6H15Q18 6 18 9V12M14 18H9Q6 18 6 15V12M15 10L18 13 21 10M3 14L6 11 9 14',chart:'M3 3V21H21M7 17V12M12 17V5M17 17V9',screen:'M3 4H21V17H3ZM8 21H16M12 17V21M6 11H9L11 7 14 14 16 11H18',folder:'M2 6V4H9L12 7H22V20H2ZM2 10H22',run:'M6 4L20 12 6 20Z',help:'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M9 9C9 5 16 6 15 10L12 13V14M12 17V17.3',down:'M6 9L12 15 18 9',reset:'M3 12A9 9 0 1 1 6 19M3 5V12H10',zoom:'M5 12H19M12 5V19',minus:'M5 12H19',fit:'M8 4H4V8M16 4H20V8M8 20H4V16M16 20H20V16',layers:'M2 7L12 2 22 7 12 12ZM2 12L12 17 22 12M2 17L12 22 22 17',arrow:'M4 12H20M14 6L20 12 14 18',download:'M12 3V15M7 10L12 15 17 10M4 16V21H20V16',menu:'M3 6H21M3 12H21M3 18H21',x:'M5 5L19 19M5 19L19 5',check:'M4 12L10 18 20 6',stop:'M5 5H19V19H5Z',clock:'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14',pin:'M12 22Q4 14 4 9A8 8 0 1 1 20 9Q20 14 12 22ZM12 6A3 3 0 1 0 12 12A3 3 0 1 0 12 6'};
+const ico=k=>`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]}"/></svg>`, btn=(t,fn,i='',cls='',disabled=false)=>`<button class="${cls}" onclick="${fn}" ${disabled?'disabled':''}>${i?ico(i):''}${t}</button>`,badge=(t,c='')=>`<span class="badge ${c}">${t}</span>`,pairs=a=>`<div class="pairs">${a.map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`,table=(h,rs)=>`<div class="table"><table><thead><tr>${h.map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${rs.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,cards=rs=>`<div class="cards">${rs.map(([i,t,p,go])=>`<button class="card" onclick="${go}"><span class="blueicon">${ico(i)}</span><h2>${t}</h2><p>${p}</p></button>`).join('')}</div>`,stats=rs=>`<div class="stats">${rs.map(([t,v])=>`<div class="soft">${t}<b>${v}</b></div>`).join('')}</div>`;
+const pages={home:['home','工作首页'],project:['folder','项目与资源'],vehicle:['box','车辆设计'],scene:['map','场景与工位'],task:['tasks','试验编排'],params:['tune','导航与控制'],coop:['link','协同任务'],monitor:['screen','运行监控'],batch:['layers','批测与选型'],review:['chart','结果与回放'],system:['tune','运行环境']};
+const chips=(opts,idx,fn)=>`<div class="chiprow">${opts.map((x,i)=>btn(x,`${fn}(${i})`,'',idx===i?'chosen':'')).join('')}</div>`;
+const modes=['离线设计','联合仿真','集成仿真'], chassis=['差速轮','麦克纳姆轮','正交全向轮','双舵轮'];
+const initial=()=>({phase:0,ready:true,busy1:false,busy2:false,aborted:false,slot:''});
+const defaults=()=>({...initial(),history:[initial()],logs:[['系统','演练就绪。A 车在装配工位，B 车在料库待命。']]});
+let s=defaults(),page='coop',side=0,lower=0,zoom=1,route=true,areas=true,mode=0,vehicle={type:3,l:810,w:510,h:650,speed:1.2},plan=0,repeats=1,selected=[0,1,2,3],preview=0,toastTimer;
+const tabs=(arr,current,code)=>`<div class="tabs">${arr.map((x,i)=>btn(x,`${code}=${i};render()`,'',current===i?'active':'')).join('')}</div>`;
+function toast(text){$('toast').textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',3100)}
+function modal(title,html){$('dialog').innerHTML=`<div class="between"><h2>${title}</h2>${btn('关闭',"$('dialog').close()",'x','plain')}</div>${html}`;if(!$('dialog').open)$('dialog').showModal()}
+function navTo(k){page=k;zoom=1;document.body.classList.remove('menu');$('dialog').close();render();window.scrollTo(0,0)}
+function save(data,f){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({source:'MRP Studio UX prototype · 演示数据，不能用于生产执行',data},null,2)],{type:'application/json'}));a.download=f+'-demo.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+function heading(t,p,actions=''){return `<div class="headline between"><div><h1>${t}</h1><p>${p}</p></div><div class="tools">${actions}</div></div>`}
+function help(){modal('第一次使用 MRP Studio',`<p>这是离线交互原型，所有操作只改变本页的示例状态。关闭或刷新即重置，不会启动 Isaac Sim、发送 ROS 指令或写入项目。</p><p><b>体验补料：</b>点击「A 车呼叫补料」，按右侧蓝色按钮逐步推进。B 车到达等候位后，先确认 A 车准入，再确认材料交接。</p><p><b>试试异常：</b>打开「异常演练」，切换 A 车就绪状态或占用待命位。原型只用固定样例位置，不做实际避障计算。</p><div class="soft">左侧可切换到车辆设计、试验编排或结果与回放。临时数据可导出为演示 JSON，不能用作正式配置。</div>`)}
+function frame(){let group=(name,keys)=>`<label>${name}</label>`+keys.map(k=>btn(pages[k][1],`navTo('${k}')`,pages[k][0],page===k?'active':'')).join('');$('nav').innerHTML=`<div class="brand"><svg viewBox="0 0 36 36"><path fill="#78d8ce" d="M18 1L35 10 18 19 1 10Z"/><path fill="#478bff" d="M1 14L16 22V35L1 27Z"/><path fill="#e2efff" d="M35 14L20 22V35L35 27Z"/></svg>MRP Studio</div>`+group('工作空间',['home','project'])+group('设计与配置',['vehicle','scene','task','params'])+group('仿真与评价',['coop','monitor','batch','review'])+`<div class="bottom">${btn('运行环境',"navTo('system')",'tune',page==='system'?'active':'')}${btn('使用指南','help()','help')}<div class="version">UX PREVIEW　/　01</div></div>`;
+$('top').innerHTML=`<div class="flex">${btn('',"document.body.classList.add('menu')",'menu','navtoggle plain')}<button class="plain project" onclick="navTo('project')">${ico('folder')} 装配车间 · 示例项目 ${ico('down')}</button><i class="vline optional"></i><span class="muted optional">${pages[page][1]}</span></div><div class="tools">${badge('交互原型 · 模拟数据','gold')}<span class="status small"><i class="dot"></i>Isaac 未连接</span>${btn(modes[mode],"navTo('system')",'layers','plain')}</div>`}
+const standby=(state=s)=>!state.busy1?'W1':!state.busy2?'W2':'';
+const waitName=()=>s.slot||standby();
+const pos={dock:[137,245],near:[533,245],hand:[717,245],W1:[710,407],W2:[340,407]};
+function bp(n){return n<2?pos.dock:n===2?pos.near:n<5?pos.hand:pos[s.slot]}
+function sceneMap(state=s){const n=state.phase;let [bx,by]=bp(n),slot=n===5?state.slot:standby(state);let racks='';for(let x of [59,173,287,401]){racks+=`<g transform="translate(${x} 72)"><rect y="4" width="83" height="90" rx="3" fill="#9faebe"/><rect width="83" height="88" rx="3" fill="#b9c8d5" stroke="#8a9caf"/>${Array.from({length:4},(_,i)=>`<rect x="5" y="${5+i*21}" width="73" height="15" rx="2" fill="#e9eef3" stroke="#9eafbf"/><path d="M30 ${5+i*21}v15M54 ${5+i*21}v15" stroke="#b4c2cf"/>`).join('')}</g>`}
+function bay(id,x,y,name,busy=false){let c=busy?'#a66814':'#09806c';return `<g data-info="${id}" onclick="explain('${id}',${n})"><rect x="${x-48}" y="${y-31}" width="96" height="62" rx="6" fill="${busy?'url(#hatch)':'#ddf3ec'}" stroke="${c}" stroke-dasharray="5 4" stroke-width="2"/><text x="${x}" y="${y+51}" font-size="15" fill="${c}" font-weight="600">${id} · ${busy?'已占用':name}</text>${busy?`<text x="${x}" y="${y+6}" fill="${c}" font-size="22">×</text>`:''}</g>`}
+function robot(id,x,y,c){return `<g transform="translate(${x},${y})" data-info="${id}" onclick="explain('${id}',${n})"><circle r="37" stroke="${c}" stroke-width="1.3" stroke-dasharray="4 4" fill="${c}" fill-opacity=".09"/><rect x="-31" y="-17" width="62" height="39" rx="7" fill="#273c50"/><rect x="-29" y="-21" width="58" height="39" rx="6" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M17 -10L24 -2 17 6M-21 -11V7" stroke="white" fill="none" stroke-width="2.5"/><text x="-3" y="6" fill="white" font-size="22" font-weight="700">${id}</text></g>`}
+return `<section class="card"><div class="cardhead between"><div class="flex"><h2>装配区 01</h2>${badge('俯视示意','grey')}</div><div class="tools">${btn(route?'隐藏路线':'显示路线','route=!route;render()','link','routebtn')}${btn(areas?'隐藏区域':'显示区域','areas=!areas;render()','layers','routebtn')}</div></div><div class="map"><svg class="site" viewBox="0 0 920 500" aria-label="A 车在装配工位，B 车补料路线与两个候选待命位"><defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#dce6ef" stroke-width="1"/></pattern><pattern id="hatch" width="12" height="12" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#fff3d9"/><rect width="3" height="12" fill="#f2dbaa"/></pattern></defs><g transform="translate(460 250) scale(${zoom}) translate(-460 -250)" text-anchor="middle" fill="#415971" font-family="inherit"><rect width="920" height="500" fill="url(#grid)"/><rect x="25" y="22" width="870" height="456" rx="8" fill="none" stroke="#a7bacb" stroke-width="5"/><path d="M30 188H890M30 300H890" stroke="#c2d2df" stroke-width="2" stroke-dasharray="12 9"/><text x="263" y="53" font-size="16" font-weight="600">原料库　/　S-01</text>${racks}<g transform="translate(578 67)"><rect width="277" height="99" rx="5" fill="#a6b8c9"/><rect width="277" height="94" rx="5" fill="#d6e1eb" stroke="#97aabd" stroke-width="2"/>${[17,106,195].map(x=>`<rect x="${x}" y="12" width="64" height="70" rx="3" fill="#f7fafc" stroke="#9eb1c1"/><circle cx="${x+32}" cy="47" r="18" fill="#becddd" stroke="#9eafbf"/><circle cx="${x+32}" cy="47" r="10" fill="#e5edf5"/>`).join('')}</g><text x="717" y="52" font-size="16" font-weight="600">装配机台　/　M-03</text><g fill="#bdcddb" stroke="#97aabd" stroke-width="2">${[64,131,198].map(x=>`<rect x="${x}" y="375" width="49" height="62" rx="4"/><path stroke="#e6edf4" d="M${x+6} 381l37 50m0 -50l-37 50"/>`).join('')}<rect x="417" y="378" width="205" height="58" rx="5" fill="#dce5ed"/></g><text x="519" y="413" font-size="15">设备维护区</text>
+${areas?`<rect x="30" y="305" width="860" height="45" fill="url(#hatch)" opacity=".8"/><text x="494" y="333" fill="#865517" font-weight="600" font-size="15">主通道 · 可通行，禁止停放</text><rect x="483" y="208" width="100" height="74" rx="8" fill="#e4eaff" stroke="#5975ae" stroke-width="1.5" stroke-dasharray="5 4"/><rect x="662" y="202" width="207" height="85" rx="8" stroke="#1d8b83" fill="#e0f3f0" stroke-width="1.5" stroke-dasharray="6 4"/>${bay('W1',710,407,'待命位',state.busy1)}${bay('W2',340,407,'待命位',state.busy2)}`:''}
+<g font-size="15" font-weight="600"><text x="137" y="210">取料点</text><text x="533" y="198">H1 · 近端等候</text><text x="765" y="193">H2 · 交接区</text></g>
+${route?`<path d="M137 245H717" stroke="#fff" stroke-width="10" fill="none"/><path d="M137 245H717" stroke="#205cd6" stroke-width="4" fill="none" ${n<3?'class="dashline"':''}/>${[270,403,618].map(x=>`<path d="M${x} 238l10 7-10 7" fill="none" stroke="#205cd6" stroke-width="3.5"/>`).join('')}<circle cx="533" cy="245" r="7" fill="#fff" stroke="#205cd6" stroke-width="4"/><circle cx="717" cy="245" r="7" fill="#fff" stroke="#205cd6" stroke-width="4"/>${slot?`<path d="${slot==='W1'?'M717 245V358Q717 371 710 381V407':'M717 245V276H340V407'}" fill="none" stroke="#0a846e" stroke-width="4" stroke-dasharray="8 7"/><path d="M${slot==='W1'?703:333} 353l7 10 7-10" stroke="#0a846e" stroke-width="3" fill="none"/><circle cx="${pos[slot][0]}" cy="407" r="6" fill="#09816a"/>`:''}`:''}
+${robot('A',820,245,'#087e73')}${robot('B',bx,by,'#215cd2')}</g></svg><div class="mapTools">${[['zoom','放大','Math.min(1.5,zoom+.15)'],['minus','缩小','Math.max(.7,zoom-.15)'],['fit','复位','1']].map(([i,l,f])=>`<button aria-label="${l}" title="${l}" onclick="zoom=${f};render()">${ico(i)}</button>`).join('')}</div></div><div class="legend"><span><i class="key"></i>补料路线</span><span><i class="key back"></i>移车待命</span><span><i class="key wait"></i>候选车位</span><span><i class="key cut"></i>禁停区域</span></div></section>`}
+const phases=['请求补料','取料确认','近端等候','双方交接','移车待命','任务完成'];
+const labels=['A 车呼叫补料','确认取料，送至 H1','确认准入，B 车前往 H2','确认双方已完成交接','B 车前往待命位','再演练一次'];
+const locations=['料库 S-01','料库 S-01','等候位 H1','交接位 H2','交接位 H2','待命位 '];
+function blocked(){return s.phase===2&&!s.ready||s.phase===4&&!standby()}
+function status(){return s.aborted?'已中止':blocked()?'等待处理':s.phase===5?'已完成':s.phase===0?'待发起':'演练中'}
+function addLog(who,msg){const {logs,history,...snapshot}=s;logs.push([who,msg]);history.push(snapshot)}
+function resetDemo(){s=defaults();side=lower=preview=0;route=areas=true;zoom=1;render()}
+function confirmReset(){modal('重置本次演练？',`<p>当前演练记录与异常开关将被清空，车辆设计不受影响。</p><div class="tools">${btn('先导出记录',"save(s,'supply')",'download')}${btn('重置演练',"$('dialog').close();resetDemo()",'reset','primary')}</div>`)}
+function stopDemo(){modal('中止补料演练？',`<p>停在当前示意位置，不将交接或清场自动判为成功。可在「结果与回放」查看已有记录。</p>${btn('确认中止',"s.aborted=true;addLog('操作者','中止演练，保留最后位置和占用信息。');$('dialog').close();render()",'stop','primary')}`)}
+function step(){if(s.aborted||s.phase===5){confirmReset();return}if(blocked())return;if(s.phase===4)s.slot=standby();s.phase++;let evt=[null,['A 车','发出补料请求：装配件 × 1 箱。已分配 B 车。'],['B 车','已取料，到达 H1 等候。未收到准入前不进入交接区。'],['A 车','准入确认。B 车已停靠 H2，等待交接回执。'],['双方','材料交接确认。B 车仍在交接区，需移车清场。'],['B 车',`已到达 ${s.slot}，释放 H2。A 车可继续作业。`]][s.phase];addLog(...evt);lower=0;render()}
+function toggle(key){if(s.aborted||s.phase===5||key==='ready'&&s.phase>=3)return;s[key]=!s[key];addLog('场景',key==='ready'?(s.ready?'A 车已准备好，可申请进入 H2。':'A 车暂未准备好，B 车须在 H1 等待。'):`${key==='busy1'?'W1':'W2'} ${s[key]?'被占用':'恢复空闲'}。${standby()?'优先选择 '+standby():'无可用待命位，请人工处理。'}`);render()}
+function switches(){return [['ready','A 车已准备好','关闭后，到 H1 必须等待准入。'],['busy1','W1 已被占用','首选位不可用时，改选 W2。'],['busy2','W2 已被占用','若均占用，保留 H2 并提示处理。']].map(([k,t,d])=>`<label class="switch"><div><b>${t}</b><small>${d}</small></div><input type="checkbox" ${s[k]?'checked':''} ${s.aborted||s.phase===5||k==='ready'&&s.phase>=3?'disabled':''} onchange="toggle('${k}')"></label>`).join('')}
+function explain(id,n){let text={A:'请求车停在机台工作区。A 车的位置不是 B 车的目标；交接时两车保持独立停车姿态。',B:`配送车当前在 ${locations[n]+(n===5?s.slot:'')}。只有收到准入确认才从 H1 移到交接位。`,W1:'首选待命位，位于交接区南侧的支路。演练中优先选择该位。',W2:'备用待命位，W1 被占用时才选择。没有可用车位时不得随意停在主通道。'};modal(id+' · 对象信息',`<p>${text[id]}</p><div class="soft">地图仅说明业务关系，不按实际尺寸绘制。正式运行需用当前场景和车辆包络验证路线、停车净距和退出条件。</div>`)}
+function stageText(){return s.aborted?['已中止','本次未完成。实际系统还需核实停车状态和资源占用后再恢复。']:blocked()?(s.phase===2?['等待 A 车准入','B 车停留在 H1。请在异常演练中恢复 A 车就绪，不能提前靠近。']:['没有可用待命位','B 车保持在受控的 H2，不在主路随停。请先释放一个候选位。']):[
+['等待 A 车呼叫','A 车需要 1 箱装配件。发出请求后，由料库的 B 车执行本次配送。'],['B 车取料','请确认已装载 1 箱装配件。B 车只前往近端等候位，不直接驶向 A 车。'],['B 车已到等候位','A 车已准备好。确认交接区允许进入，再把 B 车从 H1 调到 H2。'],['等待交接确认','两车已在各自的交接姿态。只有确认 A 车收到、B 车交出，才结束本次物料交接。'],['交接完成，等待清场',`已选定 ${standby()}。B 车离开 H2 后才能释放交接区并进入待命状态。`],['补料与清场完成',`B 车停在 ${s.slot}，交接区已释放。A 车继续作业，B 车可接收下一项任务。`]][s.phase]}
+function inspector(monitor=false){let [title,desc]=stageText(),n=s.phase;let action=blocked()?btn('处理等待条件',`side=1;render();document.querySelector('.switch input:not(:disabled)')?.focus()`,'tune','action'):btn(s.aborted?'重置演练':labels[n]+(n===4?' '+standby():''),'step()',n===5||s.aborted?'reset':'arrow','primary action');
+return `<section class="card inspector">${tabs(['调度详情','异常演练'],side,'side')}<div class="detail"><div class="between"><b class="mono">SUP-001</b>${badge(status(),blocked()||s.aborted?'gold':n===5?'ok':'')}</div>${side?`<p class="hint">在当前步骤模拟现场条件。交接准入后不能回改已确认的状态。</p>${switches()}<div class="focus ${blocked()?'warn':''}"><h2>${title}</h2><p>${desc}</p></div>${btn('返回调度详情','side=0;render()','arrow','action primary')}`:`<div class="focus ${blocked()?'warn':''}"><h2>${title}</h2><p>${desc}</p></div>${action}<div class="hint">${n===5?'演练完成不代表正式仿真验收通过。':'逐步推演 · 每次点击推进一个业务事件。'}</div><div class="vehicle"><div class="letter">A</div><div><strong>请求车 · AMR-01</strong><small>装配机台 M-03</small></div>${badge(n===0?'作业中':n===5?'已恢复':n>=4?'待清场':n===3?'交接中':'待补料','ok')}</div><div class="vehicle b"><div class="letter">B</div><div><strong>配送车 · AMR-02</strong><small>${locations[n]+s.slot}</small></div>${badge(['待命','取料','等候','交接中','待撤离','待命'][n])}</div>${pairs([['物料','装配件 × 1 箱'],['交接区 H2',n>=3&&n<5?'占用中':'空闲'],['待命位置',waitName()?(n===5?'已停靠 ':'候选 ')+waitName():'无可用位置']])}<div class="soft">${n===5?'下一步：查看时间顺序与任务记录。':'想看 B 车如何处理通道占用？切换至「异常演练」，模拟待命位不可用。'}</div><div style="margin-top:12px">${n===5||s.aborted?btn('查看演练记录',"navTo('review')",'chart','action'):btn('中止演练','stopDemo()','stop','action plain',n===0)}</div>`}</div></section>`}
+function logs(){return `<section class="card">${tabs(['事件记录 ('+s.logs.length+')','资源占用','选择待命位'],lower,'lower')}${lower===0?`<div class="logs">${s.logs.map(([who,t],i)=>`<div class="event"><span class="mono">#${String(i+1).padStart(2,'0')}</span><b>${who}</b><span>${t}</span></div>`).reverse().join('')}</div>`:lower===1?table(['区域','用途','当前状态'],[['H1','近端等候',s.phase===2?'B 车等候':'空闲'],['H2','受控交接区',[3,4].includes(s.phase)?'A、B 交接占用':'空闲'],...['W1','W2'].map((id,i)=>[id,'通道外待命位',s.slot===id?'B 车停放':s['busy'+(i+1)]?'其他车辆占用':'空闲'])]):`<div class="tabBody"><p>先排除主通道、交叉口和不可停放区，再从已审核的车位中选空闲位置。示例用固定优先顺序 W1 → W2，不计算真实导航距离。</p>${pairs([['W1 · 首选',s.slot==='W1'?'B 车已到位':s.busy1?'占用，跳过':'可用'],['W2 · 备用',s.slot==='W2'?'B 车已到位':s.busy2?'占用，跳过':'可用'],['当前选择',waitName()||'无可用位，等待处理']])}</div>`}</section>`}
+function coop(monitor=false){return heading(monitor?'运行监控 · SUP-001':'车间补料协同',monitor?'与协同任务共享同一演练进度。此处没有连接物理仿真器。':'A 车发起请求，B 车配送物料，交接后移至不阻塞通道的待命位。',btn('重置','confirmReset()','reset')+btn('导出演练',"save(s,'supply')",'download'))+`<div class="steps card">${phases.map((t,i)=>`<div class="step ${s.phase===i?'live':s.phase>i?'done':''}"><b>${s.phase>i?'✓':i+1}</b>${t}</div>`).join('')}</div><div class="grid"><div class="stack">${sceneMap()}${logs()}</div>${inspector(monitor)}</div>`}
+function home(){return heading('今天要做什么？','从一个完整示例开始，或只编辑车辆与任务。')+`<div class="stack"><section class="hero card"><div><h2>装配车间 · 双车协同补料</h2><p>让两台车完成请求、等候、交接和移车。通过异常开关检查没有空闲车位时的处理方式。</p>${btn('打开协同演练',"navTo('coop')",'arrow')}</div>${machine()}</section>`+cards([['box','设计一辆 AMR','改车身与底盘，预览轮位和制动距离。',"navTo('vehicle')"],['map','检查工位布局','理解交接位、等候位和主通道的区别。',"navTo('scene')"],['tasks','编排测试','选单点、多点、连续运输或车队任务。',"navTo('task')"],['layers','比较车型','设置批次规模，查看合成场景的预筛数据。',"navTo('batch')"],['chart','回放协同任务','逐步查看 B 车的位置及交接记录。',"navTo('review')"],['tune','了解运行模式','区分离线设计、联合仿真与集成仿真。',"navTo('system')"]])+`</div>`}
+function project(){return heading('项目与资源','当前为内置演示项目。项目中的设计草稿只在本次打开期间保留。',btn('导出草稿',"save({vehicle,plan,s},'studio')",'download'))+`<div class="stack">${cards([['map','装配区 01','布局示例 · 1 个交接区、2 个待命位',"navTo('scene')"],['box',chassis[vehicle.type]+' · 设计草稿',`${vehicle.l} × ${vehicle.w} × ${vehicle.h} mm`,"navTo('vehicle')"],['link','双车补料 · SUP-001',status()+' · '+phases[s.phase],"navTo('coop')"]])}<section class="card pad"><h2 class="sect">后续正式资源入口</h2>${table(['资源','计划接入内容','当前边界'],[['工厂场景','USD / USDA / USDC、资源依赖、编辑副本','原型不读写 USD'],['导航地图','YAML、PNG / PGM、配准锚点与覆盖检查','尚未接入'],['车辆与工程图','参数、GLB、DXF、FreeCAD 宏、装配表','原型仅导出示意参数'],['历史试验','配置快照、轨迹、传感器数据、独立验收','当前只记录演练']])}</section></div>`}
+function machine(){const {l,w,type}=vehicle,L=l*.51,W=w*.51,x=330-L/2,y=238-W/2;let wheels=type===0?[[0,-1],[0,1]]:type===3?[[-1,1],[1,-1]]:[[-1,1],[1,1],[1,-1],[-1,-1]];return `<svg viewBox="0 0 660 480" style="width:100%;display:block" role="img" aria-label="车辆俯视参数示意"><defs><pattern id="smallgrid" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" stroke="#dae4ee" fill="none"/></pattern></defs><rect width="660" height="480" fill="#f1f6fa"/><rect width="660" height="480" fill="url(#smallgrid)"/><g stroke="#57728f" fill="none"><path d="M${x} ${y-6}V${y-32}h${L}v26M${x-5} ${y}h-26v${W}h26"/></g><g text-anchor="middle" font-size="16" font-weight="600" fill="#254566"><text x="330" y="${y-40}">${l} mm</text><text transform="translate(${x-40},238) rotate(-90)">${w} mm</text></g><rect x="${x}" y="${y}" width="${L}" height="${W}" rx="23" fill="#213950" stroke="#91a4b5" stroke-width="4"/><rect x="${x+13}" y="${y+13}" rx="15" width="${L-26}" height="${W-26}" fill="#cedeeb" stroke="#849aae" stroke-width="4"/><rect x="${x+67}" y="${y+52}" rx="9" width="${L-134}" height="${W-104}" fill="#e9f0f7" stroke="#95aabe"/><text x="330" y="245" font-weight="bold" fill="#405979" text-anchor="middle" font-size="20">${chassis[type]}</text><path d="M${x+L-49} 222l17 16-17 16" fill="none" stroke="#265ed4" stroke-width="6"/>${wheels.map(([a,b])=>`<g transform="translate(${330+(a===0?58:a*L*.3)} ${238+b*(W/2-19)}) rotate(${type===2?a*b*35:0})">${type===3?'<circle r="40" fill="#267ad3" fill-opacity=".18" stroke="#215cd2" stroke-width="2" stroke-dasharray="6 4"/>':''}<rect x="-32" y="-13" width="64" height="26" rx="6" fill="#182a3e" stroke="#5b758b" stroke-width="2"/>${[-22,-11,0,11,22].map(z=>`<path d="M${z} -10l${type===1?a*b*9:0} 20" stroke="#7a9eb7" stroke-width="4"/>`).join('')}</g>`).join('')}<text x="330" y="465" text-anchor="middle" font-size="14" fill="#455c72">俯视示意 · 右侧为车头 · 不作装配依据</text></svg>`}
+function range(k,l,min,max,step,unit){return `<label>${l}<output id="v${k}">${vehicle[k]} ${unit}</output><input type="range" min="${min}" max="${max}" step="${step}" value="${vehicle[k]}" oninput="adjust('${k}',this.value,'${unit}')"></label>`}
+function adjust(k,value,unit){vehicle[k]=Number(value);$('v'+k).textContent=value+' '+unit;$('sketch').innerHTML=machine();$('calc').innerHTML=calc()}
+function calc(){return stats([['车身投影面积',(vehicle.l*vehicle.w/1e6).toFixed(3)+' m²'],['理想制动距离',(vehicle.speed**2).toFixed(2)+' m'],['制动耗时',(vehicle.speed/.5).toFixed(1)+' s']])}
+function editor(params=false){return heading(params?'导航与控制':'车辆设计 · AMR 草稿','拖动参数预览变化，或切换底盘查看驱动轮布置。此处不是正式三维模型。',btn('导出设计草稿',"save(vehicle,'vehicle')",'download')+btn('编排试验',"navTo('task')",'arrow','primary'))+`<div class="grid"><section class="card"><div class="cardhead between"><h2>${chassis[vehicle.type]}</h2>${badge('二维交互草图')}</div><div id="sketch">${machine()}</div><div class="pad"><div id="calc">${calc()}</div><p class="hint">按 0.5 m/s² 匀减速计算，不含延迟与打滑。外壳投影不含轮组和载荷外伸，不能代替实际包络。</p></div></section><div class="card pad fields"><h2>${params?'控制策略预览':'机械参数'}</h2><label>底盘类型<select onchange="vehicle.type=+this.value;render()">${chassis.map((c,i)=>`<option value="${i}" ${vehicle.type===i?'selected':''}>${c}</option>`).join('')}</select></label>${range('l','车长',650,1050,5,'mm')}${range('w','车宽',450,700,5,'mm')}${range('h','车高',400,950,5,'mm')}${range('speed','前进速度上限',.2,1.2,.1,'m/s')}<div class="soft">${['不能直接横移。需要提前留出末端纠偏空间。','复合运动可能使单个车轮先达到上限，应按比例减速。','安装方向决定各轮的速度分配，不能直接套用麦轮模型。','蓝圈提示转舵空间。转向需要时间，不能把目标方向瞬间交给车轮。'][vehicle.type]}</div>${params?pairs([['可用控制器',vehicle.type?'DWB / MPPI':'DWB / MPPI / RPP'],['精停上限','0.05 m/s'],['倒车上限','0.5 m/s']]):''}${btn('恢复默认尺寸',"vehicle={...vehicle,l:810,w:510,h:650,speed:1.2};render()",'reset')}</div></div>`}
+function scene(){return heading('场景与工位','示例布局 · 点击地图中的车辆或待命位查看说明。',btn('进入补料演练',"navTo('coop')",'arrow','primary'))+`<div class="grid">${sceneMap()}<div class="card pad"><h2>资源状态</h2><p class="hint">以下演练状态与协同任务同步。正式场景需独立进行地图配准与净距检查。</p>${switches()}${pairs([['近端等候位','H1'],['交接区','H2'],['待命优先顺序','W1 → W2']])}<div class="soft">原型地图只用于说明业务，不代表实测距离。正式版需导入三维场景、二维地图并审核工位。</div></div></div>`}
+const plans=['单车单点','九点独立测试','多站连续运输','四底盘批测','两车协同补料','多车同场','PhysX 对照'];
+function task(){const steps=['选择一个工位，检验停车与进出。','每一趟从相同起点复位，分别测试九个点。','从上个终点继续完成下一站，不自动复位。','四种底盘依次跑九点，结果分开统计。','车辆之间请求、准入、交接、释放资源。','每车一个目标，考察冲突与通道协调。','要求有符合条件的已验收记录，不计入导航通过率。'];return heading('试验编排','先选择要回答的问题。原型可估算规模；只有协同补料提供逐步演练。')+`<div class="grid"><section class="card pad fields"><h2>选择试验方式</h2>${plans.map((p,i)=>`<button class="${plan===i?'primary':''}" style="display:block;text-align:left;padding:12px 17px" onclick="plan=${i};render()"><b>${p}</b><div style="font-size:13px;font-weight:400">${steps[i]}</div></button>`).join('')}</section><div class="card pad"><h2>方案摘要</h2>${pairs([['模式',plans[plan]],['车辆',plan===3?'四种底盘':plan===4||plan===5?'A 车和 B 车':plan===6?'来自历史记录':chassis[vehicle.type]],['场景','装配区 01 · 示例']])}${plan===4?btn('打开交互演练',"navTo('coop')",'run','primary action'):plan===3?btn('设置批次',"selected=[0,1,2,3];navTo('batch')",'layers','primary action'):btn('导出试验草稿',"save({type:plans[plan],vehicle:plan<3?vehicle:null},'plan')",'download','action')}<p class="hint">${plan===4?'使用固定的两台演示车，不调用车辆设计草稿。':'草稿不是正式试验配置。未连接 Isaac，不会创建真实 RUN。'}</p></div></div>`}
+function batch(){let counts=[2,19,19,14];return heading('批测与选型','两组独立内容：规划新的九点测试，查看既有 FAB 合成场景的十二点二维预筛。')+`<div class="stack"><section class="card pad"><div class="between sect"><h2>九点对比 · 批次估算</h2>${badge('仅估算')}</div><div class="chiprow">${chassis.map((c,i)=>btn(c,`selectType(${i})`,selected.includes(i)?'check':'',selected.includes(i)?'chosen':'')).join('')}</div><div class="tools" style="margin-top:15px"><span>每点重复</span>${btn('','repeats--;render()','minus','',repeats===1)}<b>${repeats} 次</b>${btn('','repeats++;render()','zoom','',repeats===10)}</div>${stats([['车型',selected.length+' 种'],['工位','9 个'],['计划趟数',selected.length*9*repeats+' 趟']])}${btn('导出批测草稿',"save({models:selected.map(i=>chassis[i]),targets:9,repeats},'batch')",'download','',!selected.length)}</section><section class="card pad"><div class="between sect"><h2>FAB · 十二个工位全部满足二维预筛的尺寸数</h2>${badge('历史合成数据','grey')}</div>${table(['车型','候选尺寸数 / 25 种','可行尺寸占比'],chassis.map((c,i)=>[c,`${counts[i]} / 25`,`<div class="bar" title="${counts[i]} / 25"><div style="width:${counts[i]*4}%"></div></div>`]))}<p class="hint">来源：FAB-p01 二维预筛汇总，4 种底盘 × 25 种尺寸 × 12 个工位。图表为固定参考数据，不随上方批次设置变化；不代表闭环成功率或现场推荐。</p></section></div>`}
+function selectType(i){selected=selected.includes(i)?selected.filter(k=>k!==i):[...selected,i];render()}
+function review(){const end=s.history.length-1;preview=Math.min(preview,end);const snapshot=s.history[preview];return heading('结果与回放','按事件还原车辆位置、车位占用和就绪状态。无连续物理轨迹。',btn('导出事件记录',"save(s,'supply')",'download'))+`<div class="grid"><div class="stack">${sceneMap(snapshot)}<section class="card pad"><div class="between">${btn('上一步','preview--;render()','','',!preview)}<b>${phases[snapshot.phase]} · ${preview+1} / ${end+1}</b>${btn('下一步','preview++;render()','','',preview===end)}</div><input style="width:100%;accent-color:#205cd6" aria-label="回放进度" type="range" min="0" max="${end}" value="${preview}" onchange="preview=+this.value;render()" ${end?'':'disabled'}><div class="soft">${s.logs[preview][0]} · ${s.logs[preview][1]}</div></section></div><div class="stack"><section class="card pad"><h2>事件快照 · SUP-001</h2>${pairs([['A 车',snapshot.ready?'就绪':'未就绪'],['交接',snapshot.phase>=4?'已确认':'未完成'],['清场',snapshot.phase===5?'已确认':'未完成'],['本单最终状态',status()],['正式验收','未接入']])}${btn('返回协同演练',"navTo('coop')",'link','action primary')}</section><section class="card pad"><h2 class="sect">定位事件</h2><div class="fields">${s.logs.map(([who,t],i)=>btn(`#${i+1}　${who} · ${t}`,`preview=${i};render()`,'',i===preview?'primary':'')).join('')}</div></section></div></div>`}
+function system(){return heading('运行环境','方案 C · 切换工作模式只改变界面预览，不会启动任何进程。')+`<div class="stack"><div class="card pad"><h2 class="sect">偏好的运行模式</h2>${chips(modes,mode,'setMode')}<div class="focus"><h2>${modes[mode]}</h2><p>${['使用本地数据设计项目、预览车辆、估算批次和查看历史记录。','Studio 负责任务与操作，Isaac Sim 在独立窗口中执行仿真。原有双面板仍可使用。','尝试嵌入 Isaac 原生画面；需验证编码器、驱动和 Full Kit 兼容性。不可用时回到联合模式。'][mode]}</p></div><p class="hint">本原型只演示模式偏好。切换后不会出现真实 Isaac 画面。</p></div><div class="card pad"><h2 class="sect">环境与连接</h2>${table(['组件','计划职责','原型状态'],[['Isaac Sim 5.1.0','场景、物理与真实渲染','未连接'],['Studio Bridge','控制权与事件同步','待接入'],['ROS 2 Jazzy / Nav2','规划与控制','未连接'],['Station','任务调度与独立验收','未连接'],['原生画面流','嵌入式视口','待实机验证']])}</div></div>`}
+function setMode(i){mode=i;render();toast('仅切换演示偏好，未连接仿真器')}
+function render(){frame();$('main').innerHTML=({home,project,vehicle:()=>editor(),scene,task,params:()=>editor(true),coop,monitor:()=>coop(true),batch,review,system}[page])()+`<div class="foot"><span>MRP Studio　·　交互原型，不连接 Isaac Sim 或 ROS</span><span>示例仅在当前页面保留，刷新即重置</span></div>`}
+render();
+</script></body></html>

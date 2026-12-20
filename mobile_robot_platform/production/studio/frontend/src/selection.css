@@ -1,0 +1,105 @@
+.study {
+  display: grid;
+  gap: 10px;
+  background: #f4f9fa;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 14px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.study .bar,
+.trialLine,
+.choiceChips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.study .bar {
+  justify-content: space-between;
+}
+.study p,
+.study h3 {
+  margin: 0;
+}
+.study > button {
+  justify-self: start;
+}
+.study small {
+  display: block;
+  margin: 4px 0;
+}
+.studyVerdict {
+  background: #dff1ee;
+  color: #0b5d54;
+  font-weight: 600;
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+.studyOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 12px;
+}
+.studyOptions input {
+  width: 100%;
+}
+.trialLine {
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid #d6e3e7;
+  padding-top: 10px;
+  justify-content: space-between;
+}
+.trialLine small {
+  flex-basis: 100%;
+  color: #994420;
+}
+.studyScroll {
+  overflow: auto;
+}
+.choiceChips {
+  margin: 8px 0 14px;
+}
+.choiceChips button[aria-pressed='true'] {
+  background: #e2f5f1;
+  color: #075d54;
+  border-color: #138779;
+}
+.choiceChips button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.study table {
+  white-space: nowrap;
+}
+.resultSections .guideTable table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.resultSections .guideTable :is(th, td) {
+  min-width: 0;
+  white-space: nowrap;
+  padding: 10px 6px;
+}
+.resultSections .guideTable :is(th, td):nth-child(2) {
+  min-width: 140px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.resultSections .guideTable tbody tr:first-child {
+  background: #edf9f5;
+}
+.resultSections .guideTable .actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.resultSections .guideTable .actions select {
+  width: 58px;
+}
+.choiceChips button[aria-pressed='true']:disabled {
+  opacity: 1;
+}

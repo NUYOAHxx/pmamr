@@ -206,9 +206,18 @@ class VariantConfiguration(Files):
                 self.assertEqual(case.settings['vehicle_model'], case.model.snapshot())
                 self.assertEqual((run / 'nav2.yaml').read_text(), parameter_yaml(configured))
                 dwb = configured['controller_server']['ros__parameters']['FollowPath']
-                self.assertEqual(dwb['max_vel_y'], case.model.lateral)
-                self.assertEqual(dwb['min_vel_y'], -case.model.lateral)
-                self.assertEqual(dwb['vy_samples'] > 1, case.model.holonomic)
+                import xml.etree.ElementTree as ET
+                tree = ET.parse(run/'replan.xml')
+                selector = tree.find('.//ControllerSelector')
+                if case.model.holonomic:
+                    self.assertEqual(selector.get('default_controller'),'FollowPath')
+                    self.assertEqual(selector.get('selected_controller'),tree.find('.//FollowPath').get('controller_id'))
+                    self.assertEqual(selector.get('topic_name'),'travel_controller')
+                else:
+                    self.assertIsNone(selector)
+                self.assertEqual(dwb['max_vel_y'], 0.)
+                self.assertEqual(dwb['min_vel_y'], 0.)
+                self.assertEqual(dwb['vy_samples'], 1)
                 self.assertEqual(configured['planner_server']['ros__parameters']['GridBased']['use_astar'], case.model.holonomic)
                 self.assertEqual(configured['velocity_smoother']['ros__parameters']['max_velocity'][1], case.model.lateral)
                 footprint = configured['local_costmap']['local_costmap']['ros__parameters']['footprint']

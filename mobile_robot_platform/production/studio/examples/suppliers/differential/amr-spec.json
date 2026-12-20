@@ -1,0 +1,33 @@
+{
+  "maker": "示例厂商",
+  "product": "Demo-840",
+  "revision": "示例参数，请按实测值替换",
+  "model": "differential",
+  "size_mm": [
+    840,
+    510,
+    612
+  ],
+  "speed_m_s": 1.2,
+  "parameters": {
+    "track": 420.0,
+    "axle": 120.0,
+    "diameter": 150.0,
+    "width": 40.0,
+    "hub_bolts": 6,
+    "max_rad_s": 18.0,
+    "caster_diameter_mm": 125.0,
+    "caster_width_mm": 36.0,
+    "caster_trail_mm": 30.0,
+    "caster_wheelbase_mm": 0.0,
+    "caster_track_mm": 0.0,
+    "scan_height": 350.0
+  },
+  "motion": {
+    "reverse": 0.5,
+    "yaw_rate": 1.0471975511965976,
+    "linear_accel": 0.5,
+    "angular_accel": 2.0,
+    "fine_speed": 0.05
+  }
+}

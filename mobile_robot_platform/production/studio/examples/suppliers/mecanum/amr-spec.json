@@ -1,0 +1,31 @@
+{
+  "maker": "示例厂商",
+  "product": "Demo-840",
+  "revision": "示例参数，请按实测值替换",
+  "model": "mecanum",
+  "size_mm": [
+    840,
+    510,
+    612
+  ],
+  "speed_m_s": 1.2,
+  "parameters": {
+    "track": 410.0,
+    "wheelbase": 540.0,
+    "diameter": 150.0,
+    "width": 50.0,
+    "hub_bolts": 6,
+    "max_rad_s": 18.0,
+    "roller_count": 12,
+    "roller_angle": 45.0,
+    "scan_height": 350.0
+  },
+  "motion": {
+    "reverse": 0.5,
+    "lateral": 0.5,
+    "yaw_rate": 1.0471975511965976,
+    "linear_accel": 0.5,
+    "angular_accel": 2.0,
+    "fine_speed": 0.05
+  }
+}

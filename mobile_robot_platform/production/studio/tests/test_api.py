@@ -1,0 +1,799 @@
+import base64
+import io
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+import httpx
+from PIL import Image
+
+from studio.projects import FAB
+from studio.server import create_app
+from vehicle_core.course import verify_run
+
+
+class ApiTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.runs = self.home / "runs"
+        self.other = self.home / "course.json"
+        raw = json.loads(FAB.read_text())
+        for key in ("map_image", "map_yaml", "usd"):
+            raw[key] = str(FAB.parent / raw[key])
+        raw["vehicle"]["overrides"] = {"forward": 0.65}
+        self.other.write_text(json.dumps(raw))
+        self.app = create_app(self.home, self.runs, [self.other])
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app),
+            base_url="http://127.0.0.1",
+            headers={"X-MRP-Studio": "1"},
+        )
+        self.addAsyncCleanup(self.client.aclose)
+        self.setup = (await self.client.get("/api/start")).raise_for_status().json()
+        self.draft = self.setup["templates"][0]["draft"]
+
+    async def save(self, draft):
+        return (await self.client.post("/api/projects", json=draft)).raise_for_status().json()
+
+    async def test_vehicle_check_ignores_route_and_validates_physics(self):
+        from vehicle_core.physics import DEFAULTS
+        draft=dict(self.draft,goal=self.draft["start"],design_physics=DEFAULTS)
+        response=await self.client.post("/api/vehicle-check",json=draft)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual((await self.client.post("/api/check",json=draft)).status_code,422)
+        for patch in (dict(design_physics=dict(DEFAULTS,body_kg=-1)),dict(vehicle_source="supplier")):
+            response=await self.client.post("/api/vehicle-check",json={**draft,**patch})
+            self.assertEqual(response.status_code,422)
+
+    async def test_check_all_chassis_before_attach(self):
+        from unittest.mock import patch
+        for model in ("differential", "mecanum", "orthogonal_omni", "dual_steer"):
+            project = await self.save(dict(self.draft, model=model, planner="smac", controller="mppi"))
+            result = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+            name = result.raise_for_status().json()["id"]
+            path = "/api/preflight/" + name
+            report = (await self.client.get(path)).raise_for_status().json()
+            self.assertEqual(report["profiles"][0]["model"], model)
+            self.assertIn("nav2_smac_planner", report["packages"])
+            self.assertIn("nav2_mppi_controller", report["packages"])
+            cmd = dict(action="setup", run=name, token="0"*32)
+            service = dict(online=True, packages=[], reason="")
+            with patch("studio.server.station", return_value=service), patch("studio.server.rpc",return_value={}) as rpc:
+                blocked = await self.client.post("/api/kit",json=cmd)
+                self.assertEqual(blocked.status_code,422)
+                self.assertIn("nav2_mppi_controller",blocked.text)
+                rpc.assert_not_called()
+                service["packages"] = report["packages"]
+                (await self.client.post("/api/kit",json=cmd)).raise_for_status()
+                rpc.assert_called_once()
+            (self.runs/name/"runner.lock").touch()
+            self.assertEqual((await self.client.get(path)).status_code,422)
+            self.assertEqual((await self.client.get("/api/runs/0/"+name)).json()["status"],"pending")
+
+    async def test_validation_runs_are_fresh_and_never_auto_start(self):
+        for scenario, count in [("chassis",4), ("docking",12), ("async",2), ("shared",2), ("patrol",1)]:
+            response = await self.client.post("/api/validation/"+scenario)
+            name = response.raise_for_status().json()["id"]
+            root = self.runs / name
+            self.assertFalse((root/"ros.request").exists())
+            self.assertEqual((await self.client.get("/api/runs/0/"+name)).json()["status"],"prepared")
+            report = (await self.client.get("/api/preflight/"+name)).raise_for_status().json()
+            self.assertEqual(report["count"],count)
+            if scenario == "docking":
+                self.assertEqual(len(report["profiles"]),4)
+                case = verify_run(root/"r00001")
+                self.assertTrue(all(p["requested_mm"] == 200 for p in report["profiles"]))
+                self.assertEqual(report["profiles"][0]["planned_mm"],round(case.entry_distance*1000))
+                self.assertEqual(case.entry_distance,case.settings["comparison"]["entry_plan"]["back_m"])
+                self.assertTrue(0 < case.entry_distance <= .2)
+            if scenario == "patrol":
+                self.assertEqual(len(json.loads((root/"mission.json").read_text())["tasks"]),6)
+        self.assertEqual((await self.client.get("/api/start")).json()["projects"],[])
+
+    async def test_versions_and_purge(self):
+        self.assertEqual((await self.client.post("/api/dependencies",json=self.draft)).json(),[])
+        missing=dict(self.draft,route=dict(ids=["missing"]))
+        self.assertIn("missing",(await self.client.post("/api/dependencies",json=missing)).json()[0])
+        p = await self.save(self.draft)
+        path = "/api/projects/" + p["id"]
+        res = await self.client.post("/api/projects?project="+p["id"]+"&revision=1", json=dict(self.draft,name="second"))
+        self.assertEqual(res.status_code,200)
+        versions = (await self.client.get(path+"/versions")).json()
+        self.assertEqual([r["revision"] for r in versions],[2,1])
+        self.assertEqual(versions[1]["draft"]["name"],self.draft["name"])
+        for r, action in enumerate(["archive","restore","archive","purge"],2):
+            (await self.client.post(path+f"/recycle?revision={r}&action={action}")).raise_for_status()
+        self.assertEqual((await self.client.get(path+"/versions")).json(),[])
+
+    async def test_selection_snapshot(self):
+        import csv
+        drafts = [dict(self.draft,planner=p,structure=dict(model=self.draft["model"],values={"loaded":loaded}))
+                  for loaded in (False,True) for p in ("navfn","smac")]
+        response = await self.client.post("/api/matrix",json=dict(drafts=drafts,screen=False))
+        self.assertEqual(response.status_code,200,response.text)
+        name = response.json()["id"]
+        root = self.runs/name
+        rows = json.loads((root/"batch.json").read_text())
+        self.assertEqual(len(rows),4)
+        url = "/api/preflight/" + name
+        self.assertEqual((await self.client.get(url)).raise_for_status().json()["count"],4)
+        params = root/rows[-1]["run"]/"nav2.yaml"
+        saved = params.read_bytes()
+        params.write_bytes(b"changed")
+        self.assertEqual((await self.client.get(url)).status_code,422)
+        params.write_bytes(saved)
+        def export():
+            with (root/"results.csv").open("w") as f:
+                writer=csv.DictWriter(f,fieldnames=["run","variant","target","model","status","position_error_mm","shortest_yaw_error_deg","sim_s"],extrasaction="ignore")
+                writer.writeheader()
+                for i,r in enumerate(rows):
+                    writer.writerow(dict(r,position_error_mm=1,shortest_yaw_error_deg=.1,sim_s=12-i))
+        for r in rows:
+            r["status"]="passed"
+        export()
+        path="/api/runs/0/"+name
+        detail=(await self.client.get(path)).json()
+        self.assertEqual({r["variant"] for r in detail["ranking"]},{"V001","V002","V003","V004"})
+        self.assertEqual([r["variant"] for r in detail["ranking"] if r["load"]=="empty"],["V002","V001"])
+        self.assertEqual((await self.client.post("/api/finalists/"+name+"?limit=1")).status_code,422)
+        from unittest.mock import patch
+        from vehicle_core.batch import roster
+        from vehicle_core.batch import summarize
+        def evidence(folder,row,*args):
+            if folder==root:
+                return dict(next(r for r in detail["rows"] if r["run"]==row["run"]))
+            return summarize(folder,row,*args)
+        with patch("vehicle_core.batch.summarize", side_effect=evidence):
+            result=await self.client.post("/api/finalists/"+name+"?limit=1")
+            self.assertEqual(result.status_code,200,result.text)
+            self.assertEqual({r["variant"] for r in roster(Path(result.json()["path"]))},{"V002","V004"})
+        rows.pop()
+        export()
+        self.assertFalse((await self.client.get(path)).json()["ranking"])
+
+    async def test_supply_gates(self):
+        for alternate in (False, True):
+            await self.supply_gates(alternate)
+
+    async def supply_gates(self, alternate):
+        from types import SimpleNamespace as NS
+        from vehicle_core.fleet import load_fleet
+        from vehicle_core.model import Pose
+        from vehicle_core.supply import A,B,Supply,verify
+        from vehicle_core.patrol import reservations
+        stops=[dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("取等交待",[11,13,7,5])]
+        jobs=[[3,1.6,0,9,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        plan=dict(jobs=jobs,zones=[],auto=False,dispatch="async",supply=True,routes=[None,dict(ids=list("取等交待"))])
+        if alternate:
+            stops.append(dict(id="备用",goal_center_map=[1.6,1.6,0],gap_mm=120))
+            plan["standby"]="备用"
+        payload=dict(draft=dict(self.draft,mode="fleet",fleet_plan=plan,stops=stops),
+                     jobs=[dict(start=j[:3],goal=j[3:6],priority=j[6]) for j in jobs])
+        result=await self.client.post("/api/fleet",json=payload)
+        self.assertEqual(result.status_code,200,result.text)
+        root=Path(result.json())
+        cases=load_fleet(root)
+        from unittest.mock import patch
+        with patch("studio.server.rpc",return_value={"online":True}) as legacy:
+            blocked=await self.client.post("/api/kit",json=dict(action="setup",run=root.name,token="0"*32))
+            self.assertEqual(blocked.status_code,422)
+            legacy.assert_called_once_with(self.runs)
+        channels={}
+        for n,c in cases.items():
+            v=c.settings["fleet"]["patrol"]
+            channels[n]=NS(folder=root/n, model=c.model,group=c.settings["fleet"], scene=NS(case=c,world_from_map=c.map_from_world.inverse()),
+                           previous=c.map_from_world.inverse().compose(c.model.base(c.start)),
+                           control=NS(visit=0,phase="ready"), released=False, arrival=None,
+                           destinations=[c.model.envelope_pose(c.model.base(Pose(*p["goal_center_map"]))) for p in v])
+        supply=Supply(channels)
+        b=channels[B]
+        def tick(t):
+            reservations(channels,[A,B],.03,supply.update(t,.03))
+        for i,keys in enumerate([["request"],["pickup"],["ready","admit"],["deliver","receive","alternate" if alternate else "reserve"]]):
+            b.released=False
+            b.control.visit=i
+            tick(i*10)
+            self.assertFalse(channels[A].released or b.released)
+            with self.assertRaises(ValueError):
+                supply.confirm("reserve")
+            for key in keys:
+                supply.confirm(key)
+                with self.assertRaises(ValueError):
+                    supply.confirm(key)
+            tick(i*10+1)
+            self.assertTrue(b.released)
+            self.assertFalse(channels[A].released)
+        b.control.phase="done"
+        b.arrival={}
+        def stop(i):
+            goal=Pose(*(b.group["standby"] if alternate and i==3 else b.group["patrol"][i])["goal_center_map"])
+            b.previous=cases[B].map_from_world.inverse().compose(b.model.base(goal))
+        stop(2)
+        with self.assertRaises(ValueError):
+            tick(40)
+        stop(3)
+        tick(41)
+        self.assertTrue(channels[A].released)
+        events=json.loads((root/"supply.json").read_text())
+        frames=dict(alternate=alternate,first=0,resume=41,dispatch={i:i*10+1 for i in range(4)},arrival={i:i*10+9 for i in range(4)},parked=b.destinations[3])
+        args=[frames,{n:c.settings for n,c in cases.items()},{n:c.model for n,c in cases.items()}]
+        verify(events,*args)
+        frames["resume"]=30
+        with self.assertRaises(ValueError):
+            verify(events,*args)
+        self.assertEqual(len((await self.client.get("/api/runs/0/"+root.name)).json()["supply"]),8)
+        plan["routes"][1]["ids"]=list("取等交交")
+        self.assertEqual((await self.client.post("/api/fleet/check",json=payload)).status_code,422)
+
+    async def test_repeat_creates_new_verified_runs_never_ros_requests(self):
+        self.draft.update(model="dual_steer", planner="smac", controller="mppi", speed=0.72)
+        project = await self.save(self.draft)
+        path = f"/api/projects/{project['id']}/prepare?revision=1"
+        result = (await self.client.post(path)).raise_for_status().json()
+        folder = Path(result["path"])
+        self.assertEqual(folder.parent, self.runs)
+        self.assertNotEqual((await self.client.post(path)).json()["id"], result["id"])
+        case = verify_run(folder)
+        self.assertAlmostEqual(case.model.forward, 0.72)
+        self.assertEqual(case.settings["navigation"], {"planner": "smac", "controller": "mppi"})
+        self.assertEqual(case.model.name, "dual_steer")
+        self.assertFalse((folder / "ros.request").exists())
+        info = (await self.client.get("/api/runs/0/" + folder.name)).json()
+        self.assertEqual(info["status"], "prepared")
+        self.assertEqual(info["source"], 0)
+        self.assertEqual(
+            len([row for row in (await self.client.get("/api/runs")).json() if row["source"] == 0]), 2
+        )
+
+    async def test_optimistic_revision_and_reopen(self):
+        project = await self.save(self.draft)
+        self.draft["name"] = "新名称"
+        base = "/api/projects?project=" + project["id"] + "&revision=1"
+        updated = (await self.client.post(base, json=self.draft)).json()
+        self.assertEqual(updated["revision"], 2)
+        self.assertEqual((await self.client.post(base, json=self.draft)).status_code, 422)
+        self.assertEqual(
+            (
+                await self.client.post("/api/projects/" + project["id"] + "/prepare?revision=1")
+            ).status_code,
+            422,
+        )
+        app = create_app(self.home, self.runs)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://localhost",
+            headers={"X-MRP-Studio": "1"},
+        ) as client:
+            self.assertEqual((await client.get("/api/start")).json()["projects"], [updated])
+
+    async def test_custom_configuration_and_changed_file(self):
+        original = self.setup["templates"][1]["draft"]
+        self.assertEqual(original["model"], "original")
+        self.assertEqual((await self.client.post("/api/check", json=original)).json()["speed"], 0.65)
+        self.other.write_text("{}")
+        self.assertEqual((await self.client.post("/api/check", json=original)).status_code, 422)
+
+    async def test_invalid_pose_and_navigation_cannot_prepare(self):
+        for bad in ({"goal": [0, 0, 0]}, {"model": "mecanum", "controller": "rpp"}, {"size": [1, 2, 3]}):
+            draft = {**self.draft, **bad}
+            self.assertEqual((await self.client.post("/api/check", json=draft)).status_code, 422)
+            p = await self.save(draft)
+            self.assertEqual(
+                (await self.client.post("/api/projects/" + p["id"] + "/prepare?revision=1")).status_code,
+                422,
+            )
+        self.assertEqual(list(self.runs.iterdir()), [])
+
+    async def test_station_heartbeat_must_match_time_path_distro(self):
+        data = {"time": time.time(), "packages": ["rviz2"], "parent": str(self.runs), "ros": "jazzy"}
+        for change in (
+            {"time": 0},
+            {"time": time.time() + 99},
+            {"parent": "/wrong"},
+            {"ros": "humble"},
+            {},
+        ):
+            (self.runs / ".mrp-station.json").write_text(json.dumps({**data, **change}))
+            self.assertEqual((await self.client.get("/api/station")).json()["online"], not change)
+
+    async def test_scene_preview_and_registration(self):
+        url = "/api/scene/" + self.draft["source"]
+        scene = (await self.client.post(url)).raise_for_status().json()
+        self.assertEqual(len(scene["faces"]), 12)
+        layout = scene["defaults"]
+        layout["offsets"][0][0] = 120
+        moved = (await self.client.post(url, json=layout)).raise_for_status().json()
+        self.assertNotEqual(moved["png"], scene["png"])
+        self.assertAlmostEqual(
+            moved["faces"][0]["station_map"][0] - scene["faces"][0]["station_map"][0], 0.12
+        )
+        pairs = [dict(a, world=a["map_xy"]) for a in scene["anchors"]]
+        result = (await self.client.post("/api/registration", json=pairs)).raise_for_status().json()
+        self.assertTrue(result["ok"])
+        self.assertEqual((await self.client.post("/api/registration", json=pairs[:2])).status_code, 422)
+        site_url = "/api/scene/" + self.setup["templates"][1]["draft"]["source"]
+        self.assertEqual((await self.client.post(site_url, json=layout)).status_code, 422)
+
+    async def test_assembly_zip_and_map(self):
+        png = (await self.client.get("/api/map/" + self.draft["source"])).json()
+        with Image.open(io.BytesIO(base64.b64decode(png["png"]))) as img:
+            self.assertAlmostEqual(img.width * png["resolution"], png["width"])
+            self.assertAlmostEqual(img.height * png["resolution"], png["height"])
+        response = await self.client.post("/api/assembly?archive=true", json=self.draft)
+        with ZipFile(io.BytesIO(response.content)) as f:
+            self.assertTrue(
+                {"index.html", "vehicle.glb", "assembly.FCMacro", "deck.dxf", "parts.csv"}
+                <= set(f.namelist())
+            )
+            self.assertEqual(f.read("vehicle.glb")[:4], b"glTF")
+
+    async def test_offline_and_repeat(self):
+        self.assertFalse((await self.client.get("/api/kit")).json()["online"])
+        for action, code in [("attach", 503), ("shell", 422)]:
+            r = await self.client.post(
+                "/api/kit", json={"action": action, "run": "r-offline", "token": "0" * 32}
+            )
+            self.assertEqual(r.status_code, code)
+        project = await self.save(self.draft)
+        source = (await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")).json()
+        again = (await self.client.post("/api/repeat/" + source["id"])).raise_for_status().json()
+        self.assertNotEqual(source["id"], again["id"])
+        self.assertEqual(
+            verify_run(Path(again["path"])).settings, verify_run(Path(source["path"])).settings
+        )
+        self.assertFalse((Path(again["path"]) / "ros.request").exists())
+
+    async def test_workbench_repeat_subsets_and_evidence(self):
+        from vehicle_core.batch import completion, roster
+        from vehicle_core.course import digest, write_json
+
+        self.draft.update(stops=[{"id": "A", "face": "P01A", "gap_mm": 120}], station_repeats=2)
+        project = await self.save(self.draft)
+        response = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        root = Path(response.raise_for_status().json()["path"])
+        rows = roster(root)
+        self.assertEqual([r["repeat"] for r in rows], [1, 2])
+        retry = "/api/repeat/" + root.name + "?subset="
+        self.assertEqual((await self.client.post(retry + "remaining")).status_code, 422)
+        for i, row in enumerate(rows):
+            folder = root / row["run"]
+            (folder / "raw_gt.jsonl").write_text("fixture")
+            write_json(folder / "isaac_result.json", {"status": "done"})
+            write_json(
+                folder / "evaluation.json",
+                {
+                    "status": "failed" if i == 0 else "passed",
+                    "case_sha256": digest(folder / "case.json"),
+                    "raw_sha256": digest(folder / "raw_gt.jsonl"),
+                    "arrival": {"seq": 1},
+                },
+            )
+            write_json(folder / "evaluated.json", completion(folder, row))
+            if i == 0:
+                self.assertEqual((await self.client.post(retry + "failed")).status_code, 422)
+                write_json(root / "halt.json", {"reason": "test"})
+                pending = Path(
+                    (await self.client.post(retry + "remaining")).raise_for_status().json()["path"]
+                )
+                self.assertEqual([r["previous_run"] for r in roster(pending)], ["r00002"])
+        failed = Path((await self.client.post(retry + "failed")).raise_for_status().json()["path"])
+        self.assertEqual([r["previous_run"] for r in roster(failed)], ["r00001"])
+        self.assertFalse((failed / "r00001/evaluated.json").exists())
+        self.assertTrue((root / "r00001/evaluated.json").exists())
+        (root / "r00001/raw_gt.jsonl").write_text("changed")
+        self.assertEqual((await self.client.post(retry + "failed")).status_code, 422)
+
+    async def test_browser_and_root_boundaries(self):
+        for headers, expected in [
+            ({"origin": "https://example.invalid"}, 403),
+            ({"host": "example.invalid"}, 400),
+            ({"X-MRP-Studio": ""}, 403),
+        ]:
+            self.assertEqual(
+                (await self.client.get("/api/start", headers=headers)).status_code, expected
+            )
+        self.assertEqual((await self.client.get("/api/runs/0/%2e%2e")).status_code, 404)
+        (self.runs / "alias").symlink_to(self.home)
+        self.assertEqual((await self.client.get("/api/runs/0/alias")).status_code, 404)
+        for extra in ({"source": str(FAB)}, {"usd": "arbitrary.usd"}):
+            self.assertEqual(
+                (await self.client.post("/api/projects", json={**self.draft, **extra})).status_code, 422
+            )
+
+    async def test_supplier_templates_and_limits(self):
+        for model in ("differential", "mecanum", "orthogonal_omni", "dual_steer"):
+            spec = (await self.client.get("/api/vendor/template/"+model)).raise_for_status().json()
+            spec["motion"].update(reverse=.31, linear_accel=.45, fine_speed=.025)
+            spec["navigation"] = dict(planner="smac", controller="mppi")
+            response = await self.client.post("/api/vendor/spec",json=dict(specification=spec))
+            patch = response.raise_for_status().json()
+            self.assertEqual(patch["vendor"]["defaults"],[])
+            project = await self.save({**self.draft, **patch})
+            prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+            case = verify_run(Path(prepared.raise_for_status().json()["path"]))
+            self.assertEqual(case.model.name,model)
+            self.assertEqual((case.model.reverse,case.model.linear_accel,case.model.fine_speed),(.31,.45,.025))
+            self.assertEqual(case.settings["navigation"],spec["navigation"])
+        for changes in [dict(motion={"fine_speed":.3}),dict(parameters={"track":True}),
+                        dict(navigation={"planner":"smac","controller":"rpp"}),
+                        dict(motion={"friction":.1})]:
+            bad = await self.client.post("/api/vendor/spec",json=dict(specification={**spec,**changes}))
+            self.assertEqual(bad.status_code,422)
+        self.assertIn("amr-spec.json",(await self.client.get("/api/vendor/guide")).text)
+
+    async def test_only_supplier_specs_are_accepted(self):
+        for path in ("mesh?fmt=urdf&units=m","archive","native","physics"):
+            result = await self.client.post("/api/vendor/"+path,content=b"test")
+            self.assertIn(result.status_code,(404,405))
+        spec = (await self.client.get("/api/vendor/template/differential")).json()
+        self.assertNotIn("mesh",spec)
+        response = await self.client.post("/api/vendor/spec",json={"specification":spec,"asset":{}})
+        self.assertEqual(response.status_code,422)
+        self.assertFalse((self.home/"vendor").exists())
+
+    async def test_legacy_asset_is_inert_through_prepare_and_replay(self):
+        spec = dict(maker="Demo",product="old",model="differential",size_mm=[840,510,612],
+                    speed_m_s=1.2,mesh={"units":"m","rotation":90})
+        patch = (await self.client.post("/api/vendor/spec",json={"specification":spec})).raise_for_status().json()
+        draft = {**self.draft, **patch}
+        draft["vendor"]["asset"] = dict(digest="a"*64,format="urdf",units="m",rotation=90,bundle=True)
+        project = await self.save(draft)
+        restored = (await self.client.get("/api/start")).json()["projects"][0]["draft"]
+        self.assertEqual(restored["vendor"]["asset"],draft["vendor"]["asset"])
+        self.assertEqual((await self.client.post("/api/dependencies",json=restored)).json(),[])
+        preview = (await self.client.post("/api/assembly/parts?visual=true",json=restored)).raise_for_status().json()
+        self.assertGreater(len(preview["parts"]),100)
+        run = (await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")).raise_for_status().json()
+        verify_run(Path(run["path"]))
+        body = (await self.client.get("/api/runs/0/"+run["id"]+"?geometry=true")).raise_for_status().json()
+        self.assertNotIn("vendor",body)
+        self.assertEqual(body["assembly"]["parts"],preview["parts"])
+        self.assertFalse((self.home/"vendor").exists())
+
+    async def test_fleet_prepare(self):
+        from vehicle_core.fleet import members
+        payload = dict(draft=self.draft, jobs=[dict(start=[3,1.6,0], goal=[5,1.6,0]),
+                                              dict(start=[9,1.6,0], goal=[11,1.6,0])],
+                       zones=[dict(kind="junction", bounds=[6,1,8,2])])
+        response = await self.client.post("/api/fleet", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(len(members(Path(response.json()))), 2)
+        from studio.bridge import run_folder
+        root = Path(response.json())
+        self.assertEqual(run_folder(self.runs, root.name, advanced=True), root)
+
+    async def test_replay_contact_and_isolation(self):
+        folder = self.runs / "trace"
+        folder.mkdir()
+        path = folder / "raw_gt.jsonl"
+        path.write_text("".join(json.dumps(dict(xyz=[i,0,0],xyzw=[0,0,0,1],stamp_ns=i*1000000000,
+                                               wheel_rad_s=[1,2],collision_count=min(1,i)))+"\n"
+                                for i in range(3)))
+        url = "/api/runs/0/trace?trajectory=true"
+        frames = (await self.client.get(url)).json()
+        self.assertEqual([r["hit"] for r in frames], [False,True,False])
+        path.unlink()
+        path.symlink_to(self.other)
+        self.assertEqual((await self.client.get(url)).status_code,422)
+
+    async def test_screen_then_prepare_matrix(self):
+        from vehicle_core.batch import roster
+        for stops in ([], [dict(id="A",face="P01A",gap_mm=120)]):
+            first = dict(self.draft, stops=stops)
+            for screen in (True,False):
+                response = await self.client.post("/api/matrix", json=dict(
+                    drafts=[first,dict(first,planner="smac")],screen=screen))
+                self.assertEqual(response.status_code,200,response.text)
+                result = response.json()
+                self.assertEqual(result["total"],2)
+                root = self.runs/result["id"]
+                if screen:
+                    self.assertFalse((root/"batch.json").exists())
+                else:
+                    self.assertEqual(len(roster(root)),2)
+
+    async def test_native_frame_and_cleanup(self):
+        from unittest.mock import patch
+
+        def capture(parent, action, run, ticket):
+            self.assertEqual(action, "frame")
+            Image.new("RGB", (8, 4)).save(parent / (".view-" + ticket) / "frame.png")
+
+        with patch("studio.server.rpc", side_effect=capture):
+            response = await self.client.get("/api/viewport")
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (8,4))
+        self.assertFalse(list(self.runs.glob(".view-*")))
+
+    async def test_generated_scene_for_replay(self):
+        info = (await self.client.post("/api/scene/"+self.draft["source"],json=None)).json()
+        layout = info["defaults"]
+        layout["offsets"][0][0] = 10
+        project = await self.save(dict(self.draft,layout=layout))
+        trial = (await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")).raise_for_status().json()
+        geometry = (await self.client.get("/api/runs/0/"+trial["id"]+"?geometry=true")).json()
+        self.assertTrue(geometry["scene"].startswith("generated-"))
+        self.assertTrue(geometry["wheels"][0]["spinning"])
+        self.assertEqual((await self.client.get("/api/usd/"+geometry["scene"])).status_code,200)
+        self.assertEqual((await self.client.get("/api/usd/"+geometry["scene"]+"0")).status_code,422)
+
+    async def test_recycle_keeps_runs_and_blocks_stale_writes(self):
+        saved = await self.save(self.draft)
+        base = "/api/projects/" + saved["id"]
+        trial = (await self.client.post(base + "/prepare?revision=1")).raise_for_status().json()
+        for n, action in enumerate(["archive","restore","archive","purge"],1):
+            url = base + f"/recycle?revision={n}&action={action}"
+            self.assertEqual((await self.client.post(url)).status_code, 200)
+            self.assertEqual((await self.client.post(url)).status_code, 422)
+            state = (await self.client.get("/api/start")).json()
+            self.assertEqual(len(state["projects"]),int(action=="restore"))
+            self.assertEqual(len(state["trash"]),int(action=="archive"))
+        verify_run(Path(trial["path"]))
+
+    async def test_motion_and_navigation_reach_frozen_parameters(self):
+        for controller, expected in [("dwb","sim_time: 2.35"), ("mppi","time_steps: 53"),
+                                     ("rpp","lookahead_dist: 0.62")]:
+            draft = dict(self.draft, controller=controller, low_rtf=False,
+                         motion={"reverse":.31,"linear_accel":.42},
+                         nav_tuning={"tolerance":.032,"dwb_sim_time_s":2.35,
+                                     "mppi_time_steps":53,"rpp_lookahead_m":.62})
+            p = await self.save(draft)
+            trial = (await self.client.post(f"/api/projects/{p['id']}/prepare?revision=1")).raise_for_status().json()
+            path = Path(trial["path"])
+            self.assertEqual(verify_run(path).model.reverse,.31)
+            nav = (path/"nav2.yaml").read_text()
+            for item in (expected, "tolerance: 0.032","0.42"):
+                self.assertIn(item, nav)
+        for values in ({"mppi_time_steps":2.2},{"batch_size":999999},{"bad":0}):
+            self.assertEqual((await self.client.post("/api/check",json=dict(self.draft,nav_tuning=values))).status_code,422)
+
+    async def test_fleet_travel_modes_are_per_vehicle(self):
+        from vehicle_core.fleet import load_fleet
+        jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        profiles = [dict(model=m, size=[840,510,612], speed=.8, planner="navfn", controller="mppi",
+                         nav_tuning=opts) for m,opts in [("dual_steer",{}),("mecanum",{"travel_mode":1})]]
+        plan = dict(jobs=jobs, profiles=profiles, zones=[], auto=False, dispatch="async")
+        draft = dict(self.draft, mode="fleet", fleet_plan=plan)
+        await self.save(draft)
+        restored = (await self.client.get("/api/start")).json()["projects"][0]["draft"]
+        payload = dict(draft=restored, jobs=[dict(start=j[:3],goal=j[3:6],priority=j[-1]) for j in jobs])
+        response = await self.client.post("/api/fleet",json=payload)
+        self.assertEqual(response.status_code,200,response.text)
+        root = Path(response.json())
+        cases = load_fleet(root)
+        for name, policy, motion in [("robot01","adaptive","DiffDrive"),("robot02","omni","Omni")]:
+            self.assertEqual(cases[name].settings["travel_policy"],policy)
+            self.assertIn(f'motion_model: "{motion}"', (root/name/"nav2.yaml").read_text())
+
+    async def test_independent_fleet_profiles(self):
+        from vehicle_core.fleet import load_fleet
+        jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        profiles = [
+            dict(model="differential", size=[810,510,650],speed=.73,planner="navfn",
+                 controller="rpp", motion={"reverse":.27},nav_tuning={"rpp_lookahead_m":.63}),
+            dict(model="mecanum",size=[820,530,660],speed=.91,planner="smac",
+                 controller="mppi",nav_tuning={"mppi_time_steps":51,"batch_size":670}),
+        ]
+        plan = dict(jobs=jobs,profiles=profiles,zones=[],auto=False)
+        draft = dict(self.draft,mode="fleet",fleet_plan=plan,low_rtf=False,
+                     nav_tuning={"tolerance":.43})
+        await self.save(draft)
+        restored = (await self.client.get("/api/start")).json()["projects"][0]["draft"]
+        payload = dict(draft=restored, jobs=[dict(start=j[:3],goal=j[3:6],priority=j[-1]) for j in jobs])
+        before = list(self.runs.iterdir())
+        check = await self.client.post("/api/fleet/check",json=payload)
+        self.assertEqual(check.status_code,200,check.text)
+        self.assertEqual([r["controller"] for r in check.json()],["rpp","mppi"])
+        self.assertEqual(list(self.runs.iterdir()),before)
+        response = await self.client.post("/api/fleet",json=payload)
+        self.assertEqual(response.status_code,200,response.text)
+        root = Path(response.json())
+        cases = load_fleet(root)
+        for i, (name,case) in enumerate(cases.items()):
+            profile = profiles[i]
+            self.assertEqual(case.model.name,profile["model"])
+            self.assertAlmostEqual(case.model.forward,profile["speed"])
+            self.assertAlmostEqual(case.model.width,profile["size"][1]/1000)
+            self.assertEqual(case.settings["navigation"],{k:profile[k] for k in ("planner","controller")})
+            self.assertEqual(case.settings["nav_tuning"],profile["nav_tuning"])
+            yaml = (root/name/"nav2.yaml").read_text()
+            self.assertIn(["lookahead_dist: 0.63","time_steps: 51"][i],yaml)
+            self.assertNotIn("tolerance: 0.43",yaml)
+        self.assertAlmostEqual(cases["robot01"].model.reverse,.27)
+        rows = (await self.client.get("/api/runs/0/"+root.name)).json()["rows"]
+        self.assertEqual([(r["model"],r["planner"],r["controller"]) for r in rows],
+                         [("differential","navfn","rpp"),("mecanum","smac","mppi")])
+        payload["jobs"].reverse()
+        mismatch = await self.client.post("/api/fleet/check",json=payload)
+        self.assertEqual(mismatch.status_code,422)
+        self.assertIn("不同步",mismatch.text)
+        payload["jobs"].reverse()
+        restored["fleet_plan"]["profiles"][1]["controller"]="rpp"
+        bad = await self.client.post("/api/fleet",json=payload)
+        self.assertEqual(bad.status_code,422)
+        self.assertIn("车辆 2",bad.text)
+        restored["fleet_plan"]["profiles"].pop()
+        self.assertEqual((await self.client.post("/api/projects",json=restored)).status_code,422)
+
+    async def test_play_rechecks_attached_state_before_rpc(self):
+        from unittest.mock import patch
+        project = await self.save(self.draft)
+        prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        name = prepared.json()["id"]
+        packages = (await self.client.get("/api/preflight/"+name)).json()["packages"]
+        root = self.runs/name
+        (root/"runner.lock").touch()
+        cmd = dict(action="play",run=name,token="0"*32)
+        with patch("studio.server.station",return_value=dict(online=True,packages=packages,reason="")), \
+             patch("studio.server.rpc",return_value={}) as rpc:
+            self.assertEqual((await self.client.post("/api/kit",json=cmd)).status_code,200)
+            (root/"halt.json").write_text("{}")
+            blocked = await self.client.post("/api/kit",json=cmd)
+            self.assertEqual(blocked.status_code,422)
+            self.assertIn("已中止",blocked.text)
+            self.assertEqual((await self.client.post("/api/kit",json=dict(cmd,run="../wrong"))).status_code,422)
+            rpc.assert_called_once()
+
+    async def test_saved_fleet_cannot_be_prepared_as_single(self):
+        project = await self.save(dict(self.draft,mode="fleet"))
+        response = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        self.assertEqual(response.status_code,422)
+        self.assertIn("单车任务",response.text)
+
+    async def test_fleet_preparation_uses_saved_revision(self):
+        jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        for dispatch in ("async", "rounds"):
+            plan = dict(jobs=jobs, zones=[], auto=False, dispatch=dispatch)
+            project = await self.save(dict(self.draft, mode="fleet", fleet_plan=plan))
+            url = f"/api/projects/{project['id']}/prepare-fleet?revision="
+            self.assertEqual((await self.client.post(url+"2")).status_code, 422)
+            result = (await self.client.post(url+"1")).raise_for_status().json()
+            root = Path(result["path"])
+            self.assertEqual(root.name, result["id"])
+            self.assertTrue(Path(result["usd"]).is_file())
+            import json
+            meta = json.loads((root/"studio.json").read_text())
+            self.assertEqual((meta["project"], meta["revision"]), (project["id"], 1))
+            self.assertEqual(meta["draft"]["fleet_plan"]["jobs"], jobs)
+            self.assertEqual(len(meta["members"]), 2)
+
+    async def test_scene_and_fleet_must_match(self):
+        jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        plan = dict(jobs=jobs, zones=[], auto=False)
+        payload = dict(draft=dict(self.draft, mode="fleet", fleet_plan=plan),
+                       jobs=[dict(start=j[:3],goal=j[3:6],priority=j[-1]) for j in jobs])
+        for patch in [dict(auto=True),dict(zones=[dict(kind="lane_x",bounds=[3,1,5,2])]),
+                      dict(jobs=list(reversed(payload["jobs"])))]:
+            for url in ("/api/fleet/check", "/api/fleet"):
+                response = await self.client.post(url, json={**payload, **patch})
+                self.assertEqual(response.status_code,422,response.text)
+                self.assertIn("不同步",response.text)
+
+    async def test_station_target_ignores_unused_goal(self):
+        from vehicle_core.course import read_json
+        stops = [dict(id="装配位",goal_center_map=[5,1.6,0],gap_mm=120)]
+        draft = dict(self.draft,start=[3,1.6,0],goal=[7,1.6,0],stops=stops,route=dict(ids=["装配位"]))
+        project = await self.save(draft)
+        response = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        self.assertEqual(response.status_code,200,response.text)
+        root=Path(response.json()["path"])
+        tasks=read_json(root/"mission.json")["tasks"]
+        self.assertEqual([t["goal_center_map"] for t in tasks],[[5,1.6,0]])
+        self.assertEqual((await self.client.get("/api/preflight/"+root.name)).status_code,200)
+
+    async def test_patrol(self):
+        from studio.bridge import run_folder
+        from vehicle_core import course, mission
+        stops = [dict(id=k, goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABCD",[5,7,11,13])]
+        draft = dict(self.draft, start=[3,1.6,0], stops=stops, route=dict(ids=["B","A"],cycles=2,return_home=True))
+        p = await self.save(draft)
+        check = await self.client.post("/api/check",json=draft)
+        self.assertEqual(check.status_code,200,check.text)
+        result = await self.client.post(f"/api/projects/{p['id']}/prepare?revision=1")
+        self.assertEqual(result.status_code,200,result.text)
+        root = Path(result.json()["path"])
+        self.assertEqual(run_folder(self.runs,root.name,advanced=True),root)
+        self.assertEqual((await self.client.get("/api/preflight/"+root.name)).status_code,200)
+        state = course.read_json(root/"mission.json")
+        self.assertEqual([t["comparison"]["target"]["id"] for t in state["tasks"]],["B","A","返回起点"]*2)
+        draft["route"] = dict(ids=["A"],cycles=2)
+        self.assertEqual((await self.client.post("/api/check",json=draft)).status_code,422)
+        jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        plan = dict(jobs=jobs, zones=[],auto=False,routes=[dict(ids=["A","B"],cycles=2),dict(ids=["C"],return_home=True)],
+                    profiles=[dict(model=m,size=[810,510,650],speed=.8,planner="navfn",controller="dwb",
+                                   nav_tuning={"tolerance":v}) for m,v in [("differential",.04),("mecanum",.09)]])
+        payload = dict(draft=dict(draft,mode="fleet",fleet_plan=plan),
+                       jobs=[dict(start=j[:3],goal=j[3:6],priority=j[-1]) for j in jobs])
+        original = plan["routes"][1]
+        plan["routes"][1] = dict(ids=["B"])
+        blocked = await self.client.post("/api/fleet/check",json=payload)
+        self.assertIn("最终停车位重叠",blocked.text)
+        plan["routes"][1] = original
+        result = await self.client.post("/api/fleet/check",json=payload)
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual([r["visits"] for r in result.json()],[4,2])
+        result = await self.client.post("/api/fleet",json=payload)
+        self.assertEqual(result.status_code,200,result.text)
+        root = Path(result.json())
+        self.assertEqual(run_folder(self.runs,root.name,advanced=True),root)
+        for i in range(4):
+            state = course.read_json(root/"mission.json")
+            leg = mission.verify_leg(root,state)
+            jobs = state["rounds"][-1]["jobs"]
+            proofs = {}
+            for name in jobs:
+                path = (leg/name if len(jobs)>1 else leg)/"case.json"
+                case = course.read_json(path)
+                self.assertEqual(case["nav_tuning"]["tolerance"],.04 if name=="robot01" else .09)
+                self.assertEqual(case["comparison"]["target"]["id"], ("ABAB" if name=="robot01" else ["C","返回起点"])[i])
+                if i:
+                    self.assertEqual(case["start_center_map"],previous[name]["final_center_map"])
+                pose = case["goal_center_map"][:]
+                pose[0] += .0001
+                proofs[name] = dict(status="passed",final_center_map=pose,case_sha256=course.digest(path),
+                                    position_error_mm=.1,shortest_yaw_error_deg=i*.01)
+            previous = proofs
+            evidence = dict(status="passed",robots=proofs) if len(jobs)>1 else proofs["robot01"]
+            course.write_json(leg/"evaluation.json",evidence)
+            mission.finish(root,state,evidence)
+        self.assertEqual(len(course.read_json(root/"complete.json")["done"]),6)
+        rows = (await self.client.get("/api/runs/0/"+root.name)).json()["rows"]
+        self.assertEqual(len(rows),6)
+        self.assertIn("第 2 圈",rows[3]["target"])
+        self.assertAlmostEqual(rows[3]["shortest_yaw_error_deg"],.03)
+        self.assertAlmostEqual(rows[-1]["shortest_yaw_error_deg"],.01)
+        self.assertAlmostEqual(rows[-1]["position_error_mm"],.1)
+
+    async def test_async_patrol_keeps_each_vehicle_and_frozen_visits(self):
+        from vehicle_core import course, fleet
+        from studio.bridge import run_folder
+        self.assertEqual(self.draft["size"], [840,510,612])
+        for model in ("differential","dual_steer","mecanum","orthogonal_omni"):
+            response = await self.client.post("/api/check",json=dict(self.draft,model=model))
+            self.assertEqual(response.status_code,200,response.text)
+        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11])]
+        jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
+        profiles = [dict(model=m,size=self.draft["size"],speed=.8,planner=p,controller=c)
+                    for m,p,c in [("differential","navfn","rpp"),("mecanum","smac","mppi")]]
+        plan = dict(jobs=jobs,zones=[],auto=False,dispatch="async",profiles=profiles,
+                    routes=[dict(ids=["A","B"],cycles=2),dict(ids=["A","C"])])
+        payload = dict(draft=dict(self.draft,stops=stops,mode="fleet",fleet_plan=plan),
+                       jobs=[dict(start=j[:3],goal=j[3:6],priority=j[-1]) for j in jobs])
+        before = list(self.runs.iterdir())
+        result = await self.client.post("/api/fleet/check",json=payload)
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual([r["visits"] for r in result.json()],[4,2])
+        self.assertEqual(list(self.runs.iterdir()),before)
+        result = await self.client.post("/api/fleet",json=payload)
+        self.assertEqual(result.status_code,200,result.text)
+        root = Path(result.json())
+        self.assertEqual(run_folder(self.runs,root.name,advanced=True),root)
+        report = (await self.client.get("/api/preflight/"+root.name)).raise_for_status().json()
+        self.assertEqual(report["count"],2)
+        self.assertIn("nav2_regulated_pure_pursuit_controller",report["packages"])
+        self.assertIn("nav2_mppi_controller",report["packages"])
+        marker = root/"robot02"/"ros_trial.started"
+        marker.touch()
+        self.assertEqual((await self.client.get("/api/preflight/"+root.name)).status_code,422)
+        marker.unlink()
+        self.assertFalse((root/"mission.json").exists())
+        cases = fleet.load_fleet(root)
+        for i, case in enumerate(cases.values()):
+            self.assertEqual(case.settings["navigation"]["controller"],profiles[i]["controller"])
+            self.assertEqual((case.model.length,case.model.width,case.model.height),(.84,.51,.612))
+            visits = case.settings["fleet"]["patrol"]
+            self.assertEqual([v["comparison"]["target"]["id"] for v in visits],list(["ABAB","AC"][i]))
+        rows = (await self.client.get("/api/runs/0/"+root.name)).json()["rows"]
+        self.assertEqual(len(rows),6)
+        self.assertEqual(rows[-1]["controller"],"mppi")
+        self.assertIn("第 2 圈",rows[2]["target"])
+        case = cases["robot01"]
+        case.settings["fleet"]["patrol"][-1]["goal_center_map"][0] += 1
+        with self.assertRaisesRegex(ValueError,"patrol goal"):
+            course.load_case(root/"robot01/case.json",case.settings)
+        plan["routes"][1] = dict(ids=["B"])
+        self.assertIn("最终停车位重叠",(await self.client.post("/api/fleet/check",json=payload)).text)

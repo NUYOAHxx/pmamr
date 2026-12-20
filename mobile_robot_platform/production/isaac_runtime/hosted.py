@@ -92,6 +92,12 @@ class HostedRun:
             self.fault = reason
             for channel in self.channels.values():
                 channel.control.stop(reason)
+                if getattr(channel,'physical',None):
+                    try:
+                        with self.host.edit():
+                            channel.physical.stop()
+                    except Exception as exc:
+                        self.fault += f' · 关节停轮失败 {exc}'
 
     def update(self):
         if self.closed:

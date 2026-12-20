@@ -24,7 +24,7 @@ controller_server:
     min_theta_velocity_threshold: 0.0001
     progress_checker_plugins: ["progress_checker"]
     goal_checker_plugins: ["goal_checker"]
-    controller_plugins: ["FollowPath"]
+    controller_plugins: ["FollowPath", "Maneuver"]
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.12
@@ -35,6 +35,30 @@ controller_server:
       yaw_goal_tolerance: 0.12
       stateful: true
     FollowPath:
+      plugin: "nav2_mppi_controller::MPPIController"
+      motion_model: "DiffDrive"
+      time_steps: 34
+      model_dt: 0.05
+      batch_size: 1000
+      iteration_count: 1
+      vx_max: 1.2
+      vx_min: 0.0
+      vy_max: 0.0
+      wz_max: 1.0471975511965976
+      ax_max: 0.5
+      ax_min: -0.5
+      ay_max: 0.0
+      ay_min: -0.0
+      az_max: 2.0
+      vx_std: 0.2
+      vy_std: 0.0
+      wz_std: 0.35
+      transform_tolerance: 0.3
+      critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "PathAngleCritic"]
+      CostCritic:
+        consider_footprint: true
+        collision_cost: 1000000.0
+    Maneuver:
       plugin: "nav2_mppi_controller::MPPIController"
       motion_model: "Omni"
       time_steps: 34

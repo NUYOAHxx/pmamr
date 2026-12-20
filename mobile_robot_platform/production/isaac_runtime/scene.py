@@ -110,7 +110,8 @@ class Scene:
         for name, (model, base) in self.parked.items():
             child = copy(self)
             child.model = model
-            child.case = SimpleNamespace(robot=name, start=model.center(base), goal=model.center(base))
+            row = next(r for r in case.settings['parked'] if r['robot'] == name)
+            child.case = SimpleNamespace(robot=name, settings=row, start=model.center(base), goal=model.center(base))
             parked_visuals.append(child)
         self.parked_visuals = parked_visuals
         # The stage and coverage rules are shared. Only the vertical band varies.
@@ -135,6 +136,9 @@ class Scene:
             self.stage.SetEditTarget(Usd.EditTarget(self.stage.GetSessionLayer()))
         for vehicle in (*self.vehicles.values(), *parked_visuals):
             vehicle.insert_vehicle(vehicle.case)
+        roots = tuple(v.robot_path for v in self.vehicles.values() if v.physical)
+        for vehicle in (*self.vehicles.values(), *parked_visuals):
+            vehicle.dynamic_roots = roots
         self.changed_environment = None
         if existing_stage is not None:
             self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
@@ -174,6 +178,15 @@ class Scene:
         if self.model.name == 'carter':
             from isaac_runtime.carter import CarterAsset
             self.carter = CarterAsset(case)
+        self.supplier = getattr(case, 'settings', {}).get('vehicle', {}).get('supplier_asset')
+        self.physical = None
+        vehicle = getattr(case,'settings',{}).get('vehicle',{})
+        from vehicle_core.physics import physical
+        if physical(vehicle) and hasattr(case,'model'):
+            from isaac_runtime.joint_drive import JointDrive
+            self.physical = JointDrive(self,self.supplier or vehicle)
+            self.supplier_evidence = self.physical.evidence
+            return
         self.create_vehicle()
         self.set_pose(self.staging)
 
@@ -191,6 +204,10 @@ class Scene:
                           'scan_heights_m': scan_heights(self.model), 'floor_clearance_m': self.floor_clearance,
                           'physics_scene': physics, 'colliders': collisions, 'anchors': anchors, 'probes': probes,
                           'dependencies_sha256': self.dependencies}
+        if self.physical and not self.supplier:
+            self.preflight['design_physics'] = self.physical.evidence
+        if self.supplier:
+            self.preflight['supplier_visual'] = self.supplier_evidence
         if self.carter:
             self.preflight['carter'] = self.carter.evidence
 
@@ -264,6 +281,9 @@ class Scene:
         if self.carter:
             self.carter.insert(self.stage, self.robot_path + '/Official', self.model)
             return
+        if self.supplier:
+            from isaac_runtime.supplier_visual import insert
+            self.supplier_evidence = insert(self.stage, self.robot_path + '/Supplier', self.supplier, self.model)
         for part in body_parts(self.model):
             self.add_visual(self.robot_path, part)
         self.caster_ops = []
@@ -304,6 +324,8 @@ class Scene:
                 self.add_visual(spin_path, part)
 
     def add_visual(self, parent, part):
+        if self.supplier and part.name != 'Payload':
+            return
         path = parent + '/' + part.name
         if part.corner or part.pattern:
             geom = UsdGeom.Mesh.Define(self.stage,path)
@@ -356,6 +378,8 @@ class Scene:
         self.orient.Set(Gf.Quatd(cos(pose.yaw / 2), Gf.Vec3d(0, 0, sin(pose.yaw / 2))))
 
     def raw(self):
+        if self.physical:
+            return self.physical.raw
         xform = UsdGeom.Xformable(self.prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
         q = xform.ExtractRotationQuat().GetNormalized()
         return {'xyz': list(xform.ExtractTranslation()), 'xyzw': [*q.GetImaginary(), q.GetReal()]}
@@ -388,6 +412,7 @@ class Scene:
         found = self.query.overlap_box(carb.Float3(*half), carb.Float3(*xyz),
                                        carb.Float4(0.0, 0.0, sin(yaw / 2), cos(yaw / 2)), report, False)
         require(isinstance(found, int) and bool(found) == bool(hits), 'PhysX overlap report and callback disagree')
+        hits = {h for h in hits if not any(under(h,r) for r in self.dynamic_roots)}
         return sorted(hits - self.floors if mask_floor else hits)
 
     def chassis_hits(self, base, expansion=0.0):
@@ -395,6 +420,18 @@ class Scene:
                               expansion + self.static_margin, self.overlap)
 
     def ray(self, x, y, yaw, height):
+        if self.dynamic_roots:
+            # Dynamic peers are fused once via their registered footprint in Channel.publish.
+            hits = []
+            def report(hit):
+                name, distance = str(hit.collision), float(hit.distance)
+                require(name.startswith('/') and 0<=distance<=SCAN_RANGE_MAX,'invalid PhysX scan hit')
+                if not any(under(name,r) for r in self.dynamic_roots):
+                    hits.append((max(SCAN_RANGE_MIN,distance),name))
+                return True
+            self.query.raycast_all(carb.Float3(x,y,self.floor_z+height),carb.Float3(cos(yaw),sin(yaw),0.),
+                                   SCAN_RANGE_MAX,report)
+            return min(hits) if hits else (None,None)
         result = self.query.raycast_closest(carb.Float3(x, y, self.floor_z + height),
                                             carb.Float3(cos(yaw), sin(yaw), 0.0), SCAN_RANGE_MAX)
         if not result['hit']:
@@ -438,6 +475,15 @@ class Scene:
                 f'calibrated scan ray did not see the expected collider: {distance}, {hit}')
         evidence.append({'probe': 'ray', 'distance_m': distance, 'hit': hit})
         endpoints = [('start', self.start), ('goal', self.goal)]
+        seen = {tuple(self.case.settings.get('goal_center_map', []))}
+        for index, visit in enumerate(self.case.settings.get('fleet', {}).get('patrol', [])):
+            key = tuple(visit['goal_center_map'])
+            if key not in seen:
+                endpoints.append((f'visit{index}', self.world_from_map.compose(self.model.base(Pose(*key)))))
+                seen.add(key)
+        extra = self.case.settings.get("fleet",{}).get("standby")
+        if extra:
+            endpoints.append(("standby", self.world_from_map.compose(self.model.base(Pose(*extra["goal_center_map"])))))
         if getattr(self.case,'turn',0.):
             from vehicle_core.slot import departure
             gate = self.case.nav_goal

@@ -17,6 +17,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, qos_profile_action_status_d
                        qos_profile_clock, qos_profile_sensor_data)
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
+from std_msgs.msg import String
 from sensor_msgs.msg import Image, JointState, LaserScan, PointCloud2, PointField
 from visualization_msgs.msg import Marker, MarkerArray
 from tf2_ros import Buffer, StaticTransformBroadcaster, TransformBroadcaster, TransformException, TransformListener
@@ -30,6 +31,7 @@ from vehicle_core.traffic import forecast, vehicle_ranges
 from vehicle_core.perception import SCAN_PERIOD_STEPS, SCAN_RANGE_MAX, SCAN_RANGE_MIN, project_rings
 from vehicle_core.protocol import NANO, Wire, validate_sample
 from vehicle_core.stability import AdaptiveGuard
+from vehicle_core.travel import TravelSelector
 from vehicle_core.geometry import triangles
 from vehicle_core.monitor import targets, preview
 from vehicle_core.visual import goal_errors, map_parts, vehicle_color
@@ -106,6 +108,10 @@ class Bridge(Node):
         self.track = Path()
         self.track.header.frame_id = 'map'
         self.plan_observations = []
+        self.controller_choice = self.create_publisher(
+            String, 'travel_controller', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.travel = None
+        self.travel_changes = []
         self.create_subscription(Path, 'plan', self._observe_plan, qos_profile_sensor_data)
         self.scan_stamp = None
         self.scan_sequence = None
@@ -203,8 +209,22 @@ class Bridge(Node):
         self.trail = []
         self.laser_gaps = ''
         self.timing,self.plan_observations = [],[]
+        self.travel = None
+        self.travel_changes = []
         self.track.poses = []
         self.prepare_display()
+
+    def begin_route(self):
+        self.preview = TravelSelector()
+        self.travel = None
+        if self.case.settings.get('travel_policy') == 'adaptive':
+            self.travel = self.preview
+            self._select_controller(self.sample['stamp_ns'])
+
+    def _select_controller(self, stamp):
+        name = self.travel.controller
+        self.controller_choice.publish(String(data=name))
+        self.travel_changes.append(dict(stamp_ns=stamp, controller=name, reason=self.travel.reason))
 
     def _observe_plan(self, msg):
         if not self.reset_sample or msg.header.frame_id != 'map' or not msg.poses:
@@ -213,6 +233,8 @@ class Bridge(Node):
         if stamp < self.reset_sample['stamp_ns']:
             return
         points = [item.pose.position for item in msg.poses]
+        if getattr(self,'preview',None) and stamp >= self.route_after:
+            self.preview.plan(stamp, [(p.x,p.y) for p in points])
         length = sum(hypot(end.x - start.x, end.y - start.y) for start, end in zip(points, points[1:]))
         self.plan_observations.append({'stamp_ns': stamp, 'poses': len(points), 'length_m': length})
 
@@ -268,11 +290,16 @@ class Bridge(Node):
     def send(self, kind, **fields):
         if kind == 'drive':
             fields['sent_wall_ns'] = time.monotonic_ns()
+            if fields.get('phase') == 'nav' and self.travel:
+                fields['travel_request'] = self.travel.reason
         self.out_seq += 1
         self.wire.send(dict(fields, kind=kind, seq=self.out_seq, ack_ns=self.sample['stamp_ns']))
 
     def _receive(self, sample):
-        validate_sample(sample, self.model)
+        validate_sample(sample, self.model, self.case.settings.get('travel_policy'))
+        from vehicle_core.physics import physical
+        require(('physical' in sample)==physical(self.case.settings.get('vehicle',{})),
+                '原车驱动反馈模式与试验配置不一致')
         if self.sample is None:
             require(sample['stamp_ns'] >= self.route_after,'simulation clock rewound between targets')
         if self.sample:
@@ -549,6 +576,12 @@ class Bridge(Node):
             from vehicle_core.perception import face_ranges
             self.laser_gaps = 'scan mm '+' '.join(k+(' --' if v is None else f' {1000*v:.0f}')
                                                     for k,v in face_ranges(self.model,ranges).items())
+        if getattr(self,'preview',None) and self.sample['phase'] == 'nav':
+            base = self.case.map_from_world.compose(raw_pose(self.sample))
+            previous = self.preview.controller
+            speed = hypot(*self.sample['measured_vxyw'][:2])
+            if self.preview.update(stamp, base, speed, self.model, ranges) != previous and self.travel:
+                self._select_controller(stamp)
         msg = LaserScan()
         msg.header.frame_id, msg.header.stamp = self.case.frame('laser'), stamp_at(stamp)
         msg.angle_min = -pi
@@ -609,7 +642,10 @@ class Bridge(Node):
         require(0 < stamp <= self.sample['stamp_ns'] and self.sample['stamp_ns'] - stamp <= COMMAND_TIMEOUT * NANO,
                 'Nav2 command has a zero, future, or expired timestamp')
         self.max_age = max(self.max_age, self.sample['stamp_ns'] - stamp)
-        command = self.guard.filter(stamp, self.model.twist(values))
+        command = self.model.twist(values)
+        if getattr(self,'preview',None):
+            command = self.preview.bound(command)
+        command = self.guard.filter(stamp, command)
         self.send('drive', phase='nav', source_ns=stamp, twist=command.components())
 
     def ready_interfaces(self):
@@ -688,8 +724,8 @@ class Bridge(Node):
         return True
 
     def stopped(self):
-        return tuple(self.sample['drive_vxyw']) == STOP.vector and all(
-            abs(value) <= 1e-7 for key in ('measured_vxyw', 'steer_rad_s', 'wheel_rad_s') for value in self.sample[key])
+        from vehicle_core.joint_drive import stationary
+        return tuple(self.sample['drive_vxyw']) == STOP.vector and stationary(self.sample)
 
     def map_signature(self):
         return sha256(self.case.grid.data).hexdigest()
