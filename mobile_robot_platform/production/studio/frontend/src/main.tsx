@@ -16,6 +16,7 @@ import {
   ListChecks,
   BookOpen,
   Activity,
+  ArrowLeft,
   ArrowRight,
   Box,
   CheckCircle2,
@@ -178,6 +179,7 @@ function Environment({ station: s }: { station?: Station }) {
 function App() {
   const [sceneReady, reportScene] = useState(false)
   const [baseMode, editBase] = useState(false)
+  const [vehicleReturn, setVehicleReturn] = useState<number | null>(null)
   const [carIndex, selectCar] = useState(0)
   const [sceneTool, setSceneTool] = useState('')
   const [flat, toggleFlat] = useState(false)
@@ -207,6 +209,7 @@ function App() {
   const nav = (n: number) => {
     if (n === 6 && page !== 6) reportScene(false)
     if (n === 1) editBase(false)
+    setVehicleReturn(null)
     setSceneTool('')
     viewUsd(false)
     go(n)
@@ -328,6 +331,7 @@ function App() {
       ...(!draft.stops?.length && patch.stops?.length && !draft.route ? { single_goal: true } : {}),
       ...patch,
     })
+    choose('')
     warn('')
   }
   const props = { draft, edit, template: t }
@@ -349,6 +353,7 @@ function App() {
         localStorage.setItem('mrp.current', saved.id)
       }
       const result = await api<Prepared>(`projects/${saved.id}/prepare-fleet?revision=${saved.revision}`, {})
+      choose(result.id)
       ready(result)
     } catch (e) {
       warn(message(e))
@@ -378,6 +383,7 @@ function App() {
   const mode = draft.mode ?? 'single'
   const stops = draft.stops ?? []
   const jobs = draft.fleet_plan?.jobs ?? []
+  const fleetMissing = mode === 'fleet' ? Math.max(0, 2 - jobs.length) : 0
   const selection = { carIndex: Math.min(carIndex, Math.max(0, jobs.length - 1)), selectCar }
   const vehicle = supplier
     ? (draft.robot_plan?.name || '待选厂商车') +
@@ -424,9 +430,31 @@ function App() {
     choose('')
     nav(target)
   }
-  async function create(d: Draft, page: number) {
+  function editVehicleFromTask() {
+    setVehicleReturn(0)
+    editBase(false)
+    setSceneTool('')
+    viewUsd(false)
+    go(1)
+    window.scrollTo(0, 0)
+  }
+  async function create(d: Draft, page: number, fleet = false) {
     if (!setup || busy || !compatible) return
     if ((dirty || survey) && !confirm('当前修改尚未保存，放弃并新建项目？')) return
+    if (fleet && !d.fleet_plan?.jobs.length) {
+      d = {
+        ...d,
+        mode: 'fleet',
+        fleet_plan: {
+          jobs: [[...d.start, ...d.goal, 1]],
+          profiles: [snapshot(d)],
+          routes: [d.route ?? null],
+          zones: [],
+          auto: false,
+          dispatch: 'async',
+        },
+      }
+    }
     working('新建项目')
     try {
       const saved = await api<Project>('projects', d)
@@ -510,8 +538,11 @@ function App() {
         replaceDraft(saved.draft)
         localStorage.setItem('mrp.current', id)
       }
-      if (action === '准备')
-        ready(await api<Prepared>(`projects/${saved.id}/prepare?revision=${saved.revision}`, {}))
+      if (action === '准备') {
+        const prepared = await api<Prepared>(`projects/${saved.id}/prepare?revision=${saved.revision}`, {})
+        choose(prepared.id)
+        ready(prepared)
+      }
     } catch (e) {
       warn(message(e))
     } finally {
@@ -585,6 +616,7 @@ function App() {
                     change(past.at(-1)!)
                     setPast(past.slice(0, -1))
                     setFuture([draft, ...future])
+                    choose('')
                     warn('')
                   }}
                 >
@@ -598,6 +630,7 @@ function App() {
                     change(future[0])
                     setFuture(future.slice(1))
                     setPast([...past, draft])
+                    choose('')
                     warn('')
                   }}
                 >
@@ -639,22 +672,28 @@ function App() {
                 </button>
               )}
               {page === 6 && !viewingUsd && (
-                <button className="primary" disabled={!sceneReady || !!survey} onClick={() => nav(0)}>
-                  下一步 · 任务设计 <ArrowRight />
+                <button
+                  className="primary"
+                  disabled={!sceneReady || !!survey || fleetMissing > 0}
+                  title={fleetMissing ? `当前车队至少需要两辆车，请先再添加 ${fleetMissing} 辆车` : undefined}
+                  onClick={() => nav(0)}
+                >
+                  {fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 任务设计'} <ArrowRight />
                 </button>
               )}
               {page === 0 && (
-                <button
-                  className="primary"
-                  disabled={!!survey || (mode === 'fleet' && jobs.length < 2)}
-                  onClick={() => nav(9)}
-                >
-                  下一步 · 试验与选型 <ArrowRight />
+                <button className="primary" disabled={!!survey || fleetMissing > 0} onClick={() => nav(9)}>
+                  {fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 试验与选型'} <ArrowRight />
                 </button>
               )}
               {page === 9 && (
-                <button className="primary" onClick={() => nav(5)}>
-                  查看已准备的试验 <ArrowRight />
+                <button
+                  className="primary"
+                  disabled={!chosen}
+                  title={!chosen ? '请先在下方准备当前试验' : undefined}
+                  onClick={() => nav(5)}
+                >
+                  {chosen ? '查看仿真运行' : '准备后进入仿真运行'} <ArrowRight />
                 </button>
               )}
               {page === 5 && (
@@ -669,9 +708,18 @@ function App() {
                 </button>
               )}
               {page === 1 && (
-                <button disabled={!!missing} title={missing} className="primary" onClick={() => nav(6)}>
-                  下一步 · 场景设计 <ArrowRight />
-                </button>
+                <>
+                  {vehicleReturn === 0 ? (
+                    <button className="primary" onClick={() => nav(0)}>
+                      <ArrowLeft />
+                      返回任务设计
+                    </button>
+                  ) : (
+                    <button disabled={!!missing} title={missing} className="primary" onClick={() => nav(6)}>
+                      下一步 · 场景设计 <ArrowRight />
+                    </button>
+                  )}
+                </>
               )}
             </div>
             {error && <div className="alert">{error}</div>}
@@ -1133,7 +1181,7 @@ function App() {
                       runPrepared={runPrepared}
                       review={page === 9}
                       {...props}
-                      editVehicle={() => nav(1)}
+                      editVehicle={editVehicleFromTask}
                       prepareFleet={prepareFleet}
                     />
                   )}
@@ -1153,6 +1201,7 @@ function App() {
                 setup={setup}
                 draft={draft}
                 current={project}
+                dirty={dirty}
                 open={open}
                 create={create}
                 manage={manage}

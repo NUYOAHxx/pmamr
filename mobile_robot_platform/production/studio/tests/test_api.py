@@ -644,6 +644,21 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code,422)
         self.assertIn("单车任务",response.text)
 
+    async def test_fleet_project_can_start_with_only_first_vehicle(self):
+        job = [*self.draft["start"], *self.draft["goal"], 1]
+        profile = dict(model="differential", size=[840,510,612], speed=.8,
+                       planner="navfn", controller="dwb")
+        plan = dict(jobs=[job], profiles=[profile], routes=[None],
+                    zones=[], auto=False, dispatch="async")
+        project = await self.save(dict(self.draft, mode="fleet", fleet_plan=plan))
+        restored = (await self.client.get("/api/start")).json()["projects"][0]["draft"]
+        self.assertEqual(restored["mode"], "fleet")
+        self.assertEqual(restored["fleet_plan"]["jobs"], [job])
+        response = await self.client.post(
+            f"/api/projects/{project['id']}/prepare-fleet?revision=1")
+        self.assertEqual(response.status_code,422)
+        self.assertIn("至少两台车",response.text)
+
     async def test_fleet_preparation_uses_saved_revision(self):
         jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
         for dispatch in ("async", "rounds"):

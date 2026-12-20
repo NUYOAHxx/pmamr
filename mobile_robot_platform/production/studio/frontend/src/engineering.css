@@ -36,6 +36,36 @@
   gap: 14px;
   align-items: start;
 }
+.fleetStart {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid #8ac5b8;
+  border-radius: 12px;
+  background: #eef9f5;
+  color: #173f3a;
+}
+.fleetStart strong,
+.fleetStart small {
+  display: block;
+}
+.fleetStart strong {
+  margin-bottom: 3px;
+  font-size: 14px;
+}
+.fleetStart small {
+  color: #45666b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.fleetStart button {
+  flex: none;
+  white-space: nowrap;
+}
 .stageCard {
   min-width: 0;
   overflow: hidden;

@@ -430,7 +430,9 @@ export default function Engineering({
     bay: '在通道旁的空地点击放置。全队共用，请留出驶入和重新汇入的空间。',
     face: '点击黄色停靠面绑定机台。停车中心根据车辆外廓和净距计算。',
     select: '拖动车辆或自由工位调整位置，橙色手柄调整朝向。设备已锁定。',
-    vehicle: '点击地面添加车辆。首次添加保留原起点车辆，自动切换多车任务。',
+    vehicle: fleet
+      ? `点击地面放置车 ${plan.jobs.length + 1}。已保留前一辆车的起点，放置后再设置它的临时终点。`
+      : '点击地面添加车辆。首次添加保留原起点车辆，自动切换多车任务。',
     stop: '点击地面创建自由工位。按 Esc 取消。',
     start: '点击地面更新所选车起点。',
     goal:
@@ -498,6 +500,28 @@ export default function Engineering({
         </button>
       </div>
       <div className="planGrid">
+        {fleet && plan.jobs.length < 2 && (
+          <section className="fleetStart" role="status">
+            <div>
+              <strong>还差 {2 - plan.jobs.length} 辆车，才能开始多车测试</strong>
+              <small>
+                {plan.jobs.length
+                  ? '已保留车 1 的起点、车型和导航配置。下一步在画布中选择第 2 辆车的起点。'
+                  : '多车任务至少需要两辆车。请先在画布上放置车辆。'}
+              </small>
+            </div>
+            <button
+              className="primary"
+              onClick={() => {
+                select('car' + car)
+                startTool('vehicle')
+              }}
+            >
+              <Plus />
+              放置车 {plan.jobs.length + 1}
+            </button>
+          </section>
+        )}
         <div className="stageCard card">
           <div className="planHint">
             {error ||
@@ -867,7 +891,12 @@ export default function Engineering({
                             应用所选车型
                           </button>
                           <button
-                            disabled={plan.supply}
+                            disabled={plan.supply || plan.jobs.length <= 1}
+                            title={
+                              plan.jobs.length <= 1
+                                ? '多车任务至少保留一辆车，可改用工具栏中的「查看单车方案」'
+                                : undefined
+                            }
                             onClick={() => {
                               if (!confirm('移除本车和对应任务？')) return
                               const omit = <T,>(a: T[]) => a.filter((_, i) => i !== car)

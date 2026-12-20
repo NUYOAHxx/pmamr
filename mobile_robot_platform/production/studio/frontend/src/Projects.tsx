@@ -6,6 +6,7 @@ export default function Projects({
   apply,
   setup,
   current,
+  dirty,
   draft,
   open,
   create,
@@ -17,9 +18,10 @@ export default function Projects({
   apply: (d: Partial<Draft>) => void
   setup: Setup
   current?: Project
+  dirty: boolean
   draft: Draft
   open: (d: Draft, p: Project | undefined, page: number) => void
-  create: (d: Draft, page: number) => void
+  create: (d: Draft, page: number, fleet?: boolean) => void
   manage: (p: Project, action: string) => void
   navigate: (page: number, mode?: Draft['mode']) => void
   view: () => void
@@ -67,33 +69,32 @@ export default function Projects({
               <button className="primary" onClick={() => create({ ...template.draft, name: label }, 1)}>
                 新建单车测试项目
               </button>
-              <button onClick={() => create({ ...template.draft, name: label }, 6)}>
+              <button onClick={() => create({ ...template.draft, name: label }, 6, true)}>
                 新建多车测试项目
               </button>
               <button onClick={view}>单独查看 USD</button>
             </div>
-            <small>单车从车辆设计开始，多车先进入场景设计添加车辆。两种项目共用后续任务、准备和结果流程。</small>
+            <small>
+              单车从车辆设计开始，多车先进入场景设计添加车辆。两种项目共用后续任务、准备和结果流程。
+            </small>
           </section>
-          <section className="card padded projectHome">
-            <h3>继续当前方案 · {draft.name}</h3>
-            <p>
-              {current ? '保留当前编辑内容。' : '当前为草稿，保存后可在「我的项目」中继续使用。'}
-              选择试验类型后可调整任务，启动前仍需确认。
-            </p>
-            <div className="actions">
-              <button className="primary" onClick={() => navigate(9)}>
-                核对当前试验
-              </button>
-              <button onClick={() => navigate(1)}>选择车辆来源</button>
-              <button onClick={() => navigate(6)}>布置场景与工位</button>
-              <button onClick={() => navigate(0, 'single')}>单车试验</button>
-              <button onClick={() => navigate((draft.fleet_plan?.jobs.length ?? 0) >= 2 ? 0 : 6, 'fleet')}>
-                多车任务
-              </button>
-              <button onClick={() => navigate(9, 'matrix')}>对比选型</button>
-              <button onClick={() => navigate(3)}>全部试验结果</button>
-            </div>
-          </section>
+          {(current || dirty) && (
+            <section className="card padded projectHome">
+              <h3>继续当前方案{current ? ' · ' + draft.name : ''}</h3>
+              <p>
+                {current ? '保留当前编辑内容。' : '当前有尚未保存的修改。'}
+                先核对车辆、场景和任务，再准备试验。启动前仍需确认。
+              </p>
+              <div className="actions">
+                <button className="primary" onClick={() => navigate(9)}>
+                  核对当前试验
+                </button>
+                <button onClick={() => navigate(1)}>修改车辆</button>
+                <button onClick={() => navigate(6)}>修改场景与工位</button>
+                <button onClick={() => navigate(0)}>安排任务与路线</button>
+              </div>
+            </section>
+          )}
           <div className="bar">
             <h3>最近项目</h3>
             <button onClick={() => navigate(2)}>全部项目与资源</button>
@@ -120,7 +121,15 @@ export default function Projects({
           <input placeholder="搜索名称、车型或编号" value={q} onChange={(e) => search(e.target.value)} />
         </div>
       )}
-      {!rows.length && <p>{trash ? '回收站为空。' : '还没有保存的项目。请在工作首页创建项目。'}</p>}
+      {!rows.length && (
+        <p>
+          {trash
+            ? '回收站为空。'
+            : home
+              ? '新建的项目会自动保存在这里，便于继续编辑和再次测试。'
+              : '还没有保存的项目。请在工作首页创建项目。'}
+        </p>
+      )}
       {(home ? rows.slice(0, 4) : rows).map((p) => {
         const t = setup.templates.find((t) => t.draft.source === p.draft.source),
           d = p.draft

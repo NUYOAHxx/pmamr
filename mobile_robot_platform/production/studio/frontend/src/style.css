@@ -413,7 +413,6 @@ article {
 }
 .padded {
   padding: 28px;
-  max-width: 940px;
 }
 .overlay .card {
   width: min(610px, 100%);
