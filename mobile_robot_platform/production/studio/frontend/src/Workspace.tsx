@@ -282,7 +282,7 @@ export function RoutePreview({
           <image href={'data:image/png;base64,' + grid.png} width={w} height={h} preserveAspectRatio="none" />
           <defs>
             <pattern id="ruler" patternUnits="userSpaceOnUse" width={gap} height={gap} y={h % gap}>
-              <path d={`M0 ${gap}V0H${gap}`} stroke="#9cb3c0" opacity=".58" strokeWidth={unit} fill="none" />
+              <path d={`M0 ${gap}V0H${gap}`} stroke="#86868b" opacity=".58" strokeWidth={unit} fill="none" />
             </pattern>
           </defs>
           <rect width={w} height={h} fill="url(#ruler)" />
@@ -293,9 +293,9 @@ export function RoutePreview({
               y={h - v + y0}
               width={u - x}
               height={v - y}
-              fill="#c93348"
+              fill="#d70015"
               fillOpacity=".3"
-              stroke="#b33546"
+              stroke="#d70015"
               strokeWidth={unit * 2}
             >
               <title>禁行区 {k + 1}</title>
@@ -309,16 +309,16 @@ export function RoutePreview({
                 y={h - e + y0}
                 width={Math.max(0, c - a)}
                 height={Math.max(0, e - b)}
-                fill="#e19935"
-                fillOpacity=".2"
-                stroke="#c17d17"
+                fill="#bf4800"
+                fillOpacity=".12"
+                stroke="#bf4800"
                 strokeWidth={unit * 2}
               />
             ))}
           {d.mode === 'fleet' &&
             d.fleet_plan?.jobs.map(([x, y, yaw, u, v, endYaw], i) => {
               const route = d.fleet_plan?.routes?.[i]
-              const color = carIndex === i ? '#08796f' : '#5a7289'
+              const color = carIndex === i ? '#0058b0' : '#6e6e73'
               const group = {
                 role: 'button',
                 tabIndex: 0,
@@ -421,7 +421,7 @@ export function RoutePreview({
                 y1={h - d.start[1] + y0}
                 x2={center[0] - x0}
                 y2={h - center[1] + y0}
-                stroke="#087c67"
+                stroke="#0058b0"
                 strokeWidth={unit * 2}
                 strokeDasharray={unit * 7}
               />
@@ -440,7 +440,7 @@ export function RoutePreview({
                 .filter(Boolean)
                 .map((p) => p![0] - x0 + ',' + (h - p![1] + y0))
                 .join(' ')}
-              stroke="#087c67"
+              stroke="#0058b0"
               strokeWidth={unit * 3}
               strokeDasharray={unit * 7}
               fill="none"
@@ -449,7 +449,7 @@ export function RoutePreview({
           {(['start', 'goal'] as const).map((role, i) => {
             if ((d.mode === 'fleet' && (d.fleet_plan?.jobs.length || i)) || (i && stations)) return null
             const [x, y, a] = d[role],
-              color = i ? '#087c67' : '#265fdb',
+              color = i ? '#0058b0' : '#0071e3',
               px = x - x0,
               py = h - y + y0
             return (
@@ -487,7 +487,7 @@ export function RoutePreview({
                   textAnchor="middle"
                   x={center[0] - x0}
                   y={h - center[1] + y0 - unit * 15}
-                  fill="#005749"
+                  fill="#0058b0"
                   stroke="white"
                   strokeWidth={unit * 3}
                   paintOrder="stroke"
@@ -498,7 +498,7 @@ export function RoutePreview({
                   cx={center[0] - x0}
                   cy={h - center[1] + y0}
                   r={unit * 10}
-                  fill="#008674"
+                  fill="#0058b0"
                   stroke="white"
                   strokeWidth={unit * 2}
                 >

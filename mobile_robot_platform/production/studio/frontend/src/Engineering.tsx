@@ -14,15 +14,15 @@ type Review = {
   notes: string[]
 }
 const colors = [
-  '#08796f',
-  '#295fac',
+  '#0071e3',
+  '#0058b0',
   '#9d4d81',
-  '#a55a12',
-  '#494ba2',
+  '#bf4800',
+  '#4b9ef9',
   '#0085a5',
-  '#956523',
-  '#655692',
-  '#517d29',
+  '#d70015',
+  '#6e6e73',
+  '#71259c',
 ]
 const kinds: Record<string, string> = {
   junction: '交叉口',
@@ -241,7 +241,7 @@ export default function Engineering({
       key: 'stop' + i,
       pose,
       title: (order?.length ? order.join('/') + ' · ' : '') + s.id,
-      color: '#94520e',
+      color: '#a14a00',
       locked: !s.goal_center_map,
       bad: !!review[car]?.unused[s.id] || review[car]?.notes.some((n) => n.startsWith(s.id + ' ·')),
     })
@@ -259,7 +259,7 @@ export default function Engineering({
     marks.push({
       key: 'zone' + i,
       title: kinds[kind] + ' ' + (kind === 'keep' ? i - plan.zones.length + 1 : i + 1),
-      color: kind === 'keep' ? '#b33546' : '#415bb2',
+      color: kind === 'keep' ? '#d70015' : '#0071e3',
       pose: [(x + u) / 2, (y + v) / 2, 0],
       zone: [u - x, v - y],
     }),
@@ -274,7 +274,7 @@ export default function Engineering({
         bad: review.some((r) => r.notes.some((n) => n.startsWith('退让位 ' + (i + 1) + ' ·'))),
       }),
     )
-  if (measurement.length) lines.push({ points: measurement, color: '#213951' })
+  if (measurement.length) lines.push({ points: measurement, color: '#2d2d2f' })
   const selected =
       marks.find((m) => m.key === active) ?? marks.find((m) => m.key === 'car' + car) ?? marks[0],
     index = +selected.key.replace(/\D/g, ''),
@@ -646,7 +646,7 @@ export default function Engineering({
                   <div className="objectItems">
                     {items.map((m) => (
                       <button key={m.key} aria-pressed={active === m.key} onClick={() => pick(m.key)}>
-                        <i style={{ background: m.bad ? '#b33546' : m.color }} />
+                        <i style={{ background: m.bad ? '#d70015' : m.color }} />
                         {m.title}
                         {prefix === 'car' ? ' · ' + title(displayed[+m.key.slice(3)]) : ''}
                         {m.bad ? ' · 请检查' : ''}

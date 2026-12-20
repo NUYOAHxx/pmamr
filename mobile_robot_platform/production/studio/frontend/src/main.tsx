@@ -102,7 +102,43 @@ function PathText({ value }: { value: string }) {
     </div>
   )
 }
-function Environment({ station: s }: { station?: Station }) {
+function quote(value: string) {
+  return "'" + value.replace(/'/g, "'\\''") + "'"
+}
+function launchCommand(paths: NonNullable<Setup['paths']>, multiline = true) {
+  const parts = ['python -B -m studio --open --home ' + quote(paths.home), '--runs ' + quote(paths.runs)]
+  for (const p of paths.courses) parts.push('--course ' + quote(p))
+  for (const p of paths.history) parts.push('--history ' + quote(p))
+  for (const p of paths.usd) parts.push('--usd ' + quote(p))
+  for (const p of paths.robots) parts.push('--robot ' + quote(p))
+  return multiline ? parts.join(' \\\n  ') : parts.join(' ')
+}
+function DirRow({ label, value, note }: { label: string; value: string; note?: string }) {
+  const [feedback, set] = useState('复制')
+  return (
+    <div className="dirRow">
+      <span>{label}</span>
+      <code>{value}</code>
+      <button
+        className="ghost small"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value)
+            set('已复制')
+          } catch {
+            window.prompt('请复制完整路径', value)
+          }
+        }}
+      >
+        <Copy />
+        {feedback}
+      </button>
+      {note && <small>{note}</small>}
+    </div>
+  )
+}
+function Environment({ station: s, paths }: { station?: Station; paths?: Setup['paths'] }) {
+  const [copied, setCopied] = useState('复制启动命令')
   const [engine, setEngine] = useState<{
     online: boolean
     timeline?: string
@@ -172,6 +208,83 @@ function Environment({ station: s }: { station?: Station }) {
         )}
         {s && <PathText value={s.path} />}
         <p>连接中断时仍可准备试验。挂载和启动导航试验前会复查服务与依赖。</p>
+      </details>
+      <details className="dirBlock">
+        <summary className="dirHead">
+          <h3>
+            <FolderOpen />
+            目录与配置
+          </h3>
+          <small>由 Studio 启动参数决定，页面内不可修改；调整后重启 Studio 生效。</small>
+        </summary>
+        {paths ? (
+          <div className="dirList">
+            <DirRow label="数据目录" value={paths.home} note="项目数据库与回收目录" />
+            <DirRow label="试验目录" value={paths.runs} note="新车试验写入此处，Kit 需指向同一目录" />
+            {paths.courses.map((p) => (
+              <DirRow key={p} label="受信单车配置" value={p} />
+            ))}
+            {paths.history.map((p) => (
+              <DirRow key={p} label="历史目录" value={p} note="只读，可在结果分析中查看" />
+            ))}
+            {paths.usd.map((p) => (
+              <DirRow key={p} label="USD 根文件" value={p} />
+            ))}
+            {paths.robots.map((p) => (
+              <DirRow key={p} label="原车模型" value={p} />
+            ))}
+          </div>
+        ) : (
+          <p className="dirHint">正在读取启动参数…</p>
+        )}
+        {paths && (
+          <div className="dirCmd">
+            <code>{launchCommand(paths)}</code>
+            <button
+              className="ghost small"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(launchCommand(paths, false))
+                  setCopied('已复制')
+                } catch {
+                  window.prompt('请复制启动命令', launchCommand(paths, false))
+                }
+              }}
+            >
+              <Copy />
+              {copied}
+            </button>
+          </div>
+        )}
+        <ul className="dirNote">
+          <li>
+            <strong>为什么页面内不能改</strong>
+            <span>目录就是信任边界：Studio 只读写启动时授权的路径，避免页面误改后指向错误目录。</span>
+          </li>
+          <li>
+            <strong>内网机换目录</strong>
+            <span>
+              在上面这条命令里改成内网路径后重新启动即可，例如把 <code>--runs</code> 指到
+              <code>/mnt/intranet/mrp/runs</code>、把 <code>--course</code> 指到内网共享的
+              <code>course.json</code>。用 <code>Start Studio.command</code> 启动时参数会原样透传。
+            </span>
+          </li>
+          <li>
+            <strong>仿真端指向同一目录</strong>
+            <span>
+              Kit 启动前设置 <code>MRP_STUDIO=1</code> 与 <code>MRP_RUNS=…</code>，必须和
+              <code>--runs</code> 完全一致，否则挂载会失败。
+            </span>
+          </li>
+          <li>
+            <strong>其他电脑怎么打开</strong>
+            <span>
+              服务只监听 <code>127.0.0.1</code>。在运行 Studio 的内网机上直接打开
+              <code>http://127.0.0.1:8765/</code>；需要从别的机器访问时用 SSH 隧道
+              <code>ssh -L 8765:127.0.0.1:8765 用户@内网主机</code>。
+            </span>
+          </li>
+        </ul>
       </details>
     </section>
   )
@@ -549,6 +662,51 @@ function App() {
       working('')
     }
   }
+  const preflight = (
+    <div className="card preflight">
+      <h3>
+        {current?.issue ? <TriangleAlert /> : <ShieldCheck />}
+        {check
+          ? mode === 'fleet'
+            ? '默认车型预检通过，实际任务请做全队预检'
+            : '输入预检通过'
+          : current?.issue
+            ? mode === 'fleet'
+              ? '当前为默认车型，车队请以全队预检为准'
+              : '请修正配置'
+            : '校验输入中…'}
+      </h3>
+      {current?.issue && <div className="alert">{current.issue}</div>}
+      {check && (
+        <div className="blocks">
+          {[
+            ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
+            ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
+            ['理论制动距离', check.stopping_m.toFixed(2) + ' m'],
+            ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
+          ].map(([label, val]) => (
+            <div key={label}>
+              <small>{label}</small>
+              <strong>{val}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+      {page === 0 ? (
+        <>
+          <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
+          {check && (
+            <p>
+              静态净距是现场属性，由场景 course.json 的 <code>clearance_m.static</code>{' '}
+              决定，按包络每侧外扩，用于预检、导航代价地图、停靠换算和验收。项目内不单独调整；修改场景配置后需重启 Studio，重新准备试验后生效。
+            </p>
+          )}
+        </>
+      ) : (
+        <p>净距取自场景配置，完整说明见任务设计。路径可达性、碰撞与精停结果仍需由实际仿真验证。</p>
+      )}
+    </div>
+  )
   return (
     <>
       <div className="shell" inert={!!busy || !!result}>
@@ -667,11 +825,11 @@ function App() {
                 </p>
               </div>
               {page === 8 && (
-                <button className="primary" onClick={() => nav(2)}>
-                  项目与资源 <ArrowRight />
+                <button className="ghost" onClick={() => nav(2)}>
+                  全部项目与资源 <ArrowRight />
                 </button>
               )}
-              {page === 6 && !viewingUsd && (
+              {page === 6 && (
                 <button
                   className="primary"
                   disabled={!sceneReady || !!survey || fleetMissing > 0}
@@ -757,7 +915,7 @@ function App() {
             )}
             {page === 4 && (
               <>
-                <Environment station={station} />
+                <Environment station={station} paths={setup?.paths} />
                 {compatible && (
                   <Validation
                     station={station}
@@ -1063,49 +1221,28 @@ function App() {
                           <RobotTrial {...props} page={9} nav={nav} open={runPrepared} />
                         </details>
                       )}
-                      <button className="wide" onClick={() => nav(4)}>
-                        <ShieldCheck />
-                        联合仿真验收 · FAB 标准试验
-                      </button>
                     </section>
                   ) : (
                     <RoutePreview {...selection} {...props} docks={check?.stations} />
                   )}
-                  {(page !== 9 || mode === 'single') && !(page === 0 && mode === 'fleet') && (
-                    <div className="card preflight">
-                      <h3>
-                        {current?.issue ? <TriangleAlert /> : <ShieldCheck />}
-                        {check
-                          ? mode === 'fleet'
-                            ? '默认车型预检通过，实际任务请做全队预检'
-                            : '输入预检通过'
-                          : current?.issue
-                            ? mode === 'fleet'
-                              ? '当前为默认车型，车队请以全队预检为准'
-                              : '请修正配置'
-                            : '校验输入中…'}
-                      </h3>
-                      {current?.issue && <div className="alert">{current.issue}</div>}
-                      {check && (
-                        <div className="blocks">
-                          {[
-                            ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
-                            ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
-                            ['理论制动距离', check.stopping_m.toFixed(2) + ' m'],
-                            ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
-                          ].map(([label, val]) => (
-                            <div key={label}>
-                              <small>{label}</small>
-                              <strong>{val}</strong>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
-                    </div>
-                  )}
+                  {page === 0 && mode !== 'fleet' && preflight}
                 </div>
                 <div className="trialControls">
+                  {page === 9 && (!compatible || survey) && (
+                    <section className="card padded trialBlocked">
+                      <h3>{survey ? '配准试算待处理' : '版本不一致'}</h3>
+                      <p>
+                        {survey
+                          ? '配准试算尚未计入项目。应用或放弃试算后才能准备试验。'
+                          : 'Studio 前后端版本不一致，准备试验已停用。请重启 Studio 后刷新页面。'}
+                      </p>
+                      <button onClick={() => (survey ? nav(6) : window.location.reload())}>
+                        {survey ? '前往地图配准' : '刷新页面'}
+                        <ArrowRight />
+                      </button>
+                    </section>
+                  )}
+                  {page === 9 && mode === 'single' && compatible && !survey && preflight}
                   {mode === 'single' && (
                     <section className="card padded">
                       {page === 0 && (
@@ -1138,7 +1275,7 @@ function App() {
                           <h3>2 · 准备单车试验</h3>
                           <p>
                             {check
-                              ? '输入预检通过。准备后可前往仿真运行，挂载场景并确认启动。'
+                              ? '确认后准备试验，再前往仿真运行挂载场景并确认启动。'
                               : current?.issue
                                 ? '请先修正输入预检中的问题。'
                                 : '正在核对车辆和目标位置…'}
@@ -1188,6 +1325,22 @@ function App() {
                 </div>
               </div>
             )}
+            {page === 9 && (
+              <section className="card padded standardTrial">
+                <div>
+                  <h3>
+                    <ShieldCheck />
+                    独立标准验收
+                  </h3>
+                  <p>
+                    使用内置 FAB 示例，不读取也不修改当前项目，用于核对平台自身的导航、净距与精停指标。
+                  </p>
+                </div>
+                <button onClick={() => nav(4)}>
+                  前往环境与验收 <ArrowRight />
+                </button>
+              </section>
+            )}
             {page === 7 && <Guide nav={nav} />}
             {(page === 2 || page === 8) && (
               <Projects
@@ -1219,6 +1372,10 @@ function App() {
             {page === 3 && (
               <History
                 initial={chosen}
+                onRemoved={(name) => {
+                  choose((current) => current === name ? '' : current)
+                  if (sessionStorage.getItem('mrp.activeRun') === name) sessionStorage.removeItem('mrp.activeRun')
+                }}
                 run={runPrepared}
                 prepare={() => nav(9)}
                 repeat={async (id, subset, limit, policy) => {

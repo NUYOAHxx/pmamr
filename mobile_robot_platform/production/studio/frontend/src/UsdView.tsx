@@ -7,15 +7,40 @@ import './usd.css'
 import { dispose, vehicle, transform } from './Overlay'
 import type { AssemblyData } from './VehicleStage'
 import type { Props } from './Workspace'
-import type { Scene as GridScene } from './api'
-type Design = { project: Props; binding?: { matrix?: number[]; grid: GridScene }; issue?: string }
+import type { Scene as GridScene, VehicleProfile } from './api'
+import { snapshot } from './Advanced'
+type Design = {
+  project: Props
+  binding?: { matrix?: number[]; grid: GridScene }
+  issue?: string
+  carIndex?: number
+  selectCar?: (i: number) => void
+}
+const geometry = (v: VehicleProfile) =>
+  JSON.stringify([
+    v.model,
+    v.size,
+    v.structure,
+    v.speed,
+    v.motion,
+    v.design_physics,
+    v.vendor,
+    v.robot_plan?.key,
+    v.vehicle_source,
+  ])
 type Placement = {
+  key: string
   pose: number[]
   floor: number
   model?: AssemblyData
   mode: string
+  active: boolean
+  show?: boolean
+  margin: number
   commit: (p: number[], path: string) => void
+  pick?: () => void
 }
+const moving = (mode: string) => mode === '放置起点' || mode === '调整朝向'
 
 type Slice = [number, number]
 type Shape = {
@@ -48,8 +73,8 @@ type Stage = {
 type Asset = { key: string; name: string; folder: string }
 type Scene = { data: ArrayBuffer; index: Stage }
 type Controls = {
-  place: (p: Placement) => void
-  focus: () => void
+  place: (list: Placement[]) => void
+  focus: (key?: string) => void
   select: (i: number, zoom?: boolean) => void
   frame: (top: boolean) => void
   isolate: (i: number) => void
@@ -151,7 +176,7 @@ function viewport(
   const renderer = new T.WebGLRenderer({ antialias: true }),
     canvas = renderer.domElement
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-  renderer.setClearColor(0xdbe6eb)
+  renderer.setClearColor(0xf5f5f7)
   el.append(canvas)
   const scene = new T.Scene(),
     root = new T.Group(),
@@ -161,7 +186,7 @@ function viewport(
   controls.screenSpacePanning = true
   const sun = new T.DirectionalLight(0xffffff, 2.05)
   sun.position.set(-3, -4, 8)
-  scene.add(root, sun, new T.HemisphereLight(0xffffff, 0xbdcfdf, 1.85))
+  scene.add(root, sun, new T.HemisphereLight(0xffffff, 0xd2d2d7, 1.85))
   const { material, geometries, draws, boxes, total, rgb } = populate(root, { data, index })
   const ext = total.getSize(new T.Vector3())
   locate(
@@ -170,7 +195,7 @@ function viewport(
       .map((v) => v.toFixed(2))
       .join(' × ') + ' m',
   )
-  const helper = new T.Box3Helper(new T.Box3(), 0xff8200)
+  const helper = new T.Box3Helper(new T.Box3(), 0xbf4800)
   helper.visible = false
   scene.add(helper)
   const render = () => renderer.render(scene, camera)
@@ -227,47 +252,85 @@ function viewport(
   }
   const ray = new T.Raycaster(),
     down = new T.Vector2()
-  let state: Placement | undefined, car: T.Group | undefined, drag: number | undefined
-  const place = (p: Placement) => {
-    if (state?.model !== p.model) {
-      if (car) dispose(car)
-      car = undefined
-      if (p.model) {
-        car = vehicle(p.model)
-        const [l, b, r, t] = p.model.envelope
-        const loop = new T.LineLoop(
-          new T.BufferGeometry().setFromPoints(
-            [
-              [l, b],
-              [r, b],
-              [r, t],
-              [l, t],
-            ].map(([x, y]) => new T.Vector3(x, y, 0.02)),
-          ),
-          new T.LineBasicMaterial({ color: 0xff7700 }),
-        )
-        car.add(loop)
-        const pivot = new T.Group()
-        car.position.set(-p.model.center[0], -p.model.center[1], 0)
-        pivot.add(car)
-        car = pivot
-        scene.add(car)
+  const states = new Map<string, Placement>(), cars = new Map<string, T.Group>()
+  let drag: number | undefined, dragged = '', grab: T.Vector2 | undefined
+  const held = () => (dragged ? states.get(dragged) : undefined)
+  const active = () => [...states.values()].find((p) => p.active)
+  const owner = (hit?: T.Intersection) => {
+    for (let n = hit?.object ?? null; n; n = n.parent) for (const [k, g] of cars) if (g === n) return k
+    return ''
+  }
+  const build = (p: Placement) => {
+    if (!p.model) return undefined
+    const car = vehicle(p.model)
+    const pivot = new T.Group()
+    car.position.set(-p.model.center[0], -p.model.center[1], 0)
+    pivot.add(car)
+    pivot.userData.body = car
+    const [x0, y0, x1, y1] = p.model.envelope
+    const [cx, cy] = p.model.center
+    const top = p.model.dimensions.envelope_height_mm / 1000 + 0.02
+    const outline = (m: number, z: number, color: number, dash: number, gap: number) => {
+      const points = [
+        [x0 - m, y0 - m],
+        [x1 + m, y0 - m],
+        [x1 + m, y1 + m],
+        [x0 - m, y1 + m],
+      ].map(([x, y]) => new T.Vector3(x - cx, y - cy, z))
+      const line = new T.LineLoop(
+        new T.BufferGeometry().setFromPoints(points),
+        new T.LineDashedMaterial({ color, dashSize: dash, gapSize: gap }),
+      )
+      line.computeLineDistances()
+      line.renderOrder = 2
+      pivot.add(line)
+      return line
+    }
+    pivot.userData.lines = [outline(0, top, 0x0071e3, 0.05, 0.03)]
+    if (p.margin > 0) pivot.userData.lines.push(outline(p.margin, top + 0.01, 0xa14a00, 0.12, 0.07))
+    scene.add(pivot)
+    return pivot
+  }
+  const place = (list: Placement[]) => {
+    const keys = new Set(list.filter((p) => p.model).map((p) => p.key))
+    for (const [k, g] of cars)
+      if (!keys.has(k)) {
+        dispose(g)
+        cars.delete(k)
+        states.delete(k)
       }
-    }
-    if (drag !== undefined && state?.mode === p.mode && state?.model === p.model) {
-      state = p
-      return
-    }
-    material.transparent = p.mode !== '浏览'
+    material.transparent = list.some((p) => p.mode !== '浏览')
     material.opacity = material.transparent ? 0.48 : 1
     material.depthWrite = !material.transparent
-    state = p
-    if (car) {
+    list.forEach((p) => {
+      states.set(p.key, p)
+      const held = cars.get(p.key)
+      if (p.model && (held?.userData.model !== p.model || held?.userData.margin !== p.margin)) {
+        if (held) {
+          dispose(held)
+          cars.delete(p.key)
+        }
+        const g = build(p)
+        if (g) {
+          g.userData.model = p.model
+          g.userData.margin = p.margin
+          cars.set(p.key, g)
+        }
+      }
+      const car = cars.get(p.key)
+      if (!car) return
+      if (drag !== undefined && dragged === p.key) return
       car.position.set(p.pose[0], p.pose[1], p.floor)
       car.rotation.z = p.pose[2]
-      car.visible = p.mode !== '浏览'
-    }
+      car.visible = p.show ?? p.mode !== '浏览'
+      for (const line of car.userData.lines as T.Object3D[]) line.visible = car.visible
+    })
     render()
+  }
+  // Dashed envelopes are guides, not pick targets (Three's line tolerance is in metres).
+  function hitVehicle() {
+    const bodies = [...cars.values()].filter((car) => car.visible).map((car) => car.userData.body)
+    return ray.intersectObjects(bodies, true)[0]
   }
   function cast(e: PointerEvent) {
     const r = canvas.getBoundingClientRect()
@@ -277,33 +340,59 @@ function viewport(
     )
   }
   function move(e: PointerEvent) {
+    const state = held(),
+      car = dragged ? cars.get(dragged) : undefined
     if (!state || !car || drag !== e.pointerId) return
     cast(e)
     const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -state.floor), new T.Vector3())
     if (!hit) return
     if (state.mode === '调整朝向') car.rotation.z = Math.atan2(hit.y - car.position.y, hit.x - car.position.x)
+    else if (grab) car.position.set(hit.x + grab.x, hit.y + grab.y, car.position.z)
     else car.position.copy(hit)
     render()
   }
   function begin(e: PointerEvent) {
     down.set(e.clientX, e.clientY)
-    if (!state || !car || !e.isPrimary || e.button !== 0 || !['放置起点', '调整朝向'].includes(state.mode))
-      return
+    if (!e.isPrimary || e.button !== 0) return
+    cast(e)
+    const hit = hitVehicle()
+    const state = hit ? states.get(owner(hit)) : cars.size === 1 ? active() : undefined,
+      car = state ? cars.get(state.key) : undefined
+    if (!state || !car || !moving(state.mode) || (!hit && state.mode !== '放置起点')) return
+    if (hit) state.pick?.()
+    const floor = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -state.floor), new T.Vector3())
+    grab =
+      hit && floor && state.mode !== '调整朝向'
+        ? new T.Vector2(car.position.x - floor.x, car.position.y - floor.y)
+        : undefined
     drag = e.pointerId
+    dragged = state.key
     e.stopImmediatePropagation()
     canvas.setPointerCapture(e.pointerId)
     move(e)
   }
   function cancel() {
+    const state = held()
     drag = undefined
-    if (state) place(state)
+    dragged = ''
+    grab = undefined
+    if (state) place([...states.values()])
   }
 
   const end = (e: PointerEvent) => {
-    if (drag === e.pointerId && state && car) {
-      move(e)
+    if (drag === e.pointerId && dragged) {
+      const state = states.get(dragged),
+        car = cars.get(dragged)
+      if (state && car) {
+        move(e)
+        drag = undefined
+        dragged = ''
+        grab = undefined
+        state.commit([car.position.x, car.position.y, car.rotation.z], '')
+      }
       drag = undefined
-      state.commit([car.position.x, car.position.y, car.rotation.z], '')
+      dragged = ''
+      grab = undefined
       return
     }
     if (e.button !== 0 || down.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 4) return
@@ -316,8 +405,14 @@ function viewport(
       camera,
     )
     const hit = ray.intersectObjects(solo ? [solo] : draws, false)[0]
+    const body = hitVehicle()
+    if (body) {
+      const key = owner(body)
+      if (key) states.get(key)?.pick?.()
+    }
     if (hit) {
       const id = solo ? isolated : hit.object.userData.owners[hit.instanceId!]
+      const state = active()
       if (state?.mode === '创建工位') {
         const normal = hit.face?.normal.clone()
         if (normal && hit.instanceId !== undefined) {
@@ -347,8 +442,10 @@ function viewport(
   fit(total)
   return {
     place,
-    focus: () => {
-      if (car) fit(new T.Box3().setFromObject(car).expandByScalar(0.25), true)
+    focus: (key?: string) => {
+      const target = key ? cars.get(key) : (active() && cars.get(active()!.key))
+      if (!target) return
+      fit(new T.Box3().setFromObject(target).expandByScalar(0.25), true)
     },
     select,
     isolate,
@@ -358,7 +455,9 @@ function viewport(
       render()
     },
     dispose: () => {
-      if (car) dispose(car)
+      for (const g of cars.values()) dispose(g)
+      cars.clear()
+      states.clear()
       observer.disconnect()
       controls.dispose()
       canvas.removeEventListener('pointerdown', begin, true)
@@ -383,6 +482,8 @@ function Inspection({
   project,
   binding,
   issue,
+  carIndex,
+  selectCar,
 }: Design & { scene: Scene; apply?: () => void }) {
   const host = useRef<HTMLDivElement>(null),
     controls = useRef<Controls | null>(null),
@@ -395,7 +496,7 @@ function Inspection({
     [wire, mesh] = useState(false)
   const s = scene.index,
     item = s.objects[selection]
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
       const v = viewport(host.current!, scene, pick, locate)
       controls.current = v
@@ -409,77 +510,108 @@ function Inspection({
   }, [scene])
   const { draft: d, edit, template } = project
   const [mode, change] = useState('浏览'),
-    [model, setModel] = useState<AssemblyData>(),
+    [models, setModels] = useState<Record<string, AssemblyData>>({}),
     [problem, report] = useState('')
   const [local, stage] = useState([0, 0, 0]),
     [floor, level] = useState(0)
   const matrix = binding?.matrix
-  const pose = matrix ? transform(d.start, matrix, true) : local
+  const plan = d.fleet_plan,
+    jobs = plan?.jobs ?? []
+  const fleet = !!matrix && d.mode === 'fleet' && jobs.length > 0
+  const displayed = useMemo(
+    () => (fleet ? (plan?.profiles ?? jobs.map(() => snapshot(d))) : [snapshot(d)]),
+    [fleet, plan?.profiles, jobs.length, d],
+  )
+  const car = Math.min(Math.max(carIndex ?? 0, 0), displayed.length - 1)
+  const keys = displayed.map(geometry)
+  const pose = (i: number) =>
+    matrix ? transform((fleet ? jobs[i] : d.start)?.slice(0, 3) ?? d.start, matrix, true) : local
   const enabled = mode !== '浏览'
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled && !matrix) return
     const c = new AbortController()
     report('')
-    setModel(undefined)
-    api<AssemblyData>('assembly/parts', d, c.signal)
-      .then((a) => {
-        if (!c.signal.aborted) setModel(a)
+    Promise.all(
+      [...new Set(keys)].map(
+        async (key) =>
+          [
+            key,
+            await api<AssemblyData>(
+              'assembly/parts',
+              { ...d, ...displayed[keys.indexOf(key)] },
+              c.signal,
+            ),
+          ] as const,
+      ),
+    )
+      .then((data) => {
+        if (!c.signal.aborted) setModels(Object.fromEntries(data))
       })
       .catch((e) => {
         if (!c.signal.aborted) report(message(e))
       })
     return () => c.abort()
-  }, [enabled, d.source, d.model, d.structure, d.size, d.vendor, d.speed, d.vehicle_source])
+  }, [enabled, !!matrix, fleet, keys.join('|'), d.source])
   useEffect(() => {
-    controls.current?.place({
-      pose,
-      floor: matrix ? binding!.grid.floor : floor,
-      model,
-      mode,
-      commit: (p, path) => {
-        if (!matrix) {
-          stage(p)
+    const commit = (p: number[], path: string) => {
+      if (!matrix) {
+        stage(p)
+        return
+      }
+      const v = transform(p, matrix)
+      if (mode === '创建工位') {
+        const stops = d.stops ?? []
+        if (stops.length >= 24) {
+          report('工位数量已达到 24')
           return
         }
-        const v = transform(p, matrix)
-        if (mode === '创建工位') {
-          const stops = d.stops ?? []
-          if (stops.length >= 24) {
-            report('工位数量已达到 24')
+        const base = { gap_mm: Math.max(120, template.clearance * 1000 + 20), side: 'front' }
+        if (template.synthetic) {
+          const face = binding!.grid.faces
+            .filter((f) => f.machine_root === path || path.startsWith(f.machine_root + '/'))
+            .sort(
+              (a, b) =>
+                Math.hypot(a.station_map[0] - v[0], a.station_map[1] - v[1]) -
+                Math.hypot(b.station_map[0] - v[0], b.station_map[1] - v[1]),
+            )[0]
+          if (!face) {
+            report('请选择 FAB 机台表面')
             return
           }
-          const base = { gap_mm: Math.max(120, template.clearance * 1000 + 20), side: 'front' }
-          if (template.synthetic) {
-            const face = binding!.grid.faces
-              .filter((f) => f.machine_root === path || path.startsWith(f.machine_root + '/'))
-              .sort(
-                (a, b) =>
-                  Math.hypot(a.station_map[0] - v[0], a.station_map[1] - v[1]) -
-                  Math.hypot(b.station_map[0] - v[0], b.station_map[1] - v[1]),
-              )[0]
-            if (!face) {
-              report('请选择 FAB 机台表面')
-              return
-            }
-            if (stops.some((s) => s.face === face.id)) {
-              report('此停靠面已添加')
-              return
-            }
-            edit({ stops: [...stops, { ...base, id: face.id, face: face.id, gap_mm: face.gap_mm }] })
-          } else {
-            const root = binding!.grid.roots.find((r) => path === r || path.startsWith(r + '/'))
-            if (!root) {
-              report('所选对象不属于已审核机台')
-              return
-            }
-            let i = 1
-            while (stops.some((s) => s.id === 'S' + i)) i++
-            edit({ stops: [...stops, { ...base, id: 'S' + i, machine_root: root, station_map: v }] })
+          if (stops.some((s) => s.face === face.id)) {
+            report('此停靠面已添加')
+            return
           }
-          report('已添加，请复核停靠方向和净距')
+          edit({ stops: [...stops, { ...base, id: face.id, face: face.id, gap_mm: face.gap_mm }] })
+        } else {
+          const root = binding!.grid.roots.find((r) => path === r || path.startsWith(r + '/'))
+          if (!root) {
+            report('所选对象不属于已审核机台')
+            return
+          }
+          let n = 1
+          while (stops.some((s) => s.id === 'S' + n)) n++
+          edit({ stops: [...stops, { ...base, id: 'S' + n, machine_root: root, station_map: v }] })
         }
-      },
-    })
+        report('已添加，请复核停靠方向和净距')
+        return
+      }
+      stage(v.map((n) => +n.toFixed(5)))
+    }
+    controls.current?.place(
+      displayed.map((profile, i) => ({
+        key: 'car' + i,
+        pose: pose(i),
+        floor: matrix ? binding!.grid.floor : floor,
+        model: models[keys[i]],
+        mode,
+        active: i === car,
+        show: !!matrix || enabled,
+        margin: Math.max(0, template.clearance || 0),
+        pick: () => selectCar?.(i),
+        commit,
+      })),
+    )
   })
   const matches = useMemo(
     () =>
@@ -492,50 +624,85 @@ function Inspection({
     <div className="workspace usdViewer">
       <div>
         <section className="card padded">
-          <div className="segment">
-            {(matrix ? ['浏览', '创建工位'] : ['浏览', '放置起点', '调整朝向']).map((m) => (
-              <button
-                key={m}
-                className={m === mode ? 'selected' : ''}
-                onClick={() => {
-                  change(m)
-                  report('')
-                }}
-              >
-                {m === '放置起点' ? '试摆车辆' : m}
+          <div className="usdRow">
+            <div className="segment">
+              {(matrix ? ['浏览', '创建工位'] : ['浏览', '放置起点', '调整朝向']).map((m) => (
+                <button
+                  key={m}
+                  className={m === mode ? 'selected' : ''}
+                  onClick={() => {
+                    change(m)
+                    report('')
+                  }}
+                >
+                  {m === '放置起点' ? '试摆车辆' : m}
+                </button>
+              ))}
+            </div>
+            {fleet && (
+              <div className="segment" aria-label="选择车辆">
+                {displayed.map((_, i) => (
+                  <button
+                    key={i}
+                    title={'选中车 ' + (i + 1)}
+                    className={i === car ? 'selected' : ''}
+                    onClick={() => {
+                      change('浏览')
+                      selectCar?.(i)
+                    }}
+                  >
+                    车 {i + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+            {apply && Object.keys(s.anchors).length > 0 && (
+              <button className="anchorImport" onClick={apply}>
+                读取 {Object.keys(s.anchors).length} 个锚点并试算配准
               </button>
-            ))}
-          </div>
-          {apply && Object.keys(s.anchors).length > 0 && (
-            <button className="anchorImport" onClick={apply}>
-              读取 {Object.keys(s.anchors).length} 个锚点并试算配准
-            </button>
-          )}
-          {enabled && (
-            <>
-              <p>
-                {matrix ? '联动当前项目，修改后请保存。' : '独立试摆，坐标不写入项目。'}{' '}
-                左键点选或拖动，浏览模式旋转视角。世界坐标 {pose.map((n) => n.toFixed(3)).join(' / ')}
-                （m、rad）
-              </p>
-              {!matrix && (
-                <label>
-                  地面 Z（m）
-                  <input
-                    type="number"
-                    step=".1"
-                    defaultValue={floor}
-                    onChange={(e) => level(+e.target.value)}
-                  />
-                </label>
-              )}
-              <button disabled={!model} onClick={() => controls.current?.focus()}>
+            )}
+            {enabled && !matrix && (
+              <label className="inline">
+                地面 Z（m）
+                <input
+                  type="number"
+                  step=".1"
+                  defaultValue={floor}
+                  onChange={(e) => level(+e.target.value)}
+                />
+              </label>
+            )}
+            {(enabled || matrix) && (
+              <button
+                className="usdFocus"
+                disabled={!models[keys[car]]}
+                onClick={() => controls.current?.focus()}
+              >
                 定位车辆
               </button>
-              {matrix && issue && <p className="alert">{issue}</p>}
-              {problem && <p>{problem}</p>}
-            </>
-          )}
+            )}
+          </div>
+          <p className="usdHint">
+            {enabled
+              ? matrix
+                ? '选取机台竖直面创建工位，坐标写入当前项目。'
+                : '独立试摆，坐标不写入项目。'
+              : fleet
+                ? '选车核对各车位置，改位置请回场景设计画布。'
+                : '点击对象查看 Prim 路径，也可在右侧列表搜索。'}{' '}
+            {fleet && (
+              <>
+                {displayed.length} 辆车 ·{' '}
+                {models[keys[car]] ? '车辆几何已读取。' : '正在读取车辆几何…'}{' '}
+              </>
+            )}
+            虚线为车体包络与静态净距 {(template.clearance * 1000).toFixed(0)} mm（取自场景配置）。
+            <span className="usdPose">
+              世界坐标 {pose(car).map((n) => n.toFixed(3)).join(' / ')}（m、rad）
+            </span>
+          </p>
+          {matrix && issue && <p className="alert">{issue}</p>}
+          {problem && <p className="usdHint">{problem}</p>}
         </section>
         <section className="card">
           <div className="bar">
@@ -562,7 +729,7 @@ function Inspection({
           </div>
           <div className="bar">
             <small>
-              {enabled ? '浏览模式可旋转 · 右键平移 · 滚轮缩放' : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
+              {enabled ? '选取表面后写入工位 · 右键平移 · 滚轮缩放' : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
             </small>
             <b>{extent}</b>
           </div>
@@ -584,15 +751,17 @@ function Inspection({
             </button>
           </div>
         </section>
-        <section className="card padded">
-          <h3>
-            <Scan />
-            场景读取报告
-          </h3>
-          <p>
-            {s.layers} 个组合层 · {s.prims.toLocaleString()} 个 Prim · {s.count.toLocaleString()}{' '}
-            {s.overview ? '个外廓' : '个可视几何实例'} · {s.hidden} 个隐藏或辅助对象
-          </p>
+        <details className="card padded readReport" open={s.issues > 0}>
+          <summary>
+            <h3>
+              <Scan />
+              场景读取报告
+            </h3>
+            <small>
+              {s.layers} 个组合层 · {s.prims.toLocaleString()} 个 Prim · {s.count.toLocaleString()}{' '}
+              {s.overview ? '个外廓' : '个可视几何实例'} · {s.hidden} 个隐藏或辅助对象
+            </small>
+          </summary>
           {s.overview ? (
             <p>概览按文件中的预计算边界绘制，可能省略没有外廓的对象。不可用于碰撞判定。</p>
           ) : (
@@ -621,7 +790,7 @@ function Inspection({
               ))}
             </>
           )}
-        </section>
+        </details>
       </div>
       <section className="card inspector">
         <div>
@@ -636,6 +805,9 @@ function Inspection({
             }}
           />
           <div className="usdList">
+            {!matches.length && (
+              <p className="usdEmpty">没有匹配的对象。换个路径关键字，或清空搜索后重新选择。</p>
+            )}
             {matches.slice(page * 40, page * 40 + 40).map(({ v, i }) => (
               <button
                 key={i}
@@ -672,13 +844,15 @@ function Inspection({
 
 export default function UsdView({
   asset: key,
-  openFiles,
+  openFiles = false,
   chooseAsset: choose,
   template,
   transfer,
   project,
   binding,
   issue,
+  carIndex,
+  selectCar,
 }: Design & {
   openFiles?: boolean
   asset: string
@@ -736,8 +910,8 @@ export default function UsdView({
   }
   return (
     <div className="usdLibrary">
-      <div className="usdModes card">
-        <label>
+      <div className="usdTools card">
+        <label className="usdQuality">
           读取方式
           <select
             value={detail}
@@ -751,39 +925,28 @@ export default function UsdView({
             <option value="full">精细读取 · 包含载荷层</option>
           </select>
         </label>
-        {scene?.index.overview ? (
-          <small>外廓仅用于定位。需要读取锚点或选取真实表面时，请切换精细读取。</small>
-        ) : (
-          <small>精细读取需要更多内存，超大场景建议先查看概览。</small>
-        )}
-        {!scene && !error && (
-          <button onClick={() => stop(!stopped)}>{stopped ? '恢复读取' : '取消读取'}</button>
-        )}
-      </div>
-      <details
-        className="fileTools"
-        open={openFiles || template.synthetic || key !== template.draft.source || !!error}
-      >
-        <summary>查看其他 USD 文件或重新读取</summary>
-        <div className="bar">
-          <label>
-            查看的场景文件
-            <select
-              value={key}
-              onChange={(e) => {
-                stop(false)
-                qualityFor({ key: e.target.value, mode: 'auto' })
-                choose(e.target.value)
-              }}
-            >
-              <option value={template.draft.source}>项目源文件 · {template.usd.split('/').at(-1)}</option>
-              {library.map((a) => (
-                <option key={a.key} value={a.key}>
-                  {a.folder} / {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <label className="usdSource">
+          场景文件
+          <select
+            value={key}
+            onChange={(e) => {
+              stop(false)
+              qualityFor({ key: e.target.value, mode: 'auto' })
+              choose(e.target.value)
+            }}
+          >
+            <option value={template.draft.source}>项目源文件 · {template.usd.split('/').at(-1)}</option>
+            {library.map((a) => (
+              <option key={a.key} value={a.key}>
+                {a.folder} / {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="usdToolActions">
+          {!scene && !error && (
+            <button onClick={() => stop(!stopped)}>{stopped ? '恢复读取' : '取消读取'}</button>
+          )}
           <button className="primary" disabled={picking} onClick={open}>
             <FolderOpen />
             {picking ? '等待选择…' : '打开 USD 文件'}
@@ -798,10 +961,18 @@ export default function UsdView({
             重新读取
           </button>
         </div>
-        <p>仅打开可信文件。另选文件只用于预览，不会替换项目场景。</p>
-      </details>
+        <small className="usdNote">
+          {scene?.index.overview
+            ? '外廓仅用于定位。需要读取锚点或选取真实表面时，请切换精细读取。'
+            : key !== template.draft.source
+              ? '正在预览其他文件，不会替换项目场景。'
+              : '精细读取需要更多内存，超大场景建议先查看概览。仅可为可信文件创建工位。'}
+        </small>
+      </div>
       {key !== template.draft.source && (
-        <button onClick={() => choose(template.draft.source)}>切回项目源文件</button>
+        <button className="usdBack" onClick={() => choose(template.draft.source)}>
+          切回项目源文件
+        </button>
       )}
       {error && <div className="alert">{error}</div>}
       {scene ? (
@@ -809,14 +980,16 @@ export default function UsdView({
           key={key}
           project={project}
           issue={issue}
+          carIndex={carIndex}
+          selectCar={selectCar}
           binding={
-            key === template.draft.source && !scene.index.overview && !scene.index.issues
+            !openFiles && key === template.draft.source && !scene.index.overview && !scene.index.issues
               ? binding
               : undefined
           }
           scene={scene}
           apply={
-            key === template.draft.source &&
+            !openFiles && key === template.draft.source &&
             transfer &&
             !scene.index.overview &&
             scene.index.up === 'Z' &&

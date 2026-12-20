@@ -1,7 +1,7 @@
 .study {
   display: grid;
   gap: 10px;
-  background: #f4f9fa;
+  background: #f5f5f7;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 16px;
@@ -31,9 +31,14 @@
   display: block;
   margin: 4px 0;
 }
+.studyHint {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
 .studyVerdict {
-  background: #dff1ee;
-  color: #0b5d54;
+  background: #eff5ff;
+  color: #0058b0;
   font-weight: 600;
   padding: 10px 12px;
   border-radius: 6px;
@@ -48,13 +53,13 @@
 }
 .trialLine {
   font-variant-numeric: tabular-nums;
-  border-top: 1px solid #d6e3e7;
+  border-top: 1px solid #e8e8ed;
   padding-top: 10px;
   justify-content: space-between;
 }
 .trialLine small {
   flex-basis: 100%;
-  color: #994420;
+  color: #a14a00;
 }
 .studyScroll {
   overflow: auto;
@@ -63,9 +68,9 @@
   margin: 8px 0 14px;
 }
 .choiceChips button[aria-pressed='true'] {
-  background: #e2f5f1;
-  color: #075d54;
-  border-color: #138779;
+  background: #eff5ff;
+  color: #0058b0;
+  border-color: #0071e3;
 }
 .choiceChips button {
   font-size: 13px;
@@ -89,7 +94,7 @@
   overflow-wrap: anywhere;
 }
 .resultSections .guideTable tbody tr:first-child {
-  background: #edf9f5;
+  background: #eff5ff;
 }
 .resultSections .guideTable .actions label {
   display: inline-flex;

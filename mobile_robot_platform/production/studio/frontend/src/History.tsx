@@ -3,7 +3,7 @@ import { Diagnosis, type FocusPoint } from './Diagnosis'
 import { Bench } from './Advanced'
 import Replay from './Replay'
 import { Component, type ReactNode, useMemo, useEffect, useState } from 'react'
-import { BarChart3, FolderClock, RefreshCw } from 'lucide-react'
+import { BarChart3, FolderClock, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { api, labels, models, message, type Run, type RecordData } from './api'
 
 class ReplayGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -67,11 +67,13 @@ const columns = {
 const id = (r: Run) => r.source + '/' + encodeURIComponent(r.id)
 export default function History({
   initial,
+  onRemoved,
   run,
   prepare,
   repeat,
 }: {
   initial: string
+  onRemoved: (name: string) => void
   run: (id: string) => void
   prepare: () => void
   repeat: (id: string, subset: string, limit?: number, policy?: string) => void
@@ -102,6 +104,8 @@ export default function History({
     [status, setStatus] = useState(''),
     [page, to] = useState(0),
     [err, warn] = useState('')
+  const [dropping, drop] = useState('')
+  const [notice, tell] = useState('')
   useEffect(() => {
     const ctrl = new AbortController()
     warn('')
@@ -148,6 +152,38 @@ export default function History({
       })
     return () => ctrl.abort()
   }, [active, runs, loading])
+  async function remove(entry: Run) {
+    if (dropping || entry.source !== 0) return
+    if (
+      !confirm(
+        '删除记录 ' +
+          entry.id +
+          '？\n记录会移到 Studio 数据目录的 trash-runs，不再出现在列表中；场景和模型不受影响。',
+      )
+    )
+      return
+    warn('')
+    drop(entry.id)
+    tell('')
+    try {
+      const result = await api<{ id: string; trash: string }>('runs/delete', { name: entry.id })
+      const left = runs.filter((r) => id(r) !== id(entry))
+      list(left)
+      onRemoved(entry.id)
+      pin((current) => current && id(current) === id(entry) ? undefined : current)
+      if (id(entry) === active) {
+        const seat = Math.max(0, runs.findIndex((r) => id(r) === id(entry)))
+        const next = left[Math.min(seat, left.length - 1)]
+        select(next ? id(next) : '')
+        show(undefined)
+      }
+      tell('已移入回收目录 · ' + result.trash.split('/').slice(-2).join('/'))
+    } catch (e) {
+      warn(message(e))
+    } finally {
+      drop('')
+    }
+  }
   const visible = runs.filter(
     (r) =>
       (!state || state === r.status) &&
@@ -168,6 +204,58 @@ export default function History({
             : data && ['pending', 'running', 'incomplete'].includes(data.status)
               ? '尚无完整结论。请核对运行进度，完成后刷新记录。'
               : '请查看异常原因和记录明细，核对输入后再安排试验。'
+  const verdict = !data
+    ? { tone: 'idle', title: '' }
+    : data.status === 'passed'
+      ? { tone: 'ok', title: '验收通过' }
+      : ['failed', 'invalid', 'halted', 'rejected'].includes(data.status)
+        ? { tone: 'bad', title: '未通过' }
+        : data.status === 'prepared'
+          ? { tone: 'idle', title: '已准备 · 等待运行' }
+          : data.kind === 'screen' && data.status === 'screened'
+            ? { tone: 'ok', title: '几何预筛完成' }
+            : ['running', 'pending'].includes(data.status)
+              ? { tone: 'idle', title: '运行中' }
+              : data.status === 'incomplete'
+                ? { tone: 'warn', title: '结果不完整' }
+                : { tone: 'idle', title: '已记录数据' }
+  const bars = data ? Object.entries(data.counts).filter(([, n]) => n > 0) : []
+  const tiles = data
+    ? [
+        ...(data.total > 0 ? [{ k: '记录数', v: String(data.total) }] : []),
+        ...(data.total > 1 ? bars.map(([k, n]) => ({ k: labels[k] || k, v: String(n) })) : []),
+      ]
+    : []
+  const only = data?.rows.length === 1 ? data.rows[0] : undefined
+  const notes: [string, string][] = data
+    ? [
+        ...Object.entries(data.metrics)
+          .filter(([k]) => k !== '记录数（条）' && !(k === '预筛候选（条）' && data.total > 1 && data.counts.screened))
+          .map(([k, v]) => [k, String(v)] as [string, string]),
+        ...(only
+          ? (
+              [
+                ['model', only.model ? models[only.model] || only.model : ''],
+                ['planner', only.planner ? String(only.planner).toUpperCase() : ''],
+                ['controller', only.controller ? String(only.controller).toUpperCase() : ''],
+                ['target', only.target],
+              ] as const
+            )
+              .map(([k, v]) => [columns[k], String(v ?? '')] as [string, string])
+              .filter(([label, v]) => !!v && !(label in data.metrics))
+          : []),
+      ]
+    : []
+  const steps =
+    !data || data.source !== 0
+      ? []
+      : data.status === 'prepared'
+        ? ['到「仿真运行」打开场景并挂载本次试验', '确认启动，等待仿真跑完', '回到本页查看验收结果和明细']
+        : data.kind === 'screen'
+          ? ['回「试验与选型」准备正式批次', '运行仿真', '回到本页对比各方案的验收数据']
+          : ['failed', 'invalid', 'halted'].includes(data.status)
+            ? ['查看下方异常诊断，确认输入或场景问题', '按原配置新建试验后重新运行']
+            : []
   const rows =
     data?.rows.filter(
       (r) =>
@@ -176,13 +264,13 @@ export default function History({
     ) ?? []
   return (
     <div className="history">
-      <div className="card">
+      <div className="card runPane">
         <div className="bar">
           <h3>
             <FolderClock />
             运行记录 · {runs.length}
           </h3>
-          <button onClick={() => refresh(reload + 1)}>
+          <button disabled={!!dropping || loading} onClick={() => { tell(''); refresh(reload + 1) }}>
             <RefreshCw />
             刷新
           </button>
@@ -216,47 +304,77 @@ export default function History({
         </div>
         <div className="runList">
           {visible.map((r) => (
-            <button
-              className={active === id(r) ? 'chosen' : ''}
-              onClick={() => {
-                if (active !== id(r)) {
-                  show(undefined)
-                  select(id(r))
-                }
-              }}
-              key={id(r)}
-            >
-              <b>{r.id}</b>
-              <small>
-                {labels[r.kind] || r.kind} ·{' '}
-                {r.kind === 'screen' && r.status === 'screened' ? '已预筛' : labels[r.status] || r.status}
-              </small>
-              <small>{new Date(r.mtime * 1000).toLocaleString()}</small>
-            </button>
+            <div className={'runRow' + (active === id(r) ? ' chosen' : '')} key={id(r)}>
+              <button
+                className="runPick"
+                disabled={!!dropping || loading}
+                onClick={() => {
+                  if (active !== id(r)) {
+                    show(undefined)
+                    tell('')
+                    select(id(r))
+                  }
+                }}
+              >
+                <b>{r.id}</b>
+                <small>
+                  {labels[r.kind] || r.kind} ·{' '}
+                  {r.kind === 'screen' && r.status === 'screened' ? '已预筛' : labels[r.status] || r.status}
+                </small>
+                <small>{new Date(r.mtime * 1000).toLocaleString()}</small>
+              </button>
+              {r.source === 0 && (
+                <button
+                  className="ghost small danger runDrop"
+                  title="删除记录"
+                  aria-label={'删除记录 ' + r.id}
+                  disabled={!!dropping || loading}
+                  onClick={() => remove(r)}
+                >
+                  {dropping === r.id ? <Loader2 /> : <Trash2 />}
+                </button>
+              )}
+            </div>
           ))}
           {!loading && !!runs.length && !visible.length && <p>没有匹配记录，请调整筛选。</p>}
         </div>
+        {notice && <p className="flowNote runNote">{notice}</p>}
       </div>
       <div className="card recordView">
         {err && <p className="alert">{err}</p>}
         {data ? (
           <>
-            <div className="bar">
-              <h3>
-                <BarChart3 />
-                {data.id}
-              </h3>
-              <span className="tag" data-status={data.status}>
-                {data.kind === 'screen' && data.status === 'screened'
-                  ? '已预筛'
-                  : labels[data.status] || data.status}
-              </span>
-            </div>
-            <div className="resultIntro">
-              <small>
-                {labels[data.kind] || data.kind}　·　{new Date(data.mtime * 1000).toLocaleString()}
-                {data.source !== 0 ? '　·　归档记录' : ''}
-              </small>
+            <header className="recordHead">
+              <div className="recordTitle">
+                <h3>
+                  <BarChart3 />
+                  {data.id}
+                </h3>
+                <small>
+                  {labels[data.kind] || data.kind}　·　{new Date(data.mtime * 1000).toLocaleString()}
+                  {data.source !== 0 ? '　·　归档记录' : ''}
+                </small>
+              </div>
+              <div className="recordBarActions">
+                <span className="tag" data-status={data.status}>
+                  {data.kind === 'screen' && data.status === 'screened'
+                    ? '已预筛'
+                    : labels[data.status] || data.status}
+                </span>
+                {data.source === 0 && (
+                  <button
+                    className="ghost small danger"
+                    disabled={!!dropping || loading}
+                    onClick={() => remove({ source: 0, id: data.id, kind: data.kind, status: data.status, mtime: data.mtime })}
+                  >
+                    <Trash2 />
+                    删除记录
+                  </button>
+                )}
+              </div>
+            </header>
+            <div className="recordVerdict" data-tone={verdict.tone}>
+              <strong>{verdict.title}</strong>
               <p>{info}</p>
               {problem && !data.diagnosis?.issues.length && (
                 <p className="alert">
@@ -280,9 +398,19 @@ export default function History({
                 </p>
               )}
             </div>
+            {!!steps.length && (
+              <ol className="recordNext">
+                {steps.map((s, i) => (
+                  <li key={s} data-now={i === 0}>
+                    <span>{i + 1}</span>
+                    {s}
+                  </li>
+                ))}
+              </ol>
+            )}
             {data.kind === 'fleet' && data.source === 0 && (
               <CapacityResults
-                key={active}
+                key={'capacity/' + active}
                 name={data.id}
                 run={run}
                 select={(v) => select('0/' + encodeURIComponent(v))}
@@ -324,35 +452,56 @@ export default function History({
                 <small>只比较扫描过的完整尺寸组合。二维地图不判断顶部净空，仍须仿真验收。</small>
               </section>
             )}
-            <Diagnosis key={active} data={data} jump={(point) => locate({ data, point })} />
-            {!!Object.keys(data.metrics).length && (
-              <div className="blocks">
-                {Object.entries(data.metrics).map(([k, v]) => (
-                  <div key={k}>
-                    <small>{k}</small>
-                    <strong>{v}</strong>
+            {(!!tiles.length || !!notes.length) && (
+              <section className="resultSummary">
+                {!!tiles.length && (
+                  <div className="resultTiles">
+                    {tiles.map((t) => (
+                      <div key={t.k}>
+                        <small>{t.k}</small>
+                        <strong>{t.v}</strong>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-            {data.total > 0 && (
-              <>
-                <div className="distribution">
-                  {Object.entries(data.counts).map(([k, v]) => (
-                    <div key={k}>
-                      <span>{labels[k] || k}</span>
-                      <meter className={k} min={0} max={data.total} value={v} />
-                      <b>
-                        {v} / {data.total}
-                      </b>
+                )}
+                {data.total > 1 && (
+                  <div className="resultMix">
+                    <div className="resultBar" role="img" aria-label="记录状态分布">
+                      {bars.map(([k, n]) => (
+                        <span
+                          key={k}
+                          data-status={k}
+                          title={(labels[k] || k) + ' · ' + n}
+                          style={{ flexGrow: n }}
+                        />
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </>
+                    <div className="resultLegend">
+                      {bars.map(([k, n]) => (
+                        <span key={k} data-status={k}>
+                          {labels[k] || k} <b>{n}</b>
+                          <small>{Math.round((n / data.total) * 100)}%</small>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!!notes.length && (
+                  <dl className="resultNotes">
+                    {notes.map(([k, v]) => (
+                      <div key={k + v}>
+                        <dt>{k}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </section>
             )}
-            <div key={active} className="resultSections">
+            <Diagnosis key={'diagnosis/' + active} data={data} jump={(point) => locate({ data, point })} />
+            <div key={'sections/' + active} className="resultSections">
               {data.total > 0 && (
-                <details open={!!problem}>
+                <details open={!!problem && data.total <= 40}>
                   <summary>记录明细 · {data.total} 条</summary>
                   {data.total > data.rows.length && (
                     <p>仅在前 {data.rows.length} 条明细中筛选，汇总按完整数据计算。</p>
@@ -547,9 +696,15 @@ export default function History({
                 data.kind === 'single' &&
                 data.status === 'passed' &&
                 id(data) === active && (
-                  <Bench physics={data.physics} key={active} name={data.id} runPrepared={run} />
+                  <Bench physics={data.physics} key={'bench/' + active} name={data.id} runPrepared={run} />
                 )}
             </div>
+            {data.source === 0 && data.path && (
+              <footer className="recordFoot">
+                <small>记录目录</small>
+                <code>{data.path}</code>
+              </footer>
+            )}
           </>
         ) : (
           !err &&

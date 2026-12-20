@@ -1,7 +1,14 @@
 """Local-only Studio API. The browser can select IDs, never arbitrary host paths."""
 
+import json
+import sqlite3
 from base64 import b64encode
+from contextlib import closing
 from pathlib import Path
+from shutil import move
+from threading import Lock
+from time import strftime
+from uuid import uuid4
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -14,7 +21,7 @@ from vehicle_core.launcher import destination, prepared_scene, rerun
 
 from . import scenes, usd_library, vendor
 from .advanced import Fleet, Matrix
-from .bridge import rpc, run_folder, station
+from .bridge import ENDPOINT, rpc, run_folder, station
 from .preflight import check_navigation, inspect_run
 from .history import list_runs, read_run
 from .projects import FAB, ROOT, Draft, Projects
@@ -40,6 +47,10 @@ class Command(BaseModel):
     ]
     run: str = Field(min_length=1, max_length=255)
     token: str = Field(pattern="^[a-f0-9]{32}$")
+
+
+class Named(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
 
 
 def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
@@ -83,7 +94,25 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
                 templates.append(store.template(key))
             except (ValueError, KeyError, OSError, TypeError, AttributeError) as e:
                 warnings.append(f"{store.sources[key][0].name}：{e}")
-        return {"api_version": 29, "templates": templates, "projects": store.list(), "trash": store.list(True), "warnings": warnings}
+
+        def paths(items):
+            return [str(Path(p).expanduser().resolve()) for p in items]
+
+        return {
+            "api_version": 29,
+            "templates": templates,
+            "projects": store.list(),
+            "trash": store.list(True),
+            "warnings": warnings,
+            "paths": {
+                "home": str(store.db.parent),
+                "runs": str(store.runs),
+                "courses": paths(courses),
+                "history": paths(archives),
+                "usd": paths(usd_files),
+                "robots": paths(robots),
+            },
+        }
 
     @app.get("/api/station")
     def health():
@@ -156,8 +185,15 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
         except (OSError, ValueError) as exc:
             return {"online": False, "message": str(exc)}
 
+    # Do not let a second browser attach a run between the status check and the move.
+    run_lock = Lock()
+
     @app.post("/api/kit")
     def control(command: Command):
+        with run_lock:
+            return send_control(command)
+
+    def send_control(command: Command):
         try:
             if command.action in ("setup", "attach", "play"):
                 if Path(command.run).name != command.run or command.run.startswith("."):
@@ -343,6 +379,61 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
                 entries.append(dict(row, source=i))
         return sorted(entries, key=lambda r: -r["mtime"])
 
+    @app.post("/api/runs/delete")
+    def delete_run(body: Named):
+        with run_lock:
+            return recycle_run(body.name)
+
+    def recycle_run(name: str):
+        if Path(name).name != name or name.startswith("."):
+            raise HTTPException(404)
+        folder = store.runs / name
+        if folder.is_symlink() or not folder.is_dir() or folder == sample:
+            raise HTTPException(404)
+        markers = ("manifest.json", "batch.json", "fleet.json", "mission.json", "dynamics.json", "screen.json")
+        if not any((folder / f).is_file() and not (folder / f).is_symlink() for f in markers):
+            raise ValueError("不是可回收的试验目录")
+        record = read_run(folder)
+        with closing(sqlite3.connect(store.db)) as db:
+            if db.execute("SELECT 1 FROM acceptance_runs WHERE id=? UNION ALL SELECT 1 FROM study_runs WHERE run=?",
+                          (name, name)).fetchone():
+                raise ValueError("该记录属于联合验收或规模试验，需保留原始证据")
+        if record["kind"] == "single":
+            # PhysX trials reference their original single-run directory by absolute path.
+            for other in store.runs.iterdir():
+                config = other / "dynamics.json"
+                if (other.name.startswith(".") or other.is_symlink() or config.is_symlink()
+                        or not config.is_file() or config.stat().st_size > 2 * 1024 * 1024):
+                    continue
+                try:
+                    params = json.loads(config.read_bytes())
+                except ValueError:
+                    continue
+                if isinstance(params, dict) and params.get("run") == str(folder):
+                    raise ValueError(f"动力学试验 {other.name} 仍引用该记录，请先处理关联试验")
+        try:
+            state = rpc(store.runs)
+        except ConnectionError as exc:
+            endpoint = store.runs / ENDPOINT
+            if endpoint.exists() or endpoint.is_symlink():
+                raise HTTPException(503, "无法确认引擎占用状态，未删除记录") from exc
+            state = {}
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, "无法确认引擎占用状态，未删除记录") from exc
+        # Kit retains the last run name after unloading it.
+        if (state.get("pending") == name or (state.get("controlled", True) and state.get("run") == name)
+                or (state.get("busy") and not state.get("controlled"))):
+            raise ValueError("仿真引擎仍在使用试验目录，请先卸载再删除")
+        if record["status"] == "pending":
+            raise ValueError("试验仍在运行或等待结果，请确认结束后再删除")
+        trash = store.db.parent / "trash-runs"
+        if trash.is_symlink() or trash.resolve() == store.runs or trash.resolve().is_relative_to(folder):
+            raise ValueError("回收目录不能与运行目录重叠或使用符号链接")
+        trash.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = trash / (strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:12] + "-" + name)
+        move(str(folder), str(target))
+        return {"id": name, "trash": str(target)}
+
     @app.get("/api/runs/{source}/{name}")
     def detail(source: int, name: str, trajectory: bool = False, geometry: bool = False, member: str = ""):
         if not 0 <= source < len(roots) or Path(name).name != name or name in (".", ".."):
@@ -368,7 +459,6 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
             file = folder/"studio.json"
             if file.is_file() and not file.is_symlink() and file.stat().st_size<=2097152:
                 try:
-                    import json
                     draft = Draft.model_validate(json.loads(file.read_bytes())["draft"])
                     if draft.vendor and draft.vendor.physics:
                         result["physics"] = draft.vendor.physics.model_dump(exclude_none=True)

@@ -258,7 +258,14 @@ export function Fleet({
           </p>
         )}
         {!supply && <Capacity key={'capacity:' + JSON.stringify(draft)} draft={draft} run={runPrepared} />}
-        {jobs.length < 2 && <p>请返回场景设计，至少布置两台车。</p>}
+        {jobs.length < 2 && (
+          <>
+            <p>当前只有一辆车，至少布置两台车才能准备车队试验。</p>
+            <button className="primary" onClick={() => arrange('vehicle')}>
+              去场景添加第二辆车
+            </button>
+          </>
+        )}
         {jobs.length >= 2 && (
           <>
             <button className="primary" onClick={prepareFleet} disabled={!prepareFleet}>

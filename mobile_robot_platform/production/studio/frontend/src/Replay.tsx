@@ -236,17 +236,17 @@ export default function Replay({
             <Track path={source} frames={frames} frame={f} />
           </Suspense>
           <svg
-            style={{ background: '#edf4f6', width: '100%', height: 260 }}
+            style={{ background: '#f5f5f7', width: '100%', height: 260 }}
             viewBox={[x - 5 * r, y - 5 * r, span + 10 * r, span + 10 * r].join(' ')}
           >
             <polyline
               fill="none"
-              stroke="#167976"
+              stroke="#0071e3"
               strokeWidth={r * 0.5}
               points={frames.map((p) => p.x + ',' + -p.y).join(' ')}
             />
             {frames.map((p, i) =>
-              p.hit ? <circle key={i} cx={p.x} cy={-p.y} r={r * 1.5} fill="#dc4034" /> : null,
+              p.hit ? <circle key={i} cx={p.x} cy={-p.y} r={r * 1.5} fill="#d70015" /> : null,
             )}
             <path
               transform={
@@ -261,7 +261,7 @@ export default function Replay({
                 ')'
               }
               d="M3 0L-2 -2L-1 0L-2 2Z"
-              fill="#204bcc"
+              fill="#0071e3"
             />
           </svg>
           <button

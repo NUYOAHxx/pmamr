@@ -7,9 +7,15 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = 'studio/Start Studio.command'
 PATTERNS = (
     'README.md', 'GUIDE.md', 'SITE_SEARCH.md', 'WORKBENCH.md', 'DESIGN.md', 'SIM_TO_REAL.md', 'TONIGHT_REPORT.md', 'PROJECT_REPORT.md', 'DEVELOPMENT_REPORT.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
     'docs/plans/2026-12-16-chassis-control-design.md', 'CHASSIS_DESIGN_AND_CONTROL.md', 'docs/PRODUCTION_WEEKLY.md',
+    'docs/plans/2026-12-19-studio-web-control-design.md', 'docs/studio/*.md', 'docs/studio/*.html', 'docs/studio/*.png',
+    'studio/*.py', 'studio/*.md', 'studio/Start Studio.command', 'studio/.gitignore', 'studio/requirements-dev.txt', 'studio/tests/*.py',
+    'studio/frontend/index.html', 'studio/frontend/package.json', 'studio/frontend/package-lock.json',
+    'studio/frontend/tsconfig.json', 'studio/frontend/vite.config.mjs', 'studio/frontend/src/*.tsx',
+    'studio/frontend/src/*.ts', 'studio/frontend/src/*.css',
     'tools/sim2real_examples.py', *('scenes/FAB/'+f for f in (
         'FAB.usda','FAB.png','FAB.yaml','course.json','six.json','faces.json','middle.svg','sizes.json','scan.json','plan.svg','fit.csv','layout.json')),
     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
@@ -60,6 +66,9 @@ def unpack():
         manifest = "".join(hashlib.sha256((root/name).read_bytes()).hexdigest()+"  "+name+"\n" for name in names)
         if hashlib.sha256(manifest.encode()).hexdigest() != MANIFEST:
             sys.exit("Invalid extracted contents")
+        launcher = root / "studio/Start Studio.command"
+        if launcher.is_file():
+            launcher.chmod(0o755)
         (root/"SHA256SUMS").write_bytes(manifest.encode())
         root.rename(dest)
     print("Verified", len(names), "files in", dest)

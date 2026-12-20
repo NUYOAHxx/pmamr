@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { StructureGroup } from './api'
@@ -59,7 +59,7 @@ export default function VehicleStage({
       }
     | undefined
   >(undefined)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = holder.current!
     let renderer: THREE.WebGLRenderer
     try {
@@ -71,7 +71,7 @@ export default function VehicleStage({
     const canvas = renderer.domElement
     canvas.setAttribute('aria-label', '三维装配，点选零件切换参数')
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
-    renderer.setClearColor(0xeff4f6)
+    renderer.setClearColor(0xf5f5f7)
     el.appendChild(canvas)
     const scene = new THREE.Scene(),
       camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.001, 100)
@@ -83,16 +83,16 @@ export default function VehicleStage({
     sun.position.set(2, -4, 6)
     const rim = new THREE.DirectionalLight(0xffffff, 1.7)
     rim.position.set(-3, 1, 2)
-    scene.add(new THREE.HemisphereLight(0xfafcff, 0xc5d6e0, 2.2), sun, rim)
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xd2d2d7, 2.2), sun, rim)
     const meshRoot = new THREE.Group()
     scene.add(meshRoot)
-    const grid = new THREE.GridHelper(5, 50, 0x9cb4c0, 0xdce5ea)
+    const grid = new THREE.GridHelper(5, 50, 0xc7c7cc, 0xe8e8ed)
     grid.rotation.x = Math.PI / 2
     scene.add(grid)
     const cube = new THREE.BoxGeometry(1, 1, 1)
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(cube),
-      new THREE.LineBasicMaterial({ color: 0x0e806f }),
+      new THREE.LineBasicMaterial({ color: 0x0071e3 }),
     )
     cube.dispose()
     scene.add(edges)
@@ -186,7 +186,7 @@ export default function VehicleStage({
             : !/(Cabinet|Door|Seal|Vent|Fascia|Gasket|Front$|Deck|Payload|^Grip|Hinge|Latch)/.test(
                 p.name,
               ))
-        m.material.emissive.set(p.name === part?.name ? 0x008476 : 0x000000)
+        m.material.emissive.set(p.name === part?.name ? 0x0071e3 : 0x000000)
         m.position.fromArray(p.position).sub(center)
         if (spread) {
           const k = spread / 100

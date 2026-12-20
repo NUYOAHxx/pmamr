@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { Activity, Box, Pause, Play, RefreshCw, Square } from 'lucide-react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { Activity, MonitorPlay, Pause, Play, RefreshCw, Square } from 'lucide-react'
 import {
   request,
   api,
@@ -369,80 +369,120 @@ export default function Simulation({
             : blocker || '已具备挂载条件。请先保存并关闭其他场景，再打开本次场景。'
   return (
     <div className="workspace runWorkspace">
-      <section className="card inspector">
-        <div>
-          <h3>
-            <Box />1 · 选择试验
-          </h3>
-          <label>
-            已准备 {readyRuns.length} 项 · 其他记录 {pastRuns.length} 项
-            <select
-              value={name}
-              disabled={busy || owned || pending || !!held}
-              onChange={(e) => {
-                select(e.target.value)
-                remember(e.target.value)
-                warn('')
-              }}
-            >
-              {!runs.some((r) => r.id === name) && <option value={name}>{name || '请先准备试验'}</option>}
-              {[readyRuns, pastRuns].map(
-                (group, i) =>
-                  group.length > 0 && (
-                    <optgroup key={i} label={i ? '其他记录 · 仅查看' : '可挂载的试验'}>
-                      {group.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.id} · {labels[r.kind] || r.kind} · {labels[r.status] || r.status}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ),
+      <Viewport
+        online={!!kit?.online}
+        head={
+          <>
+            <h3>
+              <MonitorPlay />
+              仿真画面
+            </h3>
+            <div className="stageChips">
+              <span data-ok={!!kit?.online}>
+                Isaac Sim · {kit?.online ? '已连接' : '未连接'}
+              </span>
+              {name && <span>{name}</span>}
+              {kit?.online && kit.controlled && (
+                <span>
+                  时间线 ·{' '}
+                  {{ playing: '运行中', paused: '已暂停', stopped: '已停止' }[kit.timeline] || kit.timeline}
+                </span>
               )}
-            </select>
-          </label>
+              {kit?.queue && (
+                <span>
+                  {kit.queue.number} / {kit.queue.total} · {kit.queue.target}
+                </span>
+              )}
+            </div>
+            {owned && kit && !nativeRobot && (
+              <label className="stageCamera">
+                相机
+                <select
+                  disabled={busy || !kit.camera_available}
+                  value={kit.view}
+                  onChange={(e) => send(e.target.value)}
+                >
+                  <option value="view_auto">自动 · 导航跟车 / 停靠俯视</option>
+                  <option value="view_follow">跟车</option>
+                  <option value="view_top">俯视</option>
+                  <option value="view_original">原视角</option>
+                </select>
+              </label>
+            )}
+          </>
+        }
+      />
+      <section className="card inspector runSteps">
+        <div className="runStep" data-step="1">
+          <header className="stepHead">
+            <span className="stepNo">1</span>
+            <h3>选择试验</h3>
+            <small className="stepMeta">
+              已准备 {readyRuns.length} · 其他 {pastRuns.length}
+            </small>
+          </header>
+          <select
+            aria-label="试验记录"
+            value={name}
+            disabled={busy || owned || pending || !!held}
+            onChange={(e) => {
+              select(e.target.value)
+              remember(e.target.value)
+              warn('')
+            }}
+          >
+            {!runs.some((r) => r.id === name) && <option value={name}>{name || '请先准备试验'}</option>}
+            {[readyRuns, pastRuns].map(
+              (group, i) =>
+                group.length > 0 && (
+                  <optgroup key={i} label={i ? '其他记录 · 仅查看' : '可挂载的试验'}>
+                    {group.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.id} · {labels[r.kind] || r.kind} · {labels[r.status] || r.status}
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
+            )}
+          </select>
           {listed && name && !owned && !held && !pending && !runs.some((r) => r.id === name) && (
             <p className="alert">当前试验已不在列表中，请刷新或选择其他试验。</p>
           )}
-          {name && (
-            <small className="runId">
-              {name} ·{' '}
-              {owned
-                ? '已挂载'
-                : pending
-                  ? '等待挂载'
-                  : record
-                    ? labels[record.status] || record.status
-                    : '读取中'}
-            </small>
-          )}
           {!held && !owned && !pending && (
-            <button className="wide" disabled={busy} onClick={prepare}>
+            <button className="ghost small stepLink" disabled={busy} onClick={prepare}>
               {readyRuns.length ? '去准备其他试验' : '去试验与选型'}
             </button>
           )}
         </div>
-        <div>
-          <h3>
-            {pending
-              ? '2 · 等待挂载'
-              : owned
-                ? kit?.started
-                  ? '3 · 运行控制'
-                  : '3 · 确认启动'
-                : archived
-                  ? '查看记录'
-                  : '2 · 挂载场景'}
-          </h3>
-          {!archived && (
-            <div className="runChecks">
-              <span data-ok={!!kit?.online}>Isaac Sim · {kit?.online ? '已连接' : '未连接'}</span>
-              <span data-ok={!!bench || !!station?.online}>
-                {bench ? '动力学试验 · 无需导航' : '导航服务 · ' + (station?.online ? '在线' : '未连接')}
+        <div className="runStep" data-step="2">
+          <header className="stepHead">
+            <span className="stepNo">2</span>
+            <h3>
+              {pending
+                ? '等待挂载'
+                : owned
+                  ? kit?.started
+                    ? '运行控制'
+                    : '确认启动'
+                  : archived
+                    ? '查看记录'
+                    : '挂载场景'}
+            </h3>
+            {!archived && (
+              <span className="stepMeta runChecks">
+                <span data-ok={!!kit?.online}>Isaac Sim · {kit?.online ? '已连接' : '未连接'}</span>
+                <span data-ok={!!bench || !!station?.online}>
+                  {bench ? '动力学试验 · 无需导航' : '导航 · ' + (station?.online ? '在线' : '未连接')}
+                </span>
               </span>
-            </div>
-          )}
+            )}
+          </header>
+          <p role="status" className="flowNote">
+            {phase}
+          </p>
+          {error && <p className="alert">{error}</p>}
           {verified?.profiles.some((v) => v.physical) && (
-            <p className="flowNote">
+            <p className="runHint">
               物理驱动 ·{' '}
               {verified.profiles
                 .filter((v) => v.physical)
@@ -485,16 +525,12 @@ export default function Simulation({
             </details>
           )}
           {record?.metrics['试验来源'] && (
-            <p>
+            <p className="runHint">
               试验来源 · {record.metrics['试验来源']}
               <br />
               <small>使用准备时保存的配置。修改设计后需要重新准备。</small>
             </p>
           )}
-          <p role="status" className="flowNote">
-            {phase}
-          </p>
-          {error && <p className="alert">{error}</p>}
           {!owned &&
             !pending &&
             !archived &&
@@ -574,35 +610,17 @@ export default function Simulation({
             owned && <p>请勿在单趟中暂停时间线。卸载试验后，Studio 只停止自己启动且场景未变的播放。</p>
           )}
         </div>
-        {owned && kit && !nativeRobot && (
-          <div>
-            <label>
-              仿真视口相机
-              <select
-                disabled={busy || !kit.camera_available}
-                value={kit.view}
-                onChange={(e) => send(e.target.value)}
-              >
-                <option value="view_auto">自动 · 导航跟车 / 停靠俯视</option>
-                <option value="view_follow">跟车</option>
-                <option value="view_top">俯视</option>
-                <option value="view_original">原视角</option>
-              </select>
-            </label>
-            <p>{kit.camera_available ? '切换仿真视角，不改变仿真轨迹。' : '等待 仿真视口及车辆相机就绪。'}</p>
-          </div>
-        )}
         {!owned && !pending && record && (
-          <div>
+          <div className="runFoot">
             <button
-              className={archived ? 'primary wide' : 'wide'}
+              className={archived ? 'primary' : 'ghost'}
               disabled={busy}
               onClick={() => history(name)}
             >
               {archived ? '查看本次结果' : '查看试验记录'}
             </button>
             <button
-              className="wide"
+              className="ghost"
               hidden={!['single', 'batch'].includes(record.kind)}
               disabled={busy}
               onClick={() => send('repeat')}
@@ -615,9 +633,13 @@ export default function Simulation({
       <section className="card padded livePanel">
         <div className="bar">
           <h3>
-            <Activity /> {kit?.online ? 'Isaac Sim 已连接' : '等待 Isaac Sim 连接'}
+            <Activity /> 运行数据
           </h3>
+          <span className="liveState" data-ok={!!kit?.online}>
+            {kit?.online ? (owned ? '试验挂载中' : '引擎已连接') : '未连接'}
+          </span>
           <button
+            className="ghost small"
             disabled={busy}
             onClick={() => {
               warn('')
@@ -645,7 +667,7 @@ export default function Simulation({
           </section>
         )}
         {owned && kit?.supply && (
-          <section className="card padded livePanel">
+          <section className="liveBlock">
             <h3>双车补料 · {kit.supply.occupied ? '交接位已锁定' : '交接位未占用'}</h3>
             <p>B 路线 · {kit.supply.stations.join(' → ')}</p>
             {kit.supply.events.map((e) => (
@@ -694,7 +716,6 @@ export default function Simulation({
         ) : (
           kit?.message && <p>{kit.message}</p>
         )}
-        <Viewport online={!!kit?.online} />
         {kit?.online ? (
           <>
             <div className="blocks">
@@ -873,27 +894,102 @@ export default function Simulation({
               ))}
           </>
         ) : (
-          <p>连接后可查看仿真画面、车辆位置和运行进度。</p>
+          <div className="liveIdle">
+            {!kit?.message && <p>仿真引擎未连接。按下面几步接通后即可看到实时数据。</p>}
+            <ul className="liveCheck">
+              <li data-ok={!!kit?.online}>
+                <strong>{kit?.online ? '连接正常' : '未连接到 Isaac Sim'}</strong>
+                <small>
+                  {kit?.online
+                    ? '可读取场景、时间线与车辆数据。'
+                    : '先启动 Isaac Sim，再在 Kit 中启用 MRP Studio 连接。'}
+                </small>
+              </li>
+              <li data-ok={!!bench || !!station?.online}>
+                <strong>{bench ? '动力学试验 · 无需导航' : station?.online ? '导航服务在线' : '导航服务未连接'}</strong>
+                <small>{bench ? '本试验只核对单车动力学。' : '挂载时自动请求导航服务，缺失会阻止启动。'}</small>
+              </li>
+              <li data-ok={!!kit?.usd}>
+                <strong>{kit?.usd ? '场景已打开' : '场景尚未打开'}</strong>
+                <small>返回左列第 2 步执行「打开场景并挂载」。</small>
+              </li>
+            </ul>
+            <div className="blocks">
+              <div>
+                <small>试验状态</small>
+                <strong>{record ? labels[record.status] || record.status : '未选择'}</strong>
+              </div>
+              <div>
+                <small>时间线</small>
+                <strong>—</strong>
+              </div>
+              <div>
+                <small>实时率 RTF</small>
+                <strong>—</strong>
+              </div>
+            </div>
+            {verified && (
+              <div className="liveInput">
+                <h3>
+                  试验输入<small>挂载前预检</small>
+                </h3>
+                <ul className="liveRows">
+                  <li>
+                    <span>校验范围</span>
+                    <strong>
+                      {verified.scope} · {verified.count} 项
+                    </strong>
+                  </li>
+                  {verified.profiles.map((v, i) => (
+                    <li key={i}>
+                      <span>
+                        {v.robot} · {v.supplier_name || models[v.model] || v.model}
+                      </span>
+                      <strong>
+                        {v.planner.toUpperCase()} / {v.controller.toUpperCase()} ·{' '}
+                        {policies[v.policy] || v.policy}
+                      </strong>
+                    </li>
+                  ))}
+                  <li>
+                    <span>导航组件</span>
+                    <strong>
+                      {station?.online
+                        ? verified.packages.length + ' 项已安装'
+                        : verified.packages.length + ' 项待连接核对'}
+                    </strong>
+                  </li>
+                </ul>
+              </div>
+            )}
+            {record && (
+              <p className="liveMeta">
+                记录更新 · {new Date(record.mtime * 1000).toLocaleString()}
+              </p>
+            )}
+          </div>
         )}
         {record && Object.keys(record.metrics).length > 0 && (
-          <>
-            <h3>记录摘要 · {labels[record.status] || record.status}</h3>
-            <div className="blocks">
+          <div className="liveSummary">
+            <h3>
+              记录摘要<small>{labels[record.status] || record.status}</small>
+            </h3>
+            <ul className="liveRows">
               {Object.entries(record.metrics).map(([key, value]) => (
-                <div key={key}>
-                  <small>{key}</small>
+                <li key={key}>
+                  <span>{key}</span>
                   <strong>{value}</strong>
-                </div>
+                </li>
               ))}
-            </div>
-          </>
+            </ul>
+          </div>
         )}
       </section>
     </div>
   )
 }
 
-function Viewport({ online }: { online: boolean }) {
+function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
   const [native, enable] = useState(false)
   const image = useRef<HTMLImageElement>(null)
   useEffect(() => {
@@ -965,27 +1061,53 @@ function Viewport({ online }: { online: boolean }) {
     }
   }
   return (
-    <div className="previewOptions">
-      <button
-        disabled={!online || active}
-        onClick={() => {
-          warn('')
-          enable(!native)
-        }}
-      >
-        {native ? '停止视口预览' : '预览仿真视口'}
-      </button>
-      {native && <img ref={image} style={{ width: '100%' }} alt="等待当前渲染帧" />}
-      <button disabled={native} onClick={share}>
-        {active ? '停止窗口预览' : '选择 Isaac 窗口实时预览'}
-      </button>
-      <p>
+    <div className="stagePanel">
+      <div className="stageHead">
+        {head}
+        <div className="stageActions">
+          <button
+            className={native || active ? undefined : 'primary'}
+            disabled={!online || active}
+            onClick={() => {
+              warn('')
+              enable(!native)
+            }}
+          >
+            {native ? '停止视口预览' : '预览仿真视口'}
+          </button>
+          <button disabled={native} onClick={share}>
+            {active ? '停止窗口预览' : '共享 Isaac 窗口'}
+          </button>
+        </div>
+      </div>
+      <div className="stageFrame">
+        <img ref={image} hidden={!native} alt="仿真视口当前帧" />
+        <video
+          hidden={!active}
+          ref={video}
+          muted
+          playsInline
+          autoPlay
+          controls
+        />
+        {!native && !active && (
+          <div className="stageIdle">
+            <MonitorPlay />
+            <strong>{online ? '仿真画面未开启' : '等待 Isaac Sim 连接'}</strong>
+            <p>
+              {online
+                ? '点击「预览仿真视口」抓取仿真视口画面，或共享 Isaac 应用程序窗口。'
+                : '启动Isaac Sim仿真引擎并启用 Studio 连接后，可在此预览实际运行画面。'}
+            </p>
+          </div>
+        )}
+      </div>
+      <p className="stageNote">
         {note ||
           (native
-            ? '按需获取仿真画面，可能降低仿真实时率。'
-            : '可预览仿真视口，或共享应用窗口。切页自动停止。')}
+            ? '按帧获取仿真视口，可能降低仿真实时率；长时间验收建议停止预览。'
+            : '视口预览按需开启；应用窗口共享需在浏览器弹窗中选择 Isaac Sim 窗口。切页自动停止。')}
       </p>
-      <video hidden={!active} style={{ width: '100%' }} ref={video} muted playsInline autoPlay controls />
     </div>
   )
 }

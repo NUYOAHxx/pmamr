@@ -196,6 +196,8 @@ export default function SceneEditor({
             openFiles={viewingUsd}
             chooseAsset={chooseAsset}
             template={t}
+            carIndex={carIndex}
+            selectCar={selectCar}
             project={{
               draft: d,
               edit: (patch) => {
@@ -707,7 +709,7 @@ export default function SceneEditor({
                     >
                       <circle
                         r={unit * 14}
-                        fill={i === pin ? '#087b6c' : '#365b86'}
+                        fill={i === pin ? '#0058b0' : '#0058b0'}
                         stroke="white"
                         strokeWidth={unit * 2}
                       />

@@ -72,7 +72,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
           robot.add(obj)
         }
         const { length: l, width: w, height: h, center_x: x, center_y: y } = body
-        box(l, w, h, x, y, h / 2, 0x137f82)
+        box(l, w, h, x, y, h / 2, 0x0071e3)
         box(0.05, w * 0.72, 0.025, x + l * 0.42, y, h + 0.013, 0xffad38)
         if (body.payload.length === 5) {
           const [a, b, d, u, v] = body.payload
@@ -106,7 +106,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
         })
         const line = new T.Line(
           new T.BufferGeometry().setFromPoints(frames.map((f) => new T.Vector3(f.x, f.y, 0))),
-          new T.LineBasicMaterial({ color: 0x137c7a }),
+          new T.LineBasicMaterial({ color: 0x0071e3 }),
         )
         world.add(line)
         for (const f of frames)

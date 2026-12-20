@@ -292,7 +292,7 @@ export default function PlanCanvas(props: Props) {
       for (const m of marks) {
         const g = new T.Group(),
           selected = m.key === active,
-          c = m.bad ? '#ce313b' : m.color
+          c = m.bad ? '#d70015' : m.color
         g.position.set(m.pose[0], m.pose[1], 0)
         g.rotation.z = m.pose[2] || 0
         overlay.add(g)
@@ -411,7 +411,7 @@ export default function PlanCanvas(props: Props) {
               [tip - 0.12, 0],
               [tip - 0.23, -0.09],
             ],
-            selected ? '#e16a09' : c,
+            selected ? '#bf4800' : c,
           )
           arrow.renderOrder = 6
           g.add(arrow)
@@ -507,7 +507,7 @@ export default function PlanCanvas(props: Props) {
         clearPreview()
         preview = line(
           current.current.tool === 'measure' ? [p, q] : [p, [p[0], q[1]], q, [q[0], p[1]], p],
-          '#086862',
+          '#0058b0',
         )
         world.add(preview)
       }
@@ -670,7 +670,7 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
           .filter((m) => !m.ghost)
           .sort((a, b) => Number(!!b.zone) - Number(!!a.zone))
           .map((m) => {
-            const color = m.bad ? '#b33546' : m.color
+            const color = m.bad ? '#d70015' : m.color
             return (
               <g
                 key={m.key}
@@ -689,7 +689,7 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
                     strokeWidth={r / 6}
                   />
                 ) : (
-                  <circle r={r} stroke={active === m.key ? '#f89a20' : 'white'} strokeWidth={r / 4} />
+                  <circle r={r} stroke={active === m.key ? '#e06c0a' : 'white'} strokeWidth={r / 4} />
                 )}
                 <text textAnchor="middle" y={-1.5 * r} fontSize={1.5 * r}>
                   {m.title}
@@ -702,7 +702,7 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
             <circle
               key={f.id}
               data-face={f.id}
-              fill="#e8ae21"
+              fill="#e06c0a"
               cx={f.station_map[0] - x}
               cy={h + y - f.station_map[1]}
               r={r}

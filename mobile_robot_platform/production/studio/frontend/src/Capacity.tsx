@@ -42,7 +42,12 @@ export function CapacityResults({ name, run, select }: { name: string; run: Open
     return () => c.abort()
   }, [name, reload])
   if (err) return <p className="alert">{err}</p>
-  if (data === null) return null
+  if (data === null)
+    return (
+      <div className="study">
+        <p className="studyHint">尚无规模试验结果。准备并运行规模试验后，这里会列出逐站通过与限制。</p>
+      </div>
+    )
   if (!data) return <p>正在核对关联试验与原始记录…</p>
   return (
     <div className="study">

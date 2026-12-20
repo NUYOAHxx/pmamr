@@ -320,14 +320,13 @@ export default function Matrix({
       <h3>3 · 筛选并准备</h3>
       <p>自动筛选会检查车辆和地图，只勾选全部目标通过的组合。确认入围方案后再准备正式批次。</p>
       <button
-        className={busy ? 'primary' : ''}
         disabled={working || !count || count > 96}
         onClick={() => (busy ? task.current?.abort() : scan())}
       >
         {busy ? '停止筛选' : '生成并预检'}
       </button>
       {!busy && (
-        <button className="primary" disabled={working || !count || count > 96} onClick={() => scan(true)}>
+        <button disabled={working || !count || count > 96} onClick={() => scan(true)}>
           自动预检并筛选
         </button>
       )}
@@ -345,7 +344,7 @@ export default function Matrix({
             地图几何预筛
           </button>
           <button
-            className="primary"
+            className={created ? '' : 'primary'}
             disabled={busy || working || !selected.length}
             onClick={() => prepare(false)}
           >
@@ -357,7 +356,7 @@ export default function Matrix({
               前往仿真运行 · {created}
             </button>
           )}
-          <div className="matrixCandidates" style={{ maxHeight: 320, overflow: 'auto' }}>
+          <div className="matrixCandidates">
             {rows.map(({ draft: a, result, ok }, i) => (
               <p key={i}>
                 <input

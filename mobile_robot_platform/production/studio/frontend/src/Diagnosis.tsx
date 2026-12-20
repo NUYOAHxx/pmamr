@@ -105,9 +105,9 @@ export function Diagnosis({ data, jump }: { data: RecordData; jump: (p: FocusPoi
 }
 
 const series = [
-  ['command', '指令', '#8e5d0e'],
-  ['drive', '驱动', '#3451bb'],
-  ['speed', '实测', '#007c70'],
+  ['command', '指令', '#a14a00'],
+  ['drive', '驱动', '#0071e3'],
+  ['speed', '实测', '#0058b0'],
 ] as const
 export function Signals({
   frames,
@@ -204,7 +204,7 @@ export function Signals({
             }}
           >
             {[8, 60, 111].map((v) => (
-              <path key={v} d={'M0 ' + v + 'H600'} stroke="#dae5e9" />
+              <path key={v} d={'M0 ' + v + 'H600'} stroke="#e8e8ed" />
             ))}
             {traces.map((t) => (
               <path
@@ -218,7 +218,7 @@ export function Signals({
                   .join(' ')}
               />
             ))}
-            <path d={'M' + x(index) + ' 0v120'} stroke="#152d3c" strokeWidth="2" />
+            <path d={'M' + x(index) + ' 0v120'} stroke="#0a2540" strokeWidth="2" />
           </svg>
           <div className="bar">
             <small>{start.toFixed(2)} s</small>

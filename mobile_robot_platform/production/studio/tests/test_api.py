@@ -812,3 +812,67 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             course.load_case(root/"robot01/case.json",case.settings)
         plan["routes"][1] = dict(ids=["B"])
         self.assertIn("最终停车位重叠",(await self.client.post("/api/fleet/check",json=payload)).text)
+
+    async def test_delete_checks_engine_even_when_status_fails(self):
+        from unittest.mock import patch
+
+        project = await self.save(self.draft)
+        prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        name = prepared.raise_for_status().json()["id"]
+        with patch('studio.server.rpc') as rpc:
+            for error in (TimeoutError(), ValueError("invalid reply")):
+                rpc.side_effect = error
+                result = await self.client.post('/api/runs/delete', json={'name': name})
+                self.assertEqual(result.status_code, 503)
+            rpc.side_effect = None
+            for state in ({'pending': name}, {'controlled': True, 'run': name}, {'busy': True, 'controlled': False}):
+                rpc.return_value = state
+                result = await self.client.post('/api/runs/delete', json={'name': name})
+                self.assertEqual(result.status_code, 422)
+            self.assertTrue((self.runs / name).is_dir())
+            rpc.return_value = {'controlled': False, 'busy': False, 'run': name}
+            (await self.client.post('/api/runs/delete', json={'name': name})).raise_for_status()
+
+    async def test_recycle_preserves_linked_evidence_and_supports_screen(self):
+        import sqlite3
+        from contextlib import closing
+
+        project = await self.save(self.draft)
+        prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        name = prepared.raise_for_status().json()["id"]
+        bench = self.runs / 'bench'
+        bench.mkdir()
+        (bench / 'dynamics.json').write_text(json.dumps({'run': str(self.runs / name)}))
+        result = await self.client.post('/api/runs/delete', json={'name': name})
+        self.assertEqual(result.status_code, 422)
+        self.assertIn('bench', result.text)
+        (await self.client.post('/api/runs/delete', json={'name': 'bench'})).raise_for_status()
+        with closing(sqlite3.connect(self.home / 'studio.sqlite3')) as db, db:
+            db.execute('INSERT INTO acceptance_runs(id) VALUES (?)', (name,))
+        result = await self.client.post('/api/runs/delete', json={'name': name})
+        self.assertEqual(result.status_code, 422)
+        self.assertTrue((self.runs / name).is_dir())
+        screen = self.runs / 'screen'
+        screen.mkdir()
+        (screen / 'screen.json').write_text('[{"screened": true}]')
+        (await self.client.post('/api/runs/delete', json={'name': 'screen'})).raise_for_status()
+        self.assertFalse(screen.exists())
+
+    async def test_delete_run_moves_to_trash_and_validates(self):
+        project = await self.save(self.draft)
+        prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        name = prepared.raise_for_status().json()["id"]
+        self.assertTrue((self.runs / name).is_dir())
+        for bad in ("", ".", "..", "../x", ".hidden"):
+            r = await self.client.post("/api/runs/delete", json={"name": bad})
+            self.assertEqual(r.status_code in (404, 422), True, (bad, r.text))
+        self.assertEqual((await self.client.post("/api/runs/delete", json={"name": "missing"})).status_code, 404)
+        trash = self.home / "trash-runs"
+        self.assertFalse(trash.exists() and (trash / name).exists())
+        result = (await self.client.post("/api/runs/delete", json={"name": name})).raise_for_status().json()
+        self.assertEqual(result["id"], name)
+        self.assertFalse((self.runs / name).exists())
+        moved = Path(result["trash"])
+        self.assertTrue(moved.is_dir() and moved.parent == trash)
+        rows = (await self.client.get("/api/runs")).json()
+        self.assertFalse([r for r in rows if r["source"] == 0])

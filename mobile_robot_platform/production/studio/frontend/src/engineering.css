@@ -26,9 +26,9 @@
 }
 .planBar .on,
 .planList button[aria-pressed='true'] {
-  color: #00675e;
-  background: #ddf4ed;
-  border-color: #6ab7a9;
+  color: #0058b0;
+  background: #eff5ff;
+  border-color: #0071e3;
 }
 .planGrid {
   display: grid;
@@ -44,10 +44,10 @@
   flex-wrap: wrap;
   gap: 16px;
   padding: 12px 14px;
-  border: 1px solid #8ac5b8;
+  border: 1px solid #0071e3;
   border-radius: 12px;
-  background: #eef9f5;
-  color: #173f3a;
+  background: #eff5ff;
+  color: #0058b0;
 }
 .fleetStart strong,
 .fleetStart small {
@@ -58,7 +58,7 @@
   font-size: 14px;
 }
 .fleetStart small {
-  color: #45666b;
+  color: #0071e3;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -73,7 +73,7 @@
 .planCanvas {
   height: clamp(405px, 55vh, 850px);
   position: relative;
-  background: #e1ebef;
+  background: #e8e8ed;
 }
 .planCanvas .alert {
   position: absolute;
@@ -107,14 +107,14 @@
 }
 .layoutStatus {
   border-top: 1px solid var(--line);
-  color: #08665b;
-  background: #effbf7;
+  color: #0058b0;
+  background: #eff5ff;
   max-height: 130px;
   overflow: auto;
 }
 .layoutStatus.bad {
-  color: #92321c;
-  background: #fff5ed;
+  color: #d70015;
+  background: #fff5e6;
 }
 .layoutStatus button {
   padding: 5px 8px;
@@ -141,7 +141,7 @@
   overflow-wrap: anywhere;
 }
 .planInspector small {
-  color: #516778;
+  color: #6e6e73;
   line-height: 1.6;
 }
 .planInspector .planList {
@@ -211,9 +211,9 @@
   gap: 6px;
 }
 .areaTools button[aria-pressed='true'] {
-  color: #00675e;
-  background: #ddf4ed;
-  border-color: #6ab7a9;
+  color: #0058b0;
+  background: #eff5ff;
+  border-color: #0071e3;
 }
 .objectGroups {
   display: grid;
@@ -245,17 +245,17 @@
 }
 .objectItems button[aria-pressed='true'],
 .fixtureEdit[aria-pressed='true'] {
-  background: #e3f5f0;
-  border-color: #168778;
-  color: #00675e;
+  background: #eff5ff;
+  border-color: #0071e3;
+  color: #0058b0;
 }
 .objectDivider {
   height: 1px;
   background: var(--line);
 }
 .planInspector .fixtureEdit {
-  background: #f6f9fa;
-  color: #476171;
+  background: #f5f5f7;
+  color: #6e6e73;
   margin: 0;
   font-size: 12px;
 }
@@ -265,7 +265,7 @@
   top: 8px;
   padding: 6px 10px;
   background: #fffffff2;
-  color: #355765;
+  color: #6e6e73;
   border-radius: 6px;
   pointer-events: none;
 }

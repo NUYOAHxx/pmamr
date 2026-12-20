@@ -59,10 +59,10 @@ export function report(data: RecordData, base: RecordData | undefined, frames: F
       esc(member) +
       '</h2><p>保留 ' +
       frames.length +
-      ' 帧，红点表示碰撞计数增加时的车体位置。轮速时间序列使用采样帧。</p><svg viewBox="0 0 860 360"><polyline fill="none" stroke="#087866" stroke-width="3" points="' +
+      ' 帧，红点表示碰撞计数增加时的车体位置。轮速时间序列使用采样帧。</p><svg viewBox="0 0 860 360"><polyline fill="none" stroke="#0058b0" stroke-width="3" points="' +
       frames.map((f) => pt(f).join(',')).join(' ') +
       '"/>' +
-      hits.map((f) => '<circle r="5" fill="#c03121" cx="' + pt(f)[0] + '" cy="' + pt(f)[1] + '"/>').join('') +
+      hits.map((f) => '<circle r="5" fill="#d70015" cx="' + pt(f)[0] + '" cy="' + pt(f)[1] + '"/>').join('') +
       '</svg>'
     if (hits.length)
       trace += table(
@@ -91,7 +91,7 @@ export function report(data: RecordData, base: RecordData | undefined, frames: F
   const html =
     '<!doctype html><html lang="zh"><meta charset="utf-8"><title>MRP · ' +
     esc(data.id) +
-    '</title><style>body{max-width:1120px;margin:4% auto;font:14px/1.6 system-ui;color:#17384a}h1,h2{color:#006e66}table,svg{width:100%;border-collapse:collapse;margin:14px 0}svg{background:#f3f7f8;break-inside:avoid}th,td{text-align:left;padding:6px;border-bottom:1px solid #ccd9da;overflow-wrap:anywhere}th{background:#e5f0ef}tr{break-inside:avoid}h2{break-after:avoid}@page{size:A4 landscape}</style><body><h1>MRP Studio · 试验分析报告</h1><p>' +
+    '</title><style>body{max-width:1120px;margin:4% auto;font:14px/1.6 system-ui;color:#0a2540}h1,h2{color:#0058b0}table,svg{width:100%;border-collapse:collapse;margin:14px 0}svg{background:#f5f5f7;break-inside:avoid}th,td{text-align:left;padding:6px;border-bottom:1px solid #d2d2d7;overflow-wrap:anywhere}th{background:#eff5ff}tr{break-inside:avoid}h2{break-after:avoid}@page{size:A4 landscape}</style><body><h1>MRP Studio · 试验分析报告</h1><p>' +
     esc(data.id) +
     ' · ' +
     esc(labels[data.kind] || data.kind) +

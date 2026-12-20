@@ -1,104 +1,244 @@
-.usdLibrary .fileTools > .bar,
+/* 查看 USD：只读浏览、工位面选取、包络核对 */
 .usdViewer .bar,
 .usdSelection {
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-wrap:wrap;
+  gap:10px;
 }
-.usdLibrary .fileTools > .bar {
-  justify-content: flex-start;
-}
-.usdLibrary .fileTools > .bar label {
-  flex: 1;
-  min-width: 175px;
-  max-width: 100%;
-}
-.usdLibrary .fileTools > .bar select {
-  max-width: 100%;
-}
-.usdLibrary > p {
-  margin: 14px 0 18px;
+.usdLibrary>p {
+  margin:14px 0 18px;
 }
 .usdLibrary .alert,
 .usdLibrary h3,
 .usdLibrary p,
 .usdSelection code {
-  overflow-wrap: anywhere;
+  overflow-wrap:anywhere;
 }
 .usdCanvas {
-  height: clamp(380px, 56vh, 740px);
-  background: #dbe6eb;
-  position: relative;
+  height:clamp(420px,62vh,800px);
+  background:#e8e8ed;
+  position:relative;
 }
 .usdCanvas canvas {
-  display: block;
-  touch-action: none;
-  cursor: grab;
+  display:block;
+  touch-action:none;
+  cursor:grab;
 }
-.usdViewer .card + .card {
-  margin-top: 16px;
+.usdViewer .card+.card {
+  margin-top:16px;
 }
-.usdViewer .card > .bar {
-  margin: 0;
+.usdViewer .card>.bar {
+  margin:0;
 }
 .usdSelection {
-  padding: 14px 20px;
-  display: flex;
-  align-items: center;
-  border-top: 1px solid var(--line);
-  background: #f3f8f9;
+  padding:14px 20px;
+  display:flex;
+  align-items:center;
+  border-top:1px solid var(--line);
+  background:#f5f5f7;
 }
 .usdSelection code {
-  flex: 1;
-  min-width: 130px;
-  font-size: 12px;
-  color: #29485a;
+  flex:1;
+  min-width:130px;
+  font-size:12px;
+  color:#424245;
 }
 .usdList {
-  max-height: 54vh;
-  overflow-y: auto;
-  margin: 10px -8px 14px;
+  max-height:clamp(320px,52vh,680px);
+  overflow-y:auto;
+  margin:10px -8px 14px;
+}
+.usdEmpty {
+  margin:0;
+  padding:14px 9px;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.6;
+  border-bottom:1px solid var(--line);
 }
 .usdList button {
-  width: 100%;
-  align-items: flex-start;
-  flex-direction: column;
-  padding: 9px;
-  gap: 3px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  text-align: left;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  width:100%;
+  align-items:flex-start;
+  flex-direction:column;
+  padding:9px;
+  gap:3px;
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  text-align:left;
+  overflow-wrap:anywhere;
+  white-space:normal;
 }
 .usdList button strong {
-  max-width: 100%;
-  font-size: 13px;
+  max-width:100%;
+  font-size:13px;
 }
 .usdList .chosen {
-  background: #e3f6f1;
-  color: #056857;
-  box-shadow: inset 3px 0 var(--accent);
+  background:#eff5ff;
+  color:#0058b0;
+  box-shadow:inset 3px 0 var(--accent);
 }
 .usdViewer .bar button {
-  padding: 7px 10px;
+  padding:7px 10px;
 }
 .usdViewer .inspector .bar {
-  margin: 0;
+  margin:0;
 }
-.usdModes {
-  display: flex;
-  gap: 14px;
-  padding: 14px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
+.usdTools {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-end;
+  gap:10px 16px;
+  padding:12px 16px;
+  margin-bottom:12px;
 }
-.usdModes label {
-  margin: 0;
-  max-width: 100%;
+.usdTools label {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex:0 1 300px;
+  min-width:200px;
+  margin:0;
+  max-width:100%;
+  white-space:nowrap;
 }
-.usdModes small {
-  flex: 1 1 230px;
-  color: #426075;
+.usdTools label select {
+  flex:1 1 160px;
+  width:auto;
+  min-width:0;
+  max-width:100%;
+  margin:0;
+}
+.usdTools label.usdQuality {
+  flex: 0 1 240px;
+  min-width: 190px;
+}
+.usdTools label.usdSource {
+  flex: 1 1 340px;
+  min-width: 240px;
+  white-space: normal;
+}
+.usdTools label.usdSource select {
+  flex: 1 1 220px;
+}
+.usdTools .usdToolActions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
+  margin-left:auto;
+}
+.usdTools .usdNote {
+  flex:1 1 100%;
+  margin:0;
+  font-size:12px;
+  line-height:1.5;
+  color:#6e6e73;
+}
+.usdBack {
+  margin:0 0 12px;
+  font-size:13px;
+}
+.readReport>summary {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:4px 12px;
+  cursor:pointer;
+}
+.readReport>summary h3 {
+  margin:0;
+}
+.readReport>summary small {
+  color:#6e6e73;
+}
+.readReport[open]>summary {
+  margin-bottom:10px;
+}
+.usdRow {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+}
+.usdRow .segment {
+  flex:0 0 auto;
+  width:fit-content;
+}
+.usdViewer .usdRow .segment {
+  background:#f5f5f7;
+  padding:3px;
+  gap:3px;
+}
+.usdViewer .usdRow .segment button {
+  font-size:13px;
+  padding:7px 13px;
+}
+.usdViewer .usdRow .segment button.selected {
+  background:#fff;
+  color:var(--accent);
+  font-weight:600;
+}
+.usdRow .anchorImport {
+  margin:0;
+}
+.usdRow label.inline {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:0;
+  white-space:nowrap;
+}
+.usdRow label.inline input {
+  width:90px;
+  margin:0;
+}
+.usdRow .usdFocus,
+.usdRow>button {
+  margin-left:auto;
+}
+.usdHint {
+  margin:12px 0 0;
+  color:#6e6e73;
+  font-size:13px;
+  line-height:1.55;
+}
+.usdHint .usdPose {
+  color:#6e6e73;
+  font-variant-numeric:tabular-nums;
+}
+.usdViewer {
+  grid-template-columns:minmax(0,1fr) minmax(260px,305px);
+}
+.usdViewer>div {
+  min-width:0;
+}
+.usdViewer>div>.card.padded {
+  padding:16px 18px;
+}
+.usdViewer .inspector {
+  position:sticky;
+  top:76px;
+}
+@media(max-width:1180px) {
+  .usdViewer {
+    grid-template-columns:minmax(0,1fr) minmax(240px,270px);
+  }
+}
+@media(max-width:760px) {
+  .usdViewer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .usdViewer .inspector {
+    position:static;
+  }
+  .usdList {
+    max-height: none;
+    overflow-y: visible;
+  }
+  .usdCanvas {
+    height:clamp(320px,48vh,520px);
+  }
+  .usdRow>.usdFocus {
+    margin-left:0;
+  }
 }

@@ -14,7 +14,7 @@
 }
 .vehicleEditor .assemblyToolbar {
   padding: 9px 18px;
-  background: #f9fbfc;
+  background: #f5f5f7;
   border-block: 1px solid var(--line);
 }
 .vehicleEditor .assemblyToolbar label,
@@ -34,11 +34,14 @@
 }
 .vehicleEditor .vehicleFrame {
   position: relative;
-  background: #eff4f6;
+  background: #f5f5f7;
   min-height: 64px;
 }
 .vehicleStage {
-  height: clamp(290px, 39vh, 550px);
+  height: auto;
+  aspect-ratio: 16 / 10;
+  min-height: 280px;
+  max-height: 560px;
   cursor: grab;
 }
 .vehicleStage:active {
@@ -66,7 +69,7 @@
   top: auto;
   bottom: 12px;
   color: #fff;
-  background: #135654ef;
+  background: #0058b0ef;
 }
 .structureForm {
   padding: 16px 18px 0;
@@ -85,7 +88,7 @@
 }
 .structureInputs .tuned input {
   border-color: var(--accent);
-  background: #eef9f7;
+  background: #eff5ff;
 }
 .structureInputs small {
   display: block;
@@ -122,6 +125,6 @@
 }
 .vehicleEditor details iframe {
   width: 100%;
-  height: 680px;
+  height: clamp(320px, 56vh, 680px);
   border: none;
 }

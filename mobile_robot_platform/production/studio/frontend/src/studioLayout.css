@@ -99,7 +99,7 @@
   outline: none;
 }
 .routeVehicle:focus-visible :is(polyline, line, rect, circle) {
-  stroke: #007568;
+  stroke: #0058b0;
   stroke-width: 3px;
   vector-effect: non-scaling-stroke;
 }
@@ -115,7 +115,7 @@
   margin-block: 10px;
 }
 .memberSummary small {
-  color: #3c5666;
+  color: #6e6e73;
 }
 .memberSummary button {
   padding: 6px 9px;
@@ -150,7 +150,7 @@
 }
 .fleetPreset {
   margin: 0 0 14px;
-  color: #436476;
+  color: #6e6e73;
   font-size: 13px;
 }
 .fleetPreset summary {

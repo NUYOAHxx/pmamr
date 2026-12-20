@@ -1,0 +1,297 @@
+/* 项目与资源：左列项目、右列资源库 */
+.library {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  align-items: start;
+  gap: 20px;
+}
+.libraryMain,
+.libraryAside {
+  min-width: 0;
+}
+.libraryAside {
+  position: sticky;
+  top: 76px;
+}
+.libraryBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+.libraryBar .segment {
+  flex: 0 0 auto;
+}
+.librarySearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 210px;
+  min-width: 0;
+  max-width: 300px;
+  margin: 0 0 0 auto;
+  padding: 0 11px;
+  border: 1px solid #d2d2d7;
+  border-radius: 8px;
+  background: #fff;
+}
+.librarySearch:hover,
+.librarySearch:focus-within {
+  border-color: #dbe9fb;
+}
+.library .librarySearch svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: #86868b;
+}
+.librarySearch input {
+  flex: 1 1 auto;
+  border: 0;
+  background: none;
+  padding: 9px 0;
+  margin: 0;
+  outline: none;
+}
+.libraryList {
+  display: grid;
+  gap: 12px;
+}
+.library .libraryProject {
+  display: grid;
+  justify-content: stretch;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 14px;
+  padding: 16px 18px;
+  margin-bottom: 0;
+}
+.library .libraryProject > .homeBadge {
+  margin-top: 2px;
+}
+.library .libraryProject h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.library .libraryProject p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.library .libraryProject .chips {
+  margin-top: 9px;
+}
+.library .libraryProject .actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-left: 4px;
+}
+.library .libraryProject .versionPanel {
+  grid-column: 1 / -1;
+  margin: 14px -18px -16px;
+  padding: 10px 18px 14px;
+}
+.library .libraryEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 38px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.library .libraryEmpty svg {
+  width: 22px;
+  height: 22px;
+  color: #86868b;
+}
+.library .libraryEmpty p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.libraryFoot {
+  margin: 16px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 资源库 */
+.resPanel {
+  display: grid;
+  gap: 0;
+}
+.resHead {
+  padding: 18px 20px 12px;
+}
+.resHead h3 {
+  margin: 0 0 3px;
+}
+.resHead small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.resTabs {
+  margin: 0 18px 12px;
+  flex-wrap: wrap;
+}
+.resTabs button {
+  gap: 7px;
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.resTabs button svg {
+  width: 15px;
+  height: 15px;
+}
+.resList {
+  display: grid;
+  max-height: min(60vh, 620px);
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.resRow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.resRow:hover {
+  background: #f5f5f7;
+}
+.resRow > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.resRow b,
+.resRow small {
+  overflow-wrap: anywhere;
+}
+.resRow b {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1d1d1f;
+}
+.resRow small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.resRow .homeBadge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+.resRow .homeBadge svg {
+  width: 15px;
+  height: 15px;
+}
+.resRow button {
+  flex: 0 0 auto;
+}
+.resRow .ghost {
+  border-color: #e8e8ed;
+  color: #0071e3;
+  background: #fff;
+}
+.resRow .ghost:hover:not(:disabled) {
+  background: #eff5ff;
+  border-color: #dbe9fb;
+}
+.resRow small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.resEmpty {
+  margin: 16px 18px;
+  color: var(--muted);
+}
+
+/* 版本与依赖 */
+.library .versionPanel {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 18px 2px;
+  border-top: 1px solid var(--line);
+  margin: 12px -8px 0;
+}
+.versionNote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.versionDetails {
+  flex-basis: 100%;
+}
+.versionDetails summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 5px 2px;
+  color: #6e6e73;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.versionDetails summary::-webkit-details-marker {
+  display: none;
+}
+.versionDetails summary svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s;
+}
+.versionDetails[open] summary svg {
+  transform: rotate(90deg);
+}
+.versionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: #6e6e73;
+}
+.versionRow b {
+  margin-right: 8px;
+  color: var(--accent);
+}
+@media (max-width: 1180px) {
+  .library {
+    grid-template-columns: 1fr;
+  }
+  .libraryAside {
+    position: static;
+  }
+  .librarySearch {
+    max-width: none;
+    margin-left: 0;
+  }
+  .resList {
+    max-height: none;
+  }
+  .resTabs {
+    flex-wrap: nowrap;
+  }
+  .resTabs button {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    padding: 8px 6px;
+  }
+}

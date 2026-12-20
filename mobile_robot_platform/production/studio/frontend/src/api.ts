@@ -150,6 +150,14 @@ export type Setup = {
   projects: Project[]
   templates: Template[]
   warnings: string[]
+  paths?: {
+    home: string
+    runs: string
+    courses: string[]
+    history: string[]
+    usd: string[]
+    robots: string[]
+  }
 }
 export type Grid = {
   key: string

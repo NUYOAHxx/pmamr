@@ -75,6 +75,7 @@ export default function VehicleEditor(props: Props) {
     }
   }
   const reset = () => {
+    if (!window.confirm('恢复全部结构会丢弃当前所有尺寸与零件调整，继续？')) return
     edit({ structure: null })
     highlight('')
     explode(0)
@@ -107,9 +108,14 @@ export default function VehicleEditor(props: Props) {
             </button>
           ))}
         </div>
-        <div>
+        <div className="segment">
           {(['轴测', '正视', '底视', '顶视'] as const).map((v) => (
-            <button key={v} onClick={() => orient({ name: v })}>
+            <button
+              key={v}
+              className={view.name === v ? 'selected' : ''}
+              aria-pressed={view.name === v}
+              onClick={() => orient({ name: v })}
+            >
               {v}
             </button>
           ))}
