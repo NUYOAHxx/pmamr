@@ -123,6 +123,9 @@ class KitBridge:
         self._sample = self.rtf = None
         self._next_view = 0.0
         self.token = uuid4().hex
+        from .native_views import NativeViews
+        self.views = NativeViews()
+        self.session = uuid4().hex
         self.capture = None
         self.path = self.parent / ENDPOINT
         self.lock = (self.parent / ".mrp-studio.lock").open("a")
@@ -140,6 +143,7 @@ class KitBridge:
             raise
 
     def release(self, finished=None):
+        self.views.expire()
         # Called only after the host has removed its trial layer and physics subscription.
         stop = self.started and self.owned is not None and finished is self.owned
         stage = self.stage
@@ -196,6 +200,7 @@ class KitBridge:
         self.capture = capture_viewport_to_file(viewport, str(folder / "frame.png"))
 
     def close(self):
+        self.views.expire()
         self.socket.close()
         try:
             if not self.lock.closed and self.path.is_socket():
@@ -227,6 +232,8 @@ class KitBridge:
         self._attach(self._available(name))
 
     def poll(self):
+        if self.views.stage is not None:
+            self.views.expire(None if self.loading() else self.context.get_stage())
         try:
             self._advance_scene()
         except (
@@ -250,12 +257,30 @@ class KitBridge:
         try:
             query = json.loads(data)
             require(time.monotonic() <= query["deadline"], "指令已过期，请刷新")
-            if query["action"] == "frame":
-                self.capture_frame(query["token"])
-            elif query["action"] != "status":
-                self.command(query["action"], query["run"], query["token"])
-            response = json.dumps(self.status(), ensure_ascii=False, allow_nan=False).encode()
+            action = query['action']
+            if action in ('cameras', 'camera_rgb'):
+                stage = self.context.get_stage()
+                require(not self.loading() and stage is not None, '请先打开场景')
+                if action == 'cameras':
+                    paths = getattr(getattr(self.owned, 'host', None), 'monitor_paths', None)
+                    preferred = paths if isinstance(paths, list) else []
+                    result = {'cameras': self.views.catalog(stage, preferred)}
+                else:
+                    import re
+                    ticket = query['token']
+                    require(re.fullmatch('[0-9a-f]{32}', ticket), '无效取帧请求')
+                    folder = self.parent / ('.view-' + ticket)
+                    require(folder.is_dir() and not folder.is_symlink(), '取帧已取消')
+                    result = self.views.frame(stage, query['run'], folder)
+            else:
+                if action == 'frame':
+                    self.capture_frame(query['token'])
+                elif action != 'status':
+                    self.command(action, query['run'], query['token'])
+                result = self.status()
+            response = json.dumps(result, ensure_ascii=False, allow_nan=False).encode()
         except (
+            ImportError,
             ValueError,
             TypeError,
             KeyError,
@@ -399,6 +424,7 @@ class KitBridge:
             "bench": controlled and getattr(self, "bench", False),
             "started": controlled and self.started,
             "online": True,
+            "session": self.session,
             "token": self.token,
             "run": self.name,
             "controlled": controlled,

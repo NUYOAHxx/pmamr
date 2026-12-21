@@ -59,6 +59,7 @@ type Shape = {
 }
 type Item = { path: string; geometry: number; color: number[]; matrices: Slice }
 type Stage = {
+  region?: [number, number, number]
   overview?: boolean
   file: string
   unit: number
@@ -79,6 +80,7 @@ type Scene = { data: ArrayBuffer; index: Stage }
 const volume = (n: number) =>
   n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' GB' : Math.max(1, Math.round(n / 1024 ** 2)) + ' MB'
 type Controls = {
+  center: () => number[]
   place: (list: Placement[]) => void
   focus: (key?: string) => void
   select: (i: number, zoom?: boolean) => void
@@ -101,10 +103,7 @@ function shape(s: Shape, data: ArrayBuffer) {
         g.setAttribute('position', new T.BufferAttribute(new Float32Array(data, p, n), 3))
       }
       g.setIndex(
-        new T.BufferAttribute(
-          s.index16 ? new Uint16Array(data, i, m) : new Uint32Array(data, i, m),
-          1,
-        ),
+        new T.BufferAttribute(s.index16 ? new Uint16Array(data, i, m) : new Uint32Array(data, i, m), 1),
       )
       g.computeVertexNormals()
       return g
@@ -298,8 +297,11 @@ function viewport(
   }
   const ray = new T.Raycaster(),
     down = new T.Vector2()
-  const states = new Map<string, Placement>(), cars = new Map<string, T.Group>()
-  let drag: number | undefined, dragged = '', grab: T.Vector2 | undefined
+  const states = new Map<string, Placement>(),
+    cars = new Map<string, T.Group>()
+  let drag: number | undefined,
+    dragged = '',
+    grab: T.Vector2 | undefined
   const held = () => (dragged ? states.get(dragged) : undefined)
   const active = () => [...states.values()].find((p) => p.active)
   const owner = (hit?: T.Intersection) => {
@@ -451,7 +453,9 @@ function viewport(
       ),
       camera,
     )
-    const hit = canPick ? picker.pick(solo ? [solo] : draws, ray, e, active()?.mode === '创建工位') : undefined
+    const hit = canPick
+      ? picker.pick(solo ? [solo] : draws, ray, e, active()?.mode === '创建工位')
+      : undefined
     const body = hitVehicle()
     if (body) {
       const key = owner(body)
@@ -480,17 +484,24 @@ function viewport(
   observer.observe(el)
   controls.addEventListener('change', render)
   resize()
-  fit(total)
+  const view = total.clone()
+  if (index.region) {
+    const [x, y, width] = index.region
+    view.min.set(x - width / 2, y - width / 2, total.min.z)
+    view.max.set(x + width / 2, y + width / 2, Math.min(total.max.z, total.min.z + width))
+  }
+  fit(view)
   return {
+    center: () => controls.target.toArray(),
     place,
     focus: (key?: string) => {
-      const target = key ? cars.get(key) : (active() && cars.get(active()!.key))
+      const target = key ? cars.get(key) : active() && cars.get(active()!.key)
       if (!target) return
       fit(new T.Box3().setFromObject(target).expandByScalar(0.25), true)
     },
     select,
     isolate,
-    frame: (top: boolean) => fit(isolated >= 0 ? boxes[isolated] : total, top),
+    frame: (top: boolean) => fit(isolated >= 0 ? boxes[isolated] : view, top),
     wire: (on: boolean) => {
       material.wireframe = on
       render()
@@ -524,6 +535,7 @@ function viewport(
 }
 
 function Inspection({
+  readCenter,
   scene,
   apply,
   project,
@@ -531,7 +543,7 @@ function Inspection({
   issue,
   carIndex,
   selectCar,
-}: Design & { scene: Scene; apply?: () => void }) {
+}: Design & { scene: Scene; apply?: () => void; readCenter: { current: Controls['center'] | null } }) {
   const host = useRef<HTMLDivElement>(null),
     controls = useRef<Controls | null>(null),
     [error, warn] = useState(''),
@@ -547,9 +559,16 @@ function Inspection({
   const readonly = light
   useLayoutEffect(() => {
     try {
+      pick(-1)
+      go(0)
+      isolate(false)
+      warn('')
       const v = viewport(host.current!, scene, pick, locate, !readonly)
+      v.wire(wire)
       controls.current = v
+      readCenter.current = v.center
       return () => {
+        readCenter.current = null
         v.dispose()
         controls.current = null
       }
@@ -567,11 +586,7 @@ function Inspection({
   const [local, stage] = useState([0, 0, 0]),
     [floor, level] = useState(0)
   const matrix = binding?.matrix
-  const modes = matrix
-      ? readonly
-        ? ['浏览']
-        : ['浏览', '创建工位']
-      : ['浏览', '放置起点', '调整朝向'],
+  const modes = matrix ? (readonly ? ['浏览'] : ['浏览', '创建工位']) : ['浏览', '放置起点', '调整朝向'],
     active = modes.includes(mode) ? mode : '浏览'
   const plan = d.fleet_plan,
     jobs = plan?.jobs ?? []
@@ -594,11 +609,7 @@ function Inspection({
         async (key) =>
           [
             key,
-            await api<AssemblyData>(
-              'assembly/parts',
-              { ...d, ...displayed[keys.indexOf(key)] },
-              c.signal,
-            ),
+            await api<AssemblyData>('assembly/parts', { ...d, ...displayed[keys.indexOf(key)] }, c.signal),
           ] as const,
       ),
     )
@@ -772,13 +783,16 @@ function Inspection({
                   : '点击对象查看 Prim 路径，也可在右侧列表搜索。'}{' '}
             {fleet && (
               <>
-                {displayed.length} 辆车 ·{' '}
-                {models[keys[car]] ? '车辆几何已读取。' : '正在读取车辆几何…'}{' '}
+                {displayed.length} 辆车 · {models[keys[car]] ? '车辆几何已读取。' : '正在读取车辆几何…'}{' '}
               </>
             )}
             虚线为车体包络与静态净距 {(template.clearance * 1000).toFixed(0)} mm（取自场景配置）。
             <span className="usdPose">
-              世界坐标 {pose(car).map((n) => n.toFixed(3)).join(' / ')}（m、rad）
+              世界坐标{' '}
+              {pose(car)
+                .map((n) => n.toFixed(3))
+                .join(' / ')}
+              （m、rad）
             </span>
           </p>
           {matrix && issue && <p className="alert">{issue}</p>}
@@ -819,7 +833,9 @@ function Inspection({
                   ? '拖动车辆试摆 · 右键平移 · 滚轮缩放'
                   : '左键旋转 · 右键平移 · 滚轮缩放 · 仅展示，点击选件已关闭'
                 : enabled
-                  ? '选取表面后写入工位 · 右键平移 · 滚轮缩放'
+                  ? active === '创建工位'
+                    ? '选取表面后写入工位 · 右键平移 · 滚轮缩放'
+                    : '拖动车辆试摆 · 右键平移 · 滚轮缩放'
                   : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
             </small>
             <b>{extent}</b>
@@ -853,7 +869,15 @@ function Inspection({
               {s.overview ? '个外廓' : '个可视几何实例'} · {s.hidden} 个隐藏或辅助对象
             </small>
           </summary>
-          {s.overview ? (
+          {s.region && (
+            <p>
+              局部范围 · 中心 ({s.region[0]}, {s.region[1]}) m · 边长 {s.region[2]}{' '}
+              m。跨界对象可能超出范围，区外物体未完整加载。
+            </p>
+          )}
+          {s.region && s.overview ? (
+            <p>标准分区保留基本图元，网格以定向包围盒代替。切换局部精细后可复核真实表面。</p>
+          ) : s.overview ? (
             <p>概览按文件中的预计算边界绘制，可能省略没有外廓的对象。不可用于碰撞判定。</p>
           ) : (
             <p>
@@ -951,8 +975,26 @@ export default function UsdView({
   template: Template
   transfer?: (anchors: Record<string, number[]>) => void
 }) {
-  const [quality, qualityFor] = useState({ key, mode: 'auto' })
+  const readCenter = useRef<Controls['center'] | null>(null)
+  const [width, setWidth] = useState(10)
+  const [coords, setCoords] = useState(['0', '0'])
+  const [quality, qualityFor] = useState<{ key: string; mode: string; center?: number[]; width?: number }>({
+    key,
+    mode: 'auto',
+  })
+  const [pending, setPending] = useState(false)
+  function region(mode: string, center = readCenter.current?.() ?? coords.map(Number)) {
+    const xy = center.slice(0, 2).map((n) => Number(n.toFixed(4)))
+    setCoords(xy.map(String))
+    stop(false)
+    qualityFor({ key, mode, center: xy, width })
+    reload((n) => n + 1)
+  }
   const detail = quality.key === key ? quality.mode : 'auto'
+  const query =
+    quality.key === key && quality.center
+      ? `&x=${quality.center[0]}&y=${quality.center[1]}&width=${quality.width}`
+      : ''
   const [stopped, stop] = useState(false)
   const [progress, setProgress] = useState('')
   const [library, list] = useState<Asset[]>([]),
@@ -967,12 +1009,13 @@ export default function UsdView({
   }, [])
   useLayoutEffect(() => {
     const ctrl = new AbortController()
-    load(undefined)
+    if (!query || quality.key !== key) load(undefined)
+    setPending(!stopped)
     warn('')
     setProgress('')
     if (stopped) return
     const read = async () => {
-      const r = await request('usd/' + key + '?detail=' + detail, undefined, ctrl.signal)
+      const r = await request('usd/' + key + '?detail=' + detail + query, undefined, ctrl.signal)
       const total = Number(r.headers.get('content-length') ?? 0)
       if (!r.body || !total) return r.arrayBuffer()
       const bytes = new Uint8Array(total),
@@ -1000,8 +1043,11 @@ export default function UsdView({
       .catch((e) => {
         if (!ctrl.signal.aborted) warn(message(e))
       })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setPending(false)
+      })
     return () => ctrl.abort()
-  }, [key, revision, detail, stopped])
+  }, [key, revision, detail, query, stopped])
   const open = async () => {
     pick(true)
     try {
@@ -1026,12 +1072,16 @@ export default function UsdView({
             value={detail}
             onChange={(e) => {
               stop(false)
-              qualityFor({ key, mode: e.target.value })
+              const mode = e.target.value
+              if (mode === 'standard' || mode === 'local') region(mode)
+              else qualityFor({ key, mode })
             }}
           >
             <option value="auto">自动 · 大场景优先概览</option>
             <option value="overview">外廓概览 · 不加载载荷层</option>
-            <option value="full">精细读取 · 包含载荷层</option>
+            <option value="standard">标准分区 · 基本图元与网格外廓</option>
+            <option value="local">局部精细 · 真实表面</option>
+            <option value="full">整场精细读取 · 包含载荷层</option>
           </select>
         </label>
         <label className="usdSource">
@@ -1053,9 +1103,7 @@ export default function UsdView({
           </select>
         </label>
         <div className="usdToolActions">
-          {!scene && !error && !stopped && (
-            <button onClick={() => stop(true)}>取消读取</button>
-          )}
+          {pending && <button onClick={() => stop(true)}>取消读取</button>}
           <button className="primary" disabled={picking} onClick={open}>
             <FolderOpen />
             {picking ? '等待选择…' : '打开 USD 文件'}
@@ -1070,9 +1118,71 @@ export default function UsdView({
             重新读取
           </button>
         </div>
+        <div className="usdRegion">
+          <label>
+            分区边长
+            <select value={width} onChange={(e) => setWidth(+e.target.value)}>
+              {[5, 10, 20, 40, 80].map((n) => (
+                <option key={n} value={n}>
+                  {n} m
+                </option>
+              ))}
+            </select>
+          </label>
+          <button disabled={!scene || pending} onClick={() => region('standard')}>
+            中心标准预览
+          </button>
+          <button disabled={!scene || pending} onClick={() => region('local')}>
+            精读视图中心
+          </button>
+          <details>
+            <summary>按坐标加载</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                region('local', coords.map(Number))
+              }}
+            >
+              {coords.map((v, i) => (
+                <label key={i}>
+                  {i ? 'Y' : 'X'} (m)
+                  <input
+                    type="number"
+                    required
+                    step="any"
+                    min={-1e9}
+                    max={1e9}
+                    value={v}
+                    onChange={(e) => setCoords(coords.map((n, j) => (j === i ? e.target.value : n)))}
+                  />
+                </label>
+              ))}
+              <button disabled={pending}>局部精细</button>
+            </form>
+          </details>
+          <small role="status">
+            {pending
+              ? progress || '正在组合场景…'
+              : stopped
+                ? '已取消读取'
+                : scene?.index.region
+                  ? `${scene.index.overview ? '标准分区' : '局部精细'} · 中心 (${scene.index.region.slice(0, 2).join(', ')}) m · 边长 ${scene.index.region[2]} m`
+                  : '平移画面或从列表定位对象，再按视图中心加载。'}
+          </small>
+          {(scene?.index.region || query) && (
+            <button
+              onClick={() => {
+                stop(false)
+                qualityFor({ key, mode: 'overview' })
+              }}
+            >
+              返回全景
+            </button>
+          )}
+        </div>
         <small className="usdNote">
           {scene?.index.overview
-            ? '外廓仅用于定位。需要读取锚点或选取真实表面时，请切换精细读取。'
+            ? '外廓仅用于定位。选取真实表面可用局部精细，导入配准锚点需整场精细读取。'
             : key !== template.draft.source
               ? '正在预览其他文件，不会替换项目场景。'
               : '精细读取需要更多内存，超大场景建议先查看概览。仅可为可信文件创建工位。'}
@@ -1087,6 +1197,7 @@ export default function UsdView({
       {scene ? (
         <Inspection
           key={key}
+          readCenter={readCenter}
           project={project}
           issue={issue}
           carIndex={carIndex}
@@ -1098,7 +1209,9 @@ export default function UsdView({
           }
           scene={scene}
           apply={
-            !openFiles && key === template.draft.source &&
+            !openFiles &&
+            key === template.draft.source &&
+            !scene.index.region &&
             transfer &&
             !scene.index.overview &&
             scene.index.up === 'Z' &&

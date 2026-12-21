@@ -1,11 +1,42 @@
 import { useEffect, useRef, useState } from 'react'
-import { Box, MapPin, Focus, RotateCcw, Ruler, MousePointer2, Plus, Trash2 } from 'lucide-react'
+import {
+  Layers,
+  PanelLeft,
+  PanelRight,
+  MapPin,
+  Focus,
+  RotateCcw,
+  Ruler,
+  MousePointer2,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { api, message, models, type Draft, type Project, type Scene, type VehicleProfile } from './api'
 import { snapshot } from './Advanced'
 import { Numeric, type Props } from './Workspace'
 import PlanCanvas, { type Mark, type PathLine } from './PlanCanvas'
 import type { AssemblyData } from './VehicleStage'
 import './engineering.css'
+
+const objectLayers = {
+  car: '起点车辆',
+  goal: '临时终点',
+  stop: '停靠工位',
+  zone: '交通区',
+  bay: '退让位',
+}
+const layerNames = {
+  map: '地图底图',
+  solids: '墙体与设备',
+  usd: '现场 USD（3D）',
+  ...objectLayers,
+  labels: '对象标签',
+  envelope: '包络与转弯范围',
+  paths: '任务连线',
+}
+type Layer = keyof typeof layerNames
+const layerKeys = Object.keys(layerNames) as Layer[]
+const defaultLayers = Object.fromEntries(layerKeys.map((key) => [key, true])) as Record<Layer, boolean>
 
 type Review = {
   unused: Record<string, string[]>
@@ -71,8 +102,8 @@ export default function Engineering({
     [kind, zoneType] = useState('keep'),
     [focus, locate] = useState(0),
     [reset, home] = useState(0)
-  const [envelope, outline] = useState(true),
-    [paths, trace] = useState(true),
+  const [layers, setLayers] = useState(defaultLayers),
+    [layersOpen, showLayers] = useState(false),
     [measurement, measure] = useState<number[][]>([])
   const [review, show] = useState<Review[]>([]),
     [issue, fail] = useState(''),
@@ -80,6 +111,33 @@ export default function Engineering({
     [error, warn] = useState('')
   const [shapes, load] = useState<Record<string, AssemblyData>>({}),
     [loadError, reject] = useState('')
+  const editor = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const tree = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(true)
+  const [treeOpen, setTreeOpen] = useState(true)
+  const [propertiesOpen, setPropertiesOpen] = useState(true)
+  const [panel, setPanel] = useState<'objects' | 'properties' | null>(addingCar ? 'properties' : null)
+  const showTree = compact ? panel === 'objects' : treeOpen
+  const showProperties = compact ? panel === 'properties' : propertiesOpen
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setCompact(entry.contentRect.width < 900)
+    })
+    observer.observe(editor.current!)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const list = tree.current
+    const row = list?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    if (!showTree || !list || !row) return
+    const group = row.closest('details')
+    if (group) group.open = true
+    const bounds = list.getBoundingClientRect()
+    const item = row.getBoundingClientRect()
+    if (item.top < bounds.top || item.bottom > bounds.bottom)
+      list.scrollTop += item.top - bounds.top - (bounds.height - item.height) / 2
+  }, [active, showTree, query])
   const inspector = useRef<HTMLElement>(null)
   useEffect(() => {
     if (inspector.current) inspector.current.scrollTop = 0
@@ -167,7 +225,7 @@ export default function Engineering({
   }, [d])
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && editor.current?.offsetWidth) {
         useTool('select')
         warn('')
       }
@@ -180,7 +238,9 @@ export default function Engineering({
   const resetStops = !members && !!stops.length && (!d.single_goal || d.mode === 'matrix') && !route(0)
   const marks: Mark[] = [],
     lines: PathLine[] = []
+  const openProperties = () => (compact ? setPanel('properties') : setPropertiesOpen(true))
   const pick = (key: string) => {
+    if (key === 'traffic' || key === 'stations') openProperties()
     select(key)
     useTool('select')
     warn('')
@@ -198,6 +258,7 @@ export default function Engineering({
       assembly = shapes[keys[i]]
     marks.push({
       pose,
+      layer: 'car',
       key: vehicleKey(i),
       color,
       title: members ? '车 ' + (i + 1) : '起点',
@@ -206,6 +267,7 @@ export default function Engineering({
     })
     if (!route(i) && !resetStops)
       marks.push({
+        layer: 'goal',
         key: 'goal' + i,
         pose: row(i).slice(3, 6),
         title: members ? '临时终点 ' + (i + 1) : '临时终点',
@@ -213,7 +275,7 @@ export default function Engineering({
         assembly: i === car ? assembly : undefined,
         bad: r?.notes.some((n) => n.startsWith('目标') || n.startsWith('最终')),
       })
-    if (paths && r?.points.length) {
+    if (layers.paths && r?.points.length) {
       const coords = r.points.map((p) => p[1])
       if (resetStops) coords.forEach((pt) => lines.push({ points: [pose, pt], color }))
       else
@@ -238,6 +300,7 @@ export default function Engineering({
       ?.ids.map((id, k) => (id === s.id ? k + 1 : 0))
       .filter(Boolean)
     marks.push({
+      layer: 'stop',
       key: 'stop' + i,
       pose,
       title: (order?.length ? order.join('/') + ' · ' : '') + s.id,
@@ -247,6 +310,7 @@ export default function Engineering({
     })
     if (active === 'stop' + i)
       marks.push({
+        layer: 'stop',
         key: 'ghost',
         title: '',
         pose,
@@ -257,6 +321,7 @@ export default function Engineering({
   })
   areas.forEach(({ kind, bounds: [x, y, u, v] }, i) =>
     marks.push({
+      layer: 'zone',
       key: 'zone' + i,
       title: kinds[kind] + ' ' + (kind === 'keep' ? i - plan.zones.length + 1 : i + 1),
       color: kind === 'keep' ? '#d70015' : '#0071e3',
@@ -267,6 +332,7 @@ export default function Engineering({
   if (members)
     bays.forEach((pose, i) =>
       marks.push({
+        layer: 'bay',
         key: 'bay' + i,
         title: '退让位 ' + (i + 1),
         color: '#713da2',
@@ -426,6 +492,14 @@ export default function Engineering({
     })
     if (!repeatPlacement || active !== 'stations' || stops.length >= 23) pick('stop' + stops.length)
   }
+  const hiddenHint =
+    tool === 'face' && (!layers.stop || (scene.defaults && !layers.solids))
+      ? '请在图层中显示停靠工位和设备，再选择停靠面。'
+      : tool === 'select' && active === 'equipment' && !layers.solids
+        ? '墙体与设备已隐藏，请在图层中显示后再拖动设备。'
+        : tool === 'select' && active === selected.key && !layers[selected.layer]
+          ? `所选对象所在的「${objectLayers[selected.layer]}」图层已隐藏。`
+          : ''
   const hints: Record<string, string> = {
     bay: '在通道旁的空地点击放置。全队共用，请留出驶入和重新汇入的空间。',
     face: '点击黄色停靠面绑定机台。停车中心根据车辆外廓和净距计算。',
@@ -441,9 +515,60 @@ export default function Engineering({
     measure: '在地面按住并拖动，测量平面距离。',
   }
   const notes = review.flatMap((r, i) => r.notes.map((text) => ({ i, text })))
+  const search = query.trim().toLowerCase()
+  const available = layerKeys.filter((key) =>
+    key === 'usd' ? !scene.defaults : key !== 'solids' || scene.solids.length > 0,
+  )
+  const hidden = available.filter((key) => !layers[key]).length
+  const toggleLayer = (key: Layer) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))
+  const groups = (Object.keys(objectLayers) as (keyof typeof objectLayers)[])
+    .map((prefix) => ({
+      name: objectLayers[prefix],
+      prefix,
+      items: marks
+        .filter((m) => !m.ghost && m.layer === prefix)
+        .map((m) => ({
+          ...m,
+          label:
+            m.title +
+            (prefix === 'car' ? ' · ' + title(displayed[+m.key.slice(3)]) : '') +
+            (m.bad ? ' · 请检查' : ''),
+        }))
+        .filter((m) => `${objectLayers[prefix]} ${m.label} ${m.key}`.toLowerCase().includes(search)),
+    }))
+    .filter((group) => group.items.length)
   return (
-    <div className="engineering">
+    <div ref={editor} className="engineering">
       <div className="planBar">
+        <button
+          aria-expanded={showTree}
+          aria-controls="planObjects"
+          className={showTree ? 'on' : ''}
+          onClick={() => (compact ? setPanel(showTree ? null : 'objects') : setTreeOpen(!treeOpen))}
+        >
+          <PanelLeft />
+          对象
+        </button>
+        <button
+          aria-expanded={showProperties}
+          aria-controls="planProperties"
+          className={showProperties ? 'on' : ''}
+          onClick={() =>
+            compact ? setPanel(showProperties ? null : 'properties') : setPropertiesOpen(!propertiesOpen)
+          }
+        >
+          <PanelRight />
+          属性
+        </button>
+        <button
+          aria-expanded={layersOpen}
+          aria-controls="planLayers"
+          className={layersOpen || hidden ? 'on' : ''}
+          onClick={() => showLayers(!layersOpen)}
+        >
+          <Layers />
+          图层{hidden ? ` · 已隐藏 ${hidden}` : ''}
+        </button>
         {!!plan.jobs.length && (
           <button
             onClick={() => {
@@ -456,7 +581,12 @@ export default function Engineering({
         )}
         <div className="segment">
           {['三维', '二维地图'].map((n, i) => (
-            <button key={n} className={flat === !!i ? 'selected' : ''} onClick={() => toggle(!!i)}>
+            <button
+              key={n}
+              aria-pressed={flat === !!i}
+              className={flat === !!i ? 'selected' : ''}
+              onClick={() => toggle(!!i)}
+            >
               {n}
             </button>
           ))}
@@ -478,6 +608,7 @@ export default function Engineering({
           disabled={!!plan.supply || plan.jobs.length >= 9}
           className={tool === 'vehicle' ? 'on' : ''}
           onClick={() => {
+            openProperties()
             select('car' + car)
             startTool('vehicle')
           }}
@@ -499,7 +630,19 @@ export default function Engineering({
           <RotateCcw />
         </button>
       </div>
-      <div className="planGrid">
+      <section className="planLayers card" id="planLayers" aria-label="场景图层" hidden={!layersOpen}>
+        {available.map((key) => (
+          <label key={key}>
+            <input type="checkbox" checked={layers[key]} onChange={() => toggleLayer(key)} />
+            {layerNames[key]}
+          </label>
+        ))}
+        <button disabled={!hidden} onClick={() => setLayers(defaultLayers)}>
+          全部显示
+        </button>
+        <small>仅影响画布显示和拾取，底图中的轮廓随底图显隐。隐藏对象仍参与校验。</small>
+      </section>
+      <div className="planGrid" data-compact={compact}>
         {fleet && plan.jobs.length < 2 && (
           <section className="fleetStart" role="status">
             <div>
@@ -513,6 +656,7 @@ export default function Engineering({
             <button
               className="primary"
               onClick={() => {
+                openProperties()
                 select('car' + car)
                 startTool('vehicle')
               }}
@@ -522,12 +666,50 @@ export default function Engineering({
             </button>
           </section>
         )}
+        <section id="planObjects" hidden={!showTree} className="objectTree card" aria-label="场景对象">
+          <h3>场景对象</h3>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="搜索场景对象"
+            placeholder="搜索名称、类型或车型"
+          />
+          <div className="objectGroups" ref={tree}>
+            {!groups.length && <small>{search ? '没有匹配的对象' : '暂无对象'}</small>}
+            {groups.map(({ name, prefix, items }) => (
+              <details open key={prefix + (search ? '-search' : '')} className="objectGroup">
+                <summary>
+                  {name} · {items.length}
+                  {!layers[prefix] && ' · 已隐藏'}
+                </summary>
+                <div className="objectItems">
+                  {items.map((m) => (
+                    <button
+                      key={m.key}
+                      aria-pressed={active === m.key}
+                      onClick={() => {
+                        pick(m.key)
+                        locate((n) => n + 1)
+                        if (compact) setPanel(null)
+                      }}
+                    >
+                      <i style={{ background: m.bad ? '#d70015' : m.color }} />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
         <div className="stageCard card">
           <div className="planHint">
             {error ||
               live ||
+              hiddenHint ||
               (tool === 'select' && active === 'stations'
-                ? '在右侧选择自由工位或机台面，再到画布上放置。'
+                ? '在属性中选择自由工位或机台面，再到画布上放置。'
                 : tool === 'select' && active === 'equipment'
                   ? '设备编辑已开启。选择车辆或结束编辑即可重新锁定设备。'
                   : hints[tool])}{' '}
@@ -543,7 +725,7 @@ export default function Engineering({
               scene,
               matrix,
               flat,
-              marks,
+              marks: marks.filter((m) => layers[m.layer]),
               lines,
               active: ['equipment', 'stations', 'traffic'].includes(active) ? active : selected.key,
               tool,
@@ -558,17 +740,17 @@ export default function Engineering({
               commit,
               place,
               focus,
-              envelope,
+              layers,
               reset,
             }}
           />
           <div className="planFoot">
             <label>
-              <input type="checkbox" checked={envelope} onChange={() => outline(!envelope)} />
+              <input type="checkbox" checked={layers.envelope} onChange={() => toggleLayer('envelope')} />
               包络与转弯范围
             </label>
             <label>
-              <input type="checkbox" checked={paths} onChange={() => trace(!paths)} />
+              <input type="checkbox" checked={layers.paths} onChange={() => toggleLayer('paths')} />
               任务连线
             </label>
             <small>虚线表示到站顺序，不代表导航路径</small>
@@ -600,11 +782,13 @@ export default function Engineering({
               ))}
           </div>
         </div>
-        <section ref={inspector} className="planInspector card">
-          <h3>
-            <Box />
-            场景对象
-          </h3>
+        <section
+          id="planProperties"
+          hidden={!showProperties}
+          ref={inspector}
+          className="planInspector card"
+          aria-label="属性检查器"
+        >
           {(active.startsWith('car') || tool === 'vehicle') && (
             <details open={tool === 'vehicle'}>
               <summary>车辆库 · 添加或替换</summary>{' '}
@@ -628,35 +812,6 @@ export default function Engineering({
               </button>
             </details>
           )}{' '}
-          <div className="objectGroups">
-            {[
-              ['起点车辆', 'car'],
-              ['临时终点', 'goal'],
-              ['停靠工位', 'stop'],
-              ['交通区', 'zone'],
-              ['退让位', 'bay'],
-            ].map(([name, prefix]) => {
-              const items = marks.filter((m) => !m.ghost && m.key.startsWith(prefix))
-              if (!items.length) return null
-              return (
-                <div key={prefix} className="objectGroup">
-                  <small>
-                    {name} · {items.length}
-                  </small>
-                  <div className="objectItems">
-                    {items.map((m) => (
-                      <button key={m.key} aria-pressed={active === m.key} onClick={() => pick(m.key)}>
-                        <i style={{ background: m.bad ? '#d70015' : m.color }} />
-                        {m.title}
-                        {prefix === 'car' ? ' · ' + title(displayed[+m.key.slice(3)]) : ''}
-                        {m.bad ? ' · 请检查' : ''}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
           {equipment && (
             <button
               className="fixtureEdit"
@@ -666,7 +821,6 @@ export default function Engineering({
               {active === 'equipment' ? '结束布局编辑并锁定设备' : '高级 · 编辑示例场景设备'}
             </button>
           )}
-          <div className="objectDivider" />
           {active === 'traffic' ? (
             <>
               <h3>划定通行区域</h3>

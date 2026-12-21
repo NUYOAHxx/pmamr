@@ -1,52 +1,10 @@
 .shell > aside {
   overflow-y: auto;
 }
-.designTrail,
 .auditStats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-}
-.designTrail {
-  gap: 0;
-  margin: 0 0 16px;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.designTrail button {
-  display: grid;
-  min-width: 0;
-  text-align: left;
-  justify-content: stretch;
-  gap: 4px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: none;
-  border-radius: 0;
-  padding: 10px 15px;
-}
-.designTrail button + button {
-  border-left: 1px solid var(--line);
-}
-.designTrail button:hover,
-.designTrail [aria-current='step'] {
-  background: #eff5ff;
-  border-bottom-color: #0071e3;
-  color: #0058b0;
-}
-.designTrail b {
-  font-size: 13px;
-  font-weight: 600;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.designTrail small {
-  color: #6e6e73;
-  letter-spacing: 0.25px;
 }
 .env,
 .resumeRun {
@@ -179,8 +137,7 @@
   margin-top: 18px;
 }
 @media (max-width: 1050px) {
-  .designTrail,
-  .auditStats {
+    .auditStats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .auditRow {

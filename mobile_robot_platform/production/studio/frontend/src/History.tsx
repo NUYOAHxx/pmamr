@@ -1,7 +1,9 @@
+import { confirmAction } from './confirmAction'
 import { CapacityResults } from './Capacity'
 import { Diagnosis, type FocusPoint } from './Diagnosis'
 import { Bench } from './Advanced'
 import Replay from './Replay'
+import RunComparison from './RunComparison'
 import { Component, type ReactNode, useMemo, useEffect, useState } from 'react'
 import { BarChart3, FolderClock, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { api, labels, models, message, type Run, type RecordData } from './api'
@@ -65,6 +67,14 @@ const columns = {
   run: '记录',
 }
 const id = (r: Run) => r.source + '/' + encodeURIComponent(r.id)
+async function loadRecord(entry: Run, signal: AbortSignal) {
+  const v = await api<RecordData>('runs/' + id(entry), undefined, signal)
+  if (!v || !Array.isArray(v.rows) || !v.metrics || !v.counts)
+    throw Error('记录格式不兼容，请更新服务或选择其他记录')
+  if (v.id !== entry.id || (v.source != null && v.source !== entry.source))
+    throw Error('记录与所选试验不一致，请刷新列表。')
+  return { ...v, source: entry.source }
+}
 export default function History({
   initial,
   onRemoved,
@@ -106,6 +116,9 @@ export default function History({
     [err, warn] = useState('')
   const [dropping, drop] = useState('')
   const [notice, tell] = useState('')
+  const [checked, setChecked] = useState<string[]>([])
+  const [comparison, setComparison] = useState<Run[]>()
+  const selected = new Set(checked)
   useEffect(() => {
     const ctrl = new AbortController()
     warn('')
@@ -114,6 +127,8 @@ export default function History({
       .then((rows) => {
         if (ctrl.signal.aborted) return
         list(rows)
+        const available = new Set(rows.map(id))
+        setChecked((keys) => keys.filter((key) => available.has(key)))
         select((prev) => prev || (rows[0] ? id(rows[0]) : ''))
       })
       .catch((e) => {
@@ -135,14 +150,9 @@ export default function History({
     warn('')
     // Keep the current record visible while refreshing; clear only when switching records.
     show((current) => (current && id(current) === active ? current : undefined))
-    api<RecordData>('runs/' + active, undefined, ctrl.signal)
+    loadRecord(entry, ctrl.signal)
       .then((v) => {
-        if (ctrl.signal.aborted) return
-        if (!v || !Array.isArray(v.rows) || !v.metrics || !v.counts)
-          throw Error('记录格式不兼容，请更新服务或选择其他记录')
-        if (v.id !== entry.id || (v.source != null && v.source !== entry.source))
-          throw Error('记录与所选试验不一致，请刷新列表。')
-        show({ ...v, source: entry.source })
+        if (!ctrl.signal.aborted) show(v)
       })
       .catch((e) => {
         if (!ctrl.signal.aborted) warn(message(e))
@@ -156,14 +166,7 @@ export default function History({
   }, [active])
   async function remove(entry: Run) {
     if (dropping || entry.source !== 0) return
-    if (
-      !confirm(
-        '删除记录 ' +
-          entry.id +
-          '？\n记录会移到 Studio 数据目录的 trash-runs，不再出现在列表中；场景和模型不受影响。',
-      )
-    )
-      return
+    if (!(await confirmAction('移除试验记录', `将 ${entry.id} 移到 Studio 数据目录的 trash-runs。场景和模型会保留。`, '移入回收目录', true))) return
     warn('')
     drop(entry.id)
     tell('')
@@ -171,6 +174,7 @@ export default function History({
       const result = await api<{ id: string; trash: string }>('runs/delete', { name: entry.id })
       const left = runs.filter((r) => id(r) !== id(entry))
       list(left)
+      setChecked((keys) => keys.filter((key) => key !== id(entry)))
       onRemoved(entry.id)
       pin((current) => current && id(current) === id(entry) ? undefined : current)
       if (id(entry) === active) {
@@ -308,9 +312,23 @@ export default function History({
             </button>
           )}
         </div>
+        <div className="runCompareActions">
+          <button disabled={loading || !!dropping || checked.length < 2}
+            onClick={() => setComparison(runs.filter((r) => selected.has(id(r))))}>
+            {checked.length < 2 ? `勾选至少 2 条 · ${checked.length}` : `对比 ${checked.length} 条试验`}
+          </button>
+          <button className="ghost small" disabled={!checked.length} onClick={() => setChecked([])}>清空</button>
+        </div>
+        {comparison && <RunComparison runs={comparison} load={loadRecord} close={() => setComparison(undefined)} />}
         <div className="runList">
           {visible.map((r) => (
             <div className={'runRow' + (active === id(r) ? ' chosen' : '')} key={id(r)}>
+              <label className="runCompareCheck" title="加入或移出对比">
+                <input type="checkbox" aria-label={`对比 ${r.id}（来源 ${r.source}）`}
+                  disabled={loading || !!dropping} checked={selected.has(id(r))}
+                  onChange={() => setChecked((keys) => keys.includes(id(r))
+                    ? keys.filter((key) => key !== id(r)) : [...keys, id(r)])} />
+              </label>
               <button
                 className="runPick"
                 disabled={!!dropping || loading}

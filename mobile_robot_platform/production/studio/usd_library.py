@@ -74,8 +74,15 @@ def mount(app, store, files):
             return approve(await asyncio.to_thread(pick_file))
 
     @app.get("/api/usd/{key}")
-    async def read(key: str, request: Request, detail: str = "full"):
-        require(detail in ("auto", "overview", "full"), "无效的预览方式")
+    async def read(key: str, request: Request, detail: str = "full",
+                   x: float | None = None, y: float | None = None, width: int | None = None):
+        region = None
+        if detail in ("standard", "local"):
+            require(x is not None and y is not None and abs(x) <= 1e9 and abs(y) <= 1e9
+                    and width in (5, 10, 20, 40, 80), "无效的分区参数")
+            region = [x, y, width]
+        else:
+            require(detail in ("auto", "overview", "full") and x is y is width is None, "无效的预览方式")
         anchors = []
         machines = []
         if key.startswith("generated-"):
@@ -115,7 +122,7 @@ def mount(app, store, files):
                     try:
                         async with asyncio.timeout(300):
                             async with asyncio.TaskGroup() as tasks:
-                                payload = json.dumps(dict(anchors=anchors, machines=machines)).encode()
+                                payload = json.dumps(dict(anchors=anchors, machines=machines, region=region)).encode()
                                 job = tasks.create_task(proc.communicate(payload))
                                 while not job.done():
                                     await asyncio.wait([job], timeout=0.5)

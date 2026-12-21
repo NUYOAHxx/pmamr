@@ -1,0 +1,118 @@
+.runCompareActions,
+.runCompareToolbar,
+.runCompareCheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.runCompareActions {
+  padding: 0 12px 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.runCompareActions button:first-child {
+  flex: 1;
+}
+.runCompareCheck {
+  cursor: pointer;
+  padding: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.runCompareCheck input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #1859ae;
+  cursor: pointer;
+}
+.runComparison {
+  width: min(1140px, 95vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: inherit;
+  background: white;
+  box-shadow: 0 20px 70px #0b203840;
+}
+.runComparison[open] {
+  display: flex;
+  flex-direction: column;
+}
+.runComparison::backdrop {
+  background: #10233b66;
+}
+.runCompareToolbar {
+  padding: 16px 20px 0;
+  flex-wrap: wrap;
+}
+.runCompareToolbar h3 {
+  margin: 0 auto 0 0;
+}
+.runComparison p {
+  margin: 12px 20px;
+  color: #52647b;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.runComparison p[role='alert'] {
+  color: #a14a00;
+}
+.runCompareScroll {
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.runComparison table {
+  border-spacing: 0;
+  border-collapse: separate;
+  min-width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.runComparison :is(td, th) {
+  min-width: min(192px, 46vw);
+  max-width: 320px;
+  padding: 11px 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+.runComparison th {
+  position: sticky;
+  z-index: 1;
+  background: #f4f7fa;
+}
+.runComparison thead th {
+  top: 0;
+  z-index: 2;
+  background: #e9eff6;
+}
+.runComparison th:first-child {
+  left: 0;
+  min-width: min(175px, 36vw);
+  text-align: left;
+  border-right: 1px solid var(--line);
+}
+.runComparison thead th:first-child {
+  z-index: 3;
+}
+.runComparison .different th {
+  box-shadow: inset 3px 0 #2765b4;
+  color: #184f94;
+}
+.runComparison .different td {
+  background: #f5faff;
+}
+.runComparison tbody tr:hover td {
+  background: #eaf3ff;
+}
+.runComparison td span {
+  color: #64748b;
+  font-size: 12px;
+}

@@ -1,3 +1,4 @@
+import { confirmAction } from './confirmAction'
 import { useState, useRef, useEffect } from 'react'
 import { api, download, message, models, type Draft, type Check } from './api'
 import type { Props } from './Workspace'
@@ -372,8 +373,8 @@ export default function Matrix({
                 />
                 <button
                   disabled={busy || working || !ok}
-                  onClick={() => {
-                    if (window.confirm('应用此方案会替换当前单车草稿的车型、尺寸和导航配置，继续？'))
+                  onClick={async () => {
+                    if (await confirmAction('应用到单车', '将替换当前单车草稿的车型、尺寸和导航配置。', '应用方案'))
                       edit({ ...a, mode: 'single' })
                   }}
                 >

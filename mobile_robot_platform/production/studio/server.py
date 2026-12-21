@@ -3,7 +3,9 @@
 import json
 import sqlite3
 from base64 import b64encode
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
+import asyncio
+import logging
 from pathlib import Path
 from shutil import move
 from tempfile import TemporaryDirectory
@@ -23,6 +25,8 @@ from vehicle_core.launcher import destination, prepared_scene, rerun
 from . import scenes, usd_library, vendor
 from .advanced import Fleet, Matrix
 from .engine import Engine
+from .scheduler import Scheduler
+from .host_usage import HostUsage
 from .bridge import ENDPOINT, rpc, run_folder, station
 from .preflight import check_navigation, inspect_run
 from .history import list_runs, read_run
@@ -31,7 +35,14 @@ from .projects import FAB, ROOT, Draft, Projects
 WEB = Path(__file__).parent / "frontend/dist"
 
 
+class QueueEdit(BaseModel):
+    revision: int = Field(ge=0)
+    ids: list[str] | None = Field(max_length=500)
+
+
 class Command(BaseModel):
+    chain: bool = False
+    revision: int | None = None
     action: Literal[
         "open",
         "attach",
@@ -67,7 +78,47 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     if (sample / "results.csv").is_file() and not sample.is_symlink():
         roots.append(sample.parent)
     roots = list(dict.fromkeys(roots))
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    scheduler = Scheduler(store)
+
+    def tick():
+        if not run_lock.acquire(blocking=False):
+            return
+        try:
+            scheduler.tick(kit, lambda name, token: engine.submit(
+                Command(action='setup', run=name, token=token), background_control))
+        finally:
+            run_lock.release()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        done = asyncio.Event()
+        async def watch():
+            while not done.is_set():
+                try:
+                    await asyncio.to_thread(tick)
+                except Exception:
+                    logging.exception('Studio queue check failed')
+                try:
+                    await asyncio.wait_for(done.wait(), 2)
+                except TimeoutError:
+                    pass
+        task = asyncio.create_task(watch())
+        try:
+            yield
+        finally:
+            done.set()
+            await task
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+    @app.get('/api/trial-queue')
+    def get_queue():
+        return scheduler.get()
+
+    @app.post('/api/trial-queue')
+    def update_queue(edit: QueueEdit):
+        with run_lock:
+            return scheduler.edit(edit.revision, edit.ids)
     from . import capacity, acceptance
     capacity.mount(app,store)
     acceptance.mount(app,store)
@@ -106,7 +157,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
             return [str(Path(p).expanduser().resolve()) for p in items]
 
         return {
-            "api_version": 30,
+            "api_version": 31,
             "templates": templates,
             "projects": store.list(),
             "trash": store.list(True),
@@ -121,6 +172,12 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
                 "launcher": str(engine.launcher) if engine.launcher else None,
             },
         }
+
+    usage = HostUsage()
+
+    @app.get("/api/host-usage")
+    def host_usage():
+        return usage.sample()
 
     @app.get("/api/station")
     def health():
@@ -139,8 +196,45 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
             draft.replace(store.runs / '.mrp-rviz.json')
         return {'enabled': setting.enabled}
 
-    import asyncio
     capture_lock = asyncio.Lock()
+
+    @app.get('/api/cameras')
+    def cameras():
+        result = rpc(store.runs, 'cameras')
+        if 'cameras' not in result:
+            raise ValueError('请更新并重启 Kit 扩展')
+        return result['cameras']
+
+    camera_slots = asyncio.Semaphore(4)
+
+    @app.get('/api/cameras/{key}')
+    async def camera_image(key: str):
+        import io
+        import re
+        from PIL import Image
+        if not re.fullmatch('[0-9a-f]{32}', key):
+            raise HTTPException(404)
+
+        def capture():
+            ticket = uuid4().hex
+            folder = store.runs / ('.view-' + ticket)
+            folder.mkdir(mode=0o700)
+            raw = folder / 'rgb'
+            try:
+                frame = rpc(store.runs, 'camera_rgb', key, ticket)
+                if frame.get('ready') is False:
+                    return Response(status_code=204)
+                if not frame.get('ready') or raw.is_symlink() or not raw.is_file() or raw.stat().st_size != 640*360*3:
+                    raise ValueError('原生相机没有返回完整画面')
+                image = Image.frombytes('RGB', (640,360), raw.read_bytes())
+                out = io.BytesIO()
+                image.save(out, 'JPEG', quality=85)
+                return Response(out.getvalue(), media_type='image/jpeg')
+            finally:
+                raw.unlink(missing_ok=True)
+                folder.rmdir()
+        async with camera_slots:
+            return await asyncio.to_thread(capture)
 
     @app.get("/api/viewport")
     async def viewport(request: Request):
@@ -231,7 +325,13 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     @app.post("/api/kit")
     def control(command: Command):
         with run_lock:
-            return send_control(command)
+            state = scheduler.get()
+            if command.chain and (command.action != 'play' or state['revision'] != command.revision
+                                  or state['ids'][:1] != [command.run] or len(state['ids']) < 2):
+                raise HTTPException(409, '接续队列发生变化，未发送启动指令')
+            result = send_control(command)
+            scheduler.acknowledge(state, command, result)
+            return result
 
     def send_control(command: Command, sent=None):
         try:
@@ -432,7 +532,13 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     @app.post("/api/runs/delete")
     def delete_run(body: Named):
         with run_lock:
-            return recycle_run(body.name)
+            state = scheduler.get()
+            if body.name in state['ids'] and state['phase'] in ('watching', 'evaluating', 'mounting'):
+                raise HTTPException(409, '请先停止后台接续，再移除队列中的试验')
+            result = recycle_run(body.name)
+            if body.name in state['ids']:
+                scheduler.edit(state['revision'], [name for name in state['ids'] if name != body.name])
+            return result
 
     def recycle_run(name: str):
         if Path(name).name != name or name.startswith("."):
@@ -485,13 +591,18 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         return {"id": name, "trash": str(target)}
 
     @app.get("/api/runs/{source}/{name}")
-    def detail(source: int, name: str, trajectory: bool = False, geometry: bool = False, member: str = ""):
+    def detail(source: int, name: str, trajectory: bool = False, geometry: bool = False, member: str = "", timeline: bool = False):
         if not 0 <= source < len(roots) or Path(name).name != name or name in (".", ".."):
             raise HTTPException(404)
         parent = roots[source]
         folder = parent / name
         if folder.is_symlink() or not folder.is_dir() or (parent == sample.parent and folder != sample):
             raise HTTPException(404)
+        if timeline:
+            from .history import replay_member, timeline as intervals
+            if not member or not (folder / 'fleet.json').is_file():
+                raise ValueError('请选择车队成员')
+            return intervals(replay_member(folder, member))
         if member and (geometry or trajectory):
             from .history import replay_member
             folder = replay_member(folder, member)

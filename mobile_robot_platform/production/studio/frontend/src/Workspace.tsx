@@ -522,10 +522,13 @@ export function RoutePreview({
 }
 
 const VehicleEditor = lazy(() => import('./VehicleEditor'))
-export function Assembly(props: Props) {
+export function Assembly(props: Props & { member: boolean }) {
+  const [engineering, setEngineering] = useState(false)
   return (
     <Suspense fallback={<p>载入车辆设计器…</p>}>
       <VehicleEditor
+        engineering={engineering}
+        setEngineering={setEngineering}
         key={[props.draft.source, props.draft.model, props.draft.vendor?.product].join(':')}
         {...props}
       />

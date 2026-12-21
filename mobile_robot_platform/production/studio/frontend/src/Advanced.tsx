@@ -215,10 +215,27 @@ export function Fleet({
   const supply = !!plan.supply
   const roles = ['取料位', '近端等候位 H1', '受控交接位 H2', '退出待命位']
   const ids = routes[1]?.ids ?? []
+  const itinerary = jobs.length >= 2 && (
+    <section className="fleetSequence" aria-label="车队到站顺序">
+      <strong>车队到站顺序</strong>
+      <small>每行显示一圈。横向位置表示站序，不表示实际耗时。</small>
+      <div className="fleetSequenceRows">
+        {jobs.map((job, i) => {
+          const route = routes[i]
+          const names = route ? [...route.ids, ...(route.return_home ? ['回起点'] : [])] : [`临时终点 (${job[3].toFixed(2)}, ${job[4].toFixed(2)})`]
+          return <button key={i} disabled={review} aria-pressed={!review && i === selected} onClick={() => select(i)}>
+            <b>车 {i+1} · {route?.cycles ?? 1} 圈</b>
+            {names.map((name,j) => <span key={j} title={name}>{j+1}　{name}</span>)}
+          </button>
+        })}
+      </div>
+    </section>
+  )
   if (review)
     return (
       <section className="card padded">
         <h3>2 · 检查车队 · {supply ? '双车补料' : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
+        {itinerary}
         <p>全队预检会逐车核对车型、起终点和路线，检查停车空间是否重叠。</p>
         {profiles.map((m, i) => (
           <div className="fleetReview" key={i}>
@@ -293,6 +310,7 @@ export function Fleet({
     <section className="card padded fleetFlow">
       <h3>车队任务 · {supply ? '双车补料' : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
       <p>选择车号，分别设置目的地和圈数。</p>
+      {itinerary}
       <div className="fleetList">
         {profiles.map((m, i) => (
           <button key={i} aria-pressed={selected === i} onClick={() => select(i)}>

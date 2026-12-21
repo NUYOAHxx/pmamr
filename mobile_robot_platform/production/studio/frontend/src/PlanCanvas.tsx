@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { vehicle, dispose } from './Overlay'
+import { vehicle, dispose, transform } from './Overlay'
 import { request, message, type Scene } from './api'
 import type { AssemblyData } from './VehicleStage'
 
 export type Mark = {
+  layer: 'car' | 'goal' | 'stop' | 'zone' | 'bay'
   key: string
   title: string
   pose: number[]
@@ -32,7 +33,7 @@ type Props = {
   face: (id: string) => void
   place: (p: number[], end: number[]) => void
   focus: number
-  envelope: boolean
+  layers: Record<'map' | 'solids' | 'usd' | 'labels' | 'envelope' | 'stop', boolean>
   reset: number
 }
 function label(text: string, color: string) {
@@ -86,7 +87,8 @@ export default function PlanCanvas(props: Props) {
   const [error, warn] = useState('')
   const [sceneInfo, inform] = useState('')
   const [fallback, useRaster] = useState(false)
-  const { scene: s, flat, matrix } = props
+  const { scene: s, matrix, layers } = props
+  const showUsd = !props.flat && !s.defaults && layers.usd
   useEffect(() => {
     const el = host.current!,
       ctrl = new AbortController()
@@ -115,6 +117,8 @@ export default function PlanCanvas(props: Props) {
       x = ox + w / 2,
       y = oy + h / 2
     camera.up.set(0, 0, 1)
+    let flat = current.current.flat
+    const viewOffset = () => (flat ? new T.Vector3(0, -0.0001, 500) : new T.Vector3(31, -225, 400))
     const controls = new OrbitControls(camera, canvas)
     controls.enableRotate = !flat
     controls.maxPolarAngle = 1.48
@@ -132,6 +136,7 @@ export default function PlanCanvas(props: Props) {
       handles: T.Mesh[] = [],
       preview: T.Line | undefined
     const render = () => {
+      if (!el.clientWidth || !el.clientHeight) return
       const unit = (camera.top - camera.bottom) / Math.max(el.clientHeight, 1) / camera.zoom
       for (const o of sprites) o.scale.set(21 * unit * o.userData.aspect, 21 * unit, 1)
       for (const o of handles) o.scale.setScalar(8 * unit)
@@ -146,74 +151,161 @@ export default function PlanCanvas(props: Props) {
     base.add(floor)
     const equipment: T.Mesh[] = []
     const groups = new Map<string, T.Group>()
-    if (!flat || s.defaults) {
-      for (const b of s.solids) {
-        const geo = b.round_tip
-          ? new T.CylinderGeometry(b.w / 2000, b.w / 2000, 2, 24).rotateX(Math.PI / 2)
-          : new T.BoxGeometry(b.w / 1000, b.h / 1000, 2)
-        const m = new T.Mesh(
-          geo,
-          new T.MeshStandardMaterial({
-            color: b.group === 'Walls' ? 0x90a9b8 : b.group.startsWith('Block') ? 0xd8974c : 0x507084,
-            transparent: true,
-            opacity: b.group === 'Walls' ? 0.24 : 0.9,
-          }),
-        )
-        m.position.set(b.x / 1000, b.y / 1000, 1)
-        m.rotation.z = (b.yaw * Math.PI) / 180
-        m.add(new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: 0x365366 })))
-        if (s.defaults && /^(NXP|Block)\d+$/.test(b.group)) {
-          let group = groups.get(b.group)
-          if (!group) {
-            group = new T.Group()
-            groups.set(b.group, group)
-            base.add(group)
-          }
-          group.add(m)
-          m.userData = { name: b.group, g: group }
-          equipment.push(m)
-          if (flat) {
-            m.material.depthWrite = false
-            m.material.opacity = 0
-            m.children[0].visible = false
-          }
-        } else if (!flat) base.add(m)
-        else {
-          base.add(m)
-          m.visible = false
+    const solids = new T.Group(),
+      frame = new T.Group()
+    base.add(solids, frame)
+    const walls = new T.Group()
+    solids.add(walls)
+    for (const b of s.solids) {
+      const geo = b.round_tip
+        ? new T.CylinderGeometry(b.w / 2000, b.w / 2000, 2, 24).rotateX(Math.PI / 2)
+        : new T.BoxGeometry(b.w / 1000, b.h / 1000, 2)
+      const m = new T.Mesh(
+        geo,
+        new T.MeshStandardMaterial({
+          color: b.group === 'Walls' ? 0x90a9b8 : b.group.startsWith('Block') ? 0xd8974c : 0x507084,
+          transparent: true,
+          opacity: b.group === 'Walls' ? 0.24 : 0.9,
+        }),
+      )
+      m.position.set(b.x / 1000, b.y / 1000, 1)
+      m.rotation.z = (b.yaw * Math.PI) / 180
+      m.add(new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: 0x365366 })))
+      if (s.defaults && /^(NXP|Block)\d+$/.test(b.group)) {
+        let group = groups.get(b.group)
+        if (!group) {
+          group = new T.Group()
+          groups.set(b.group, group)
+          solids.add(group)
         }
+        group.add(m)
+        m.userData = { name: b.group, g: group }
+        equipment.push(m)
+      } else walls.add(m)
+    }
+    // Keep the decoded scene attached while switching projections or hiding the USD layer.
+    let usdState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle'
+    // Keep one overview and at most one detailed region. Quantize camera motion
+    // to overlapping cells so a small pan doesn't start another USD worker.
+    let overview: T.Group | undefined, tile: T.Group | undefined
+    let requested = '',
+      timer = 0,
+      reading: AbortController | undefined
+    let overviewNote = ''
+    function cancelTile() {
+      clearTimeout(timer)
+      reading?.abort()
+      reading = undefined
+      requested = ''
+    }
+    function updateLod() {
+      if (!overview || !matrix || ctrl.signal.aborted) return
+      const span = Math.max(camera.right - camera.left, camera.top - camera.bottom) / camera.zoom
+      const local = frame.visible && el.clientWidth && span <= 36
+      const width = span <= 4 ? 10 : span <= 9 ? 20 : span <= 18 ? 40 : 80
+      const mode = span <= 9 ? 'local' : 'standard'
+      const [cx, cy] = transform(controls.target.toArray(), matrix, true).map(
+        (n) => (Math.round((n * 4) / width) * width) / 4,
+      )
+      const query = local ? `detail=${mode}&x=${cx}&y=${cy}&width=${width}` : ''
+      if (requested === query) return
+      cancelTile()
+      requested = query
+      if (tile) dispose(tile)
+      tile = undefined
+      overview.visible = true
+      inform(query ? '外廓概览 · 等待载入中心区域…' : overviewNote)
+      render()
+      if (!query) return
+      timer = window.setTimeout(async () => {
+        const job = new AbortController()
+        reading = job
+        const root = new T.Group()
+        try {
+          const usd = await import('./UsdView')
+          if (job.signal.aborted) return
+          const res = await request('usd/' + s.key + '?' + query, undefined, job.signal)
+          const data = await res.arrayBuffer()
+          if (job.signal.aborted) return
+          const asset = usd.decode(data)
+          if (asset.index.issues) throw new Error('局部几何不完整')
+          const { material } = usd.populate(root, asset)
+          material.transparent = true
+          material.opacity = 0.76
+          frame.add(root)
+          tile = root
+          overview!.visible = false
+          inform(`${mode === 'local' ? '局部精细' : '标准分区'} · ${width} m · 缩小返回概览`)
+          render()
+        } catch (e) {
+          dispose(root)
+          if (!job.signal.aborted) inform('保留外廓概览 · ' + message(e))
+        }
+      }, 450)
+    }
+    function syncBase() {
+      const { layers } = current.current
+      floor.visible = layers.map
+      solids.visible = layers.solids
+      walls.visible = !flat || !layers.map
+      for (const m of equipment) {
+        const mat = m.material as T.MeshStandardMaterial
+        mat.depthWrite = !flat
+        mat.opacity = flat && layers.map ? (current.current.active === 'equipment' ? 0.25 : 0) : 0.9
+        m.children[0].visible = !flat || !layers.map
       }
-      if (!s.defaults && matrix) {
-        inform('正在读取现场外廓，可继续布置车辆或切换二维地图…')
-        Promise.all([
-          import('./UsdView'),
-          request('usd/' + s.key + '?detail=auto', undefined, ctrl.signal).then((r) => r.arrayBuffer()),
-        ])
-          .then(([usd, data]) => {
-            if (ctrl.signal.aborted) return
-            const asset = usd.decode(data),
-              frame = new T.Group(),
-              root = new T.Group()
-            frame.position.set(matrix[0], matrix[1], -s.floor)
-            frame.rotation.z = matrix[2]
-            frame.add(root)
+      frame.visible = !flat && !s.defaults && layers.usd
+      updateLod()
+      if (!frame.visible) {
+        if (usdState === 'failed') usdState = 'idle'
+        return
+      }
+      if (usdState !== 'idle') return
+      if (!matrix) return warn('请完成配准后再叠加现场 USD。')
+      usdState = 'loading'
+      warn('')
+      inform('正在读取现场外廓，可继续布置车辆或切换二维地图…')
+      Promise.all([
+        import('./UsdView'),
+        request('usd/' + s.key + '?detail=auto', undefined, ctrl.signal).then((r) => r.arrayBuffer()),
+      ])
+        .then(([usd, data]) => {
+          if (ctrl.signal.aborted) return
+          const asset = usd.decode(data),
+            root = new T.Group()
+          frame.position.set(matrix[0], matrix[1], -s.floor)
+          frame.rotation.z = matrix[2]
+          frame.add(root)
+          const { material } = usd.populate(root, asset)
+          material.transparent = true
+          material.opacity = 0.76
+          usdState = 'ready'
+          if (asset.index.overview) {
+            overview = root
+            overviewNote = '现场外廓概览 · 放大后自动加载中心区域'
+            inform(overviewNote)
+            updateLod()
+          } else inform('')
+          if (asset.index.issues) {
+            overviewNote += ' · 外廓不完整'
+            if (!overview) warn('现场预览不完整，请在「查看 USD」中核对。')
+            else if (!requested) inform(overviewNote)
+          }
+          render()
+        })
+        .catch((e) => {
+          if (!ctrl.signal.aborted) {
+            usdState = 'failed'
+            dispose(frame)
+            frame.clear()
             base.add(frame)
-            const { material } = usd.populate(root, asset)
-            material.transparent = true
-            material.opacity = 0.76
-            inform(asset.index.overview ? '现场外廓概览 · 精细几何请使用「查看 USD」' : '')
-            if (asset.index.issues) warn('现场预览不完整，请在「查看 USD」中核对。')
-            render()
-          })
-          .catch((e) => {
-            if (!ctrl.signal.aborted) {
-              inform('')
-              warn(message(e))
-            }
-          })
-      } else if (!s.defaults) warn('请完成配准后再叠加现场 USD。')
+            inform('')
+            warn(message(e))
+          }
+        })
     }
     const resize = () => {
+      if (!el.clientWidth || !el.clientHeight) return
       const aspect = el.clientWidth / Math.max(el.clientHeight, 1),
         span = Math.max((w * 1.16) / aspect, h * 1.18)
       camera.left = (-span * aspect) / 2
@@ -222,13 +314,14 @@ export default function PlanCanvas(props: Props) {
       camera.bottom = -span / 2
       camera.updateProjectionMatrix()
       renderer.setSize(el.clientWidth, el.clientHeight)
+      updateLod()
       render()
     }
     center.current = (home) => {
       const p = current.current.marks.find((m) => m.key === current.current.active)?.pose
       const target = new T.Vector3(...(!home && p ? [p[0], p[1], 0] : [x, y, 0]))
       controls.target.copy(target)
-      camera.position.copy(target).add(flat ? new T.Vector3(0, -0.0001, 500) : new T.Vector3(31, -225, 400))
+      camera.position.copy(target).add(viewOffset())
       camera.zoom = home ? 1 : Math.min(120, Math.max(1, (camera.top - camera.bottom) / 4))
       camera.updateProjectionMatrix()
       controls.update()
@@ -237,19 +330,38 @@ export default function PlanCanvas(props: Props) {
     const observer = new ResizeObserver(resize)
     observer.observe(el)
     controls.addEventListener('change', render)
+    controls.addEventListener('change', updateLod)
     resize()
     center.current(true)
     let drag:
       { p: number[]; m?: Mark; g?: T.Group; name?: string; turn?: boolean; pointer: number } | undefined
     function refresh() {
-      if (drag) return
+      if (drag) {
+        const { m, name } = drag
+        const visible =
+          (!m || current.current.marks.some((mark) => mark.key === m.key)) &&
+          (!name || current.current.layers.solids)
+        if (flat === current.current.flat && visible) return
+        drag.g?.position.set(0, 0, 0)
+        drag = undefined
+        current.current.hover()
+        clearPreview()
+      }
+      if (flat !== current.current.flat) {
+        flat = current.current.flat
+        controls.enableRotate = !flat
+        controls.mouseButtons.LEFT = flat ? T.MOUSE.PAN : T.MOUSE.ROTATE
+        camera.position.copy(controls.target).add(viewOffset())
+        controls.update()
+      }
+      syncBase()
       cleanup(overlay)
       overlay = new T.Group()
       world.add(overlay)
       sprites = []
       picks = []
       handles = []
-      const { lines, marks, active, envelope } = current.current
+      const { lines, marks, active, layers } = current.current
       for (const l of lines) {
         if (l.points.length < 2) continue
         overlay.add(
@@ -276,7 +388,7 @@ export default function PlanCanvas(props: Props) {
           overlay.add(arrow)
         }
       }
-      if (current.current.tool === 'face') {
+      if (current.current.tool === 'face' && layers.stop && (!s.defaults || layers.solids)) {
         for (const f of s.faces) {
           const dot = new T.Mesh(
             new T.SphereGeometry(0.16, 18, 12),
@@ -354,7 +466,7 @@ export default function PlanCanvas(props: Props) {
             body.position.set(-cx, -cy, 0)
             g.add(body)
           }
-          if (envelope || selected || m.bad || m.ghost) {
+          if (layers.envelope) {
             g.add(
               line(
                 [
@@ -427,7 +539,7 @@ export default function PlanCanvas(props: Props) {
             g.add(handle)
           }
         }
-        if (m.title) {
+        if (layers.labels && m.title) {
           const tag = label(m.title, c)
           tag.position.set(0, m.zone ? m.zone[1] / 2 : 0, height + 0.29)
           if (!m.zone) tag.center.set(0.5, -0.55)
@@ -439,7 +551,6 @@ export default function PlanCanvas(props: Props) {
       render()
     }
     update.current = refresh
-    refresh()
     const ray = new T.Raycaster(),
       plane = new T.Plane(new T.Vector3(0, 0, 1), 0)
     const point = (e: PointerEvent | DragEvent) => {
@@ -474,7 +585,7 @@ export default function PlanCanvas(props: Props) {
         hit = ray
           .intersectObjects(picks, false)
           .sort((a, b) => b.object.renderOrder - a.object.renderOrder)[0]?.object.userData
-        if (!hit && current.current.active === 'equipment')
+        if (!hit && solids.visible && current.current.active === 'equipment')
           hit = ray.intersectObjects(equipment, false)[0]?.object.userData
         if (!hit) return
       }
@@ -496,7 +607,7 @@ export default function PlanCanvas(props: Props) {
       const { p, m, g, turn } = drag
       if (g && drag.name) {
         g.position.set(q[0] - p[0], q[1] - p[1], 0)
-        if (flat)
+        if (flat && floor.visible)
           for (const obj of g.children)
             (obj as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>).material.opacity = 0.6
       } else if (g && m && !m.locked) {
@@ -527,7 +638,7 @@ export default function PlanCanvas(props: Props) {
         q = point(e)
       if (name && g) {
         g.position.set(0, 0, 0)
-        if (flat)
+        if (flat && floor.visible)
           for (const obj of g.children)
             (obj as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>).material.opacity = 0
       }
@@ -566,6 +677,8 @@ export default function PlanCanvas(props: Props) {
     canvas.addEventListener('drop', drop)
     return () => {
       ctrl.abort()
+      cancelTile()
+      controls.removeEventListener('change', updateLod)
       observer.disconnect()
       controls.dispose()
       cleanup(overlay)
@@ -576,10 +689,10 @@ export default function PlanCanvas(props: Props) {
       renderer.forceContextLoss()
       canvas.remove()
     }
-  }, [s, flat, matrix?.join(',')])
+  }, [s, matrix?.join(',')])
   useEffect(() => {
     update.current()
-  }, [props.marks, props.active, props.lines, props.envelope])
+  }, [s, matrix?.join(','), props.marks, props.active, props.lines, props.layers, props.flat, props.tool])
   useEffect(() => {
     if (props.focus) center.current(false)
   }, [props.focus])
@@ -588,19 +701,19 @@ export default function PlanCanvas(props: Props) {
   }, [props.reset])
   return (
     <div ref={host} className="planCanvas">
-      {!!sceneInfo && !error && (
+      {showUsd && !!sceneInfo && !error && (
         <small role="status" className="sceneInfo">
           {sceneInfo}
         </small>
       )}
       {fallback && <Raster {...props} />}
-      {error && <p className="alert">{error}</p>}
+      {showUsd && error && <p className="alert">{error}</p>}
     </div>
   )
 }
 
 // The same marks and callbacks are used when hardware acceleration is unavailable.
-function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }: Props) {
+function Raster({ scene, layers, marks, lines, active, tool, place, commit, pick, face }: Props) {
   const {
     width: w,
     height: h,
@@ -639,7 +752,7 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
           drag.current = null
           const end = point(e)
           if (tool === 'face') {
-            if (d.surface) face(d.surface)
+            if (d.surface && layers.stop && (!scene.defaults || layers.solids)) face(d.surface)
             return
           }
           if (tool !== 'select') {
@@ -647,7 +760,7 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
             return
           }
           const m = d.mark
-          if (!m) return
+          if (!m || !marks.some((mark) => mark.key === m.key)) return
           pick(m.key)
           const dx = end[0] - d.start[0],
             dy = end[1] - d.start[1]
@@ -655,7 +768,14 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
             commit(m.key, [m.pose[0] + dx, m.pose[1] + dy, m.pose[2]])
         }}
       >
-        <image href={'data:image/png;base64,' + scene.png} width={w} height={h} preserveAspectRatio="none" />
+        {layers.map && (
+          <image
+            href={'data:image/png;base64,' + scene.png}
+            width={w}
+            height={h}
+            preserveAspectRatio="none"
+          />
+        )}
         {lines.map((l, i) => (
           <polyline
             key={i}
@@ -691,13 +811,17 @@ function Raster({ scene, marks, lines, active, tool, place, commit, pick, face }
                 ) : (
                   <circle r={r} stroke={active === m.key ? '#e06c0a' : 'white'} strokeWidth={r / 4} />
                 )}
-                <text textAnchor="middle" y={-1.5 * r} fontSize={1.5 * r}>
-                  {m.title}
-                </text>
+                {layers.labels && (
+                  <text textAnchor="middle" y={-1.5 * r} fontSize={1.5 * r}>
+                    {m.title}
+                  </text>
+                )}
               </g>
             )
           })}
         {tool === 'face' &&
+          layers.stop &&
+          (!scene.defaults || layers.solids) &&
           scene.faces.map((f) => (
             <circle
               key={f.id}

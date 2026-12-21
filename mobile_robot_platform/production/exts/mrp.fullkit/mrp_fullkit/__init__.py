@@ -72,18 +72,19 @@ class KitHost:
             from omni.kit.viewport.utility import get_active_viewport
             from vehicle_core.workbench import camera_views
             viewport = get_active_viewport()
+            self.monitor_paths = []
+            for vehicle in getattr(scene, 'vehicles', {0: scene}).values():
+                for key,eye,target,up in camera_views(vehicle.model):
+                    path = vehicle.robot_path+'/MRP_'+key
+                    camera = UsdGeom.Camera.Define(self.stage,path)
+                    camera.CreateFocalLengthAttr(18.)
+                    camera.CreateClippingRangeAttr(Gf.Vec2f(.02,1000.))
+                    matrix = Gf.Matrix4d(1.).SetLookAt(Gf.Vec3d(*eye),Gf.Vec3d(*target),Gf.Vec3d(*up))
+                    camera.AddTransformOp().Set(matrix.GetInverse())
+                    self.monitor_paths.append(path)
             if viewport is None:
                 return
-            paths = []
-            for key,eye,target,up in camera_views(scene.model):
-                path = scene.robot_path+'/MRP_'+key
-                camera = UsdGeom.Camera.Define(self.stage,path)
-                camera.CreateFocalLengthAttr(18.)
-                camera.CreateClippingRangeAttr(Gf.Vec2f(.02,1000.))
-                matrix = Gf.Matrix4d(1.).SetLookAt(Gf.Vec3d(*eye),Gf.Vec3d(*target),Gf.Vec3d(*up))
-                camera.AddTransformOp().Set(matrix.GetInverse())
-                paths.append(path)
-            self.camera = viewport,viewport.camera_path,paths
+            self.camera = viewport,viewport.camera_path,self.monitor_paths[:2]
             self.set_view()
         except Exception as exc:
             carb.log_warn('MRP viewport unavailable: '+str(exc))

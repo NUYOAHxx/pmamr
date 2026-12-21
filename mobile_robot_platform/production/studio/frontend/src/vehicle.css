@@ -17,7 +17,7 @@
   border-block: 1px solid var(--line);
 }
 .vehicleEditor .assemblyToolbar label,
-.vehicleEditor .structureInputs label {
+.vehicleProperties .structureInputs label {
   margin: 0;
 }
 .vehicleEditor .assemblyToolbar input[type='range'] {
@@ -27,7 +27,7 @@
   accent-color: var(--accent);
 }
 .vehicleEditor .assemblyToolbar > button,
-.vehicleEditor .structureForm .bar button {
+.vehicleProperties .structureForm .bar button {
   padding: 6px 9px;
   font-size: 12px;
 }
@@ -126,4 +126,48 @@
   width: 100%;
   height: clamp(320px, 56vh, 680px);
   border: none;
+}
+
+.vehicleProperties > .propertyHeader {
+  padding: 14px 16px;
+}
+.vehicleProperties .propertyHeader > .segment button {
+  flex: 1;
+}
+.vehicleProperties .propertyCategories {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+}
+.vehicleProperties .propertyCategories button {
+  padding: 6px 0;
+  font-size: 13px;
+  border-color: transparent;
+  background: transparent;
+}
+.vehicleProperties .propertyCategories button[aria-pressed='true'] {
+  color: var(--accent);
+  background: #eff5ff;
+  border-color: currentColor;
+}
+.vehicleProperties .structureForm {
+  padding: 0;
+}
+.vehicleProperties .structureForm .bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.vehicleProperties .structureForm .segment {
+  width: 100%;
+}
+.vehicleProperties .structureForm .segment button {
+  flex: 1 0 auto;
+}
+.vehicleProperties .tuning:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border: 0;
 }

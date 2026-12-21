@@ -582,7 +582,7 @@ article {
   place-items: center;
   background: #1d1d1f73;
   padding: 14px;
-  z-index: 3;
+  z-index: 20;
 }
 .padded {
   padding: 28px;

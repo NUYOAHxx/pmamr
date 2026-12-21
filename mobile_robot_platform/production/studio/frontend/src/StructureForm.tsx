@@ -9,6 +9,24 @@ export const groups: Record<StructureGroup, string> = {
   deck: '承载平台',
   load: '载荷',
 }
+export function LoadToggle({ draft, template, edit }: Props) {
+  const control = template.structures?.[draft.model]?.controls.loaded
+  if (!control || draft.model === 'original') return null
+  const values = draft.structure?.values ?? {}
+  return (
+    <label className="toggle">
+      <input
+        type="checkbox"
+        checked={Boolean(values.loaded ?? control.value)}
+        onChange={(e) =>
+          edit({ structure: { model: draft.model, values: { ...values, loaded: e.target.checked } } })
+        }
+      />
+      {control.label}
+    </label>
+  )
+}
+
 export function StructureForm({
   draft: d,
   template: t,
@@ -46,7 +64,12 @@ export function StructureForm({
                 (d.vehicle_source !== 'supplier' || g === 'drive') && options.some(([, o]) => o.group === g),
             )
             .map((g) => (
-              <button key={g} className={g === group ? 'selected' : ''} onClick={() => choose(g)}>
+              <button
+                key={g}
+                aria-pressed={g === group}
+                className={g === group ? 'selected' : ''}
+                onClick={() => choose(g)}
+              >
                 {groups[g]}
               </button>
             ))}

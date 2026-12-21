@@ -249,3 +249,24 @@
     margin-left:0;
   }
 }
+
+.usdRegion, .usdRegion form {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.usdRegion {
+  grid-column:1 / -1;
+  flex-basis:100%;
+  padding-top:10px;
+  border-top:1px solid var(--line);
+}
+.usdRegion small {overflow-wrap:anywhere}
+.usdRegion summary {color:var(--accent);font-size:13px;cursor:pointer}
+.usdRegion input {width:110px;margin:0}
+.usdRegion form {margin-top:6px}
+
+.usdTools .usdRegion label {flex:0 1 auto;min-width:0}
+.usdTools .usdRegion select {flex:none;width:88px}
+.usdRegion details {max-width:100%}

@@ -38,7 +38,7 @@ PY="$HOME/.mrp/studio-venv/bin/python"
 
 - `--course` 必须是原始单车单点文件（含起终点、配准、地图和覆盖配置），不是批次、任务清单或冻结的 `case.json`。启动后在「项目与资源」选择相应场景。项目绑定配置文件路径和内容摘要，不复制资产。源 JSON 变更后需重启并新建项目。地图、USD 及依赖变化也应重新加载、复核和准备。
 - `--home` 默认为 `~/.mrp/studio`，项目库是 `studio.sqlite3`。每次保存项目都会保留版本快照。升级时为现有项目和回收站项目登记当前版本。未传 `--runs` 时，输出到 `--home` 下的 `runs/`，与原始数据分离。`--history` 传历史父目录，不是单个试验目录。
-- 「环境与验收」每 3 秒读取 `.mrp-station.json`，要求 Jazzy、同路径和 6 秒内有效心跳。它不是 Kit 或 Nav2 连接证明。目录长度检查也不代替目录挂载、读写和 socket 测试。
+- Studio 每 3 秒读取 `.mrp-station.json`，要求 Jazzy、同路径和 6 秒内有效心跳。它不是 Kit 或 Nav2 连接证明。目录长度检查也不代替目录挂载、读写和 socket 测试。
 
 ## 原车文件选择
 
@@ -77,3 +77,12 @@ MRP_SCENE_TIMEOUT=1200 python -B -m studio --runs /work/mrp/runs --isaac-sim /op
 `MRP_SCENE_TIMEOUT` 控制场景命令排队及 Kit 打开场景的等待上限，默认 600 秒，接受 1 至 86400 的整数。手动启动 Kit 时需在 Studio 和 Kit 两侧配置。状态探测保持 2 秒短超时，超时后继续核对，不自动重试挂载。场景加载超时会取消后续自动挂载，不强制终止引擎。
 
 ROS station 需同步更新并重新启动一次。安装 `rviz2`，配置 `DISPLAY` 或 `WAYLAND_DISPLAY` 和图形访问权限。共享目录 `.mrp-rviz.json` 保存下一次导航试验的开关，缺失时沿用 `--rviz true|false`。心跳报告的是启动策略，不代表窗口已经显示。
+
+### 主机资源采样
+
+展开顶部状态面板后，每约 3 秒查询一次 Studio 所在主机的资源。CPU 使用率来自 Linux `/proc/stat` 两次采样的差值，内存按 `MemTotal - MemAvailable` 计算。NVIDIA 显卡通过 `nvidia-smi` 读取各卡利用率及显存，单次超时 1.5 秒。缺失工具或读数不支持时显示不可用。数据反映主机整体负载，无法单独归因到仿真进程。
+
+### 后台队列与原生相机
+
+- 同步更新 Studio 后端、前端（API 31）、Kit 桥接模块和 `mrp.fullkit`，在试验结束后重启相关服务。Studio 进程运行期间约每 2 秒核对一次活动队列。重启后仅继续核对同一 Kit 会话中已确认的试验，未确认的场景指令不会重发。最终评价最多等待 10 分钟。每个运行目录使用一个 Studio 服务管理队列。
+- 原生预览在 Kit 中按需使用 `omni.replicator.core` RGB annotator 和独立 Render Product。每路 640 × 360，浏览器收到 JPEG 后间隔 250 ms 再请求。各路独立采样，未做帧同步。最多同时保留 4 个原生渲染产品，4 秒没有请求时释放，切换场景、试验释放和扩展关闭时清理。不要将预览帧用于计时验收。

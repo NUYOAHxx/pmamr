@@ -605,3 +605,50 @@ def replay(root):
     for frame in frames:
         frame.pop("_transition",None)
     return frames
+
+
+def timeline(root):
+    """Aggregate original samples before any replay decimation, on the common simulation clock."""
+    from evaluation.diagnosis import PHASE
+    spans = []
+    previous = None
+    collisions = 0
+    with _directory(root) as fd:
+        try:
+            log = os.open('raw_gt.jsonl', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        except FileNotFoundError:
+            return []
+        with os.fdopen(log, 'rb') as stream:
+            info = os.fstat(log)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 256 * 1024**2:
+                raise ValueError('仅支持 256 MiB 以内的单车日志')
+            for i, line in enumerate(stream, 1):
+                try:
+                    row = json.loads(line)
+                    stamp = row['stamp_ns']
+                    if type(stamp) is not int or not 0 <= stamp < 2**63 or (previous is not None and stamp < previous):
+                        raise ValueError()
+                    count = row.get('collision_count', 0)
+                    if type(count) is not int or count < 0:
+                        raise ValueError()
+                    phase = _text(row.get('phase')) or '未标注'
+                    visit = row.get('visit')
+                    wait = _text(row.get('wait_reason'))
+                    fault = _text(row.get('fault'))
+                    label = PHASE.get(phase, phase)
+                    if type(visit) is int and 0 <= visit < 250:
+                        label = f'第 {visit + 1} 段 · {label}'
+                    kind = 'fault' if fault else 'wait' if wait else 'phase'
+                    if fault or wait:
+                        label += ' · ' + (fault or wait)
+                    if spans:
+                        spans[-1]['end'] = stamp / 1e9
+                    if not spans or spans[-1]['label'] != label or spans[-1]['kind'] != kind or count > collisions:
+                        if len(spans) >= 5000:
+                            raise ValueError('阶段变化超过 5000 次，请检查日志')
+                        spans.append(dict(start=stamp / 1e9, end=stamp / 1e9, label=label,
+                                          kind=kind, hits=max(0, count - collisions)))
+                    previous, collisions = stamp, count
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise ValueError(f'第 {i} 帧时间或状态异常，无法统计时间轴') from exc
+    return spans

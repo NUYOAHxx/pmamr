@@ -1,3 +1,4 @@
+import FleetTimeline from './FleetTimeline'
 import { Signals, type FocusPoint } from './Diagnosis'
 import { report } from './report'
 import { lazy, Suspense, useEffect, useState, useRef } from 'react'
@@ -27,7 +28,7 @@ export type Frame = {
 }
 export default function Replay({
   path,
-  focus,
+  focus: externalFocus,
   data,
   base,
   pin,
@@ -38,6 +39,8 @@ export default function Replay({
   base?: RecordData
   pin: (v?: RecordData) => void
 }) {
+  const [focus, locate] = useState(externalFocus)
+  useEffect(() => locate(externalFocus), [externalFocus])
   const lastFocus = useRef<FocusPoint | undefined>(undefined)
   const [member, pick] = useState(focus?.member ?? '')
   useEffect(() => {
@@ -220,6 +223,9 @@ export default function Replay({
               ))}
           </select>
         </label>
+      )}
+      {data.kind === 'fleet' && data.status !== 'prepared' && (
+        <FleetTimeline data={data} path={path} jump={locate} time={f?.time} />
       )}
       {note && <p className="trajectoryNote">{note}</p>}
       {f && (

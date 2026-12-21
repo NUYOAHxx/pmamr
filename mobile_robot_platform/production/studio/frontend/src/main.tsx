@@ -1,16 +1,15 @@
+import { confirmAction } from './confirmAction'
 import './style.css'
 import './workflow.css'
 import './studioLayout.css'
-import { DesignDrive } from './PhysicalProfile'
 import { mappingIssue, driveLabel } from './JointMapping'
 import RobotTrial from './RobotTrial'
 import Validation from './Validation'
 import Guide from './Guide'
 import Projects from './Projects'
-import { Tuning } from './Tuning'
 import { Fleet, snapshot } from './Advanced'
 import Matrix from './Matrix'
-import { useEffect, useState, useMemo } from 'react'
+import { memo, type ReactElement, useEffect, useState, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Undo2,
@@ -27,7 +26,6 @@ import {
   Clipboard,
   Copy,
   FolderOpen,
-  Hexagon,
   History as Clock,
   Layers3,
   Factory,
@@ -50,36 +48,39 @@ import {
   type Project,
   type Check,
 } from './api'
-import { Assembly, RoutePreview, VehicleForm, NavigationForm } from './Workspace'
+import { Assembly, RoutePreview } from './Workspace'
 import RouteEditor, { countVisits } from './RouteEditor'
 import History from './History'
 import SceneEditor, { type Survey } from './SceneEditor'
 import Simulation from './Simulation'
+import TrialQueue, { useTrialQueue } from './TrialQueue'
 
-const order = [8, 2, 1, 6, 0, 9, 5, 4, 3]
+import { Sidebar, SystemStatus, useEngine, isDesign, type EngineStatus } from './StudioShell'
 const pages = [
   ['任务设计', Map],
   ['车辆设计', Box],
   ['项目与资源', FolderOpen],
   ['结果分析', Clock],
-  ['环境与验收', Activity],
+  ['联合验收', ShieldCheck],
   ['仿真运行', Monitor],
   ['场景设计', Factory],
   ['使用指南', BookOpen],
   ['工作首页', House],
   ['试验与选型', ListChecks],
+  ['系统设置', Activity],
 ] as const
 const tips = [
   '安排每台车的到站顺序和循环次数。完成后进入试验与选型。',
   '按实际轮组生成装配，设计参数与单车试验共用。',
   '复用车辆与场景，管理项目版本和回收站。',
   '选择一条记录，先看验收状态和关键指标，再查看明细、回放或准备重测。',
-  '检查服务连接，准备标准试验并复核联合仿真证据。',
+  '准备标准试验并复核联合仿真证据。',
   '选好试验并挂载场景后，仍需确认启动。关闭页面不会停止正在运行的试验。',
   '在画布上布置车辆和工位，划定通行区域。切换二维和三维时保留同一套坐标。',
   '从创建项目到验收结果，了解每一步要做什么。',
   '新建场景项目，或从最近的设计继续工作。',
   '沿用当前任务，或比较不同方案。准备只生成试验，进入「仿真运行」确认后才会启动 Isaac Sim。',
+  '检查仿真引擎和导航服务连接，查看数据目录和启动参数。',
 ]
 function PathText({ value }: { value: string }) {
   const [feedback, set] = useState('复制完整路径')
@@ -138,36 +139,8 @@ function DirRow({ label, value, note }: { label: string; value: string; note?: s
     </div>
   )
 }
-function Environment({ station: s, paths }: { station?: Station; paths?: Setup['paths'] }) {
+function Environment({ station: s, paths, engine }: { station?: Station; paths?: Setup['paths']; engine?: EngineStatus }) {
   const [copied, setCopied] = useState('复制启动命令')
-  const [engine, setEngine] = useState<{
-    online: boolean
-    starting?: boolean
-    operation?: unknown
-    waiting?: boolean
-    timeline?: string
-    busy?: boolean
-    run?: string
-    message?: string
-  }>()
-  useEffect(() => {
-    const ctrl = new AbortController()
-    let timer: ReturnType<typeof setTimeout>
-    async function checkEngine() {
-      try {
-        const status = await api<NonNullable<typeof engine>>('kit', undefined, ctrl.signal)
-        if (!ctrl.signal.aborted) setEngine(status)
-      } catch {
-        if (!ctrl.signal.aborted) setEngine({ online: false })
-      }
-      if (!ctrl.signal.aborted) timer = setTimeout(checkEngine, 3000)
-    }
-    checkEngine()
-    return () => {
-      ctrl.abort()
-      clearTimeout(timer)
-    }
-  }, [])
   return (
     <section className="card padded env">
       <div className="auditStats">
@@ -294,7 +267,14 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
     </section>
   )
 }
+// Retain at most one scene while switching design tools. Freeze its props while hidden
+// so editing vehicle dimensions does not rebuild the invisible scene on each keystroke.
+const SceneContents = memo(function SceneContents({ children }: { children: ReactElement; visible: boolean }) {
+  return children
+}, (_, next) => !next.visible)
+
 function App() {
+  const [keepScene, retainScene] = useState(false)
   const [sceneReady, reportScene] = useState(false)
   const [baseMode, editBase] = useState(false)
   const [vehicleReturn, setVehicleReturn] = useState<number | null>(null)
@@ -325,10 +305,11 @@ function App() {
     [project, link] = useState<Project>()
   const [viewingUsd, viewUsd] = useState(false)
   const nav = (n: number) => {
-    if (n === 6 && page !== 6) reportScene(false)
+    if (n === 6 && !keepScene) reportScene(false)
+    retainScene(n === 6 || (isDesign(n) && keepScene && !viewingUsd))
     if (n === 1) editBase(false)
     setVehicleReturn(null)
-    setSceneTool('')
+    if (!isDesign(n)) setSceneTool('')
     viewUsd(false)
     go(n)
     window.scrollTo(0, 0)
@@ -337,6 +318,9 @@ function App() {
     [busy, working] = useState(''),
     [error, warn] = useState(''),
     [result, ready] = useState<Prepared>()
+  const trialQueue = useTrialQueue()
+  const { engine, reportEngine } = useEngine(page)
+  const [compact, setCompact] = useState(() => localStorage.getItem('mrp.compact') === '1')
   const [validation, validated] = useState<{
     draft: Draft
     check?: Check
@@ -357,7 +341,7 @@ function App() {
       .catch((e) => warn(message(e)))
     const poll = () =>
       api<Station>('station')
-        .then(report)
+        .then((state) => report(previous => JSON.stringify(previous) === JSON.stringify(state) ? previous : state))
         .catch(() => report(undefined))
     poll()
     const timer = setInterval(poll, 3000)
@@ -532,13 +516,13 @@ function App() {
             ? '全部 ' + stops.length + ' 个工位 × 每站 ' + (draft.station_repeats ?? 1) + ' 趟'
             : stops.length + ' 站 × ' + (draft.station_repeats ?? 1) + ' 趟 · 逐站复位'
           : '临时终点'
-  const compatible = setup.api_version === 30
-  function open(d: Draft, p?: Project, target = 1) {
+  const compatible = setup.api_version === 31
+  async function open(d: Draft, p?: Project, target = 1) {
     if (p && p.id === project?.id && (dirty || survey)) {
       nav(target)
       return
     }
-    if ((dirty || survey) && !confirm('当前有未保存的修改或未应用的配准试算，放弃并切换项目？')) return
+    if ((dirty || survey) && !(await confirmAction('切换项目', '当前未保存的修改和未应用的配准试算将丢失。', '放弃并切换', true))) return
     measure(null)
     localStorage.setItem('mrp.current', p?.id || '')
     selectCar(0)
@@ -551,14 +535,13 @@ function App() {
   function editVehicleFromTask() {
     setVehicleReturn(0)
     editBase(false)
-    setSceneTool('')
     viewUsd(false)
     go(1)
     window.scrollTo(0, 0)
   }
   async function create(d: Draft, page: number, fleet = false) {
     if (!setup || busy || !compatible) return
-    if ((dirty || survey) && !confirm('当前修改尚未保存，放弃并新建项目？')) return
+    if ((dirty || survey) && !(await confirmAction('新建项目', '当前未保存的修改和未应用的配准试算将丢失。', '放弃并新建', true))) return
     if (fleet && !d.fleet_plan?.jobs.length) {
       d = {
         ...d,
@@ -598,18 +581,10 @@ function App() {
       warn('请先保存当前修改并处理配准试算，再移入回收站。')
       return
     }
-    if (
-      action !== 'restore' &&
-      !confirm(
-        (removing ? '移入回收站，可恢复' : '永久删除，不可恢复') +
-          '：' +
-          p.draft.name +
-          ' #' +
-          p.id.slice(0, 8) +
-          '？历史试验不会删除。',
-      )
-    )
-      return
+    if (action !== 'restore' && !(await confirmAction(
+      removing ? '移入回收站' : '永久删除项目',
+      `${p.draft.name} #${p.id.slice(0, 8)} ${removing ? '可从回收站恢复' : '删除后无法恢复'}。历史试验会保留。`,
+      removing ? '移入回收站' : '永久删除', true))) return
     working('更新项目')
     try {
       const updated = await api<Project>(
@@ -714,47 +689,15 @@ function App() {
   )
   return (
     <>
-      <div className="shell" inert={!!busy || !!result}>
-        <aside>
-          <div className="brand">
-            <Hexagon />
-            <span>
-              MRP <em>Studio</em>
-            </span>
-          </div>
-          <small className="sub">ROBOT ENGINEERING</small>
-          <small className="group">工作空间</small>
-          <nav>
-            {order.map((i) => {
-              const [name, Icon] = pages[i]
-              return (
-                <button
-                  key={name}
-                  aria-current={page === i ? 'page' : undefined}
-                  className={page === i ? 'active' : ''}
-                  onClick={() => nav(i)}
-                >
-                  <Icon />
-                  {name}
-                </button>
-              )
-            })}
-            <button className={page === 7 ? 'active' : ''} onClick={() => nav(7)}>
-              <BookOpen />
-              使用指南
-            </button>
-          </nav>
-          <div className="foot">
-            <button onClick={() => nav(4)}>
-              <i className={station?.online ? 'dot on' : 'dot'} />
-              {station?.online ? '导航服务在线' : '导航服务未连接'}
-            </button>
-            <small>MRP Studio　·　v1.0</small>
-          </div>
-        </aside>
+      <div className={'shell studioShell' + (compact ? ' compact' : '')} inert={!!busy || !!result}>
+        <Sidebar page={page} nav={nav} compact={compact} toggle={() => {
+          localStorage.setItem('mrp.compact', compact ? '0' : '1')
+          setCompact(!compact)
+        }} />
         <main>
-          {(page !== 8 || dirty) && [0, 1, 2, 6, 8, 9].includes(page) && (
-            <header>
+          <header className="studioTop">
+            {((page !== 8 || dirty) && [0, 1, 2, 6, 8, 9].includes(page)) ? (
+              <>
               <div>
                 <span>项目</span>
                 <ChevronsRight />
@@ -806,31 +749,42 @@ function App() {
                   </button>
                 )}
               </div>
-            </header>
-          )}
-          <article>
+              </>
+            ) : (
+              <div className="projectContext"><strong>{draft.name}</strong>
+                <small>{dirty ? '未保存' : project ? '已保存 · v' + project.revision : '新草稿'}</small>
+              </div>
+            )}
+            <SystemStatus engine={engine} station={station} nav={nav} />
+          </header>
+          <article className={isDesign(page) ? 'designSpace' : page === 5 ? 'monitorSpace' : ''}>
             {!compatible && (
               <div className="alert">页面与后台版本不一致。请重启 Studio 后刷新，暂时仅查看已有记录。</div>
             )}
             <div className="heading">
               <div>
-                <small>
-                  STUDIO　/　
-                  {page === 7 ? '帮助' : '0' + (order.indexOf(page) + 1)}
-                </small>
-                <h1>{pages[page][0]}</h1>
-                <p>
-                  {page === 1
-                    ? '选择要配置的车辆，再核对底盘、驱动和导航参数。切换车型会保留起点和路线。'
-                    : tips[page]}
-                </p>
+                <h1>{isDesign(page) && !viewingUsd ? '设计工作台' : viewingUsd ? 'USD 查看器' : [4, 9, 11].includes(page) ? '试验中心' : pages[page][0]}</h1>
+                {!isDesign(page) && ![5, 4, 9, 11].includes(page) && <p>{tips[page]}</p>}
+                {isDesign(page) && !viewingUsd && (
+                  <div className="modeStrip" role="group" aria-label="设计模式">
+                    {([6, 1, 0] as const).map((n) => {
+                      const [title, Icon] = pages[n]
+                      return <button key={n} aria-pressed={n === page} onClick={() => nav(n)}><Icon />{title}</button>
+                    })}
+                  </div>
+                )}
+                {[4, 9, 11].includes(page) && (
+                  <div className="modeStrip" role="group" aria-label="试验中心">
+                    <button aria-pressed={page === 9} onClick={() => nav(9)}><ListChecks />试验与选型</button>
+                    <button aria-pressed={page === 11} onClick={() => nav(11)}>执行队列{trialQueue.ids.length ? ` · ${trialQueue.ids.length}` : ''}</button>
+                    <button aria-pressed={page === 4} onClick={() => nav(4)}><ShieldCheck />联合验收</button>
+                  </div>
+                )}
               </div>
-              {page === 8 && (
-                <button className="ghost" onClick={() => nav(2)}>
-                  全部项目与资源 <ArrowRight />
-                </button>
-              )}
-              {page === 6 && (
+              {page === 10 && <button onClick={() => nav(4)}>联合验收 <ArrowRight /></button>}
+              {page === 4 && <button onClick={() => nav(10)}>检查服务连接</button>}
+              {viewingUsd && <button onClick={() => nav(8)}>返回工作首页</button>}
+              {page === 6 && !viewingUsd && (
                 <button
                   className="primary"
                   disabled={!sceneReady || !!survey || fleetMissing > 0}
@@ -870,7 +824,7 @@ function App() {
               )}
               {page === 3 && (
                 <div className="headingActions">
-                  <button onClick={() => nav(4)}>环境与验收</button>
+                  <button onClick={() => nav(4)}>联合验收</button>
                   <button onClick={() => nav(9)}>返回试验与选型</button>
                 </div>
               )}
@@ -895,29 +849,11 @@ function App() {
               )}
             </div>
             {error && <div className="alert">{error}</div>}
-            {[0, 1, 6, 9].includes(page) && !viewingUsd && (
-              <div className="designTrail" aria-label="当前设计">
-                {([1, 6, 0, 9] as const).map((n, i) => (
-                  <button key={n} aria-current={n === page ? 'step' : undefined} onClick={() => nav(n)}>
-                    <small>
-                      0{order.indexOf(n) + 1} · {pages[n][0]}
-                    </small>
-                    <b>
-                      {
-                        [
-                          mode === 'fleet' && jobs.length ? jobs.length + ' 辆 · 按车配置' : vehicle,
-                          survey ? '配准待确认' : t.name + ' · ' + stops.length + ' 个工位',
-                          taskSummary,
-                          mode === 'fleet'
-                            ? '全队预检与规模试验'
-                            : mode === 'matrix'
-                              ? '生成与筛选方案'
-                              : '核对并准备',
-                        ][i]
-                      }
-                    </b>
-                  </button>
-                ))}
+            {(isDesign(page) || page === 9) && !viewingUsd && (
+              <div className="designContext">
+                <button onClick={() => nav(6)} title={t.name}>{survey ? '配准待确认' : t.name} · {stops.length} 个工位</button>
+                <button onClick={() => nav(1)}>{mode === 'fleet' && jobs.length ? jobs.length + ' 辆车' : vehicle}</button>
+                <button onClick={() => nav(0)}>{taskSummary}</button>
               </div>
             )}
             {page === 8 && chosen && (
@@ -927,9 +863,10 @@ function App() {
                 <button onClick={() => nav(3)}>查看对应结果</button>
               </div>
             )}
+            {page === 11 && <TrialQueue queue={trialQueue} run={runPrepared} history={id => { choose(id); nav(3) }} />}
+            {page === 10 && <Environment station={station} paths={setup.paths} engine={engine} />}
             {page === 4 && (
               <>
-                <Environment station={station} paths={setup?.paths} />
                 {compatible ? (
                   <Validation
                     station={station}
@@ -953,14 +890,16 @@ function App() {
                 {page !== 6 && <button onClick={() => nav(6)}>返回配准</button>}
               </div>
             )}
-            {page === 6 && (
+            {keepScene && isDesign(page) && (
+              <div hidden={page !== 6}>
+                <SceneContents visible={page === 6}>
               <SceneEditor
                 {...selection}
                 flat={flat}
                 toggleFlat={toggleFlat}
                 sceneTool={sceneTool}
                 projects={setup.projects}
-                key={draft.source}
+                key={`${draft.source}:${sceneTool}`}
                 {...props}
                 survey={survey}
                 measure={measure}
@@ -970,12 +909,13 @@ function App() {
                 check={check}
                 issue={current?.issue}
               />
+                </SceneContents>
+              </div>
             )}
             {(page === 0 || page === 9) && (
               <section className="flowHead card">
                 <div className="flowChoices">
                   {(['single', 'fleet', 'matrix'] as const)
-                    .filter((k) => page === 9 || k !== 'matrix' || mode === 'matrix')
                     .map((k) => (
                       <button
                         key={k}
@@ -1149,22 +1089,7 @@ function App() {
                   )
                 ) : (
                   <div className="workspace vehicleWorkspace" key={vehicleKey}>
-                    <Assembly {...vehicleProps} />
-                    <section className="card inspector">
-                      <div>
-                        <VehicleForm {...vehicleProps} />
-                      </div>
-                      <div>
-                        <DesignDrive {...vehicleProps} />
-                      </div>
-                      <div>
-                        <Tuning {...vehicleProps} section="motion" />
-                      </div>
-                      <div>
-                        <NavigationForm {...vehicleProps} member={memberIndex >= 0} />
-                        <Tuning {...vehicleProps} section="nav_tuning" />
-                      </div>
-                    </section>
+                    <Assembly {...vehicleProps} member={memberIndex >= 0} />
                   </div>
                 )}
               </>
@@ -1360,7 +1285,7 @@ function App() {
                   </p>
                 </div>
                 <button onClick={() => nav(4)}>
-                  前往环境与验收 <ArrowRight />
+                  前往联合验收 <ArrowRight />
                 </button>
               </section>
             )}
@@ -1387,7 +1312,7 @@ function App() {
                   nav(target)
                 }}
                 view={() => {
-                  go(6)
+                  nav(6)
                   viewUsd(true)
                 }}
               />
@@ -1396,6 +1321,7 @@ function App() {
               <History
                 initial={chosen}
                 onRemoved={(name) => {
+                  void trialQueue.sync()
                   choose((current) => current === name ? '' : current)
                   if (sessionStorage.getItem('mrp.activeRun') === name) sessionStorage.removeItem('mrp.activeRun')
                 }}
@@ -1424,9 +1350,12 @@ function App() {
             )}
             {page === 5 && (
               <Simulation
+                trialQueue={trialQueue}
+                manageQueue={() => nav(11)}
                 initial={chosen}
                 prepare={() => nav(9)}
-                environment={() => nav(4)}
+                environment={() => nav(10)}
+                reportEngine={reportEngine}
                 station={station}
                 remember={choose}
                 history={(name) => {

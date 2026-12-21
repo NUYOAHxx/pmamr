@@ -12,7 +12,7 @@ from pxr import Gf, Usd, UsdGeom, UsdUtils
 
 from studio.projects import FAB
 from studio.server import create_app
-from studio.usd_stage import convert
+from studio.usd_stage import convert, triangles
 from vehicle_core.course import digest
 
 
@@ -71,10 +71,62 @@ class UsdScenes(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<16f", data, offset)[12:15], (20.0, 0.0, 30.0))
         self.assertEqual(before, (digest(path), digest(self.file)))
 
+    def test_region_units_rotation_and_boundary(self):
+        path = self.base / 'region.usda'
+        stage = Usd.Stage.CreateNew(str(path))
+        UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+        for i, z in enumerate((-1400, 1400)):
+            obj = UsdGeom.Cube.Define(stage, f'/Cube{i}')
+            obj.AddTranslateOp().Set((0, 0, z))
+            obj.AddRotateYOp().Set(90)
+            obj.AddScaleOp().Set((200, 10, 10))
+        stage.GetRootLayer().Save()
+        info = convert(path, io.BytesIO(), detail='local', region=[0, 10, 5])
+        self.assertEqual([o['path'] for o in info['objects']], ['/Cube0'])
+        with self.assertRaisesRegex(ValueError, '分区没有'):
+            convert(path, io.BytesIO(), detail='local', region=[0, 0, 5])
+
+    def test_region_payloads_and_lod(self):
+        path = self.base / 'region.usda'
+        stage = Usd.Stage.CreateNew(str(path))
+        UsdGeom.SetStageMetersPerUnit(stage, 1)
+        for i in range(3):
+            obj = UsdGeom.Xform.Define(stage, f'/Cell{i}')
+            obj.AddTranslateOp().Set((i * 100, 0, 0))
+            obj.GetPrim().GetPayloads().AddPayload(str(self.file))
+            if i != 1:
+                obj.GetPrim().CreateAttribute('extentsHint', UsdGeom.Mesh.Get(stage, '/Cell0/Panel').GetPointsAttr().GetTypeName()).Set([(0, 0, 0), (1, 1, 1)])
+        stage.GetRootLayer().Save()
+        for mode in ('local', 'standard'):
+            with patch('studio.usd_stage.triangles', wraps=triangles) as calls:
+                result = convert(path, io.BytesIO(), detail=mode, region=[100, 0, 5])
+            self.assertEqual(calls.call_count, int(mode == 'local'))
+            self.assertEqual(result['prims'], 2)
+            self.assertEqual(result['objects'][0]['path'], '/Cell1/Panel')
+            self.assertEqual(result['overview'], mode == 'standard')
+
+    def test_region_large_mesh_remaps_indices(self):
+        stage = Usd.Stage.Open(str(self.file))
+        UsdGeom.SetStageMetersPerUnit(stage, 1)
+        mesh = UsdGeom.Mesh.Get(stage, '/Asset/Panel')
+        mesh.GetPointsAttr().Set([(100, 0, 0), (100, 1, 0), (101, 0, 0), (-5, 0, 0), (5, 0, 0), (0, 1, 0)])
+        mesh.GetFaceVertexCountsAttr().Set([3] * 5001)
+        mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2] * 5000 + [3, 4, 5])
+        stage.GetRootLayer().Save()
+        stream = io.BytesIO()
+        result = convert(self.file, stream, detail='local', region=[0, 0, 5], machines=['/Asset'])
+        shape = result['geometries'][0]
+        self.assertNotIn('bounds', shape)
+        self.assertEqual(shape['points'][1], 9)
+        self.assertEqual(shape['indices'][1], 3)
+        self.assertEqual(np.frombuffer(stream.getvalue(), '<u2', 3, shape['indices'][0]).tolist(), [0, 1, 2])
+
     def test_point_instances_mask_and_transform(self):
         path = self.base / "rack.usd"
         stage = Usd.Stage.CreateNew(str(path))
         inst = UsdGeom.PointInstancer.Define(stage, "/Rack")
+        UsdGeom.SetStageMetersPerUnit(stage, 1)
         inst.AddTranslateOp().Set((10, 0, 0))
         cube = UsdGeom.Cube.Define(stage, "/Rack/Proto")
         cube.AddTranslateOp().Set((0, 1, 0))
@@ -90,6 +142,8 @@ class UsdScenes(unittest.TestCase):
         offset, n = info["objects"][0]["matrices"]
         values = np.frombuffer(stream.getvalue(), dtype="<f4", count=n, offset=offset).reshape(-1, 16)
         self.assertEqual(values[:, 12:15].tolist(), [[11, 1, 0], [13, 1, 0]])
+
+        self.assertEqual(convert(path, io.BytesIO(), detail='local', region=[8, 0, 5])['count'], 1)
 
     def test_nested_point_instances_in_sublayer(self):
         layer = self.base / "factory.usdc"
@@ -283,3 +337,9 @@ class UsdApi(unittest.IsolatedAsyncioTestCase):
                 source = (await client.get("/api/start")).json()["templates"][0]["draft"]["source"]
                 info = unpack((await client.get("/api/usd/" + source)).raise_for_status().content)
                 self.assertEqual(info["anchors"]["/FAB/A"], [0.5, 0.5])
+                url = '/api/usd/' + source + '?detail=local'
+                for query in ('', '&x=nan&y=0&width=5', '&x=0&y=1&width=3'):
+                    self.assertEqual((await client.get(url + query)).status_code, 422)
+                local = unpack((await client.get(url + '&x=0&y=0&width=5')).raise_for_status().content)
+                self.assertEqual(local['region'], [0, 0, 5])
+                self.assertLess(local['count'], info['count'])

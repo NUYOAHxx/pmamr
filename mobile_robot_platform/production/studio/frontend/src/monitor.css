@@ -1,0 +1,275 @@
+.simulationMonitor {
+  container-type: inline-size;
+  min-width: 0;
+}
+.simulationMonitor .monitorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 29%, 370px);
+  align-items: stretch;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.monitorGrid.runWorkspace > .stagePanel {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+}
+.monitorGrid .stageHead {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.monitorGrid .stageChips {
+  min-width: 0;
+}
+.monitorGrid .stageChips span {
+  min-width: 0;
+}
+.monitorGrid .stageFrame {
+  flex: 1 0 auto;
+  height: clamp(310px, min(40cqw, 50vh), 620px);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  border-radius: 9px;
+}
+.monitorGrid .stageFrame :is(img, video) {
+  min-height: 0;
+  min-width: 0;
+}
+.monitorGrid .stageNote {
+  margin: 8px 0 0;
+}
+.monitorGrid.runWorkspace .runStep {
+  padding: 12px 14px;
+}
+.monitorGrid .stepHead {
+  margin-bottom: 7px;
+  gap: 6px;
+}
+.monitorGrid .runStep select {
+  width: 100%;
+  padding-block: 6px;
+}
+.monitorGrid .runStep p {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.monitorGrid.runWorkspace .runStep .flowNote {
+  margin-bottom: 2px;
+  padding: 7px 9px;
+}
+.monitorGrid .runStep .stepLink {
+  margin-top: 4px;
+  min-height: 24px;
+  padding-block: 2px;
+}
+.monitorGrid .runStep .wide {
+  width: 100%;
+  justify-content: center;
+}
+.monitorGrid .monitorAbort {
+  color: #ae3328;
+  border-color: #edb9b4;
+}
+.monitorGrid .monitorAbort:hover:enabled {
+  background: #fff0ee;
+}
+.monitorGrid .rvizSetting {
+  margin: 8px 0;
+  padding-block: 7px;
+}
+.monitorGrid .runSteps .runFoot {
+  padding: 9px 12px;
+  gap: 5px;
+}
+.monitorGrid .runFoot button {
+  padding-inline: 6px;
+  font-size: 12px;
+}
+.monitorDetails {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: inherit;
+}
+.monitorGrid .monitorDetails .livePanel {
+  min-width: 0;
+  padding: 14px;
+}
+.monitorDetails .livePanel > .bar {
+  margin-bottom: 10px;
+  padding: 0;
+  flex-wrap: wrap;
+}
+.monitorDetails .blocks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.monitorDetails .blocks div {
+  padding: 8px;
+  min-width: 0;
+}
+.monitorDetails .blocks strong {
+  font-size: 14px;
+}
+.monitorDetails .table {
+  overflow-x: auto;
+}
+.monitorDetails .monitorLog {
+  grid-column: 1 / -1;
+}
+.monitorLog small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.monitorLog ol {
+  margin: 0;
+  padding: 0;
+  max-height: 230px;
+  overflow: auto;
+}
+.monitorLog li {
+  display: grid;
+  grid-template-columns: 62px 48px minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.monitorLog time {
+  color: var(--muted);
+}
+.monitorLog strong {
+  color: #0058b0;
+}
+.monitorLog li[data-error='true'] :is(strong, span) {
+  color: #ae3328;
+}
+@container (max-width: 900px) {
+  .monitorDetails {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 760px) {
+  .simulationMonitor .monitorGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .monitorGrid .stageFrame {
+    height: clamp(210px, 51cqw, 340px);
+  }
+  .monitorGrid .stageActions {
+    margin-left: 0;
+    gap: 5px;
+  }
+  .monitorGrid .stageActions button {
+    padding-inline: 8px;
+  }
+  .monitorGrid .stageIdle {
+    padding: 10px;
+  }
+  .monitorGrid .stageIdle p {
+    margin: 4px 0;
+  }
+}
+@container (max-width: 440px) {
+  .monitorDetails .blocks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monitorLog li {
+    grid-template-columns: 62px 1fr;
+    gap: 3px;
+  }
+  .monitorLog li span {
+    grid-column: 1 / -1;
+  }
+}
+
+.monitorViews {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.monitorViews > button {
+  margin-left: auto;
+}
+.monitorViews button {
+  font-size: 12px;
+  padding: 5px 9px;
+}
+.monitorGrid .stagePanel:fullscreen {
+  height: 100dvh;
+  overflow: auto;
+  background: white;
+}
+.monitorGrid .stageFrame {
+  place-items: stretch;
+  gap: 2px;
+  background: #424245;
+}
+.monitorGrid .stageFrame:not([data-count='1']) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.monitorGrid .stageFrame[data-count='4'] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.mainFeed,
+.extraWindow {
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: #0d1117;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.extraWindow button {
+  grid-area: 1/1;
+  z-index: 1;
+  font-size: 12px;
+  background: #ffffff22;
+  color: white;
+  border-color: #ffffff33;
+}
+.extraWindow video:not([hidden]) + .feedChoice,
+.extraWindow .stopCamera {
+  align-self: start;
+  justify-self: end;
+  margin: 6px;
+  background: #0009;
+}
+.stageFrame:not([data-count='1']) .stageIdle {
+  padding: 8px;
+}
+@media (max-width: 740px) {
+  .monitorGrid .stageFrame:not([data-count='1']) {
+    height: 360px;
+  }
+  .stageFrame:not([data-count='1']) .stageIdle p {
+    display: none;
+  }
+}
+
+.extraWindow .feedChoice,
+.extraWindow small {
+  grid-area: 1/1;
+  min-width: 0;
+  max-width: 95%;
+  text-align: center;
+  color: white;
+  overflow-wrap: anywhere;
+  z-index: 1;
+}
+.feedChoice select {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: #1d1d1f;
+  max-width: 230px;
+}
+.extraWindow .stopCamera {
+  grid-area: 1/1;
+  z-index: 2;
+}

@@ -18,7 +18,7 @@ from pxr import Gf, Usd, UsdGeom, UsdShade
 TIME = Usd.TimeCode.Default()
 
 
-def triangles(mesh, points):
+def triangles(mesh, points, area=None, matrix=None):
     counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(TIME), dtype=np.int64)
     ids = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(TIME), dtype=np.int32)
     if (
@@ -31,6 +31,21 @@ def triangles(mesh, points):
     ):
         raise ValueError("无效的面或顶点索引")
     holes = mesh.GetHoleIndicesAttr().Get(TIME)
+    if area is not None and len(counts) > 4096:
+        # Cull faces before building temporary quad coordinates and normals.
+        # Prefix offsets keep faces, holes and the original winding together.
+        offsets = np.empty(len(counts) + 1, dtype=np.int64)
+        offsets[0] = 0
+        np.cumsum(counts, out=offsets[1:])
+        keep = area.faces(points, ids, offsets, matrix)
+        if holes:
+            keep[list(holes)] = False
+        if not keep.any():
+            return np.empty((0, 3), dtype=np.int32)
+        if not keep.all():
+            ids = ids[np.repeat(keep, counts)]
+            counts = counts[keep]
+        holes = None
     if np.all(counts == 3) and not holes:
         return ids.reshape(-1, 3)
     ends = counts.cumsum()
@@ -168,8 +183,87 @@ def overview(stage, output, file, size=0):
     return finish(info,output)
 
 
-def convert(file, output, anchors=(), detail="full", machines=()):
-    if detail not in ("auto","overview","full"):
+class Region:
+    """Square on the viewer's horizontal plane, measured in metres."""
+    def __init__(self, region, unit, up):
+        x, y, width = region
+        if not all(isfinite(v) for v in region) or width not in (5, 10, 20, 40, 80):
+            raise ValueError("无效的分区参数")
+        self.center = np.array([x, y]) / unit
+        self.radius = width / (2 * unit)
+        self.axes = [0, 1 if up == "Z" else 2]
+        if up == "Y":
+            self.center[1] *= -1
+
+    def intersects(self, limits, matrices):
+        # Project the oriented box using absolute half-axis contributions.
+        lo, hi = limits
+        planes = np.asarray(matrices)[:, :, self.axes]
+        delta = np.append((hi + lo) / 2, 1) @ planes - self.center
+        half = ((hi - lo) / 2) @ np.abs(planes[:, :3])
+        return (np.abs(delta) <= self.radius + half + 1e-7).all(axis=1)
+
+    def faces(self, points, ids, offsets, matrix):
+        # Keep entire polygons crossing a boundary, never invent cut surfaces.
+        planes = matrix[:, self.axes]
+        keep = np.empty(len(offsets) - 1, dtype=bool)
+        for start in range(0, len(keep), 32768):
+            end = min(len(keep), start + 32768)
+            indices = ids[offsets[start]:offsets[end]]
+            starts = offsets[start:end] - offsets[start]
+            xy = points[indices] @ planes[:3] + planes[3] - self.center
+            low = np.minimum.reduceat(xy, starts, axis=0)
+            high = np.maximum.reduceat(xy, starts, axis=0)
+            keep[start:end] = ((low <= self.radius + 1e-7) & (high >= -self.radius - 1e-7)).all(1)
+        return keep
+
+
+def load_region(stage, area):
+    # Load one payload level at a time. Unknown bounds must never exclude a cell.
+    seen = set()
+    while True:
+        batch = []
+        transforms = UsdGeom.XformCache(TIME)
+        for path in stage.FindLoadable():
+            if path in seen:
+                continue
+            seen.add(path)
+            prim = stage.GetPrimAtPath(path)
+            if not prim or prim.IsLoaded():
+                continue
+            hint = prim.GetAttribute("extentsHint")
+            values = hint.Get(TIME) if hint else None
+            if values is not None and len(values) >= 2 and len(values) % 2 == 0:
+                boxes = np.asarray(values, dtype=float).reshape(-1, 2, 3)
+                valid = boxes[(boxes[:, 0] <= boxes[:, 1]).all(1)]
+                if len(valid) and np.isfinite(valid).all():
+                    limits = valid[:, 0].min(0), valid[:, 1].max(0)
+                    if not area.intersects(limits, [transforms.GetLocalToWorldTransform(prim)])[0]:
+                        continue
+            batch.append(path)
+        if not batch:
+            return
+        stage.LoadAndUnload(batch, [], Usd.LoadWithoutDescendants)
+
+
+def local_limits(prim):
+    bound = UsdGeom.Boundable(prim)
+    if prim.IsA(UsdGeom.Mesh):
+        limits = bound.GetExtentAttr().Get(TIME)
+        if limits is None or len(limits) != 2 or not np.isfinite(limits).all() or np.any(np.asarray(limits[0]) > np.asarray(limits[1])):
+            points = np.asarray(UsdGeom.Mesh(prim).GetPointsAttr().Get(TIME))
+            if points.ndim != 2 or not len(points):
+                raise ValueError("网格没有默认帧顶点")
+            limits = [points.min(0), points.max(0)]
+    else:
+        limits = UsdGeom.Boundable.ComputeExtentFromPlugins(bound, TIME)
+    if limits is None or len(limits) != 2:
+        raise ValueError("无法计算分区边界")
+    return np.asarray(limits, dtype=float)
+
+
+def convert(file, output, anchors=(), detail="full", machines=(), region=None):
+    if detail not in ("auto","overview","full", "standard", "local") or (detail in ("standard", "local")) != (region is not None):
         raise ValueError("无效的预览方式")
     root = Path(file)
     stage = Usd.Stage.Open(str(file), load=Usd.Stage.LoadAll if detail=="full" else Usd.Stage.LoadNone)
@@ -184,6 +278,10 @@ def convert(file, output, anchors=(), detail="full", machines=()):
     up = str(UsdGeom.GetStageUpAxis(stage))
     if not isfinite(unit) or unit <= 0 or up not in ("Y", "Z"):
         raise ValueError("无效的场景单位或向上轴")
+    area = Region(region, unit, up) if region else None
+    if area:
+        load_region(stage, area)
+        size = layer_bytes(stage)
     xforms = UsdGeom.XformCache(TIME)
     geometries = []
     objects = []
@@ -229,7 +327,15 @@ def convert(file, output, anchors=(), detail="full", machines=()):
             points = np.asarray(mesh.GetPointsAttr().Get(TIME), dtype=np.float32)
             if points.ndim != 2 or points.shape[1] != 3 or not len(points):
                 raise ValueError("网格没有默认帧顶点")
-            faces = triangles(mesh, points)
+            if area and len(matrices) == 1 and not prim.IsInstanceProxy():
+                faces = triangles(mesh, points, area, matrices[0])
+                if not faces.size:
+                    return None
+                if len(points) > 4096 or faces.size < len(points):
+                    used, ids = np.unique(faces, return_inverse=True)
+                    points, faces = points[used], ids.reshape(-1, 3)
+            else:
+                faces = triangles(mesh, points)
             if not faces.size:
                 raise ValueError("网格没有可渲染面")
             if mesh.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded:
@@ -275,7 +381,28 @@ def convert(file, output, anchors=(), detail="full", machines=()):
         path = name.split(" → ", 1)[0]
         while machine_roots and path and path not in machine_roots:
             path = path.rpartition("/")[0]
-        index = geometry(prim, matrices, path in machine_roots)
+        proxy = False
+        if area:
+            limits = local_limits(prim)
+            matrices = np.asarray(matrices)
+            matrices = matrices[area.intersects(limits, matrices)]
+            if not len(matrices):
+                return
+            proxy = detail == "standard" and prim.IsA(UsdGeom.Mesh)
+        if proxy:
+            lo, hi = limits
+            box = np.eye(4)
+            box[:3, :3] = np.diag(np.maximum(hi - lo, 1e-6))
+            box[3, :3] = (hi + lo) / 2
+            matrices = box @ matrices
+            if "proxy" not in cache:
+                cache["proxy"] = len(geometries)
+                geometries.append(dict(kind="Cube", size=1))
+            index = cache["proxy"]
+        else:
+            index = geometry(prim, matrices, path in machine_roots)
+            if index is None:
+                return
         if render_count + len(matrices) > 2_000_000:
             raise OverflowError("场景实例超过 200 万，请分区加载")
         objects.append(
@@ -370,6 +497,8 @@ def convert(file, output, anchors=(), detail="full", machines=()):
         else:
             warnings["无法读取锚点 " + name] += 1
     if not objects:
+        if area:
+            raise ValueError("该分区没有可显示的几何，请移动中心或扩大范围。" + "；".join(list(warnings)[:3]))
         raise ValueError("根场景中没有可显示的默认帧几何。" + "；".join(list(warnings)[:3]))
     info = {
         "file": Path(file).name,
@@ -386,6 +515,8 @@ def convert(file, output, anchors=(), detail="full", machines=()):
         "warnings": dict(warnings.most_common(30)),
         "issues": sum(warnings.values()),
     }
+    if area:
+        info.update(region=region, overview=detail == "standard")
     return finish(info,output)
 
 
@@ -404,7 +535,7 @@ if __name__ == "__main__":
             if isinstance(request, list):
                 request = {"anchors": request}
             convert(sys.argv[1], stream, request["anchors"], sys.argv[3] if len(sys.argv) > 3 else "full",
-                    request.get("machines", ()))
+                    request.get("machines", ()), request.get("region"))
     except (ValueError, RuntimeError, TypeError, OSError, OverflowError) as exc:
         print("USD：" + str(exc)[:800], file=sys.stderr)
         sys.exit(1)
