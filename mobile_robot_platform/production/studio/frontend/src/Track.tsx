@@ -35,6 +35,15 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
   const [context, toggle] = useState(true),
     [options, show] = useState({ scene: false })
   const [note, set] = useState('')
+  const sceneRoot = useRef<T.Group | null>(null),
+    contextRef = useRef(context)
+  contextRef.current = context
+  useEffect(() => {
+    if (sceneRoot.current) {
+      sceneRoot.current.visible = context
+      update.current(current.current)
+    }
+  }, [context])
   useEffect(() => {
     const el = host.current!,
       c = new AbortController()
@@ -50,7 +59,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
         const renderer = new T.WebGLRenderer({ antialias: true }),
           world = new T.Scene(),
           camera = new T.PerspectiveCamera(40, 1, 0.01, 5000)
-        renderer.setClearColor(0xeaf2f5)
+        renderer.setClearColor(0xf5f5f7)
         el.appendChild(renderer.domElement)
         camera.up.set(0, 0, 1)
         const controls = new OrbitControls(camera, renderer.domElement),
@@ -124,13 +133,14 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
         const draw = () => renderer.render(world, camera)
         controls.addEventListener('change', draw)
         const resize = () => {
-          const width = Math.max(1, el.clientWidth)
-          renderer.setSize(width, 310)
-          camera.aspect = width / 310
+          const width = Math.max(1, el.clientWidth),
+            height = Math.max(220, Math.min(420, Math.round(width * 0.36)))
+          renderer.setSize(width, height)
+          camera.aspect = width / height
           camera.updateProjectionMatrix()
           draw()
         }
-        if (context && body.scene) {
+        if (body.scene) {
           request(
             'usd/' + body.scene + (body.scene.includes('?') ? '&' : '?') + 'detail=auto',
             undefined,
@@ -147,6 +157,8 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
               material.depthWrite = false
               material.opacity = 0.31
               root.position.z = -(body.floor ?? 0)
+              root.visible = contextRef.current
+              sceneRoot.current = root
               world.add(root)
               draw()
             })
@@ -168,6 +180,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
         }
         update.current(current.current)
         release = () => {
+          sceneRoot.current = null
           observer.disconnect()
           controls.dispose()
           dispose(world)
@@ -183,7 +196,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
       c.abort()
       release()
     }
-  }, [path, frames, context])
+  }, [path, frames])
   useEffect(() => update.current(frame), [frame])
   return (
     <>

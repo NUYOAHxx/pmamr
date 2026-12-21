@@ -1,0 +1,3899 @@
+diff --git a/README.md b/README.md
+index c09168e5839404001800536d8be62e15ca533c3e..18a52c933207f565adf9bd9a15a555e77d6a76fb 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # 移动机器人单车与多车导航验收
+ 
+-**MRP Studio 0.8 开发版**　[启动与操作说明](studio/README.md) · [现场 USD](docs/studio/studio-usd.png) · [车辆结构设计](docs/studio/studio-mechanics.png) · [载荷](docs/studio/studio-load.png) · [三维布局](docs/studio/studio-scene.png) · [地图配准](docs/studio/studio-fit.png) · [工位设计](docs/studio/studio-station.png)。可用 OpenUSD 读取可信根场景，编辑参数化 FAB 和四种自研车辆，导入厂商外观和产品规格，准备单点、重复工位、车型矩阵和车队试验。`MRP_STUDIO=1` 时暂停两个旧窗口，由 Web 发起单车、批次、车队与 PhysX 挂载，提供监控和结果回放，Kit 执行仿真。旧模式仍可恢复。三维预览和准备完成均不等于物理仿真通过。
++**MRP Studio 1.0**　[启动与操作说明](studio/README.md) · [现场 USD](docs/studio/studio-usd.png) · [车辆结构设计](docs/studio/studio-mechanics.png) · [载荷](docs/studio/studio-load.png) · [三维布局](docs/studio/studio-scene.png) · [地图配准](docs/studio/studio-fit.png) · [工位设计](docs/studio/studio-station.png)。可用 OpenUSD 读取可信根场景，编辑参数化 FAB 和四种自研车辆，导入厂商外观和产品规格，准备单点、重复工位、车型矩阵和车队试验。`MRP_STUDIO=1` 时暂停两个旧窗口，由 Web 发起单车、批次、车队与 PhysX 挂载，提供监控和结果回放，Kit 执行仿真。旧模式仍可恢复。三维预览和准备完成均不等于物理仿真通过。
+ 
+ **开发周报与七篇日报**　[PDF 正式汇报](docs/PRODUCTION_WEEKLY.pdf) · [HTML 离线图文版](docs/PRODUCTION_WEEKLY.html) · [Markdown 可编辑版](docs/PRODUCTION_WEEKLY.md)。单文件迁移包仅附文字版，PDF 和 HTML 请从仓库 `docs/` 目录单独下载。
+ 
+diff --git a/exts/mrp.fullkit/mrp_fullkit/panels.py b/exts/mrp.fullkit/mrp_fullkit/panels.py
+index bcf4a9a9ae37acd0bf805c15819f8a3a1ae7a6dd..69f9289e6ccfb803c61fdf43ba77045d1c228c00 100644
+--- a/exts/mrp.fullkit/mrp_fullkit/panels.py
++++ b/exts/mrp.fullkit/mrp_fullkit/panels.py
+@@ -299,8 +299,17 @@ class Panels:
+             raise ValueError('Stop before opening USD')
+         if stage is not None and (not root.anonymous or any(l.dirty for l in stage.GetUsedLayers())):
+             raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭')
++        from studio.bridge import scene_timeout
+         self._scene_pending = None
+-        self._scene_wait = (target,now+180)
++        self._scene_wait = (target,now+scene_timeout())
+         self._status.text = 'Loading / 加载中：'+target.name
+-        if ctx.open_stage(str(target)) is False:
++        if getattr(self, '_web', False) and hasattr(ctx, 'open_stage_with_callback'):
++            # Keep Kit updates (including progress probes) flowing during a large open.
++            # Store results on this request only, so late callbacks cannot modify a later run.
++            result = []
++            self._scene_wait = (*self._scene_wait, result)
++            accepted = ctx.open_stage_with_callback(str(target), lambda ok, msg: result.append((ok, msg)))
++        else:
++            accepted = ctx.open_stage(str(target))
++        if accepted is False:
+             raise ValueError('Kit rejected '+str(target))
+diff --git a/isaac_runtime/scene.py b/isaac_runtime/scene.py
+index 904ed60f41c5700c054fa79bc26a132fb0d7501e..0fb393bb9b5a4a617931c4a0b9813b6fcb0fb4d1 100644
+--- a/isaac_runtime/scene.py
++++ b/isaac_runtime/scene.py
+@@ -70,6 +70,28 @@ def preview(stage, model, center, floor):
+         curve.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+ 
+ 
++# Kit and Replicator create these ancestors separately, before the typed prim.
++_RENDER_SCOPES = {'/Render', '/Render/OmniverseKit', '/Render/OmniverseKit/HydraTextures',
++                  '/Render/Products', '/Render/Vars', '/Render/Settings'}
++
++
++_RENDER_TYPES = {'RenderProduct', 'RenderSettings', 'RenderVar'}
++
++
++def _render_property(prim, name):
++    return (name in prim.GetPrimDefinition().GetPropertyNames() or
++            name.startswith(('omni:kit:', 'omni:render:', 'rtx:', 'outputs:')))
++
++
++def _render_prim(prim):
++    kind = prim.GetTypeName()
++    if kind in ('', 'Scope') and str(prim.GetPath()) in _RENDER_SCOPES:
++        return not prim.GetPrimTypeInfo().GetAppliedAPISchemas() and not prim.GetAuthoredProperties()
++    return (kind in _RENDER_TYPES and
++            not prim.GetPrimTypeInfo().GetAppliedAPISchemas() and
++            all(_render_property(prim, prop.GetName()) for prop in prim.GetAuthoredProperties()))
++
++
+ class Scene:
+     def __init__(self, app, case, others=(), *, existing_stage=None):
+         self.case = case
+@@ -141,7 +163,7 @@ class Scene:
+             vehicle.dynamic_roots = roots
+         self.changed_environment = None
+         if existing_stage is not None:
+-            self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
++            self._watch_stage()
+             return
+         from isaacsim.core.api import SimulationContext
+         self.simulation = SimulationContext(physics_dt=DT, rendering_dt=DT,
+@@ -151,6 +173,10 @@ class Scene:
+         self.simulation.step(render=False)
+         self.simulation.step(render=False)
+         self.verify_physics()
++        self._watch_stage()
++
++    def _watch_stage(self):
++        self._render_state = self._render_subtree('/Render')
+         self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
+ 
+     def verify_physics(self):
+@@ -211,13 +237,35 @@ class Scene:
+         if self.carter:
+             self.preflight['carter'] = self.carter.evidence
+ 
++    def _render_subtree(self, name):
++        root = self.stage.GetPrimAtPath(name)
++        if not root:
++            return {}
++        return {str(prim.GetPath()): _render_prim(prim) for prim in Usd.PrimRange.AllPrims(root)}
++
++    def _render_change(self, path, name):
++        if path.IsPropertyPath():
++            prim = self.stage.GetPrimAtPath(name)
++            return (prim and prim.GetTypeName() in _RENDER_TYPES and _render_prim(prim)
++                    and _render_property(prim, path.name))
++        if not path.IsPrimPath():
++            return False
++        # A resync can replace or remove an entire subtree in one notice. Check
++        # both versions so a deleted collider cannot disappear behind a safe parent.
++        before = {p: ok for p, ok in self._render_state.items() if under(p, name)}
++        after = self._render_subtree(name)
++        for p in before:
++            del self._render_state[p]
++        self._render_state.update(after)
++        return bool(before or after) and all(before.values()) and all(after.values())
++
+     def on_change(self, notice, _sender):
+         for path in list(notice.GetResyncedPaths()) + list(notice.GetChangedInfoOnlyPaths()):
+-            if getattr(self,'creating_products',False) and under(str(path.GetPrimPath()),'/Render'):
+-                continue
+-            if any(under(str(path.GetPrimPath()),root) for root in self.render_paths):
+-                continue
+-            if not any(under(str(path.GetPrimPath()), vehicle.robot_path) for vehicle in self.vehicles.values()):
++            name = str(path.GetPrimPath())
++            if under(name, '/Render') or name in self.render_paths:
++                if self._render_change(path, name):
++                    continue
++            if not any(under(name, vehicle.robot_path) for vehicle in self.vehicles.values()):
+                 self.changed_environment = str(path)
+ 
+     def audit_static_stage(self, physics):
+diff --git a/studio/ADMIN.md b/studio/ADMIN.md
+index 5b2b717818dd40e09a58488287bfab882d14e63e..30c8bcaf4c727c56e8e9963e2b9f7154048cc7af 100644
+--- a/studio/ADMIN.md
++++ b/studio/ADMIN.md
+@@ -24,6 +24,10 @@ PY="$HOME/.mrp/studio-venv/bin/python"
+ 
+ ## 现场配置
+ 
++前端与后端请配套更新。当前 API 版本为 30，USD 几何格式为 2。更新后重启服务并刷新浏览器。
++
++若 `production/assets/pm_demo_ze_v6_mrp.usd` 或 `production/configs/fab-site.course.json` 存在，启动时会自动载入对应的默认资源。显式指定 `--usd` 或 `--course` 会覆盖同类默认值。两项都可重复指定，同一实际路径只加载一次。
++
+ 下列为示例路径，请替换为实际值。`--course` 和 `--history` 均可重复。只传入可信资源；共享目录仅允许试验人员写入。
+ 
+ ```bash
+@@ -32,7 +36,7 @@ PY="$HOME/.mrp/studio-venv/bin/python"
+   --runs /work/mrp/runs --history /work/mrp/previous-runs
+ ```
+ 
+-- `--course` 必须是原始单车单点文件（含起终点、配准、地图和覆盖配置），不是批次、任务清单或冻结的 `case.json`。启动后在「项目管理」选择相应场景。项目绑定配置文件路径和内容摘要，不复制资产。源 JSON 变更后需重启并新建项目。地图、USD 及依赖变化也应重新加载、复核和准备。
++- `--course` 必须是原始单车单点文件（含起终点、配准、地图和覆盖配置），不是批次、任务清单或冻结的 `case.json`。启动后在「项目与资源」选择相应场景。项目绑定配置文件路径和内容摘要，不复制资产。源 JSON 变更后需重启并新建项目。地图、USD 及依赖变化也应重新加载、复核和准备。
+ - `--home` 默认为 `~/.mrp/studio`，项目库是 `studio.sqlite3`。每次保存项目都会保留版本快照。升级时为现有项目和回收站项目登记当前版本。未传 `--runs` 时，输出到 `--home` 下的 `runs/`，与原始数据分离。`--history` 传历史父目录，不是单个试验目录。
+ - 「环境与验收」每 3 秒读取 `.mrp-station.json`，要求 Jazzy、同路径和 6 秒内有效心跳。它不是 Kit 或 Nav2 连接证明。目录长度检查也不代替目录挂载、读写和 socket 测试。
+ 
+@@ -48,7 +52,7 @@ Studio 可通过系统文件选择器指定可信模型。Linux 桌面使用 zen
+ 
+ 在同一 Linux 宿主、同一用户、同一临时目录命名空间运行 Studio 与 Full Kit。仅在可信文件系统启用，ROS station 仍在容器中。启动 Kit 前显式设置 `MRP_STUDIO=1`、`MRP_RUNS=/work/mrp/runs`，启用含桥接代码的 `mrp.fullkit`；Studio 也传 `--runs /work/mrp/runs`。默认不监听。每个目录只允许一个 Kit 桥接实例。不要把旧版扩展与新版 Studio 混用。
+ 
+-5. 需要回到旧面板时，先结束任务，取消 `MRP_STUDIO` 再重启扩展。桥接启动失败不会偷偷恢复旧窗口。巡回任务支持 Web 挂载；运行时临时追加任务仍沿用原流程。
++- 需要回到旧面板时，先结束任务，取消 `MRP_STUDIO` 再重启扩展。桥接启动失败不会偷偷恢复旧窗口。巡回任务支持 Web 挂载；运行时临时追加任务仍沿用原流程。
+ 
+ ## 首次联调
+ 
+@@ -58,3 +62,18 @@ Studio 可通过系统文件选择器指定可信模型。Linux 桌面使用 zen
+ - 用通过的单车证据准备 PhysX，确认未发 ROS 请求，核查 bench_result.json 与结果页。
+ 
+ 验收轮次、登记试验和人工记录与项目使用同一个 SQLite 数据库。保留数据库和对应试验目录才能再次复核。导出的验收 JSON 仅作结果快照，不能恢复原始轨迹。
++
++
++## 可选的引擎启动与 RViz2 控制
++
++在图形桌面会话中，从 production 目录启动。请按实际安装位置替换脚本路径。
++
++```bash
++MRP_SCENE_TIMEOUT=1200 python -B -m studio --runs /work/mrp/runs --isaac-sim /opt/isaacsim/isaac-sim.sh --open
++```
++
++点击「启动 Isaac Sim」后，Studio 仅运行管理员在命令行指定的可执行文件，自动传入 `--ext-folder <production>/exts --enable mrp.fullkit`，并设置 `MRP_STUDIO=1` 和 `MRP_RUNS`。启动日志在数据目录 `isaac-startup.log`，每次启动覆盖。已有桥接或本服务启动的进程存活时不会再次启动。外部启动但桥接尚未建立的进程无法识别，请等待连接。退出 Studio 不关闭引擎。未传启动路径时仍可手动启动并连接。
++
++`MRP_SCENE_TIMEOUT` 控制场景命令排队及 Kit 打开场景的等待上限，默认 600 秒，接受 1 至 86400 的整数。手动启动 Kit 时需在 Studio 和 Kit 两侧配置。状态探测保持 2 秒短超时，超时后继续核对，不自动重试挂载。场景加载超时会取消后续自动挂载，不强制终止引擎。
++
++ROS station 需同步更新并重新启动一次。安装 `rviz2`，配置 `DISPLAY` 或 `WAYLAND_DISPLAY` 和图形访问权限。共享目录 `.mrp-rviz.json` 保存下一次导航试验的开关，缺失时沿用 `--rviz true|false`。心跳报告的是启动策略，不代表窗口已经显示。
+diff --git a/studio/README.md b/studio/README.md
+index 9d2cc847c886a244c3c7ec338b9b3f5c764a8c1e..3a2000c0662160a233cc2b8a6ccb78b616cd7245 100644
+--- a/studio/README.md
++++ b/studio/README.md
+@@ -27,12 +27,12 @@
+ | 方案 | 核对内容 |
+ | --- | --- |
+ | 检查四底盘运动学 | 直接执行 26 项控制检查，检查速度反算、制动及精停，不创建仿真记录 |
+-| 自建 PhysX 导航 | 准备四台车各一趟的物理导航批次，挂载前核对驱动方式，完成后查看实测结果 |
+ | 四底盘导航 | 四种底盘各跑一趟，检查直路、弯道、停车与实际速度 |
+-| 切入与退出 | 四种底盘各重复三次，检查切入、停稳、退出和每趟验收。设定值为 200 mm，初始规划和运行时选用的切入点可能不同 |
++| 自建 PhysX 机构 | 准备四台车各一趟的物理导航批次，挂载前核对驱动方式，完成后查看实测结果 |
++| 重复切入与退出 | 四种底盘各重复三次，检查切入、停稳、退出和每趟验收。设定值为 200 mm，初始规划和运行时选用的切入点可能不同 |
+ | 双舵轮巡回 | A → B → 起点，共两圈，核对对舵、每次停车和下一段起点 |
+-| 双车独立路线 | 差速车 A → B 两圈，麦克纳姆车 C → D 一圈，核对异步推进和停车避障 |
+-| 双车共享工位 | 第二辆车改走 A → C，核对预约、占用和释放，不允许两车同时占用 A |
++| 双车独立巡回 | 差速车 A → B 两圈，麦克纳姆车 C → D 一圈，核对异步推进和停车避障 |
++| 共享工位 | 第二辆车改走 A → C，核对预约、占用和释放，不允许两车同时占用 A |
+ | 通道会车 | 保留两台车对向通行的任务和两个退让位。核对通行先后、车间净距和等待记录。未触发退让时需要补做阻塞工况 |
+ 
+ ![环境与验收页面](../docs/studio/studio-acceptance.png)
+@@ -146,7 +146,9 @@
+ - 默认使用自动读取。根文件或组合层合计达到 64 MiB、遍历超过 4,000 个对象，或含延迟载荷、点实例时，优先使用外廓概览。场景画布和回放背景也使用自动模式。查看 USD 时可手动选择概览、精细读取或取消读取。
+ - 外廓概览以 LoadNone 打开，不展开载荷，不解码网格顶点。优先使用 extentsHint、extent 或标准基本体的尺寸，每次最多输出 25,000 个外廓并遍历 150,000 个对象。缺少边界的对象可能被省略。概览不能用来取机台面、导入配准锚点或证明碰撞安全。若预览不完整，可用二维导航图继续布置车辆，在精细读取中核对现场。
+ - [三维读取示例](../docs/studio/studio-usd.png)：精细读取在独立进程中使用 OpenUSD LoadAll 组合 `.usd/.usda/.usdc/.usdz`、子层、引用、载荷及当前变体。按原始层级变换、单位与向上轴显示默认时间的网格、基础实体、原生实例及点实例；可搜索 Prim、点选、定位、隔离、切换俯视和线框。可视化不修改 USD，不把未经审核的独立文件直接变成试验场景。
+-- 查看读取报告。图层组合错误、缺失引用或不支持的图元可能造成部分显示。Web 显示基础色与几何表面，不等于仿真引擎的材质、纹理、动画、细分、专用插件或 RTX 画面。仅显示可解析的资产。单次几何缓冲上限 1 GiB、200 万几何实例、组合时间 5 分钟；大场景请按车间拆分并核对报告。
++- 查看读取报告。图层组合错误、缺失引用或不支持的图元可能造成部分显示。Web 显示基础色与几何表面，不等于仿真引擎的材质、纹理、动画、细分、专用插件或 RTX 画面。仅显示可解析的资产。精细读取时可查看进度，取消后重新读取将从头开始。单次最多转换 200 万几何实例，组合时间上限为 5 分钟。超大场景可能耗尽浏览器内存，发生 WebGL 上下文丢失时页面会提示。
++- 项目中 `coverage.machine_roots` 下的机台网格保留原始 Float32 顶点。其他网格根据单位和实例变换估算误差，仅在新增量化误差不超过 0.1 mm 时采用 16 位顶点。这个预算仅针对顶点编码。
++- 画布点选由 GPU 定位实例。创建工位时，CPU 计算指针射线与该实例三角形的交点和法线。曲面按显示网格取面，需复核方向和净距。勾选「仅展示」可关闭三维创建工位和场景点选，保留浏览和独立试摆。
+ - 对已经绑定地图的米制 Z 向上现场项目，读取项目源文件且无读取异常时，可把原审核 Prim 的世界坐标带入「地图配准」试算。需单独核对地图坐标、应用并保存；不代替独立测量或运行时验证。独立打开的 USD 不会串入项目配准或覆盖当前布局。
+ - 多车项目在「查看 USD」中按车队计划的每辆车分别显示模型和包络，各车包络用不同颜色区分，可点「车 N」或直接点车身切换并高亮。这个视图只读车辆位置，用于核对车与实际机台、墙体的相对关系；移动车辆和调整朝向在场景设计画布完成，画布与 USD 读取同一份车队计划，改完保存即可在此复核。
+ 
+@@ -262,6 +264,14 @@
+ 3. 单独确认「启动仿真」。页面约每 0.5 秒刷新阶段误差、RTF、连接状态、指令/驱动/实测速度、轮速、舵角和批次进度。切换相机改变的是 仿真引擎原生视口，不是 Web 视频流。断线时先核对任务，命令不会自动重发。退出页面不会停止仿真。
+ 4. 仅 Studio 挂载的任务可由 Studio 中止。批次只在目标间暂停，不暂停物理时钟。任务卸载后只自动停止由 Studio 启动、场景未变且仍在播放的时间线；最终结论以独立验收为准。
+ 
++### 连续试验与加载进度
++
++同一台引擎可以连续运行多次试验。上一轮卸载、时间线停止后，选择准备好的新试验。同一路径且文件层无未保存修改时会复用当前场景，并重新检查试验输入。切换到其他场景前请保存并关闭现有场景。若已在磁盘替换 USD 或引用资源，请先手动重新加载。
++
++配置 `--isaac-sim` 后，仿真运行页可手动启动引擎。启动阶段显示进程、最近初始化的扩展和等待时间。打开场景时，若 Kit 报告文件计数，页面显示已加载文件占比。发现新引用时总数可能增加。暂时没有计数时只显示阶段和已等待时间。等待回执时不重复发送命令。
++
++「下次导航试验自动启动 RViz2」由 ROS station 在下次派发时读取。该目录下所有项目共享设置。关闭开关不会中断当前试验，空闲后服务会关闭它管理的观察窗口。其他手动打开的 RViz2 不受影响。
++
+ ## 仿真诊断与结果分析
+ 
+ ### 从异常定位到车辆
+diff --git a/studio/__main__.py b/studio/__main__.py
+index 18c620d860d81731df0c4962fe06d7d1083ba3a9..caa2493ccd2125814d8f036f3e62195109c5cb48 100644
+--- a/studio/__main__.py
++++ b/studio/__main__.py
+@@ -10,6 +10,14 @@ import uvicorn
+ 
+ from .server import WEB, create_app
+ 
++DEFAULT_USD = Path(__file__).resolve().parents[1] / "assets/pm_demo_ze_v6_mrp.usd"
++DEFAULT_COURSE = Path(__file__).resolve().parents[1] / "configs/fab-site.course.json"
++
++
++def scene_paths(values, default):
++    paths = values or ([default] if default.is_file() else [])
++    return list(dict.fromkeys(p.expanduser().resolve() for p in paths))
++
+ 
+ def main():
+     cli = argparse.ArgumentParser(description="MRP Studio · 移动机器人设计、仿真与选型平台")
+@@ -25,16 +33,20 @@ def main():
+         "--usd", type=Path, action="append", default=[], help="只读加载可信 USD 根文件，可重复，无需地图"
+     )
+     cli.add_argument("--robot",type=Path,action="append",default=[],help="可选的可信原车模型，可重复")
++    cli.add_argument("--isaac-sim", type=Path, help="可选的本机 isaac-sim.sh 可执行文件，供手动启动")
+     cli.add_argument("--port", type=int, default=8765)
+     cli.add_argument("--frontend-port", type=int, default=5173, help="开发模式的页面端口，默认 5173")
+     cli.add_argument("--open", action="store_true", help="同时打开浏览器")
+     cli.add_argument("--dev", action="store_true", help="使用前端源码，热更新，不生成部署文件")
+     args = cli.parse_args()
++    args.usd = scene_paths(args.usd, DEFAULT_USD)
++    args.course = scene_paths(args.course, DEFAULT_COURSE)
+     if not args.dev and not (WEB / "index.html").is_file():
+         cli.error("请先在 studio/frontend 执行 npm ci 和 npm run build，或安装已构建的离线前端。")
+     home = args.home.expanduser().resolve()
+     app = create_app(
+-        home, (args.runs or home / "runs").expanduser(), args.course, args.history, args.usd, args.robot
++        home, (args.runs or home / "runs").expanduser(), args.course, args.history, args.usd, args.robot,
++        launcher=args.isaac_sim,
+     )
+     if args.dev:
+         vite = WEB.parent / "node_modules/.bin/vite"
+diff --git a/studio/acceptance.py b/studio/acceptance.py
+index 38448e0cd7e0818d400022fc00ef05828a4d6a77..625f00b810cd4bd51c5f379664ddd3594dd984ec 100644
+--- a/studio/acceptance.py
++++ b/studio/acceptance.py
+@@ -99,21 +99,29 @@ def mount(app, store):
+                                (name,key,kind,json.dumps(inputs),json.dumps(inspect_run(store.runs,name)['packages'])))
+         return {'id':key}
+ 
++    def latest(db, key):
++        return list(db.execute("""
++            SELECT id,scenario,inputs,packages FROM acceptance_runs
++            WHERE rowid IN (SELECT MAX(rowid) FROM acceptance_runs WHERE group_id=? GROUP BY scenario)
++            ORDER BY rowid DESC
++        """, (key,)))
++
+     @app.get('/api/acceptance/{key}')
+     def detail(key:str, audit:bool=False):
+         with closing(connect()) as db:
++            db.execute('BEGIN')
+             created,checks=check(db,key)
+             notes={i:dict(status=s,evidence=e,modified=t) for i,s,e,t in db.execute(
+                 'SELECT item,status,evidence,modified FROM acceptance_notes WHERE group_id=?',(key,))}
+-            runs=list(db.execute('SELECT id,scenario,inputs,packages FROM acceptance_runs WHERE group_id=? ORDER BY rowid DESC',(key,)))
++            runs=latest(db,key)
++            current_ids={r[0] for r in runs}
++            history=[dict(name=name,scenario=kind) for name,kind in db.execute(
++                'SELECT id,scenario FROM acceptance_runs WHERE group_id=? ORDER BY rowid DESC',(key,))
++                if name not in current_ids]
+         manual=[dict(title=title,step=step,**notes.get(i,dict(status='pending',evidence='')))
+                 for i,(title,step) in enumerate(CHECKS)]
+         current={}
+-        history=[]
+         for name,kind,inputs,packages in runs:
+-            if kind in current:
+-                history.append(dict(name=name,scenario=kind))
+-                continue
+             row=current[kind]=dict(name=name,scenario=kind,packages=json.loads(packages),status='invalid')
+             try:
+                 root=store.runs/name
+@@ -138,7 +146,8 @@ def mount(app, store):
+                 row['reason']=str(exc)[:360] or '证据复核失败'
+         if audit:
+             with closing(connect()) as db:
+-                require(runs==list(db.execute('SELECT id,scenario,inputs,packages FROM acceptance_runs WHERE group_id=? ORDER BY rowid DESC',(key,))),
++                db.execute('BEGIN')
++                require(runs==latest(db,key),
+                         '复核期间试验已更新，请重新复核')
+                 fresh={i:dict(status=s,evidence=e,modified=t) for i,s,e,t in db.execute(
+                     'SELECT item,status,evidence,modified FROM acceptance_notes WHERE group_id=?',(key,))}
+diff --git a/studio/bridge.py b/studio/bridge.py
+index 529819f07e3c743b72ff7a751b1f251199138ec6..9957ad5b9e8a9ad3418c29c8ca5cc0ec19112f17 100644
+--- a/studio/bridge.py
++++ b/studio/bridge.py
+@@ -2,6 +2,7 @@
+ 
+ import fcntl
+ import json
++import os
+ import socket
+ import tempfile
+ import time
+@@ -75,6 +76,14 @@ def first_case(root):
+     return verify_run(root)
+ 
+ 
++def scene_timeout():
++    try:
++        seconds = int(os.environ.get("MRP_SCENE_TIMEOUT", "600"))
++    except ValueError:
++        return 600
++    return seconds if 0 < seconds <= 86400 else 600
++
++
+ def rpc(parent, action="status", run="", token=""):
+     # One request per ephemeral return address. Never retry ambiguous mutations.
+     endpoint = parent / ENDPOINT
+@@ -84,12 +93,13 @@ def rpc(parent, action="status", run="", token=""):
+         tempfile.TemporaryDirectory(dir="/tmp") as tmp,
+         socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock,
+     ):
+-        sock.settimeout(2 if action == "status" else 12)
++        queue_timeout = scene_timeout() if action in ("open", "setup", "attach") else 2
++        sock.settimeout(queue_timeout if action == "status" else queue_timeout + 10)
+         sock.bind(str(Path(tmp) / "reply"))
+         sock.connect(str(endpoint))
+         sock.send(
+             json.dumps(
+-                {"action": action, "run": run, "token": token, "deadline": time.monotonic() + 2}
++                {"action": action, "run": run, "token": token, "deadline": time.monotonic() + queue_timeout}
+             ).encode()
+         )
+         result = json.loads(sock.recv(65536))
+@@ -201,6 +211,12 @@ class KitBridge:
+             return
+         now = time.monotonic()
+         require(now <= p._scene_wait[1], "场景加载超时，已取消自动挂载，请核对 仿真引擎日志。")
++        if len(p._scene_wait) == 3:
++            result = p._scene_wait[2]
++            if not result:
++                return
++            ok, reason = result[0]
++            require(ok, reason or "引擎未能打开 USD")
+         if self.loading():
+             return
+         p._open_if_ready(now)
+@@ -257,12 +273,37 @@ class KitBridge:
+             except OSError:
+                 pass
+ 
++    def _scene_status(self, root, controlled):
++        p = self.panel
++        if self.loading():
++            progress = None
++            try:
++                # Kit reports files loaded and total files to load, not bytes or elapsed time.
++                _, loaded, total = self.context.get_stage_loading_status()
++                if type(loaded) is int and type(total) is int and total > 0 and 0 <= loaded <= total:
++                    progress = 100 * loaded // total
++            except (AttributeError, RuntimeError, TypeError, ValueError):
++                pass  # An unavailable counter must not block status or abort.
++            return True, "正在加载场景资源", progress
++        if p._scene_pending:
++            return True, "等待打开场景", None
++        if p._scene_wait:
++            return True, "等待场景打开完成", None
++        if self.pending:
++            return True, "等待挂载试验", None
++        if controlled:
++            return False, "试验已挂载", 100
++        if root and root.realPath:
++            return False, "场景已打开", 100
++        return False, "未打开场景", None
++
+     def status(self):
+         p = self.panel
+         stage = self.context.get_stage()
+         root = stage.GetRootLayer() if stage is not None else None
+         run = p._run
+         controlled = run is not None and run is self.owned
++        loading, scene_phase, scene_progress = self._scene_status(root, controlled)
+         playing = self.timeline.is_playing()
+         vehicles = []
+         fault = str(getattr(run,'fault',None) or '')[:512] if controlled else ''
+@@ -362,7 +403,9 @@ class KitBridge:
+             "run": self.name,
+             "controlled": controlled,
+             "busy": bool(run is not None or p._preparing or p._preview),
+-            "loading": bool(self.loading() or p._scene_pending or p._scene_wait),
++            "loading": loading,
++            "scene_phase": scene_phase,
++            "scene_progress": scene_progress,
+             "usd": root.realPath if root else "",
+             "auto_ros": True,
+             "timeline": "playing" if playing else "stopped" if self.timeline.is_stopped() else "paused",
+@@ -410,8 +453,19 @@ class KitBridge:
+             if action != "attach":
+                 if action == "setup":
+                     require((folder / "dynamics.json").is_file() or station(self.parent)["online"], "请检查导航服务心跳")
+-                case = first_case(folder)
+-                p._scene_pending = case.assets["usd"]
++                target = first_case(folder).assets["usd"]
++                if action == "setup":
++                    stage = self.context.get_stage()
++                    root = stage.GetRootLayer() if stage is not None else None
++                    if root and root.realPath and Path(root.realPath).resolve() == target:
++                        # Match Host.check_stage: Kit's anonymous session layer may
++                        # carry viewport state. Never discard unsaved file edits.
++                        require(not root.dirty and not any(
++                            layer.realPath and layer.dirty for layer in stage.GetUsedLayers()
++                        ), "场景存在未保存的修改，请保存或还原后重新准备试验")
++                        self._attach(self._available(name))
++                        return
++                p._scene_pending = target
+                 try:
+                     p._open_if_ready(time.monotonic())
+                 except Exception:
+@@ -490,6 +544,7 @@ def station(parent):
+                 reason="已收到 Jazzy导航服务心跳",
+                 packages=data["packages"],
+                 rviz=data.get("rviz") is True,
++                rviz_control=data.get("rviz_control") is True,
+                 display=data.get("display") is True,
+             )
+     except (OSError, ValueError, KeyError, TypeError, OverflowError):
+diff --git a/studio/engine.py b/studio/engine.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e1b67837637183dc4ac7a508fa04fc90150db4e
+--- /dev/null
++++ b/studio/engine.py
+@@ -0,0 +1,134 @@
++"""Local Kit startup and single-flight scene operations for Studio."""
++import os
++from pathlib import Path
++import re
++import subprocess
++from threading import Lock, Thread
++from time import monotonic
++
++from fastapi import HTTPException
++
++from .bridge import ENDPOINT
++
++
++class Engine:
++    def __init__(self, store, launcher):
++        self.runs = store.runs
++        self.launcher = launcher.expanduser().resolve(strict=True) if launcher else None
++        if self.launcher and (not self.launcher.is_file() or not os.access(self.launcher, os.X_OK)):
++            raise ValueError('请用 --isaac-sim 指定可执行的 isaac-sim.sh')
++        self.log = store.db.parent / 'isaac-startup.log'
++        self.process = None
++        self.lock = Lock()
++        self.operation = None
++        self.error = ''
++        self.error_run = ''
++        self.started = self.loading_since = None
++
++    def launch(self):
++        with self.lock:
++            if not self.launcher:
++                raise HTTPException(409, '请在启动 Studio 时配置 --isaac-sim')
++            endpoint = self.runs / ENDPOINT
++            if self.process and self.process.poll() is None:
++                return {'started': False}
++            if self.operation or endpoint.exists() or endpoint.is_symlink():
++                raise HTTPException(409, '当前目录已有引擎连接或正在处理试验，请检查现有进程')
++            extensions = Path(__file__).resolve().parents[1] / 'exts'
++            # Only the operator-supplied executable and fixed Studio arguments are allowed.
++            fd = os.open(self.log, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
++            with os.fdopen(fd, 'wb') as log:
++                self.process = subprocess.Popen(
++                    [str(self.launcher), '--ext-folder', str(extensions), '--enable', 'mrp.fullkit'],
++                    cwd=self.launcher.parent, stdin=subprocess.DEVNULL, stdout=log,
++                    stderr=subprocess.STDOUT, start_new_session=True,
++                    env=dict(os.environ, MRP_STUDIO='1', MRP_RUNS=str(self.runs)))
++            self.loading_since = None
++            self.started = monotonic()
++            self.error = ''
++            return {'started': True}
++
++    def startup_phase(self):
++        if (self.runs / ENDPOINT).is_socket():
++            return '桥接已创建，等待引擎响应'
++        try:
++            with self.log.open('rb') as f:
++                f.seek(max(0, os.fstat(f.fileno()).st_size - 16384))
++                text = f.read(16384).decode(errors='replace')
++            if 'app ready' in text.lower() or 'Simulation App Startup Complete' in text:
++                return '应用已就绪，等待 Studio 扩展连接'
++            modules = re.findall(r'\[ext: ([\w.\-]+)\] startup', text)
++            if modules:
++                return '正在初始化扩展 · ' + modules[-1][:80]
++        except OSError:
++            pass
++        return '进程已启动，等待 Kit 初始化'
++
++    def submit(self, command, control):
++        with self.lock:
++            if self.operation:
++                raise HTTPException(409, '正在处理场景，请勿重复提交')
++            self.operation = dict(run=command.run, phase='正在核对试验输入和服务状态')
++            self.loading_since = monotonic()
++            self.error = ''
++
++        def sent():
++            with self.lock:
++                self.operation['phase'] = '等待引擎打开或复用场景并回复' if command.action != 'attach' else '等待引擎挂载试验'
++
++        def work():
++            error = ''
++            try:
++                control(command, sent)
++            except HTTPException as exc:
++                error = str(exc.detail)
++            except Exception as exc:
++                error = str(exc) or '场景操作未完成，请核对引擎状态'
++            finally:
++                with self.lock:
++                    self.operation = None
++                    self.error = error
++                    self.error_run = command.run
++        Thread(target=work, daemon=True, name='studio-scene').start()
++        return {'accepted': True}
++
++    def status(self, probe):
++        with self.lock:
++            working = bool(self.operation)
++        # A synchronous Kit open can stall its update thread. Do not queue extra probes then.
++        state = {'online': False} if working else probe()
++        with self.lock:
++            now = monotonic()
++            online = state['online']
++            running = self.process is not None and self.process.poll() is None
++            endpoint = self.runs / ENDPOINT
++            state['launch_configured'] = bool(self.launcher)
++            state['can_launch'] = bool(self.launcher and not running and not online and not self.operation
++                                       and not endpoint.exists() and not endpoint.is_symlink())
++            if online:
++                self.started = None
++            if self.operation:
++                # A different browser may have started a load while the probe was in flight.
++                state = {'online': False, 'launch_configured': bool(self.launcher)}
++                state.update(operation=self.operation.copy(), message=self.operation['phase'])
++            elif state.get('loading') or state.get('pending'):
++                if self.loading_since is None:
++                    self.loading_since = now
++            elif online:
++                self.loading_since = None
++                if state.get('controlled'):
++                    self.error = ''
++            elif running and self.started is not None:
++                state.update(starting=True, message=self.startup_phase(), elapsed=int(now - self.started))
++            elif self.started is not None and not running:
++                state['launch_failed'] = True
++                state['message'] = f'启动进程已退出（{self.process.returncode}），请查看 {self.log.name}'
++            if self.loading_since is not None and not self.error and not online and not self.operation:
++                state['waiting'] = True
++                state['message'] = '等待引擎恢复响应，正在复核场景状态'
++            if self.loading_since is not None:
++                state['elapsed'] = int(now - self.loading_since)
++            if self.error:
++                state['load_error'] = self.error
++                state['error_run'] = self.error_run
++            return state
+diff --git a/studio/frontend/src/History.tsx b/studio/frontend/src/History.tsx
+index 0367ddcbb1a058670bc289369ccbf2749e513512..695e9030dd05baaef1b9e36d96517d9a02534d2a 100644
+--- a/studio/frontend/src/History.tsx
++++ b/studio/frontend/src/History.tsx
+@@ -102,7 +102,7 @@ export default function History({
+   )
+   const [filter, search] = useState(''),
+     [status, setStatus] = useState(''),
+-    [page, to] = useState(0),
++    [requestedPage, to] = useState(0),
+     [err, warn] = useState('')
+   const [dropping, drop] = useState('')
+   const [notice, tell] = useState('')
+@@ -110,7 +110,6 @@ export default function History({
+     const ctrl = new AbortController()
+     warn('')
+     load(true)
+-    show(undefined)
+     api<Run[]>('runs', undefined, ctrl.signal)
+       .then((rows) => {
+         if (ctrl.signal.aborted) return
+@@ -134,10 +133,8 @@ export default function History({
+     }
+     const ctrl = new AbortController()
+     warn('')
+-    show(undefined)
+-    search('')
+-    setStatus('')
+-    to(0)
++    // Keep the current record visible while refreshing; clear only when switching records.
++    show((current) => (current && id(current) === active ? current : undefined))
+     api<RecordData>('runs/' + active, undefined, ctrl.signal)
+       .then((v) => {
+         if (ctrl.signal.aborted) return
+@@ -152,6 +149,11 @@ export default function History({
+       })
+     return () => ctrl.abort()
+   }, [active, runs, loading])
++  useEffect(() => {
++    search('')
++    setStatus('')
++    to(0)
++  }, [active])
+   async function remove(entry: Run) {
+     if (dropping || entry.source !== 0) return
+     if (
+@@ -262,6 +264,10 @@ export default function History({
+         (!status || r.status === status) &&
+         [models[r.model], ...Object.values(r)].join(' ').toLowerCase().includes(filter.trim().toLowerCase()),
+     ) ?? []
++  const page = Math.min(requestedPage, Math.max(0, Math.ceil(rows.length / 20) - 1))
++  useEffect(() => {
++    if (data && page !== requestedPage) to(page)
++  }, [data, page, requestedPage])
+   return (
+     <div className="history">
+       <div className="card runPane">
+diff --git a/studio/frontend/src/Matrix.tsx b/studio/frontend/src/Matrix.tsx
+index 62af58077c68a9ff08c901ffdb47f6ebab91eced..84a55705d8d80ad0a31442c6a9a20253ebc235c2 100644
+--- a/studio/frontend/src/Matrix.tsx
++++ b/studio/frontend/src/Matrix.tsx
+@@ -370,7 +370,13 @@ export default function Matrix({
+                     choose(e.target.checked ? [...selected, i] : selected.filter((n) => n !== i))
+                   }}
+                 />
+-                <button disabled={busy || working || !ok} onClick={() => edit({ ...a, mode: 'single' })}>
++                <button
++                  disabled={busy || working || !ok}
++                  onClick={() => {
++                    if (window.confirm('应用此方案会替换当前单车草稿的车型、尺寸和导航配置，继续？'))
++                      edit({ ...a, mode: 'single' })
++                  }}
++                >
+                   应用到单车
+                 </button>{' '}
+                 {models[a.model] || '原车'}{' '}
+diff --git a/studio/frontend/src/SceneEditor.tsx b/studio/frontend/src/SceneEditor.tsx
+index 09465a771cb7bed4d3fa674ba711e5273a42c7c7..7c37e43b21f15fd45784d9f1556c52b3551173b0 100644
+--- a/studio/frontend/src/SceneEditor.tsx
++++ b/studio/frontend/src/SceneEditor.tsx
+@@ -129,8 +129,10 @@ export default function SceneEditor({
+   }, [survey, d.anchors, scene, t.synthetic])
+   const supplier = d.vehicle_source === 'supplier' && !(d.mode === 'fleet' && d.fleet_plan?.jobs.length)
+   useEffect(() => {
+-    reportScene(!!scene && !loading && !error && (!supplier || !!d.robot_plan?.key) && tab === 'engineering')
+-  }, [scene, loading, error, supplier, d.robot_plan?.key, tab, reportScene])
++    // Readiness depends on the loaded scene, not on which tab is open: staying in
++    // alignment or USD must not silently freeze the next-step button.
++    reportScene(!!scene && !loading && !error && (!supplier || !!d.robot_plan?.key))
++  }, [scene, loading, error, supplier, d.robot_plan?.key, reportScene])
+   const count = d.stops?.length ?? 0
+ 
+   const navigation = (
+@@ -706,12 +708,13 @@ export default function SceneEditor({
+                         e.stopPropagation()
+                         setPin(i)
+                       }}
++                      style={{ cursor: 'pointer' }}
+                     >
+                       <circle
+-                        r={unit * 14}
+-                        fill={i === pin ? '#0058b0' : '#0058b0'}
++                        r={unit * (i === pin ? 17 : 14)}
++                        fill={i === pin ? '#0058b0' : '#86868b'}
+                         stroke="white"
+-                        strokeWidth={unit * 2}
++                        strokeWidth={unit * (i === pin ? 3 : 2)}
+                       />
+                       <text textAnchor="middle" fontSize={unit * 15} y={unit * 5} fill="white">
+                         {i + 1}
+diff --git a/studio/frontend/src/Simulation.tsx b/studio/frontend/src/Simulation.tsx
+index 9e516503c885d62c474af7817436ee1406ec2c16..fbd4a023b31c665d952d940c86ade21b251168ce 100644
+--- a/studio/frontend/src/Simulation.tsx
++++ b/studio/frontend/src/Simulation.tsx
+@@ -80,6 +80,17 @@ type Sample = {
+   steer: number[]
+ }
+ type Kit = {
++  launch_configured?: boolean
++  launch_failed?: boolean
++  can_launch?: boolean
++  starting?: boolean
++  waiting?: boolean
++  operation?: { run: string; phase: string }
++  scene_phase?: string
++  scene_progress?: number | null
++  elapsed?: number
++  load_error?: string
++  error_run?: string
+   diagnosis?: { title: string; page: string; action: string; fault: string } | null
+   supply?: {
+     standby?: string | null
+@@ -142,6 +153,48 @@ const phases: Record<string, string> = {
+ }
+ const angle = (v: number) => ((v * 180) / Math.PI).toFixed(1) + '°'
+ 
++function RvizControl({ station }: { station?: Station }) {
++  const [requested, requestChange] = useState<boolean>()
++  const [error, setError] = useState('')
++  useEffect(() => {
++    if (requested === undefined) return
++    if (station?.online && station.rviz === requested) {
++      requestChange(undefined)
++      return
++    }
++    const timer = setTimeout(() => {
++      requestChange(undefined)
++      setError('尚未收到导航服务确认，请检查共享目录和服务心跳。')
++    }, 10000)
++    return () => clearTimeout(timer)
++  }, [requested, station?.online, station?.rviz])
++  const reason = !station?.online ? '等待导航服务连接'
++    : !station.rviz_control ? '请更新并重启导航服务以启用开关'
++    : !station.display ? '导航服务未配置图形显示环境'
++    : !station.packages.includes('rviz2') ? '导航环境缺少 rviz2' : ''
++  return (
++    <div className="rvizSetting">
++      <label className="toggle">
++        <input type="checkbox" checked={requested ?? !!station?.rviz}
++          disabled={requested !== undefined || !station?.online || !station.rviz_control || (!!reason && !station.rviz)}
++          onChange={async (e) => {
++            const enabled = e.currentTarget.checked
++            requestChange(enabled)
++            setError('')
++            try {
++              await api('station/rviz', { enabled })
++            } catch (err) {
++              requestChange(undefined)
++              setError(message(err))
++            }
++          }} />
++        下次导航试验自动启动 RViz2
++      </label>
++      <small role="status">{error || (requested !== undefined ? '等待导航服务确认…' : reason || '同一试验目录共用此设置，当前试验不受影响。')}</small>
++    </div>
++  )
++}
++
+ export default function Simulation({
+   initial,
+   prepare,
+@@ -174,7 +227,10 @@ export default function Simulation({
+     else sessionStorage.removeItem('mrp.activeRun')
+   }
+   function receive(state?: Kit) {
+-    if (state?.online) {
++    if (state?.operation) {
++      latch(state.operation.run)
++      hold(state.operation.run)
++    } else if (state?.online) {
+       latch(state.pending || (state.controlled ? state.run : ''))
+       hold('')
+       if (lastRun.current) select(lastRun.current)
+@@ -212,7 +268,7 @@ export default function Simulation({
+         const state = await api<Kit>('kit', undefined, ctrl.signal)
+         if (ctrl.signal.aborted) return
+         receive(state)
+-        online = state.online
++        online = !!(state.online || state.operation || state.starting)
+       } catch {
+         if (!ctrl.signal.aborted) receive()
+       }
+@@ -281,6 +337,17 @@ export default function Simulation({
+         ? '缺少导航组件 ' + missing.join('、')
+         : ''
+ 
++  async function launch() {
++    wait(true)
++    warn('')
++    try {
++      await api('kit/launch', {})
++    } catch (err) {
++      warn(message(err))
++    } finally {
++      wait(false)
++    }
++  }
+   async function send(action: string) {
+     if (busy || held || !name) return
+     if (
+@@ -300,7 +367,13 @@ export default function Simulation({
+         refresh((n) => n + 1)
+       } else {
+         latch(name)
+-        const state = await api<Kit>('kit', { action, run: name, token: kit?.token })
++        const command = { action, run: name, token: kit?.token }
++        if (['setup', 'open', 'attach'].includes(action)) {
++          await api('kit/load', command)
++          hold(name)
++          return
++        }
++        const state = await api<Kit>('kit', command)
+         receive(state)
+         if (state.controlled) {
+           select(state.run)
+@@ -344,7 +417,10 @@ export default function Simulation({
+                   : !bench && !station?.online
+                     ? '等待导航服务连接，请检查服务状态。'
+                     : ''
+-  const phase = held
++  const progress = kit?.operation?.phase || (kit?.starting || kit?.waiting ? kit.message :
++    kit?.loading || pending ? kit?.scene_phase || '正在加载场景' : '')
++  const connection = kit?.online ? '已连接' : kit?.starting ? '启动中' : kit?.operation || kit?.waiting ? '等待回执' : '未连接'
++  const phase = progress || (held
+     ? '连接中断，正在复核「' + held + '」。仿真可能仍在运行，已锁定操作，不会重发指令。'
+     : owned && kit?.diagnosis
+       ? '试验发生故障，请查看诊断和记录。'
+@@ -366,11 +442,16 @@ export default function Simulation({
+             ? ['pending', 'running', 'incomplete'].includes(record.status)
+               ? '记录尚未完成，请检查运行状态。此时不能重复挂载。'
+               : '当前记录已使用。可查看结果，或选择另一条已准备的试验。'
+-            : blocker || '已具备挂载条件。请先保存并关闭其他场景，再打开本次场景。'
++            : blocker || '可直接挂载。同一场景会自动复用，切换场景前请先保存并关闭原场景。')
+   return (
+     <div className="workspace runWorkspace">
+       <Viewport
+         online={!!kit?.online}
++        progress={progress}
++        status={kit}
++        loadError={!kit?.error_run || kit.error_run === name ? kit?.load_error : undefined}
++        launch={launch}
++        busy={busy}
+         head={
+           <>
+             <h3>
+@@ -379,7 +460,7 @@ export default function Simulation({
+             </h3>
+             <div className="stageChips">
+               <span data-ok={!!kit?.online}>
+-                Isaac Sim · {kit?.online ? '已连接' : '未连接'}
++                Isaac Sim · {connection}
+               </span>
+               {name && <span>{name}</span>}
+               {kit?.online && kit.controlled && (
+@@ -470,7 +551,7 @@ export default function Simulation({
+             </h3>
+             {!archived && (
+               <span className="stepMeta runChecks">
+-                <span data-ok={!!kit?.online}>Isaac Sim · {kit?.online ? '已连接' : '未连接'}</span>
++                <span data-ok={!!kit?.online}>Isaac Sim · {connection}</span>
+                 <span data-ok={!!bench || !!station?.online}>
+                   {bench ? '动力学试验 · 无需导航' : '导航 · ' + (station?.online ? '在线' : '未连接')}
+                 </span>
+@@ -480,6 +561,7 @@ export default function Simulation({
+           <p role="status" className="flowNote">
+             {phase}
+           </p>
++          <RvizControl station={station} />
+           {error && <p className="alert">{error}</p>}
+           {verified?.profiles.some((v) => v.physical) && (
+             <p className="runHint">
+@@ -636,7 +718,7 @@ export default function Simulation({
+             <Activity /> 运行数据
+           </h3>
+           <span className="liveState" data-ok={!!kit?.online}>
+-            {kit?.online ? (owned ? '试验挂载中' : '引擎已连接') : '未连接'}
++            {owned ? '试验已挂载' : connection}
+           </span>
+           <button
+             className="ghost small"
+@@ -714,7 +796,7 @@ export default function Simulation({
+             </p>
+           </div>
+         ) : (
+-          kit?.message && <p>{kit.message}</p>
++          !progress && kit?.message && <p>{kit.message}</p>
+         )}
+         {kit?.online ? (
+           <>
+@@ -893,6 +975,8 @@ export default function Simulation({
+                 </section>
+               ))}
+           </>
++        ) : progress ? (
++          <p>Studio 会自动检查连接，无需重复操作。</p>
+         ) : (
+           <div className="liveIdle">
+             {!kit?.message && <p>仿真引擎未连接。按下面几步接通后即可看到实时数据。</p>}
+@@ -989,7 +1073,10 @@ export default function Simulation({
+   )
+ }
+ 
+-function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
++function Viewport({ online, head, progress, status, loadError, launch, busy }: {
++  loadError?: string
++  online: boolean; head?: ReactNode; progress: string; status?: Kit; launch: () => void; busy: boolean
++}) {
+   const [native, enable] = useState(false)
+   const image = useRef<HTMLImageElement>(null)
+   useEffect(() => {
+@@ -1065,8 +1152,9 @@ function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
+       <div className="stageHead">
+         {head}
+         <div className="stageActions">
++          {status?.can_launch && <button className="primary" disabled={busy} onClick={launch}>启动 Isaac Sim</button>}
+           <button
+-            className={native || active ? undefined : 'primary'}
++            className={native || active || !online ? undefined : 'primary'}
+             disabled={!online || active}
+             onClick={() => {
+               warn('')
+@@ -1080,6 +1168,16 @@ function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
+           </button>
+         </div>
+       </div>
++      {progress && (
++        <div className="engineProgress">
++          <strong role="status">{progress}</strong>
++          <progress aria-label="引擎与场景加载" max={100} value={status?.scene_progress ?? undefined} />
++          <span>{status?.scene_progress != null && `文件 ${status.scene_progress}% · `}
++            {status?.elapsed != null ? `已等待 ${status.elapsed} 秒` : '自动重连中'}</span>
++        </div>
++      )}
++      {loadError && <p role="alert" className="alert">{loadError}</p>}
++      {status?.launch_failed && <p role="alert" className="alert">{status.message}</p>}
+       <div className="stageFrame">
+         <img ref={image} hidden={!native} alt="仿真视口当前帧" />
+         <video
+@@ -1093,11 +1191,13 @@ function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
+         {!native && !active && (
+           <div className="stageIdle">
+             <MonitorPlay />
+-            <strong>{online ? '仿真画面未开启' : '等待 Isaac Sim 连接'}</strong>
++            <strong>{progress || (online ? '仿真画面未开启' : '等待 Isaac Sim 连接')}</strong>
+             <p>
+-              {online
+-                ? '点击「预览仿真视口」抓取仿真视口画面，或共享 Isaac 应用程序窗口。'
+-                : '启动Isaac Sim仿真引擎并启用 Studio 连接后，可在此预览实际运行画面。'}
++              {progress ? '正在自动检查状态，请勿重复启动或挂载。'
++                : online ? '点击「预览仿真视口」抓取画面，或共享 Isaac 应用程序窗口。'
++                : status?.can_launch ? '可点击上方「启动 Isaac Sim」，已有实例请等待连接。'
++                : status?.launch_configured ? status.message
++                : '请启动 Isaac Sim 并启用 Studio 扩展。启动 Studio 时可用 --isaac-sim 配置启动脚本。'}
+             </p>
+           </div>
+         )}
+diff --git a/studio/frontend/src/Track.tsx b/studio/frontend/src/Track.tsx
+index 686daf6f2d317e9a16af7bd3f97deeeae317bd4a..bb0db43f2a9dd4a0dee8387d1770080a2546eb02 100644
+--- a/studio/frontend/src/Track.tsx
++++ b/studio/frontend/src/Track.tsx
+@@ -35,6 +35,15 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
+   const [context, toggle] = useState(true),
+     [options, show] = useState({ scene: false })
+   const [note, set] = useState('')
++  const sceneRoot = useRef<T.Group | null>(null),
++    contextRef = useRef(context)
++  contextRef.current = context
++  useEffect(() => {
++    if (sceneRoot.current) {
++      sceneRoot.current.visible = context
++      update.current(current.current)
++    }
++  }, [context])
+   useEffect(() => {
+     const el = host.current!,
+       c = new AbortController()
+@@ -50,7 +59,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
+         const renderer = new T.WebGLRenderer({ antialias: true }),
+           world = new T.Scene(),
+           camera = new T.PerspectiveCamera(40, 1, 0.01, 5000)
+-        renderer.setClearColor(0xeaf2f5)
++        renderer.setClearColor(0xf5f5f7)
+         el.appendChild(renderer.domElement)
+         camera.up.set(0, 0, 1)
+         const controls = new OrbitControls(camera, renderer.domElement),
+@@ -124,13 +133,14 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
+         const draw = () => renderer.render(world, camera)
+         controls.addEventListener('change', draw)
+         const resize = () => {
+-          const width = Math.max(1, el.clientWidth)
+-          renderer.setSize(width, 310)
+-          camera.aspect = width / 310
++          const width = Math.max(1, el.clientWidth),
++            height = Math.max(220, Math.min(420, Math.round(width * 0.36)))
++          renderer.setSize(width, height)
++          camera.aspect = width / height
+           camera.updateProjectionMatrix()
+           draw()
+         }
+-        if (context && body.scene) {
++        if (body.scene) {
+           request(
+             'usd/' + body.scene + (body.scene.includes('?') ? '&' : '?') + 'detail=auto',
+             undefined,
+@@ -147,6 +157,8 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
+               material.depthWrite = false
+               material.opacity = 0.31
+               root.position.z = -(body.floor ?? 0)
++              root.visible = contextRef.current
++              sceneRoot.current = root
+               world.add(root)
+               draw()
+             })
+@@ -168,6 +180,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
+         }
+         update.current(current.current)
+         release = () => {
++          sceneRoot.current = null
+           observer.disconnect()
+           controls.dispose()
+           dispose(world)
+@@ -183,7 +196,7 @@ export default function Track({ frames, frame, path }: { frames: Frame[]; frame:
+       c.abort()
+       release()
+     }
+-  }, [path, frames, context])
++  }, [path, frames])
+   useEffect(() => update.current(frame), [frame])
+   return (
+     <>
+diff --git a/studio/frontend/src/UsdView.tsx b/studio/frontend/src/UsdView.tsx
+index 9047fce2585fa7f0dfdf3d6c748a2267a047713e..b8299208ad8bdcb1915a6a52812f47be7ceb07c6 100644
+--- a/studio/frontend/src/UsdView.tsx
++++ b/studio/frontend/src/UsdView.tsx
+@@ -1,3 +1,4 @@
++import { createPicker } from './usdPicking'
+ import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
+ import * as T from 'three'
+ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+@@ -53,6 +54,8 @@ type Shape = {
+   axis?: string
+   points?: Slice
+   indices?: Slice
++  bounds?: [number, number, number, number, number, number]
++  index16?: boolean
+ }
+ type Item = { path: string; geometry: number; color: number[]; matrices: Slice }
+ type Stage = {
+@@ -61,6 +64,7 @@ type Stage = {
+   unit: number
+   up: string
+   layers: number
++  bytes?: number
+   prims: number
+   hidden: number
+   count: number
+@@ -72,6 +76,8 @@ type Stage = {
+ }
+ type Asset = { key: string; name: string; folder: string }
+ type Scene = { data: ArrayBuffer; index: Stage }
++const volume = (n: number) =>
++  n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' GB' : Math.max(1, Math.round(n / 1024 ** 2)) + ' MB'
+ type Controls = {
+   place: (list: Placement[]) => void
+   focus: (key?: string) => void
+@@ -79,6 +85,7 @@ type Controls = {
+   frame: (top: boolean) => void
+   isolate: (i: number) => void
+   wire: (on: boolean) => void
++  setEditable: (on: boolean) => void
+ }
+ function shape(s: Shape, data: ArrayBuffer) {
+   let g: T.BufferGeometry
+@@ -87,8 +94,18 @@ function shape(s: Shape, data: ArrayBuffer) {
+       g = new T.BufferGeometry()
+       const [p, n] = s.points!,
+         [i, m] = s.indices!
+-      g.setAttribute('position', new T.BufferAttribute(new Float32Array(data, p, n), 3))
+-      g.setIndex(new T.BufferAttribute(new Uint32Array(data, i, m), 1))
++      if (s.bounds) {
++        g.setAttribute('position', new T.BufferAttribute(new Int16Array(data, p, n), 3, true))
++        g.userData.bounds = s.bounds
++      } else {
++        g.setAttribute('position', new T.BufferAttribute(new Float32Array(data, p, n), 3))
++      }
++      g.setIndex(
++        new T.BufferAttribute(
++          s.index16 ? new Uint16Array(data, i, m) : new Uint32Array(data, i, m),
++          1,
++        ),
++      )
+       g.computeVertexNormals()
+       return g
+     }
+@@ -118,6 +135,12 @@ export function populate(root: T.Group, { data, index }: Scene) {
+   if (index.up === 'Y') root.rotation.x = Math.PI / 2
+   const material = new T.MeshStandardMaterial({ roughness: 0.82, metalness: 0.025, side: T.DoubleSide })
+   const geometries = index.geometries.map((s) => shape(s, data))
++  // Quantized meshes carry local bounds [cx, cy, cz, sx, sy, sz]; fold that dequantizing
++  // scale/translation into every instance matrix so vertex data stays 16-bit.
++  const dequant = geometries.map((g) => {
++    const b = g.userData.bounds as Shape['bounds']
++    return b ? new T.Matrix4().makeScale(b[3], b[4], b[5]).setPosition(b[0], b[1], b[2]) : undefined
++  })
+   // Batch native USD instance proxies, point instances and repeated primitives into shared draws.
+   const batches = new Map<number, number[]>(),
+     draws: T.InstancedMesh[] = [],
+@@ -129,7 +152,8 @@ export function populate(root: T.Group, { data, index }: Scene) {
+   const mat = new T.Matrix4(),
+     rgb = new T.Color()
+   for (const [geo, ids] of batches) {
+-    const geometry = geometries[geo]
++    const geometry = geometries[geo],
++      dq = dequant[geo]
+     geometry.computeBoundingBox()
+     const size = ids.reduce((a, i) => a + index.objects[i].matrices[1] / 16, 0)
+     const mesh = new T.InstancedMesh(geometry, material, size),
+@@ -145,6 +169,7 @@ export function populate(root: T.Group, { data, index }: Scene) {
+       rgb.fromArray(item.color)
+       for (let k = 0; k < count; k += 16) {
+         mat.fromArray(values, k)
++        if (dq) mat.multiply(dq)
+         mesh.setMatrixAt(n, mat)
+         mesh.setColorAt(n, rgb)
+         owners[n++] = id
+@@ -158,21 +183,24 @@ export function populate(root: T.Group, { data, index }: Scene) {
+   root.updateWorldMatrix(true, true)
+   const total = new T.Box3()
+   for (const box of boxes) total.union(box.applyMatrix4(root.matrixWorld))
+-  return { material, geometries, draws, boxes, total, rgb }
++  return { material, geometries, draws, boxes, total, rgb, dequant }
+ }
+ export function decode(data: ArrayBuffer): Scene {
++  if (data.byteLength < 4) throw new Error('USD 数据不完整')
+   const n = new DataView(data).getUint32(data.byteLength - 4, true)
+-  return {
+-    data,
+-    index: JSON.parse(new TextDecoder().decode(new Uint8Array(data, data.byteLength - 4 - n, n))),
+-  }
++  if (n > data.byteLength - 4) throw new Error('USD 索引长度无效')
++  const index = JSON.parse(new TextDecoder().decode(new Uint8Array(data, data.byteLength - 4 - n, n)))
++  if (index.format !== 2) throw new Error('USD 几何格式不兼容，请更新并重启 Studio 后刷新页面')
++  return { data, index }
+ }
+ function viewport(
+   el: HTMLDivElement,
+   { data, index }: Scene,
+   pick: (i: number) => void,
+   locate: (v: string) => void,
++  editable = true,
+ ) {
++  let canPick = editable
+   const renderer = new T.WebGLRenderer({ antialias: true }),
+     canvas = renderer.domElement
+   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+@@ -187,7 +215,7 @@ function viewport(
+   const sun = new T.DirectionalLight(0xffffff, 2.05)
+   sun.position.set(-3, -4, 8)
+   scene.add(root, sun, new T.HemisphereLight(0xffffff, 0xd2d2d7, 1.85))
+-  const { material, geometries, draws, boxes, total, rgb } = populate(root, { data, index })
++  const { material, geometries, draws, boxes, total, rgb, dequant } = populate(root, { data, index })
+   const ext = total.getSize(new T.Vector3())
+   locate(
+     ext
+@@ -199,6 +227,16 @@ function viewport(
+   helper.visible = false
+   scene.add(helper)
+   const render = () => renderer.render(scene, camera)
++  const contextLost = (e: Event) => {
++    e.preventDefault()
++    el.dataset.lost = '1'
++  }
++  const contextRestored = () => {
++    delete el.dataset.lost
++    render()
++  }
++  canvas.addEventListener('webglcontextlost', contextLost)
++  canvas.addEventListener('webglcontextrestored', contextRestored)
+   const resize = () => {
+     const { clientWidth: w, clientHeight: h } = el
+     if (!w || !h) return
+@@ -236,7 +274,15 @@ function viewport(
+       const item = index.objects[id],
+         [offset, count] = item.matrices
+       solo = new T.InstancedMesh(geometries[item.geometry], material, count / 16)
+-      solo.instanceMatrix.array.set(new Float32Array(data, offset, count))
++      solo.userData.owners = new Uint32Array(count / 16).fill(id)
++      const values = new Float32Array(data, offset, count),
++        dq = dequant[item.geometry],
++        matrix = new T.Matrix4()
++      for (let k = 0, n = 0; k < count; k += 16, n++) {
++        matrix.fromArray(values, k)
++        if (dq) matrix.multiply(dq)
++        solo.setMatrixAt(n, matrix)
++      }
+       solo.setColorAt(0, rgb.fromArray(item.color))
+       for (let n = 1; n < count / 16; n++) solo.setColorAt(n, rgb)
+       root.add(solo)
+@@ -379,6 +425,7 @@ function viewport(
+     if (state) place([...states.values()])
+   }
+ 
++  const picker = createPicker(renderer, scene, root, camera)
+   const end = (e: PointerEvent) => {
+     if (drag === e.pointerId && dragged) {
+       const state = states.get(dragged),
+@@ -404,28 +451,22 @@ function viewport(
+       ),
+       camera,
+     )
+-    const hit = ray.intersectObjects(solo ? [solo] : draws, false)[0]
++    const hit = canPick ? picker.pick(solo ? [solo] : draws, ray, e, active()?.mode === '创建工位') : undefined
+     const body = hitVehicle()
+     if (body) {
+       const key = owner(body)
+       if (key) states.get(key)?.pick?.()
+     }
+     if (hit) {
+-      const id = solo ? isolated : hit.object.userData.owners[hit.instanceId!]
++      const id = hit.id
+       const state = active()
+-      if (state?.mode === '创建工位') {
+-        const normal = hit.face?.normal.clone()
+-        if (normal && hit.instanceId !== undefined) {
+-          const m = new T.Matrix4()
+-          ;(hit.object as T.InstancedMesh).getMatrixAt(hit.instanceId, m)
+-          normal.applyNormalMatrix(new T.Matrix3().getNormalMatrix(m.premultiply(hit.object.matrixWorld)))
+-          if (normal.dot(ray.ray.direction) > 0) normal.negate()
+-          if (Math.abs(normal.z) > 0.2) {
+-            window.alert('请选择近似竖直的机台停靠面')
+-            return
+-          }
+-          state.commit([hit.point.x, hit.point.y, Math.atan2(-normal.y, -normal.x)], index.objects[id].path)
++      if (state?.mode === '创建工位' && hit.normal && hit.point) {
++        const normal = hit.normal
++        if (Math.abs(normal.z) > 0.2) {
++          window.alert('请选择近似竖直的机台停靠面')
++          return
+         }
++        state.commit([hit.point.x, hit.point.y, Math.atan2(-normal.y, -normal.x)], index.objects[id].path)
+       }
+       pick(id)
+       select(id)
+@@ -454,6 +495,9 @@ function viewport(
+       material.wireframe = on
+       render()
+     },
++    setEditable: (on: boolean) => {
++      canPick = on
++    },
+     dispose: () => {
+       for (const g of cars.values()) dispose(g)
+       cars.clear()
+@@ -464,11 +508,14 @@ function viewport(
+       canvas.removeEventListener('pointermove', move)
+       canvas.removeEventListener('pointercancel', cancel)
+       canvas.removeEventListener('pointerup', end)
++      canvas.removeEventListener('webglcontextlost', contextLost)
++      canvas.removeEventListener('webglcontextrestored', contextRestored)
+       geometries.forEach((g) => g.dispose())
+       draws.forEach((m) => m.dispose())
+       solo?.dispose()
+       helper.dispose()
+       material.dispose()
++      picker.dispose()
+       renderer.dispose()
+       renderer.forceContextLoss()
+       canvas.remove()
+@@ -493,12 +540,14 @@ function Inspection({
+     [filter, search] = useState(''),
+     [page, go] = useState(0),
+     [solo, isolate] = useState(false),
+-    [wire, mesh] = useState(false)
++    [wire, mesh] = useState(false),
++    [light, setLight] = useState(false)
+   const s = scene.index,
+     item = s.objects[selection]
++  const readonly = light
+   useLayoutEffect(() => {
+     try {
+-      const v = viewport(host.current!, scene, pick, locate)
++      const v = viewport(host.current!, scene, pick, locate, !readonly)
+       controls.current = v
+       return () => {
+         v.dispose()
+@@ -508,6 +557,9 @@ function Inspection({
+       warn('三维视口初始化失败，请检查 WebGL 2 和显存。' + message(e))
+     }
+   }, [scene])
++  useEffect(() => {
++    controls.current?.setEditable(!readonly)
++  }, [readonly])
+   const { draft: d, edit, template } = project
+   const [mode, change] = useState('浏览'),
+     [models, setModels] = useState<Record<string, AssemblyData>>({}),
+@@ -515,6 +567,12 @@ function Inspection({
+   const [local, stage] = useState([0, 0, 0]),
+     [floor, level] = useState(0)
+   const matrix = binding?.matrix
++  const modes = matrix
++      ? readonly
++        ? ['浏览']
++        : ['浏览', '创建工位']
++      : ['浏览', '放置起点', '调整朝向'],
++    active = modes.includes(mode) ? mode : '浏览'
+   const plan = d.fleet_plan,
+     jobs = plan?.jobs ?? []
+   const fleet = !!matrix && d.mode === 'fleet' && jobs.length > 0
+@@ -526,7 +584,7 @@ function Inspection({
+   const keys = displayed.map(geometry)
+   const pose = (i: number) =>
+     matrix ? transform((fleet ? jobs[i] : d.start)?.slice(0, 3) ?? d.start, matrix, true) : local
+-  const enabled = mode !== '浏览'
++  const enabled = active !== '浏览'
+   useEffect(() => {
+     if (!enabled && !matrix) return
+     const c = new AbortController()
+@@ -559,7 +617,7 @@ function Inspection({
+         return
+       }
+       const v = transform(p, matrix)
+-      if (mode === '创建工位') {
++      if (active === '创建工位') {
+         const stops = d.stops ?? []
+         if (stops.length >= 24) {
+           report('工位数量已达到 24')
+@@ -604,7 +662,7 @@ function Inspection({
+         pose: pose(i),
+         floor: matrix ? binding!.grid.floor : floor,
+         model: models[keys[i]],
+-        mode,
++        mode: active,
+         active: i === car,
+         show: !!matrix || enabled,
+         margin: Math.max(0, template.clearance || 0),
+@@ -626,10 +684,11 @@ function Inspection({
+         <section className="card padded">
+           <div className="usdRow">
+             <div className="segment">
+-              {(matrix ? ['浏览', '创建工位'] : ['浏览', '放置起点', '调整朝向']).map((m) => (
++              {modes.map((m) => (
+                 <button
+                   key={m}
+-                  className={m === mode ? 'selected' : ''}
++                  className={m === active ? 'selected' : ''}
++                  aria-pressed={m === active}
+                   onClick={() => {
+                     change(m)
+                     report('')
+@@ -639,6 +698,21 @@ function Inspection({
+                 </button>
+               ))}
+             </div>
++            <label
++              className="toggle usdLight"
++              title="关闭三维创建工位与画布点选，只保留真实几何显示和试摆车辆"
++            >
++              <input
++                type="checkbox"
++                checked={light}
++                onChange={(e) => {
++                  setLight(e.target.checked)
++                  if (e.target.checked) change('浏览')
++                  report('')
++                }}
++              />
++              仅展示
++            </label>
+             {fleet && (
+               <div className="segment" aria-label="选择车辆">
+                 {displayed.map((_, i) => (
+@@ -683,13 +757,19 @@ function Inspection({
+             )}
+           </div>
+           <p className="usdHint">
+-            {enabled
+-              ? matrix
+-                ? '选取机台竖直面创建工位，坐标写入当前项目。'
+-                : '独立试摆，坐标不写入项目。'
+-              : fleet
+-                ? '选车核对各车位置，改位置请回场景设计画布。'
+-                : '点击对象查看 Prim 路径，也可在右侧列表搜索。'}{' '}
++            {readonly
++              ? enabled
++                ? '仅展示：可试摆车辆，坐标不写入项目。'
++                : fleet
++                  ? '仅展示：选车核对各车位置，改位置请回场景设计画布。'
++                  : '仅展示：已关闭三维创建工位与画布点选；可用右侧列表选件查看，工位与车辆位置在场景设计画布调整。'
++              : enabled
++                ? matrix
++                  ? '选取机台竖直面创建工位，坐标写入当前项目。'
++                  : '独立试摆，坐标不写入项目。'
++                : fleet
++                  ? '选车核对各车位置，改位置请回场景设计画布。'
++                  : '点击对象查看 Prim 路径，也可在右侧列表搜索。'}{' '}
+             {fleet && (
+               <>
+                 {displayed.length} 辆车 ·{' '}
+@@ -702,7 +782,11 @@ function Inspection({
+             </span>
+           </p>
+           {matrix && issue && <p className="alert">{issue}</p>}
+-          {problem && <p className="usdHint">{problem}</p>}
++          {problem && (
++            <p className="usdHint" role="alert">
++              {problem}
++            </p>
++          )}
+         </section>
+         <section className="card">
+           <div className="bar">
+@@ -715,6 +799,7 @@ function Inspection({
+               <button onClick={() => controls.current?.frame(true)}>俯视</button>
+               <button
+                 className={wire ? 'selected' : ''}
++                aria-pressed={wire}
+                 onClick={() => {
+                   mesh(!wire)
+                   controls.current?.wire(!wire)
+@@ -729,7 +814,13 @@ function Inspection({
+           </div>
+           <div className="bar">
+             <small>
+-              {enabled ? '选取表面后写入工位 · 右键平移 · 滚轮缩放' : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
++              {readonly
++                ? enabled
++                  ? '拖动车辆试摆 · 右键平移 · 滚轮缩放'
++                  : '左键旋转 · 右键平移 · 滚轮缩放 · 仅展示，点击选件已关闭'
++                : enabled
++                  ? '选取表面后写入工位 · 右键平移 · 滚轮缩放'
++                  : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
+             </small>
+             <b>{extent}</b>
+           </div>
+@@ -863,6 +954,7 @@ export default function UsdView({
+   const [quality, qualityFor] = useState({ key, mode: 'auto' })
+   const detail = quality.key === key ? quality.mode : 'auto'
+   const [stopped, stop] = useState(false)
++  const [progress, setProgress] = useState('')
+   const [library, list] = useState<Asset[]>([]),
+     [revision, reload] = useState(0),
+     [scene, load] = useState<Scene>(),
+@@ -877,16 +969,33 @@ export default function UsdView({
+     const ctrl = new AbortController()
+     load(undefined)
+     warn('')
++    setProgress('')
+     if (stopped) return
+-    request('usd/' + key + '?detail=' + detail, undefined, ctrl.signal)
+-      .then((r) => r.arrayBuffer())
++    const read = async () => {
++      const r = await request('usd/' + key + '?detail=' + detail, undefined, ctrl.signal)
++      const total = Number(r.headers.get('content-length') ?? 0)
++      if (!r.body || !total) return r.arrayBuffer()
++      const bytes = new Uint8Array(total),
++        reader = r.body.getReader()
++      let got = 0
++      for (;;) {
++        const { value, done } = await reader.read()
++        if (done) break
++        if (got + value.length > total) throw new Error('USD 响应长度与声明不符')
++        bytes.set(value, got)
++        got += value.length
++        if (!ctrl.signal.aborted)
++          setProgress(
++            `正在读取 USD 场景… ${Math.floor((got / total) * 100)}%（${volume(got)} / ${volume(total)}）`,
++          )
++      }
++      setProgress('')
++      return got === total ? bytes.buffer : bytes.slice(0, got).buffer
++    }
++    read()
+       .then((data) => {
+         if (ctrl.signal.aborted) return
+-        const n = new DataView(data).getUint32(data.byteLength - 4, true)
+-        const index: Stage = JSON.parse(
+-          new TextDecoder().decode(new Uint8Array(data, data.byteLength - 4 - n, n)),
+-        )
+-        load({ data, index })
++        load(decode(data))
+       })
+       .catch((e) => {
+         if (!ctrl.signal.aborted) warn(message(e))
+@@ -944,8 +1053,8 @@ export default function UsdView({
+           </select>
+         </label>
+         <div className="usdToolActions">
+-          {!scene && !error && (
+-            <button onClick={() => stop(!stopped)}>{stopped ? '恢复读取' : '取消读取'}</button>
++          {!scene && !error && !stopped && (
++            <button onClick={() => stop(true)}>取消读取</button>
+           )}
+           <button className="primary" disabled={picking} onClick={open}>
+             <FolderOpen />
+@@ -999,8 +1108,10 @@ export default function UsdView({
+               : undefined
+           }
+         />
++      ) : stopped ? (
++        <section className="card padded">已取消读取。点击「重新读取」将从头加载场景。</section>
+       ) : (
+-        !error && !stopped && <section className="card padded">正在读取 USD 场景…</section>
++        !error && <section className="card padded">{progress || '正在读取 USD 场景…'}</section>
+       )}
+     </div>
+   )
+diff --git a/studio/frontend/src/Validation.tsx b/studio/frontend/src/Validation.tsx
+index cc9680c950d6fe6a2d5b6526af4d57c2913709d4..786281f425384e1ca617a988683a3df5bd5bbbab 100644
+--- a/studio/frontend/src/Validation.tsx
++++ b/studio/frontend/src/Validation.tsx
+@@ -45,6 +45,7 @@ export default function Validation({
+     [data, show] = useState<Review>(),
+     [busy, work] = useState('读取轮次'),
+     [error, warn] = useState('')
++  const [historyLimit, setHistoryLimit] = useState(50)
+   const [edit, change] = useState<{ index: number; status: string; evidence: string }>()
+   useEffect(() => {
+     if (!edit || !data) return
+@@ -69,6 +70,7 @@ export default function Validation({
+     if (key) {
+       const v = await api<Review>('acceptance/' + key + '?audit=' + audit)
+       show(v)
++      setHistoryLimit(50)
+       const saved = sessionStorage.getItem('mrp.note.' + key)
+       if (saved) {
+         try {
+@@ -266,11 +268,14 @@ export default function Validation({
+           {data.history.length > 0 && (
+             <details>
+               <summary>旧试验 · {data.history.length}</summary>
+-              {data.history.map((t) => (
++              {data.history.slice(0, historyLimit).map((t) => (
+                 <button disabled={locked} key={t.name} onClick={() => history(t.name)}>
+                   {names[t.scenario]} · {t.name}
+                 </button>
+               ))}
++              {data.history.length > historyLimit && (
++                <button onClick={() => setHistoryLimit(historyLimit + 50)}>加载更多旧试验</button>
++              )}
+             </details>
+           )}
+           {edit && (
+diff --git a/studio/frontend/src/VehicleEditor.tsx b/studio/frontend/src/VehicleEditor.tsx
+index ba42f0a86533196e184b246075a9ba8210724a88..9f15551fcff0242d1df42cdb3a81a7aba23d4454 100644
+--- a/studio/frontend/src/VehicleEditor.tsx
++++ b/studio/frontend/src/VehicleEditor.tsx
+@@ -99,6 +99,7 @@ export default function VehicleEditor(props: Props) {
+             <button
+               key={s}
+               className={s === section ? 'selected' : ''}
++              aria-pressed={s === section}
+               onClick={() => {
+                 show(s)
+                 highlight('')
+diff --git a/studio/frontend/src/api.ts b/studio/frontend/src/api.ts
+index daca762bd153eacdf90b4bfd802f0eff8616ba32..bddb932516a69a33346801841851efdf5049ab8c 100644
+--- a/studio/frontend/src/api.ts
++++ b/studio/frontend/src/api.ts
+@@ -157,6 +157,7 @@ export type Setup = {
+     history: string[]
+     usd: string[]
+     robots: string[]
++    launcher?: string | null
+   }
+ }
+ export type Grid = {
+@@ -182,6 +183,7 @@ export type Station = {
+   packages: string[]
+   display?: boolean
+   rviz?: boolean
++  rviz_control?: boolean
+ }
+ export type Prepared = { skipped?: number; id: string; path: string; usd: string }
+ export type Run = { source: number; id: string; kind: string; status: string; mtime: number }
+diff --git a/studio/frontend/src/engineering.css b/studio/frontend/src/engineering.css
+index 41587fb742a9a8b5e1eb4802c60f470576938a43..48f2e096f5db440cea3620838c5d4194e24deb99 100644
+--- a/studio/frontend/src/engineering.css
++++ b/studio/frontend/src/engineering.css
+@@ -9,7 +9,7 @@
+ .layoutStatus,
+ .planList {
+   display: flex;
+-  gap: 7px;
++  gap: var(--action-gap);
+   align-items: center;
+   flex-wrap: wrap;
+ }
+@@ -17,7 +17,7 @@
+   width: auto;
+   max-width: 135px;
+ }
+-.planBar button,
++.planBar > button,
+ .planBar select,
+ .planInspector button,
+ .planFoot button {
+diff --git a/studio/frontend/src/home.css b/studio/frontend/src/home.css
+index 2347c35cb2470c314cbe180d7ab21770b8afaca6..b680d688581a3484925f8a9f06a63b9071b0eb00 100644
+--- a/studio/frontend/src/home.css
++++ b/studio/frontend/src/home.css
+@@ -194,10 +194,7 @@
+   margin-top: 9px;
+ }
+ .home .homeProject .actions {
+-  flex-wrap: nowrap;
+-  gap: 4px;
+-}
+-.home .homeProject .actions {
++  flex-wrap: wrap;
+   flex: 0 0 auto;
+ }
+ .chips {
+diff --git a/studio/frontend/src/library.css b/studio/frontend/src/library.css
+index 1cf9b449a016c0a0646e3f1b692f67b7c7a153a2..8daaf9e92d6d9edf6bfc08d5ddc010c2b3bac2e6 100644
+--- a/studio/frontend/src/library.css
++++ b/studio/frontend/src/library.css
+@@ -86,8 +86,8 @@
+ }
+ .library .libraryProject .actions {
+   flex: 0 0 auto;
+-  flex-wrap: nowrap;
+-  gap: 4px;
++  flex-wrap: wrap;
++  gap: var(--action-gap);
+   margin-left: 4px;
+ }
+ .library .libraryProject .versionPanel {
+diff --git a/studio/frontend/src/main.tsx b/studio/frontend/src/main.tsx
+index 9a915f61edff38758a203a04451aade02bcccaed..d07f41526d97b6d9fa80b0a052e21df11c3affdf 100644
+--- a/studio/frontend/src/main.tsx
++++ b/studio/frontend/src/main.tsx
+@@ -1,3 +1,6 @@
++import './style.css'
++import './workflow.css'
++import './studioLayout.css'
+ import { DesignDrive } from './PhysicalProfile'
+ import { mappingIssue, driveLabel } from './JointMapping'
+ import RobotTrial from './RobotTrial'
+@@ -52,11 +55,8 @@ import RouteEditor, { countVisits } from './RouteEditor'
+ import History from './History'
+ import SceneEditor, { type Survey } from './SceneEditor'
+ import Simulation from './Simulation'
+-import './style.css'
+-import './workflow.css'
+-import './studioLayout.css'
+ 
+-const order = [8, 2, 1, 6, 0, 9, 5, 3]
++const order = [8, 2, 1, 6, 0, 9, 5, 4, 3]
+ const pages = [
+   ['任务设计', Map],
+   ['车辆设计', Box],
+@@ -107,6 +107,7 @@ function quote(value: string) {
+ }
+ function launchCommand(paths: NonNullable<Setup['paths']>, multiline = true) {
+   const parts = ['python -B -m studio --open --home ' + quote(paths.home), '--runs ' + quote(paths.runs)]
++  if (paths.launcher) parts.push('--isaac-sim ' + quote(paths.launcher))
+   for (const p of paths.courses) parts.push('--course ' + quote(p))
+   for (const p of paths.history) parts.push('--history ' + quote(p))
+   for (const p of paths.usd) parts.push('--usd ' + quote(p))
+@@ -141,6 +142,9 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
+   const [copied, setCopied] = useState('复制启动命令')
+   const [engine, setEngine] = useState<{
+     online: boolean
++    starting?: boolean
++    operation?: unknown
++    waiting?: boolean
+     timeline?: string
+     busy?: boolean
+     run?: string
+@@ -169,7 +173,7 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
+       <div className="auditStats">
+         <div>
+           <span>Isaac Sim</span>
+-          <b>{!engine ? '正在连接' : engine.online ? '已连接' : '未连接'}</b>
++          <b>{!engine ? '正在连接' : engine.online ? '已连接' : engine.starting ? '启动中' : engine.operation || engine.waiting ? '等待回执' : '未连接'}</b>
+         </div>
+         <div>
+           <span>时间线</span>
+@@ -201,7 +205,7 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
+         </p>
+         {s?.online && (
+           <p>
+-            RViz · {s.rviz ? '启用' : '未启用'}　显示环境 · {s.display ? '已配置' : '未配置'}
++            RViz2 自动启动 · {s.rviz ? '启用' : '未启用'}　显示环境 · {s.display ? '已配置' : '未配置'}
+             <br />
+             {s.packages.join(' · ') || '未报告已安装的插件'}
+           </p>
+@@ -219,6 +223,7 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
+         </summary>
+         {paths ? (
+           <div className="dirList">
++            {paths.launcher && <DirRow label="引擎启动脚本" value={paths.launcher} note="从仿真运行页手动启动" />}
+             <DirRow label="数据目录" value={paths.home} note="项目数据库与回收目录" />
+             <DirRow label="试验目录" value={paths.runs} note="新车试验写入此处，Kit 需指向同一目录" />
+             {paths.courses.map((p) => (
+@@ -527,7 +532,7 @@ function App() {
+             ? '全部 ' + stops.length + ' 个工位 × 每站 ' + (draft.station_repeats ?? 1) + ' 趟'
+             : stops.length + ' 站 × ' + (draft.station_repeats ?? 1) + ' 趟 · 逐站复位'
+           : '临时终点'
+-  const compatible = setup.api_version === 29
++  const compatible = setup.api_version === 30
+   function open(d: Draft, p?: Project, target = 1) {
+     if (p && p.id === project?.id && (dirty || survey)) {
+       nav(target)
+@@ -734,10 +739,6 @@ function App() {
+                 </button>
+               )
+             })}
+-            <button className={page === 4 ? 'active' : ''} onClick={() => nav(4)}>
+-              <ShieldCheck />
+-              环境与验收
+-            </button>
+             <button className={page === 7 ? 'active' : ''} onClick={() => nav(7)}>
+               <BookOpen />
+               使用指南
+@@ -815,7 +816,7 @@ function App() {
+               <div>
+                 <small>
+                   STUDIO　/　
+-                  {page === 7 ? '帮助' : page === 4 ? '环境' : '0' + (order.indexOf(page) + 1)}
++                  {page === 7 ? '帮助' : '0' + (order.indexOf(page) + 1)}
+                 </small>
+                 <h1>{pages[page][0]}</h1>
+                 <p>
+@@ -833,7 +834,15 @@ function App() {
+                 <button
+                   className="primary"
+                   disabled={!sceneReady || !!survey || fleetMissing > 0}
+-                  title={fleetMissing ? `当前车队至少需要两辆车，请先再添加 ${fleetMissing} 辆车` : undefined}
++                  title={
++                    survey
++                      ? '配准试算尚未计入项目，请在「地图配准」应用或放弃试算'
++                      : fleetMissing
++                        ? `当前车队至少需要两辆车，请先再添加 ${fleetMissing} 辆车`
++                        : !sceneReady
++                          ? '正在读取场景…'
++                          : undefined
++                  }
+                   onClick={() => nav(0)}
+                 >
+                   {fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 任务设计'} <ArrowRight />
+@@ -859,7 +868,12 @@ function App() {
+                   结果分析 <ArrowRight />
+                 </button>
+               )}
+-              {page === 3 && <button onClick={() => nav(9)}>返回试验与选型</button>}
++              {page === 3 && (
++                <div className="headingActions">
++                  <button onClick={() => nav(4)}>环境与验收</button>
++                  <button onClick={() => nav(9)}>返回试验与选型</button>
++                </div>
++              )}
+               {page === 2 && (
+                 <button className="primary" onClick={() => nav(8)}>
+                   新建场景项目
+@@ -886,7 +900,7 @@ function App() {
+                 {([1, 6, 0, 9] as const).map((n, i) => (
+                   <button key={n} aria-current={n === page ? 'step' : undefined} onClick={() => nav(n)}>
+                     <small>
+-                      0{i + 1} · {pages[n][0]}
++                      0{order.indexOf(n) + 1} · {pages[n][0]}
+                     </small>
+                     <b>
+                       {
+@@ -916,7 +930,7 @@ function App() {
+             {page === 4 && (
+               <>
+                 <Environment station={station} paths={setup?.paths} />
+-                {compatible && (
++                {compatible ? (
+                   <Validation
+                     station={station}
+                     open={runPrepared}
+@@ -925,6 +939,10 @@ function App() {
+                       nav(3)
+                     }}
+                   />
++                ) : (
++                  <section className="card padded">
++                    <p>后端版本与页面不一致，暂时无法读取验收状态。重启 Studio 后刷新页面即可恢复。</p>
++                  </section>
+                 )}
+               </>
+             )}
+@@ -992,6 +1010,11 @@ function App() {
+                     ))}
+                 </div>
+                 {page === 9 && <button onClick={() => nav(0)}>返回任务设计</button>}
++                {page === 9 && !chosen && (
++                  <p className="flowHint flowHintWide">
++                    尚未选中试验。修改设计或切换试验类型后需要重新准备；准备完成后会自动选中该试验，可点右上角「查看仿真运行」。
++                  </p>
++                )}
+               </section>
+             )}
+             {page === 0 && (
+diff --git a/studio/frontend/src/scene.css b/studio/frontend/src/scene.css
+index e5585db2a8ce6a50464be4e6c4b1e703683f713b..07ae541aaea224cdc8984ca0aead9b3c68a8ca3d 100644
+--- a/studio/frontend/src/scene.css
++++ b/studio/frontend/src/scene.css
+@@ -1,21 +1,3 @@
+-.sceneEditor .segment {
+-  background: #e8e8ed;
+-  padding: 4px;
+-  gap: 3px;
+-  flex-wrap: wrap;
+-}
+-.sceneEditor .segment button {
+-  font-size: 13px;
+-  padding: 8px 14px;
+-}
+-.sceneEditor .planBar > .segment button {
+-  font-size: 12.5px;
+-  padding: 8px 10px;
+-}
+-.sceneEditor .segment button.selected {
+-  background: white;
+-  color: #0058b0;
+-}
+ .sceneEditor .inspector .wide {
+   margin-top: 14px;
+ }
+diff --git a/studio/frontend/src/style.css b/studio/frontend/src/style.css
+index 2977eaafbc0183710b89a158e15abbfdf2eeb52f..b83f56269c91d8468727bb13ad30e8934805a687 100644
+--- a/studio/frontend/src/style.css
++++ b/studio/frontend/src/style.css
+@@ -9,6 +9,8 @@
+   color: #1d1d1f;
+   background: #f5f5f7;
+   --line: #e8e8ed;
++  --action-gap: 8px;
++  --tool-height: 34px;
+   --accent: #0071e3;
+   --ink: #1d1d1f;
+   --muted: #6e6e73;
+@@ -51,12 +53,12 @@ button {
+   justify-content: center;
+   cursor: pointer;
+   font-weight: 550;
+-  transition: background 0.15s;
++  transition: background-color 150ms, border-color 150ms, box-shadow 150ms;
+   white-space: nowrap;
+ }
+ button:hover:not(:disabled) {
+-  background: #eff5ff;
+-  border-color: #dbe9fb;
++  background: #f5f5f7;
++  border-color: #b8b8be;
+ }
+ button:disabled {
+   opacity: 0.52;
+@@ -82,7 +84,10 @@ button.small {
+   padding: 6px 10px;
+   font-size: 12px;
+ }
+-button:focus-visible,
++button:focus-visible {
++  outline: 2px solid #515154;
++  outline-offset: 2px;
++}
+ input:focus,
+ select:focus {
+   outline: 2px solid #0071e3;
+@@ -111,6 +116,18 @@ input[type='checkbox'] {
+   accent-color: var(--accent);
+   margin: 0;
+ }
++input[type='range'] {
++  padding: 0;
++  border: 0;
++  background: transparent;
++  accent-color: var(--accent);
++}
++.planBar select,
++.routeRow select,
++.signals select,
++.auditActions select {
++  margin-top: 0;
++}
+ svg.lucide {
+   width: 17px;
+   height: 17px;
+@@ -181,7 +198,10 @@ h1 {
+     inset 0 -14px 18px -14px #fff,
+     0 14px 30px -15px #1d1d1f5c,
+     0 2px 6px #1d1d1f1a;
+-  padding: 12px 18px;
++  padding-inline: 16px;
++}
++.primary:where(.wide) {
++  padding-block: 12px;
+ }
+ /* 镜面高光：左上大片白色反光 + 底部玻璃聚光 */
+ .primary:before {
+@@ -214,6 +234,7 @@ h1 {
+   pointer-events: none;
+ }
+ .primary:hover:not(:disabled) {
++  border-color: #fff;
+   background:
+     linear-gradient(172deg, #ffffffe6 0%, #ffffff8f 42%, #e5e8efb8 78%, #d8dde5 100%);
+   box-shadow:
+@@ -233,8 +254,7 @@ h1 {
+ .primary:disabled {
+   background: #e8e8ed;
+   border-color: transparent;
+-  color: #86868b;
+-  font-weight: 550;
++  color: #6e6e73;
+   box-shadow: none;
+   opacity: 1;
+   backdrop-filter: none;
+@@ -406,6 +426,14 @@ article {
+ .heading p {
+   margin-top: 4px;
+ }
++.headingActions {
++  display: flex;
++  min-width: 0;
++  max-width: 100%;
++  flex-wrap: wrap;
++  justify-content: flex-end;
++  gap: 8px;
++}
+ .workspace,
+ .history {
+   display: grid;
+@@ -472,14 +500,21 @@ article {
+   border-radius: 9px;
+   background: #f5f5f7;
+   display: flex;
++  flex-wrap: wrap;
++  max-width: 100%;
++  gap: 3px;
+   padding: 3px;
+ }
+ .segment button {
++  margin: 0;
++  min-height: var(--tool-height);
++  padding: 6px 10px;
++  font-size: 13px;
+   border-color: transparent;
+   background: none;
+   color: #6e6e73;
+ }
+-.segment .selected {
++.segment .selected, .segment button.selected:hover:not(:disabled) {
+   color: var(--accent);
+   background: white;
+   box-shadow: 0 2px 6px #00000014;
+@@ -641,8 +676,9 @@ article > h3 {
+ }
+ .recordBarActions {
+   display: flex;
++  flex-wrap: wrap;
+   align-items: center;
+-  gap: 6px;
++  gap: 8px;
+ }
+ .runNote {
+   margin: 8px 12px 12px;
+@@ -780,7 +816,10 @@ th {
+     padding: 10px;
+   }
+   .primary {
+-    padding: 10px 13px;
++    padding-inline: 13px;
++  }
++  .primary:where(.wide) {
++    padding-block: 10px;
+   }
+   h3 {
+     font-size: 15px;
+@@ -831,7 +870,23 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:10px
+  aside nav button svg{display:none}
+ }
+ .projectRow{margin-bottom:16px}
+-.actions,.projectRow{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
++.actions,.projectRow{display:flex;flex-wrap:wrap;gap:var(--action-gap);align-items:center}
++/* 仅约束操作组的直接子项，保留卡片、分段选择和嵌套工具的布局。 */
++:is(.actions, .headingActions, .recordBarActions, .auditActions, .modelActions, .runFoot, .stageActions) > button {
++  margin: 0;
++  max-width: 100%;
++  white-space: normal;
++  overflow-wrap: anywhere;
++  align-self: stretch;
++}
++@media (max-width: 740px) {
++  .headingActions { width: 100%; }
++  .headingActions > button { flex: 1 1 128px; }
++}
++@media (prefers-reduced-motion: reduce) {
++  button { transition: none; }
++  .primary:active:not(:disabled) { transform: none; }
++}
+ .projectRow{justify-content:space-between}
+ .projectRow h3,.projectRow p{margin:0 0 6px;overflow-wrap:anywhere}
+ .projectRow .actions{margin:18px 0}
+@@ -841,7 +896,7 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:10px
+ .trialControls .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:7px}
+ .trialControls .fields>*{min-width:0}
+ .trialControls input[type=number]{width:100%;padding:8px}
+-.trialControls button{margin:3px 4px 3px 0;white-space:normal}
++:where(.trialControls) button{margin:3px 4px 3px 0;white-space:normal}
+ .trialControls label{font-size:12px}
+ .trialControls details>label{display:block}
+ @media(min-width:941px){.trials{grid-template-columns:minmax(0,1fr) minmax(305px,32%)}}
+@@ -866,7 +921,7 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:10px
+   font-size: 12.5px;
+   line-height: 1.6;
+ }
+-.routeEditor .actions { display:flex; flex-wrap:wrap; gap:6px; }
++
+ 
+ .guide {display:grid;gap:16px;max-width:1240px;margin:0 auto}
+ .guideGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+diff --git a/studio/frontend/src/usd.css b/studio/frontend/src/usd.css
+index 69e1dca3d6480249b221a57fed1b73475078b212..33f48e36001a05b4125452b679c3d726716c1fe2 100644
+--- a/studio/frontend/src/usd.css
++++ b/studio/frontend/src/usd.css
+@@ -23,6 +23,20 @@
+   touch-action:none;
+   cursor:grab;
+ }
++.usdCanvas[data-lost='1']::after {
++  content:'浏览器显存不足，WebGL 上下文已丢失，精细场景未能完整显示。请改用外廓概览，或按车间拆分根场景。';
++  position:absolute;
++  inset:0;
++  display:grid;
++  place-items:center;
++  padding:24px;
++  background:#f5f5f7f2;
++  color:#6e6e73;
++  font-size:13px;
++  line-height:1.6;
++  text-align:center;
++  z-index:2;
++}
+ .usdViewer .card+.card {
+   margin-top:16px;
+ }
+@@ -164,20 +178,6 @@
+   flex:0 0 auto;
+   width:fit-content;
+ }
+-.usdViewer .usdRow .segment {
+-  background:#f5f5f7;
+-  padding:3px;
+-  gap:3px;
+-}
+-.usdViewer .usdRow .segment button {
+-  font-size:13px;
+-  padding:7px 13px;
+-}
+-.usdViewer .usdRow .segment button.selected {
+-  background:#fff;
+-  color:var(--accent);
+-  font-weight:600;
+-}
+ .usdRow .anchorImport {
+   margin:0;
+ }
+@@ -192,6 +192,13 @@
+   width:90px;
+   margin:0;
+ }
++.usdRow label.usdLight {
++  margin:0;
++  color:#424245;
++  font-size:13px;
++  white-space:nowrap;
++  cursor:pointer;
++}
+ .usdRow .usdFocus,
+ .usdRow>button {
+   margin-left:auto;
+diff --git a/studio/frontend/src/usdPicking.ts b/studio/frontend/src/usdPicking.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6943f57f8a9c78228a3f6f6b9f8ac60ed0c5905
+--- /dev/null
++++ b/studio/frontend/src/usdPicking.ts
+@@ -0,0 +1,110 @@
++import * as T from 'three'
++
++type Hit = { id: number; point?: T.Vector3; normal?: T.Vector3 }
++
++// Transform the actual hit triangle's normal, including the instance scale and USD axes.
++function surface(mesh: T.InstancedMesh, instance: number, hit: T.Intersection, ray: T.Raycaster): Hit {
++  const matrix = new T.Matrix4()
++  mesh.getMatrixAt(instance, matrix)
++  const normal = hit.face?.normal.clone().applyNormalMatrix(
++    new T.Matrix3().getNormalMatrix(matrix.premultiply(mesh.matrixWorld)),
++  )
++  if (normal && normal.dot(ray.ray.direction) > 0) normal.negate()
++  return { id: mesh.userData.owners[instance], point: hit.point, normal }
++}
++
++export function pickSurface(mesh: T.InstancedMesh, instance: number, ray: T.Raycaster) {
++  const proxy = new T.Mesh(mesh.geometry, mesh.material)
++  mesh.getMatrixAt(instance, proxy.matrixWorld)
++  proxy.matrixWorld.premultiply(mesh.matrixWorld)
++  const hit = ray.intersectObject(proxy, false)[0]
++  return hit && surface(mesh, instance, hit, ray)
++}
++
++export function createPicker(renderer: T.WebGLRenderer, scene: T.Scene, root: T.Group, camera: T.PerspectiveCamera) {
++  // RGB8 provides 24 exact ID bits for at most 2 million instances. Zero is background.
++  const material = new T.ShaderMaterial({
++    glslVersion: T.GLSL3,
++    side: T.DoubleSide,
++    uniforms: { first: { value: 0 } },
++    vertexShader: `
++      uniform int first;
++      flat out int instance;
++      void main() {
++        instance = first + gl_InstanceID;
++        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
++      }`,
++    fragmentShader: `
++      flat in int instance;
++      out vec4 result;
++      void main() {
++        result = vec4(float(instance & 255), float((instance >> 8) & 255),
++                      float((instance >> 16) & 255), 255.0) / 255.0;
++      }`,
++  })
++  const target = new T.WebGLRenderTarget(1, 1)
++  const offsets = new WeakMap<T.Object3D, number>()
++  material.onBeforeRender = (_renderer, _scene, _camera, _geometry, mesh) => {
++    material.uniforms.first.value = offsets.get(mesh)
++    material.uniformsNeedUpdate = true
++  }
++  let enabled = true
++  function dispose() {
++    if (!enabled) return
++    enabled = false
++    target.dispose()
++    material.dispose()
++  }
++  function identify(meshes: T.InstancedMesh[], e: PointerEvent) {
++    let next = 1
++    for (const mesh of meshes) {
++      offsets.set(mesh, next)
++      next += mesh.count
++    }
++    const rect = renderer.domElement.getBoundingClientRect()
++    const lens = camera.clone()
++    // Centre the single pixel on the exact pointer ray, including subpixel coordinates.
++    lens.setViewOffset(rect.width, rect.height, e.clientX - rect.left - 0.5, e.clientY - rect.top - 0.5, 1, 1)
++    const hidden = scene.children.filter((child) => child !== root && child.visible)
++    const clear = renderer.getClearColor(new T.Color()), alpha = renderer.getClearAlpha()
++    const override = scene.overrideMaterial, previous = renderer.getRenderTarget()
++    const pixel = new Uint8Array(4)
++    try {
++      hidden.forEach((child) => (child.visible = false))
++      scene.overrideMaterial = material
++      renderer.setClearColor(0, 0)
++      renderer.setRenderTarget(target)
++      renderer.render(scene, lens)
++      renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel)
++    } finally {
++      renderer.setRenderTarget(previous)
++      renderer.setClearColor(clear, alpha)
++      scene.overrideMaterial = override
++      hidden.forEach((child) => (child.visible = true))
++    }
++    const id = pixel[0] + 256 * pixel[1] + 65536 * pixel[2]
++    if (!id) return
++    for (const mesh of meshes) {
++      const instance = id - offsets.get(mesh)!
++      if (instance >= 0 && instance < mesh.count) return { mesh, instance }
++    }
++    throw new Error('无效的场景实例编号')
++  }
++  function pick(meshes: T.InstancedMesh[], ray: T.Raycaster, e: PointerEvent, precise: boolean): Hit | undefined {
++    if (enabled) {
++      try {
++        const candidate = identify(meshes, e)
++        if (!candidate) return
++        const { mesh, instance } = candidate
++        if (!precise) return { id: mesh.userData.owners[instance] }
++        const exact = pickSurface(mesh, instance, ray)
++        if (exact) return exact
++      } catch {
++        dispose()
++      }
++    }
++    const hit = ray.intersectObjects(meshes, false)[0]
++    if (hit && hit.instanceId !== undefined) return surface(hit.object as T.InstancedMesh, hit.instanceId, hit, ray)
++  }
++  return { pick, dispose }
++}
+diff --git a/studio/frontend/src/vehicle.css b/studio/frontend/src/vehicle.css
+index 4d79bfa43799be2f99f8d9c5a0f6ec4052d11c1d..979fdf1b45ee706cb252f40e5b491c10a6625c17 100644
+--- a/studio/frontend/src/vehicle.css
++++ b/studio/frontend/src/vehicle.css
+@@ -1,16 +1,15 @@
+ .vehicleEditor .assemblyToolbar,
+ .vehicleEditor .assemblyToolbar > div,
+-.vehicleEditor .bar,
+-.vehicleEditor .segment {
++.vehicleEditor .bar {
+   display: flex;
+   align-items: center;
+   flex-wrap: wrap;
+-  gap: 5px;
++  gap: var(--action-gap);
+ }
+ .vehicleEditor .assemblyToolbar,
+ .vehicleEditor .bar {
+   justify-content: space-between;
+-  gap: 9px;
++  gap: var(--action-gap);
+ }
+ .vehicleEditor .assemblyToolbar {
+   padding: 9px 18px;
+@@ -27,7 +26,7 @@
+   max-width: 100px;
+   accent-color: var(--accent);
+ }
+-.vehicleEditor .assemblyToolbar button,
++.vehicleEditor .assemblyToolbar > button,
+ .vehicleEditor .structureForm .bar button {
+   padding: 6px 9px;
+   font-size: 12px;
+diff --git a/studio/frontend/src/workflow.css b/studio/frontend/src/workflow.css
+index 2371255d0ad52346f3c104ea6a57b946070cfe8c..d1f15aba718256de8979d2bab827689c03c24632 100644
+--- a/studio/frontend/src/workflow.css
++++ b/studio/frontend/src/workflow.css
+@@ -85,9 +85,7 @@
+ }
+ .trials .routeEditor .segment button {
+   flex: auto;
+-  font-size: 13px;
+-  padding: 8px 6px;
+-  margin: 0;
++  padding-inline: 6px;
+ }
+ .flowNote,
+ .reviewBrief > strong {
+@@ -105,6 +103,10 @@
+   font-size: 12px;
+   line-height: 1.6;
+ }
++.flowHintWide {
++  flex-basis: 100%;
++  margin: 0;
++}
+ .trajectoryNote {
+   margin: 10px 0 0;
+   padding: 8px 12px;
+@@ -306,10 +308,13 @@
+ }
+ .stageActions {
+   display: flex;
++  flex-wrap: wrap;
++  max-width: 100%;
+   gap: 8px;
+   margin-left: auto;
+ }
+ .stageActions button {
++  min-height: var(--tool-height);
+   padding: 7px 12px;
+   font-size: 12.5px;
+ }
+@@ -483,7 +488,7 @@
+     margin-left: 0;
+   }
+   .stageActions button {
+-    flex: 1 1 0;
++    flex: 1 1 120px;
+     justify-content: center;
+   }
+   .runFilters {
+@@ -868,8 +873,6 @@
+ .runFoot button {
+   flex: 1 1 130px;
+   justify-content: center;
+-  background: #fff;
+-  border-color: #d2d2d7;
+ }
+ .runWorkspace .runFoot button[hidden] {
+   display: none;
+@@ -1423,3 +1426,35 @@
+   top: 0;
+   z-index: 1;
+ }
++
++.engineProgress {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 8px 16px;
++  margin-bottom: 12px;
++  padding: 12px 14px;
++  border-radius: 10px;
++  background: #f5f5f7;
++  font-size: 13px;
++  overflow-wrap: anywhere;
++}
++.engineProgress progress {
++  flex: 1 1 160px;
++  min-width: 0;
++  height: 8px;
++  accent-color: #515154;
++}
++.engineProgress span { color: var(--muted); }
++.rvizSetting {
++  margin: 14px 0;
++  padding-block: 12px;
++  border-block: 1px solid var(--line);
++}
++.rvizSetting .toggle { margin: 0; color: var(--ink); }
++.rvizSetting small { margin: 5px 0 0 24px; }
++@media (max-width: 740px) {
++  .engineProgress strong { flex-basis: 100%; }
++  .stageHead .stageActions { flex-wrap: wrap; }
++  .stageHead .stageActions > button { flex: 1 1 120px; }
++}
+diff --git a/studio/server.py b/studio/server.py
+index da814b54a41db2931bb93da4a4769e9abe313bca..fa20ef7115ed741174f7c1e998502535dc1fc6f1 100644
+--- a/studio/server.py
++++ b/studio/server.py
+@@ -6,6 +6,7 @@ from base64 import b64encode
+ from contextlib import closing
+ from pathlib import Path
+ from shutil import move
++from tempfile import TemporaryDirectory
+ from threading import Lock
+ from time import strftime
+ from uuid import uuid4
+@@ -21,6 +22,7 @@ from vehicle_core.launcher import destination, prepared_scene, rerun
+ 
+ from . import scenes, usd_library, vendor
+ from .advanced import Fleet, Matrix
++from .engine import Engine
+ from .bridge import ENDPOINT, rpc, run_folder, station
+ from .preflight import check_navigation, inspect_run
+ from .history import list_runs, read_run
+@@ -53,8 +55,13 @@ class Named(BaseModel):
+     name: str = Field(min_length=1, max_length=255)
+ 
+ 
+-def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
++class RvizSetting(BaseModel):
++    enabled: bool = Field(strict=True)
++
++
++def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, launcher=None):
+     store = Projects(home, runs, [FAB, *courses])
++    engine = Engine(store, launcher)
+     roots = [store.runs, *(p.resolve(strict=True) for p in archives)]
+     sample = ROOT / "dist/FAB-p01"
+     if (sample / "results.csv").is_file() and not sample.is_symlink():
+@@ -99,7 +106,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+             return [str(Path(p).expanduser().resolve()) for p in items]
+ 
+         return {
+-            "api_version": 29,
++            "api_version": 30,
+             "templates": templates,
+             "projects": store.list(),
+             "trash": store.list(True),
+@@ -111,6 +118,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+                 "history": paths(archives),
+                 "usd": paths(usd_files),
+                 "robots": paths(robots),
++                "launcher": str(engine.launcher) if engine.launcher else None,
+             },
+         }
+ 
+@@ -118,6 +126,19 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+     def health():
+         return station(store.runs)
+ 
++    @app.post("/api/station/rviz")
++    def configure_rviz(setting: RvizSetting):
++        info = station(store.runs)
++        if not info.get('online') or not info.get('rviz_control'):
++            raise HTTPException(409, '请连接支持 RViz2 控制的新版导航服务')
++        if setting.enabled and (not info.get('display') or 'rviz2' not in info['packages']):
++            raise HTTPException(409, '导航服务需要安装 rviz2 并配置图形显示环境')
++        with TemporaryDirectory(dir=store.runs, prefix='.rviz-') as temp:
++            draft = Path(temp) / 'setting.json'
++            draft.write_text(json.dumps({'enabled': setting.enabled}))
++            draft.replace(store.runs / '.mrp-rviz.json')
++        return {'enabled': setting.enabled}
++
+     import asyncio
+     capture_lock = asyncio.Lock()
+ 
+@@ -178,13 +199,32 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+         except (TypeError, IndexError, AttributeError, OverflowError) as exc:
+             raise ValueError("试验输入结构异常，请重新准备") from exc
+ 
+-    @app.get("/api/kit")
+-    def kit():
++    def probe():
+         try:
+             return rpc(store.runs)
++        except TimeoutError:
++            return {"online": False, "waiting": True, "message": "引擎暂未响应，正在等待下一次状态回执"}
+         except (OSError, ValueError) as exc:
+             return {"online": False, "message": str(exc)}
+ 
++    @app.get("/api/kit")
++    def kit():
++        return engine.status(probe)
++
++    @app.post("/api/kit/launch")
++    def launch():
++        return engine.launch()
++
++    @app.post("/api/kit/load", status_code=202)
++    def load_scene(command: Command):
++        if command.action not in ('open', 'setup', 'attach'):
++            raise HTTPException(422, '仅支持打开场景或挂载试验')
++        return engine.submit(command, background_control)
++
++    def background_control(command, sent):
++        with run_lock:
++            return send_control(command, sent)
++
+     # Do not let a second browser attach a run between the status check and the move.
+     run_lock = Lock()
+ 
+@@ -193,7 +233,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+         with run_lock:
+             return send_control(command)
+ 
+-    def send_control(command: Command):
++    def send_control(command: Command, sent=None):
+         try:
+             if command.action in ("setup", "attach", "play"):
+                 if Path(command.run).name != command.run or command.run.startswith("."):
+@@ -211,6 +251,8 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+             if command.action == "play":
+                 # Inputs are already locked after attach. Recheck packages before starting the clock.
+                 check_navigation(inspect_run(store.runs,command.run,attached=True),station(store.runs))
++            if sent:
++                sent()
+             return rpc(store.runs, command.action, command.run, command.token)
+         except OSError as exc:
+             raise HTTPException(
+@@ -317,18 +359,26 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+ 
+     @app.post("/api/physics/{name}")
+     def physics(name: str, parameters: dict[str, float]):
++        with run_lock:
++            return prepare_physics(name, parameters)
++
++    def prepare_physics(name, parameters):
+         from isaac_runtime.dynamics import prepare
+         from vehicle_core.course import write_json
+ 
+         source = run_folder(store.runs, name)
+         if not (source / "manifest.json").is_file():
+             raise ValueError("仅支持已通过的单车试验")
++        record = read_run(source)
++        if record["kind"] != "single" or record["status"] != "passed":
++            raise ValueError("仅支持已通过的单车试验")
+         target = destination(store.runs)
+-        folder = store.runs / ".studio-scenes" / target.name
+-        folder.mkdir(parents=True)
+-        config = folder / "physics.json"
+-        write_json(config, dict(run=str(source), physics=parameters))
+-        prepare(config, target)
++        with TemporaryDirectory(dir=store.runs, prefix=".physics-") as temp:
++            config = Path(temp) / "physics.json"
++            staged = Path(temp) / target.name
++            write_json(config, dict(run=str(source), physics=parameters))
++            prepare(config, staged)
++            staged.rename(target)
+         return str(target)
+ 
+     @app.post("/api/vehicle-check")
+diff --git a/studio/tests/test_acceptance.py b/studio/tests/test_acceptance.py
+index 49a2f0f31933eb7393e7f63eefbdaabf1da0af3e..16f52b38a097f40065663812ac88d3c60816bbf4 100644
+--- a/studio/tests/test_acceptance.py
++++ b/studio/tests/test_acceptance.py
+@@ -21,6 +21,32 @@ class Acceptance(IsolatedAsyncioTestCase):
+     async def review(self):
+         return (await self.c.get(self.url+'?audit=true')).raise_for_status().json()
+ 
++    async def test_retests_never_hide_other_scenarios(self):
++        import sqlite3
++        from contextlib import closing
++        from studio.acceptance import SCENARIOS
++        key = self.url.split('/')[-1]
++        with closing(sqlite3.connect(self.home / 'studio.sqlite3')) as db, db:
++            db.executemany('INSERT INTO acceptance_runs VALUES (?,?,?,?,?)',
++                           [(str(i), key, kind, '{}', '[]') for i, kind in
++                            enumerate([*SCENARIOS, *(['chassis'] * 501)])])
++        with patch('studio.acceptance.read_run', return_value={'status':'recorded'}), \
++                patch('studio.acceptance.verify', return_value=1):
++            result = await self.review()
++        self.assertEqual(set(result['runs']), set(SCENARIOS))
++        self.assertEqual(result['runs']['chassis']['name'], '507')
++        self.assertEqual(len(result['history']), 501)
++        self.assertEqual(result['history'][-1]['name'], '0')
++        def change_evidence(*args):
++            with closing(sqlite3.connect(self.home / 'studio.sqlite3')) as db, db:
++                db.execute("UPDATE acceptance_runs SET inputs='[1]' WHERE scenario='traffic'")
++            return 1
++        with patch('studio.acceptance.read_run', return_value={'status': 'recorded'}), \
++                patch('studio.acceptance.verify', side_effect=change_evidence):
++            response = await self.c.get(self.url + '?audit=true')
++        self.assertEqual(response.status_code, 422)
++        self.assertIn('复核期间试验已更新', response.text)
++
+     async def test_suite_fresh_then_tampered(self):
+         for i in range(2):
+             response=await self.c.post(self.url+'/prepare/all')
+diff --git a/studio/tests/test_api.py b/studio/tests/test_api.py
+index 8c3012b1598d150d334a7c30f3eb798bfdbed0e8..c50431c0af35a7d3010dc3d6c97a165c957e1ff7 100644
+--- a/studio/tests/test_api.py
++++ b/studio/tests/test_api.py
+@@ -289,6 +289,61 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
+             )
+         self.assertEqual(list(self.runs.iterdir()), [])
+ 
++    async def test_rviz_setting_requires_capability(self):
++        url = '/api/station/rviz'
++        self.assertEqual((await self.client.post(url, json={'enabled': True})).status_code, 409)
++        data = dict(time=time.time(), packages=['rviz2'], parent=str(self.runs), ros='jazzy', rviz_control=True)
++        flag = self.runs / '.mrp-station.json'
++        flag.write_text(json.dumps(data))
++        self.assertEqual((await self.client.post(url, json={'enabled': True})).status_code, 409)
++        flag.write_text(json.dumps(dict(data, display=True)))
++        for enabled in [True, False]:
++            (await self.client.post(url, json={'enabled': enabled})).raise_for_status()
++            self.assertEqual(json.loads((self.runs / '.mrp-rviz.json').read_text()), {'enabled': enabled})
++        self.assertEqual((await self.client.post(url, json={'enabled': 'false'})).status_code, 422)
++
++    async def test_background_scene_request_is_single_flight(self):
++        import asyncio
++        from threading import Event
++        from unittest.mock import patch
++        release = Event()
++        def stalled(*args):
++            release.wait(5)
++            raise ValueError('拒绝加载')
++        cmd = dict(action='open', run='r-test', token='0'*32)
++        url = '/api/kit/load'
++        with patch('studio.server.rpc', side_effect=stalled) as mock:
++            try:
++                self.assertEqual((await self.client.post(url, json=cmd)).status_code, 202)
++                self.assertEqual((await self.client.post(url, json=cmd)).status_code, 409)
++                state = (await self.client.get('/api/kit')).json()
++                self.assertEqual(state['operation']['run'], 'r-test')
++                self.assertGreaterEqual(state['elapsed'], 0)
++            finally:
++                release.set()
++            await asyncio.sleep(.05)
++            self.assertEqual(mock.call_count, 1)
++        self.assertEqual((await self.client.get('/api/kit')).json()['load_error'], '拒绝加载')
++
++    async def test_launch_explicit_script_once(self):
++        from unittest.mock import patch
++        self.assertEqual((await self.client.post('/api/kit/launch')).status_code, 409)
++        launcher = self.home / 'start.sh'
++        launcher.touch(mode=0o700)
++        app = create_app(self.home, self.runs, launcher=launcher)
++        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1',
++                                     headers={'X-MRP-Studio': '1'}) as client:
++            with patch('studio.engine.subprocess.Popen') as spawn:
++                spawn.return_value.poll.return_value = None
++                for started in (True, False):
++                    self.assertEqual((await client.post('/api/kit/launch')).json()['started'], started)
++                self.assertEqual(spawn.call_count, 1)
++                self.assertEqual(spawn.call_args.kwargs['env']['MRP_RUNS'], str(self.runs))
++                (self.home / 'isaac-startup.log').write_text('[ext: omni.test-1.0] startup')
++                state = (await client.get('/api/kit')).json()
++                self.assertTrue(state['starting'])
++                self.assertIn('omni.test', state['message'])
++
+     async def test_station_heartbeat_must_match_time_path_distro(self):
+         data = {"time": time.time(), "packages": ["rviz2"], "parent": str(self.runs), "ros": "jazzy"}
+         for change in (
+@@ -876,3 +931,36 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
+         self.assertTrue(moved.is_dir() and moved.parent == trash)
+         rows = (await self.client.get("/api/runs")).json()
+         self.assertFalse([r for r in rows if r["source"] == 0])
++
++    def test_explicit_scene_paths_override_defaults(self):
++        from studio.__main__ import scene_paths
++        alias = self.home / 'alias.json'
++        alias.symlink_to(self.other)
++        self.assertEqual(scene_paths([alias, self.other], FAB), [self.other])
++        self.assertEqual(scene_paths([], FAB), [FAB.resolve()])
++
++    async def test_failed_physics_preparation_leaves_no_partial_run(self):
++        from unittest.mock import patch
++        source = self.runs / 'r-1234567890'
++        source.mkdir()
++        (source / 'manifest.json').write_text('{}')
++        before = set(self.runs.iterdir())
++        def fail(config, root):
++            root.mkdir()
++            (root / 'dynamics.json').write_text('{')
++            raise ValueError('partial')
++        with patch('studio.server.read_run', return_value={'kind':'single','status':'passed'}), \
++                patch('isaac_runtime.dynamics.prepare', side_effect=fail):
++            result = await self.client.post('/api/physics/' + source.name, json={})
++        self.assertEqual(result.status_code, 422)
++        self.assertIn('partial', result.text)
++        self.assertEqual(set(self.runs.iterdir()), before)
++
++    async def test_physics_requires_passed_single(self):
++        project = await self.save(self.draft)
++        prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
++        name = prepared.raise_for_status().json()["id"]
++        result = await self.client.post(f"/api/physics/{name}", json={})
++        self.assertEqual(result.status_code, 422)
++        self.assertIn("仅支持已通过的单车试验", result.text)
++        self.assertFalse((self.runs / ".studio-scenes").exists())
+diff --git a/studio/tests/test_bridge.py b/studio/tests/test_bridge.py
+index 6570b43c57bc99ef7dba428700bbbe3bfd0e4ddb..7af4160104996213c00594ac5cddceb1154c3c61 100644
+--- a/studio/tests/test_bridge.py
++++ b/studio/tests/test_bridge.py
+@@ -1,6 +1,7 @@
+ """Real local socket, real frozen FAB case; Kit UI, timeline and physics are test doubles."""
+ 
+ import importlib.util
++import json
+ import os
+ import select
+ import socket
+@@ -13,7 +14,7 @@ from pathlib import Path
+ from types import SimpleNamespace as NS
+ from unittest.mock import MagicMock, Mock, patch
+ 
+-from studio.bridge import ENDPOINT, KitBridge, rpc
++from studio.bridge import ENDPOINT, KitBridge, rpc, scene_timeout, station
+ from studio.projects import FAB
+ from vehicle_core.course import prepare, verify_run, write_json
+ from vehicle_core.model import Pose
+@@ -83,6 +84,7 @@ class ExtensionTests(unittest.TestCase):
+         prepare(FAB, folder)
+         stage = bridge.context.get_stage.return_value
+         stage.GetRootLayer.return_value.realPath = str(verify_run(folder).assets["usd"])
++        stage.GetRootLayer.return_value.dirty = False
+         write_json(
+             self.parent / ".mrp-station.json",
+             {"time": time.time(), "parent": str(self.parent), "ros": "jazzy", "packages": []},
+@@ -102,6 +104,42 @@ class ExtensionTests(unittest.TestCase):
+         self.assertTrue((folder / "halt.json").exists())
+         self.ui.Window.assert_not_called()
+ 
++    def test_web_open_uses_configured_timeout_and_protects_other_stage(self):
++        self.env["MRP_SCENE_TIMEOUT"] = "1200"
++        self.ext.on_startup("test")
++        self.addCleanup(self.ext.on_shutdown)
++        bridge = self.ext._studio
++        bridge.timeline.is_stopped.return_value = True
++        folder = self.parent / "r-open"
++        prepare(FAB, folder)
++        target = verify_run(folder).assets["usd"]
++        stage = bridge.context.get_stage.return_value
++        root = stage.GetRootLayer.return_value
++        root.realPath, root.anonymous = "/other.usda", False
++        with self.assertRaisesRegex(ValueError, "protected"):
++            bridge.command("open", folder.name, bridge.token)
++        bridge.context.open_stage.assert_not_called()
++        root.realPath, root.anonymous = "", True
++        before = time.monotonic()
++        bridge.command("open", folder.name, bridge.token)
++        bridge.context.open_stage.assert_not_called()
++        call = bridge.context.open_stage_with_callback.call_args
++        self.assertEqual(call.args[0], str(target))
++        self.assertGreaterEqual(self.ext._scene_wait[1], before + 1200)
++        self.assertIsNone(bridge.status()["scene_progress"])
++        root.realPath = str(target)
++        bridge.poll()
++        self.assertTrue(bridge.status()['loading'])
++        call.args[1](True, '')
++        bridge.poll()
++        self.assertEqual(bridge.status()["scene_progress"], 100)
++        root.realPath = ''
++        bridge.command('open', folder.name, bridge.token)
++        bridge.context.open_stage_with_callback.call_args.args[1](False, 'broken asset')
++        bridge.poll()
++        self.assertIn('broken asset', self.ext._status.text)
++        self.assertIsNone(self.ext._scene_wait)
++
+     def test_invalid_parent_does_not_reenable_legacy_controls(self):
+         self.env["MRP_RUNS"] = "relative"
+         self.ext.on_startup("test")
+@@ -142,9 +180,10 @@ class KitTests(unittest.TestCase):
+         self.clock.is_stopped.return_value = True
+         self.clock.is_playing.return_value = False
+         self.context = Mock()
+-        self.context.get_stage.return_value.GetRootLayer.return_value.realPath = str(
+-            self.case.assets["usd"]
+-        )
++        self.stage = self.context.get_stage.return_value
++        self.stage.GetRootLayer.return_value.realPath = str(self.case.assets["usd"])
++        self.stage.GetRootLayer.return_value.dirty = False
++        self.stage.GetUsedLayers.return_value = []
+         self.p = NS(
+             _run=None,
+             _preparing=None,
+@@ -338,7 +377,67 @@ class KitTests(unittest.TestCase):
+         self.bridge.release()
+         self.assertFalse(self.bridge.status()["controlled"])
+ 
++    def test_setup_reuses_only_clean_matching_stage(self):
++        self.stage.GetUsedLayers.return_value = [NS(realPath="/child.usda", dirty=True)]
++        with self.assertRaisesRegex(ValueError, "未保存"):
++            self.command("setup")
++        self.stage.GetUsedLayers.return_value = []
++        self.stage.GetRootLayer.return_value.dirty = True
++        with self.assertRaisesRegex(ValueError, "未保存"):
++            self.command("setup")
++        self.p._attach.assert_not_called()
++        self.stage.GetRootLayer.return_value.dirty = False
++        status = self.request("setup", self.bridge.token)
++        self.assertEqual(status["scene_phase"], "试验已挂载")
++        self.assertEqual(status["scene_progress"], 100)
++        self.p._open_if_ready.assert_not_called()
++        self.p._attach.assert_called_once_with(self.root)
++        self.clock.play.assert_not_called()
++
++    def test_loading_status_reports_only_native_counts(self):
++        self.context.get_stage.return_value = None
++        self.assertIsNone(self.request()["scene_progress"])
++        self.p._scene_pending = self.case.assets["usd"]
++        self.assertEqual(self.request()["scene_phase"], "等待打开场景")
++        self.bridge.loading = lambda: True
++        counts = self.context.get_stage_loading_status
++        for value, expected in [
++            (("", 1, 4), 25), (("", 0, 5), 0), (("", 5, 5), 100), (("", 0, 0), None),
++            (("", -1, 5), None), (("", 6, 5), None), (None, None),
++        ]:
++            counts.return_value = value
++            status = self.request()
++            self.assertTrue(status["loading"])
++            self.assertEqual(status["scene_progress"], expected)
++        counts.side_effect = RuntimeError("not supported")
++        self.assertIsNone(self.request()["scene_progress"])
++
++    def test_long_scene_commands_sent_once_with_long_deadline(self):
++        with patch.dict(os.environ, MRP_SCENE_TIMEOUT="900"), patch("studio.bridge.socket.socket") as factory:
++            for action, wait in [("setup", 900), ("open", 900), ("attach", 900), ("status", 2), ("play", 2)]:
++                sock = factory.return_value.__enter__.return_value
++                sock.reset_mock()
++                sock.recv.return_value = b'{}'
++                before = time.monotonic()
++                rpc(self.parent, action)
++                sock.send.assert_called_once()
++                deadline = json.loads(sock.send.call_args.args[0])["deadline"]
++                self.assertTrue(before + wait <= deadline <= time.monotonic() + wait)
++                sock.settimeout.assert_called_once_with(wait if action == "status" else wait + 10)
++        with patch.dict(os.environ, MRP_SCENE_TIMEOUT="invalid"):
++            self.assertEqual(scene_timeout(), 600)
++
++    def test_station_requires_boolean_rviz_control(self):
++        path = self.parent / ".mrp-station.json"
++        data = json.loads(path.read_text())
++        self.assertFalse(station(self.parent)["rviz_control"])
++        for flag in (True, "true", False):
++            write_json(path, dict(data, rviz_control=flag))
++            self.assertIs(station(self.parent)["rviz_control"], flag is True)
++
+     def start_setup(self):
++        self.stage.GetRootLayer.return_value.realPath = ""
++
+         def scene(now):
+             if self.p._scene_pending:
+                 self.p._scene_wait = (self.p._scene_pending, now + 180)
+diff --git a/studio/tests/test_stations_from_scene.py b/studio/tests/test_stations_from_scene.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..48727c4bbeddacedde2f8a4048b8e2371e83f055
+--- /dev/null
++++ b/studio/tests/test_stations_from_scene.py
+@@ -0,0 +1,122 @@
++import json
++import math
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++from pxr import Usd, UsdGeom, UsdPhysics
++
++from studio.scenes import Stop, targets
++from tools import stations_from_scene as generator
++from tools.stations_from_scene import stations
++from vehicle_core.course import Grid, load_case
++from vehicle_core.model import Pose
++
++ROOT = Path(__file__).resolve().parents[2]
++FAB = ROOT / "scenes" / "FAB"
++
++
++class StationsFromScene(unittest.TestCase):
++    def test_fab_stations_match_reviewed_faces(self):
++        stops, report = stations(FAB / "course.json")
++        self.assertEqual(len(stops), 9)
++        self.assertEqual(len(report), 9)
++        self.assertEqual(len({stop["id"] for stop in stops}), 9)
++        reviewed = json.loads((FAB / "faces.json").read_text(encoding="utf-8"))["targets"]
++        for stop in stops:
++            self.assertEqual(set(stop), {"id", "machine_root", "side", "gap_mm", "station_map"})
++            same = [row for row in reviewed if row["machine_root"] == stop["machine_root"]
++                    and abs((stop["station_map"][2] - row["station_map"][2] + math.pi) % (2 * math.pi) - math.pi) < 1e-6]
++            self.assertTrue(same, stop)
++            face = min(same, key=lambda row: math.hypot(stop["station_map"][0] - row["station_map"][0],
++                                                        stop["station_map"][1] - row["station_map"][1]))
++            self.assertLess(math.hypot(stop["station_map"][0] - face["station_map"][0],
++                                       stop["station_map"][1] - face["station_map"][1]), 0.1, stop)
++            self.assertEqual(stop["gap_mm"], face["gap_mm"])
++        raw = json.loads((FAB / "course.json").read_text(encoding="utf-8"))
++        accepted = targets([Stop(**stop) for stop in stops], raw, False, None)
++        self.assertEqual([row["id"] for row in accepted], [stop["id"] for stop in stops])
++
++    def test_disconnected_boxes_do_not_offer_a_face_in_the_gap(self):
++        case = load_case(FAB / 'course.json')
++        model = case.model
++        half = model.envelope_pose(Pose(0, 0, 0))[1:]
++        shape = [[(x, y) for x in (0, 1) for y in (start, start + 1)] for start in (-2, 1)]
++        # An unrelated occupied map cell in the opening cannot authenticate a machine face.
++        with patch.object(Grid, 'footprint_free', return_value=True), \
++                patch.object(generator, 'face_blocked', return_value=False), \
++                patch.object(generator, 'surface_present', side_effect=lambda grid, p, d: abs(p[1]) < 1):
++            best, _ = generator.best_station('A', '/A', shape, model, case.planning_grid,
++                                             0.05, 120, 0.5, 2, half)
++        self.assertIsNone(best)
++
++    def test_mesh_opening_and_overhead_bridge(self):
++        stage = Usd.Stage.CreateInMemory()
++        mesh = UsdGeom.Mesh.Define(stage, '/machine/front')
++        UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
++        # One concave face with a lintel above the vehicle height band.
++        mesh.CreatePointsAttr([(0, y, z) for y, z in [(-2, 0), (-1, 0), (-1, 2), (1, 2),
++                                                     (1, 0), (2, 0), (2, 3), (-2, 3)]])
++        mesh.CreateFaceVertexCountsAttr([8])
++        mesh.CreateFaceVertexIndicesAttr(list(range(8)))
++        mesh.CreateExtentAttr([(-1, -3, 0), (1, 3, 3)])
++        faces = generator.scene_faces(stage, '/machine')
++        frame = Pose(0, 0, 0)
++        outline = [(0, -2), (1, -2), (1, 2), (0, 2)]
++        for height, expected in [(1, [(-2, -1), (1, 2)]), (3, [(-2, 2)])]:
++            shape = generator.to_map(faces, frame, 0, height)
++            spans = [(lo, hi) for d, _, lo, hi in generator.supported_faces(shape, outline)
++                     if d == (1, 0)]
++            self.assertEqual(spans, expected)
++
++    def test_bad_roots_do_not_hide_valid_machine(self):
++        case = load_case(FAB / 'course.json')
++        roots = case.settings['coverage']['machine_roots']
++        valid = roots[0]
++        roots[:] = ['/missing', '/empty', '/high', valid]
++        stage = Usd.Stage.Open(str(case.assets['usd']))
++        stage.SetEditTarget(stage.GetSessionLayer())
++        UsdGeom.Xform.Define(stage, '/empty')
++        cube = UsdGeom.Cube.Define(stage, '/high')
++        cube.AddTranslateOp().Set((0, 0, 100))
++        UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
++        with patch.object(generator, 'load_case', return_value=case), \
++                patch.object(Usd.Stage, 'Open', return_value=stage):
++            stops, report = stations(FAB / 'course.json')
++        self.assertEqual([s['machine_root'] for s in stops], [valid])
++        self.assertEqual(len(report), 4)
++        for root, line in zip(roots[:3], report):
++            self.assertIn(root, line)
++            self.assertIn('未生成工位', line)
++
++    def test_continuous_corridor_and_partial_last_step(self):
++        class TinyModel:
++            def base(self, pose):
++                return pose
++
++            def envelope_pose(self, pose):
++                return pose, 0.003, 0.003
++
++        pose = Pose(0.2, 0.05, 0)
++        model = TinyModel()
++        data = bytearray([1] * 3000)
++        for cell, minimum in [(17, 0.05), (13, 0.075)]:
++            with self.subTest(cell=cell):
++                blocked = data.copy()
++                blocked[5 * 300 + cell] = 101
++                grid = Grid(300, 10, 0.01, [0, 0, 0], bytes(blocked))
++                self.assertIsNone(generator.corridor(pose, (1, 0), model, grid, 0, minimum, 0.075))
++                if cell == 13:
++                    length = generator.corridor(pose, (1, 0), model, grid, 0, 0.05, 0.075)
++                    self.assertGreaterEqual(length, 0.056)
++                    self.assertLess(length, 0.057)
++        grid = Grid(300, 10, 0.01, [0, 0, 0], bytes(data))
++        self.assertEqual(generator.corridor(pose, (1, 0), model, grid, 0, 0.075, 0.075), 0.075)
++
++    def test_gap_must_clear_static_margin(self):
++        with self.assertRaisesRegex(ValueError, "静态安全余量"):
++            stations(FAB / "course.json", gap_mm=50)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/studio/tests/test_usd.py b/studio/tests/test_usd.py
+index 83ac615aaf0e3548b0305f8724a3a6a3919c98e7..b9f3dfc0b0cfd3e97b022e2f9d2c719b65f8905e 100644
+--- a/studio/tests/test_usd.py
++++ b/studio/tests/test_usd.py
+@@ -171,6 +171,78 @@ class UsdScenes(unittest.TestCase):
+         self.assertEqual(info["objects"][0]["path"],"/Unit")
+         self.assertEqual(info["layers"],1)  # Root layer only, excluding the session layer.
+ 
++    def test_compact_mesh_encoding_and_sizes_are_reported(self):
++        stage = Usd.Stage.Open(str(self.file))
++        mesh = UsdGeom.Mesh.Get(stage, "/Asset/Panel")
++        mesh.CreateExtentAttr([(0, 0, 0), (1, 1, 1)])
++        stage.GetRootLayer().Save()
++        stream = io.BytesIO()
++        info = convert(self.file, stream, detail="full")
++        data = stream.getvalue()
++        shape = info["geometries"][0]
++        self.assertTrue(shape["index16"])
++        [offset, count] = shape["indices"]
++        indices = np.frombuffer(data, dtype="<u2", count=count, offset=offset)
++        self.assertEqual(len(indices), 9)
++        self.assertLess(indices.max(), 5)
++        cx, cy, cz, sx, sy, sz = shape["bounds"]
++        [offset, count] = shape["points"]
++        q = np.frombuffer(data, dtype="<i2", count=count, offset=offset).reshape(-1, 3)
++        points = q / 32767 * np.array([sx, sy, sz]) + np.array([cx, cy, cz])
++        np.testing.assert_allclose(
++            points, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0.5, 0.5, 0), (0, 1, 0)], atol=1e-4
++        )
++        self.assertGreater(info["bytes"], 0)
++        with patch("studio.usd_stage.OVERVIEW_BYTES", 1):
++            overview = convert(self.file, io.BytesIO(), detail="auto")
++        self.assertTrue(overview["overview"])
++        self.assertEqual(overview["bytes"], info["bytes"])
++
++    def test_aligned_slices_and_restart_index(self):
++        stage = Usd.Stage.Open(str(self.file))
++        for name, last in (("Panel", 3), ("Small", 65534), ("Wide", 65535)):
++            mesh = UsdGeom.Mesh.Define(stage, "/Asset/" + name)
++            mesh.CreatePointsAttr([(0,0,0), (1,0,0)] + [(0,1,0)] * (last - 1))
++            mesh.CreateFaceVertexCountsAttr([3])
++            mesh.CreateFaceVertexIndicesAttr([0,1,last])
++        stage.GetRootLayer().Save()
++        stream = io.BytesIO()
++        info = convert(self.file, stream)
++        self.assertEqual(info['format'], 2)
++        for obj in info['objects']:
++            shape = info['geometries'][obj['geometry']]
++            for offset, _ in (shape['points'], shape['indices'], obj['matrices']):
++                self.assertEqual(offset % 4, 0)
++            self.assertEqual(shape['index16'], not obj['path'].endswith('/Wide'))
++            if not shape['index16']:
++                self.assertEqual(struct.unpack_from('<3I', stream.getvalue(), shape['indices'][0]), (0,1,65535))
++
++    def test_scaled_instances_share_only_compatible_precision(self):
++        path = self.base / 'scales.usda'
++        stage = Usd.Stage.CreateNew(str(path))
++        UsdGeom.SetStageMetersPerUnit(stage, 1)
++        for i, scale in enumerate((1, 500, 1)):
++            cell = UsdGeom.Xform.Define(stage, f'/Cell{i}')
++            cell.AddScaleOp().Set((scale, 1, 1))
++            cell.GetPrim().GetReferences().AddReference('cell.usdc')
++            cell.GetPrim().SetInstanceable(True)
++        stage.GetRootLayer().Save()
++        info = convert(path, io.BytesIO())
++        self.assertEqual(['bounds' in info['geometries'][o['geometry']] for o in info['objects']],
++                         [True, False, True])
++
++    def test_machine_pick_preserves_original_mesh_even_for_shared_prototypes(self):
++        path = self.base / 'machines.usda'
++        stage = Usd.Stage.CreateNew(str(path))
++        for name in ('Decor', 'Station', 'Station2'):
++            cell = UsdGeom.Xform.Define(stage, '/' + name)
++            cell.GetPrim().GetReferences().AddReference('cell.usdc')
++            cell.GetPrim().SetInstanceable(True)
++        stage.GetRootLayer().Save()
++        info = convert(path, io.BytesIO(), machines=['/Station'])
++        compact = {o['path']: 'bounds' in info['geometries'][o['geometry']] for o in info['objects']}
++        self.assertEqual(compact, {'/Decor/Panel': True, '/Station/Panel': False, '/Station2/Panel': True})
++
+     def test_holes_and_quad_triangulation(self):
+         stage = Usd.Stage.Open(str(self.file))
+         mesh = UsdGeom.Mesh.Get(stage, "/Asset/Panel")
+diff --git a/studio/usd_library.py b/studio/usd_library.py
+index 6b3003c149bda8ac4e2fd57a7d692148b196c823..7a8e413f30b7de22edfb891833567e144b0e9d2d 100644
+--- a/studio/usd_library.py
++++ b/studio/usd_library.py
+@@ -77,6 +77,7 @@ def mount(app, store, files):
+     async def read(key: str, request: Request, detail: str = "full"):
+         require(detail in ("auto", "overview", "full"), "无效的预览方式")
+         anchors = []
++        machines = []
+         if key.startswith("generated-"):
+             import re
+             from vehicle_core.course import digest
+@@ -92,6 +93,7 @@ def mount(app, store, files):
+             course, raw = store.source(key)
+             path = (course.parent / raw["usd"]).resolve(strict=True)
+             require(path.suffix.lower() in SUFFIXES and path.is_file(), "场景不是可读的 USD 根文件")
++            machines = raw.get("coverage", {}).get("machine_roots", [])
+             anchors = [p["prim"] for p in raw.get("registration_anchors", [])]
+         async with worker:
+             tmp = tempfile.TemporaryDirectory(prefix="studio-usd-")
+@@ -113,7 +115,8 @@ def mount(app, store, files):
+                     try:
+                         async with asyncio.timeout(300):
+                             async with asyncio.TaskGroup() as tasks:
+-                                job = tasks.create_task(proc.communicate(json.dumps(anchors).encode()))
++                                payload = json.dumps(dict(anchors=anchors, machines=machines)).encode()
++                                job = tasks.create_task(proc.communicate(payload))
+                                 while not job.done():
+                                     await asyncio.wait([job], timeout=0.5)
+                                     if not job.done() and await request.is_disconnected():
+diff --git a/studio/usd_stage.py b/studio/usd_stage.py
+index 417322772142d799644e806c53667c6d66e677f1..598c556bc75747b510250bf6a72a4e3574f2b731 100644
+--- a/studio/usd_stage.py
++++ b/studio/usd_stage.py
+@@ -16,12 +16,11 @@ import numpy as np
+ from pxr import Gf, Usd, UsdGeom, UsdShade
+ 
+ TIME = Usd.TimeCode.Default()
+-MAX_BYTES = 1024**3
+ 
+ 
+ def triangles(mesh, points):
+     counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(TIME), dtype=np.int64)
+-    ids = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(TIME), dtype=np.int64)
++    ids = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(TIME), dtype=np.int32)
+     if (
+         counts.ndim != 1
+         or not counts.size
+@@ -90,22 +89,27 @@ def overview_prims(stage):
+     return Usd.PrimRange.Stage(stage, Usd.TraverseInstanceProxies(predicate))
+ 
+ 
+-def needs_overview(stage):
+-    """Check composed layers without loading payloads or fetching mesh buffers."""
++def layer_bytes(stage):
++    """Sum local layer sizes without decoding any mesh buffers."""
+     size = 0
+     for layer in stage.GetUsedLayers():
+         path = Path(layer.realPath)
+         if path.is_file():
+             size += path.stat().st_size
+-        if size >= OVERVIEW_BYTES:
+-            return True
++    return size
++
++
++def needs_overview(stage):
++    """Check composed layers without loading payloads or fetching mesh buffers."""
++    if layer_bytes(stage) >= OVERVIEW_BYTES:
++        return True
+     for n, prim in enumerate(overview_prims(stage)):
+         if n >= 4000 or prim.HasPayload() or prim.IsA(UsdGeom.PointInstancer):
+             return True
+     return False
+ 
+ 
+-def overview(stage, output, file):
++def overview(stage, output, file, size=0):
+     """Bound the browser work. Never decode a mesh's points or expand point instances."""
+     objects = []
+     warnings = Counter()
+@@ -158,22 +162,24 @@ def overview(stage, output, file):
+         raise ValueError("没有可用的预计算边界。请使用二维地图，或在查看 USD 中选择精细读取。")
+     info = dict(file=Path(file).name, overview=True, up=str(UsdGeom.GetStageUpAxis(stage)),
+                 unit=UsdGeom.GetStageMetersPerUnit(stage), layers=len(stage.GetUsedLayers())-1,
+-                prims=count, count=len(objects), hidden=hidden, anchors={}, objects=objects,
++                bytes=size, prims=count, count=len(objects), hidden=hidden, anchors={}, objects=objects,
+                 geometries=[dict(kind="Cube",size=1)], warnings=dict(warnings.most_common(20)),
+                 issues=sum(warnings.values()))
+     return finish(info,output)
+ 
+ 
+-def convert(file, output, anchors=(), detail="full"):
++def convert(file, output, anchors=(), detail="full", machines=()):
+     if detail not in ("auto","overview","full"):
+         raise ValueError("无效的预览方式")
++    root = Path(file)
+     stage = Usd.Stage.Open(str(file), load=Usd.Stage.LoadAll if detail=="full" else Usd.Stage.LoadNone)
+     if not stage:
+         raise ValueError("无法打开 USD 根文件")
+     if not isfinite(UsdGeom.GetStageMetersPerUnit(stage)) or UsdGeom.GetStageMetersPerUnit(stage) <= 0:
+         raise ValueError("无效的场景单位")
+-    if detail=="overview" or (detail=="auto" and (Path(file).stat().st_size >= OVERVIEW_BYTES or needs_overview(stage))):
+-        return overview(stage,output,file)
++    size = layer_bytes(stage)
++    if detail=="overview" or (detail=="auto" and (root.stat().st_size >= OVERVIEW_BYTES or needs_overview(stage))):
++        return overview(stage,output,file,size)
+     unit = UsdGeom.GetStageMetersPerUnit(stage)
+     up = str(UsdGeom.GetStageUpAxis(stage))
+     if not isfinite(unit) or unit <= 0 or up not in ("Y", "Z"):
+@@ -182,6 +188,8 @@ def convert(file, output, anchors=(), detail="full"):
+     geometries = []
+     objects = []
+     cache = {}
++    compact_limits = {}
++    machine_roots = set(machines)
+     warnings = Counter()
+     for error in stage.GetCompositionErrors():
+         warnings["图层组合异常：" + str(error)[:350]] += 1
+@@ -193,18 +201,28 @@ def convert(file, output, anchors=(), detail="full"):
+         data = np.ascontiguousarray(array, dtype=dtype)
+         if not np.isfinite(data).all():
+             raise ValueError("几何数据含无效数值")
++        # Each slice must support a direct typed-array view in the browser.
++        output.write(bytes(-output.tell() % 4))
+         start = output.tell()
+-        if start + data.nbytes > MAX_BYTES:
+-            raise OverflowError("几何数据超过 1 GiB，请按车间拆分根场景")
+         output.write(memoryview(data).cast("B"))
+         return [start, data.size]
+ 
+-    def geometry(prim):
++    def geometry(prim, matrices, exact):
+         source = prim.GetPrimInPrototype() if prim.IsInstanceProxy() else prim
+         key = source.GetPath()
++        kind = prim.GetTypeName()
++        if kind == "Mesh":
++            # USD uses row vectors. Bound the Euclidean quantization error for
++            # every instance, including non-uniform scales and shear.
++            linear = np.asarray(matrices)[:, :3, :3]
++            stretch = unit * np.linalg.norm(linear, axis=(1, 2)).max()
++            # A shared prototype may also appear at a different scale or on an
++            # audited machine. Never reuse a compact copy for precision picking.
++            exact = exact or stretch > compact_limits.get(key, float("inf"))
++            if exact:
++                key = (key, "float")
+         if key in cache:
+             return cache[key]
+-        kind = prim.GetTypeName()
+         shape = {"kind": kind}
+         if kind == "Mesh":
+             mesh = UsdGeom.Mesh(prim)
+@@ -216,7 +234,24 @@ def convert(file, output, anchors=(), detail="full"):
+                 raise ValueError("网格没有可渲染面")
+             if mesh.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded:
+                 faces = faces[:, ::-1]
+-            shape.update(points=add(points, "<f4"), indices=add(faces, "<u4"))
++            lo = points.min(axis=0).astype(np.float64)
++            half = (points.max(axis=0) - lo) / 2
++            center = lo + half
++            # Reserve 0.1 mm for position encoding, independent of scene units.
++            error = np.linalg.norm(half) / 65534
++            if not exact and error and error * stretch <= 0.0001:
++                scale = np.where(half > 0, half, 1.0)
++                encoded = np.empty_like(points, dtype="<i2")
++                for start in range(0, len(points), 65536):
++                    block = slice(start, start + 65536)
++                    encoded[block] = np.rint((points[block] - center) * (32767 / scale))
++                shape.update(points=add(encoded, "<i2"), bounds=[*center, *scale])
++                compact_limits[key] = 0.0001 / error
++            else:
++                shape["points"] = add(points, "<f4")
++            # WebGL2 reserves 0xffff for primitive restart.
++            narrow = bool(faces.max() < 65535)
++            shape.update(indices=add(faces, "<u2" if narrow else "<u4"), index16=narrow)
+         elif kind in ("Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane"):
+             for name in ("size", "radius", "height", "width", "length", "axis"):
+                 attr = prim.GetAttribute(name)
+@@ -236,7 +271,11 @@ def convert(file, output, anchors=(), detail="full"):
+ 
+     def emit(prim, matrices, name):
+         nonlocal render_count
+-        index = geometry(prim)
++        # Point instance paths start with the outer instancer, like the UI path.
++        path = name.split(" → ", 1)[0]
++        while machine_roots and path and path not in machine_roots:
++            path = path.rpartition("/")[0]
++        index = geometry(prim, matrices, path in machine_roots)
+         if render_count + len(matrices) > 2_000_000:
+             raise OverflowError("场景实例超过 200 万，请分区加载")
+         objects.append(
+@@ -337,6 +376,7 @@ def convert(file, output, anchors=(), detail="full"):
+         "up": up,
+         "unit": unit,
+         "layers": len(stage.GetUsedLayers(includeClipLayers=False)) - 1,
++        "bytes": size,
+         "prims": prim_count,
+         "count": render_count,
+         "hidden": skipped,
+@@ -350,6 +390,7 @@ def convert(file, output, anchors=(), detail="full"):
+ 
+ 
+ def finish(info,output):
++    info["format"] = 2
+     meta = json.dumps(info, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+     output.write(meta)
+     output.write(struct.pack("<I", len(meta)))
+@@ -359,7 +400,11 @@ def finish(info,output):
+ if __name__ == "__main__":
+     try:
+         with Path(sys.argv[2]).open("xb") as stream:
+-            convert(sys.argv[1], stream, json.load(sys.stdin),sys.argv[3] if len(sys.argv)>3 else "full")
++            request = json.load(sys.stdin)
++            if isinstance(request, list):
++                request = {"anchors": request}
++            convert(sys.argv[1], stream, request["anchors"], sys.argv[3] if len(sys.argv) > 3 else "full",
++                    request.get("machines", ()))
+     except (ValueError, RuntimeError, TypeError, OSError, OverflowError) as exc:
+         print("USD：" + str(exc)[:800], file=sys.stderr)
+         sys.exit(1)
+diff --git a/tests/test_scene_render.py b/tests/test_scene_render.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8657497a6cc2fec7e8dbd78493e3673db548a75
+--- /dev/null
++++ b/tests/test_scene_render.py
+@@ -0,0 +1,107 @@
++"""Exercise real USD change notices with simulator imports stubbed out."""
++import importlib.util
++from pathlib import Path
++import sys
++from types import SimpleNamespace
++import unittest
++from unittest.mock import patch
++
++try:
++    from pxr import Gf, Sdf, Usd, UsdPhysics, UsdRender
++except ImportError:
++    raise unittest.SkipTest('requires OpenUSD (usd-core)')
++
++
++def load_scene():
++    source = Path(__file__).resolve().parents[1] / 'isaac_runtime' / 'scene.py'
++    spec = importlib.util.spec_from_file_location('scene_under_test', source)
++    module = importlib.util.module_from_spec(spec)
++    stubs = {name: SimpleNamespace() for name in ('carb', 'omni', 'omni.usd', 'omni.physx')}
++    stubs['isaacsim.core.utils.stage'] = SimpleNamespace(is_stage_loading=None)
++    with patch.dict(sys.modules, stubs):
++        spec.loader.exec_module(module)
++    return module.Scene
++
++
++Scene = load_scene()
++PRODUCT = '/Render/OmniverseKit/HydraTextures/ViewportTexture_0'
++
++
++class RenderChanges(unittest.TestCase):
++    def setUp(self):
++        self.stage = Usd.Stage.CreateInMemory()
++        self.scene = Scene.__new__(Scene)
++        self.scene.stage = self.stage
++        self.scene.vehicles = {'robot': SimpleNamespace(robot_path='/MRP_robot')}
++        self.scene.render_paths = []
++        self.scene.changed_environment = None
++
++    def watch(self):
++        self.scene._watch_stage()
++        self.addCleanup(self.scene.stage_notice.Revoke)
++
++    def test_stream_and_sensor_lifecycle(self):
++        self.watch()
++        product = UsdRender.Product.Define(self.stage, PRODUCT)
++        product.CreateResolutionAttr(Gf.Vec2i(640, 480))
++        product.CreateCameraRel().SetTargets(['/MRP_robot/Camera'])
++        self.scene.creating_products = True
++        sensor = UsdRender.Product.Define(self.stage, '/Render/Products/Sensor')
++        var = UsdRender.Var.Define(self.stage, '/Render/Vars/LdrColor')
++        sensor.CreateOrderedVarsRel().AddTarget(var.GetPath())
++        self.scene.render_paths.append(str(sensor.GetPath()))
++        self.scene.creating_products = False
++        UsdRender.Settings.Define(self.stage, '/Render/Settings').CreateProductsRel().AddTarget(sensor.GetPath())
++        product.GetResolutionAttr().Set(Gf.Vec2i(1280, 720))
++        self.stage.RemovePrim(PRODUCT)
++        self.stage.RemovePrim('/Render')
++        self.assertIsNone(self.scene.changed_environment)
++
++    def test_unknown_and_geometry_even_during_creation(self):
++        UsdRender.Product.Define(self.stage, PRODUCT)
++        self.scene.render_paths.append(PRODUCT)
++        self.scene.creating_products = True
++        self.watch()
++        for path, kind in [('/Render/Unknown', ''), ('/Render/Extra', 'Scope'),
++                           (PRODUCT + '/Body', 'Mesh'), ('/Render/Physics', 'PhysicsScene'),
++                           ('/RenderOther', 'RenderProduct')]:
++            with self.subTest(path=path):
++                self.stage.DefinePrim(path, kind)
++                self.assertEqual(self.scene.changed_environment, path)
++
++    def test_physics_and_unknown_property_on_product(self):
++        prim = UsdRender.Product.Define(self.stage, PRODUCT).GetPrim()
++        self.watch()
++        for key in ('mystery', 'physics:mass', 'physxRigidBody:enabled'):
++            prim.CreateAttribute(key, Sdf.ValueTypeNames.Float).Set(1.0)
++            self.assertEqual(self.scene.changed_environment, PRODUCT + '.' + key)
++
++    def test_collision_api_on_registered_product(self):
++        prim = UsdRender.Product.Define(self.stage, PRODUCT).GetPrim()
++        self.scene.render_paths.append(PRODUCT)
++        self.watch()
++        UsdPhysics.CollisionAPI.Apply(prim)
++        self.assertEqual(self.scene.changed_environment, PRODUCT)
++
++    def test_coalesced_creation_includes_nested_geometry(self):
++        self.watch()
++        layer = self.stage.GetRootLayer()
++        with Sdf.ChangeBlock():
++            Sdf.CreatePrimInLayer(layer, PRODUCT).typeName = 'RenderProduct'
++            Sdf.CreatePrimInLayer(layer, PRODUCT + '/Body').typeName = 'Mesh'
++        self.assertEqual(self.scene.changed_environment, '/Render')
++
++    def test_parent_deletion_includes_existing_geometry(self):
++        UsdRender.Product.Define(self.stage, PRODUCT)
++        self.stage.DefinePrim(PRODUCT + '/Body', 'Cube')
++        self.watch()
++        self.stage.RemovePrim('/Render')
++        self.assertEqual(self.scene.changed_environment, '/Render')
++
++    def test_vehicle_and_environment(self):
++        self.watch()
++        self.stage.DefinePrim('/MRP_robot/Camera', 'Camera')
++        self.assertIsNone(self.scene.changed_environment)
++        self.stage.DefinePrim('/World', 'Xform')
++        UsdRender.Product.Define(self.stage, PRODUCT)
++        self.assertEqual(self.scene.changed_environment, '/World')
+diff --git a/tests/test_station.py b/tests/test_station.py
+index e4ae1777e57a97df6efa919c6335628edbad0906..226d8df953168cd359c850943d233af45e9b6ae2 100644
+--- a/tests/test_station.py
++++ b/tests/test_station.py
+@@ -20,6 +20,70 @@ from vehicle_core.visual import map_parts, observer_profile
+ from vehicle_core.workbench import camera_views, sized_vehicle
+ 
+ 
++class RvizControl(TestCase):
++    def setUp(self):
++        temp = TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.parent = Path(temp.name)
++        self.control = self.parent/'.mrp-rviz.json'
++
++    def test_only_boolean_overrides_cli(self):
++        for default in (False,True):
++            self.assertIs(station.rviz_enabled(self.parent,default),default)
++            for text in ('{','[]','{}','{"enabled":"false"}','{"enabled":1}'):
++                self.control.write_text(text)
++                self.assertIs(station.rviz_enabled(self.parent,default),default)
++            write_json(self.control,dict(enabled=not default))
++            self.assertIs(station.rviz_enabled(self.parent,default),not default)
++            self.control.unlink()
++
++    def test_heartbeat_reads_next_trial_setting_each_tick(self):
++        packages = SimpleNamespace(get_packages_with_prefixes=lambda: {'rviz2':'prefix'})
++        stop = Mock()
++        stop.is_set.side_effect = [False,False,False,True]
++        states = []
++        def tick(seconds):
++            data = read_json(self.parent/'.mrp-station.json')
++            self.assertIs(data['rviz_control'],True)
++            states.append(data['rviz'])
++            if len(states)==1:
++                write_json(self.control,dict(enabled=False))
++            elif len(states)==2:
++                self.control.unlink()
++        stop.wait.side_effect = tick
++        with patch.dict(sys.modules,{'ament_index_python.packages':packages}):
++            station.heartbeat(self.parent,True,stop)
++        self.assertEqual(states,[True,False,True])
++
++    def test_toggle_between_queued_trials_and_idle_cleanup(self):
++        for name in 'abcde':
++            root = self.parent/name
++            root.mkdir()
++            (root/'ros.request').touch()
++        first,second = Mock(),Mock()
++        seen = []
++        def dispatch(root,observer):
++            if root.name in ('a','d'):
++                write_json(self.control,dict(enabled=True))
++            elif root.name=='c':
++                write_json(self.control,dict(enabled=False))
++            elif root.name=='e':
++                self.control.unlink()
++            seen.append((observer,first.close.call_count,second.close.call_count))
++        def idle(seconds):
++            second.close.assert_called_once_with()
++            raise KeyboardInterrupt
++        with patch.object(sys,'argv',['station','--runs',str(self.parent),'--rviz','false']), \
++             patch.dict(station.os.environ,ROS_DISTRO='jazzy'), patch('threading.Thread'), \
++             patch.object(station,'Observer',side_effect=[first,second]), \
++             patch.object(station,'dispatch',side_effect=dispatch), \
++             patch.object(station.time,'sleep',side_effect=idle), self.assertRaises(KeyboardInterrupt):
++            station.main()
++        self.assertEqual(seen,[(None,0,0),(first,0,0),(first,0,0),(None,1,0),(second,1,0)])
++        first.close.assert_called_once_with()
++        second.close.assert_called_once_with()
++
++
+ class Station(Files):
+     def setUp(self):
+         super().setUp()
+diff --git a/tools/pack_offline.py b/tools/pack_offline.py
+index bca225e58d4276186fd6b9cc4c6ed0645eafd64f..aeb917fb0317d042f5f284c9a1c60eac232dfe0c 100644
+--- a/tools/pack_offline.py
++++ b/tools/pack_offline.py
+@@ -16,7 +16,7 @@ PATTERNS = (
+     'studio/frontend/index.html', 'studio/frontend/package.json', 'studio/frontend/package-lock.json',
+     'studio/frontend/tsconfig.json', 'studio/frontend/vite.config.mjs', 'studio/frontend/src/*.tsx',
+     'studio/frontend/src/*.ts', 'studio/frontend/src/*.css',
+-    'tools/sim2real_examples.py', *('scenes/FAB/'+f for f in (
++    'tools/sim2real_examples.py', 'tools/stations_from_scene.py', *('scenes/FAB/'+f for f in (
+         'FAB.usda','FAB.png','FAB.yaml','course.json','six.json','faces.json','middle.svg','sizes.json','scan.json','plan.svg','fit.csv','layout.json')),
+     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
+     'vehicle_core/*.py', 'evaluation/*.py', 'isaac_runtime/*.py', 'tests/test_*.py',
+diff --git a/tools/stations_from_scene.py b/tools/stations_from_scene.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8b5d0fcaa28041cf506b1b6fe511d15865a7775
+--- /dev/null
++++ b/tools/stations_from_scene.py
+@@ -0,0 +1,406 @@
++"""Derive docking stations for a site USD scene from its audited machine geometry.
++
++Reads a production course JSON (vehicle, map, coverage.machine_roots and map_from_world),
++takes each machine root's collision geometry from the USD stage in the vehicle's height
++band, and proposes the best free docking face per machine. The result is a JSON list of
++Studio stops that can be pasted into a project draft:
++
++    [{"id": "Claw0", "machine_root": "/FAB/NXP01/Claw0", "side": "front",
++      "gap_mm": 120.0, "station_map": [1.581572, 4.264474, 2.094395102319123]}]
++
++Every candidate is verified with the same planning grid, envelope and docking geometry as
++the simulator (`vehicle_core.workbench.target_center` / `Grid.footprint_free`): the dock
++pose and a straight approach corridor behind it must be free, and the machine surface
++must be where the map says it is. Directions that fail are skipped and reported on stderr.
++
++Run from the project root:  python3 -B tools/stations_from_scene.py configs/fab-site.course.json
++"""
++import argparse
++import json
++import math
++import re
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from pxr import Gf, Tf, Usd, UsdGeom, UsdPhysics  # noqa: E402
++
++from vehicle_core.course import load_case, require  # noqa: E402
++from vehicle_core.model import Pose, wrap  # noqa: E402
++from vehicle_core.workbench import target_center  # noqa: E402
++
++TIME = Usd.TimeCode.Default()
++FACE_EPS = 1e-6       # metres: tolerance for coplanar collision faces
++LENGTH_EPS = 0.001    # metres: precision of the reported clear corridor length
++SURFACE_DEPTH = 0.03  # metres behind the station point that must belong to the machine
++SLIDE_STEP = 0.03     # metres: step along a face while searching for a free dock position
++
++
++def collision_faces(prim):
++    """Read local face topology. An extent alone cannot establish a docking surface."""
++    if prim.IsA(UsdGeom.Cube):
++        size = UsdGeom.Cube(prim).GetSizeAttr().Get(TIME)
++        require(size and size > 0, f'{prim.GetPath()} 碰撞体尺寸无效')
++        r = size / 2
++        for axis in range(3):
++            for side in (-r, r):
++                face = [(side, x, y) for x, y in ((-r, -r), (r, -r), (r, r), (-r, r))]
++                yield [p[axis:] + p[:axis] for p in face]
++    elif prim.IsA(UsdGeom.Mesh):
++        mesh = UsdGeom.Mesh(prim)
++        points = mesh.GetPointsAttr().Get(TIME)
++        counts = mesh.GetFaceVertexCountsAttr().Get(TIME)
++        indices = mesh.GetFaceVertexIndicesAttr().Get(TIME)
++        holes = set(mesh.GetHoleIndicesAttr().Get(TIME) or [])
++        require(points and counts and indices and sum(counts) == len(indices)
++                and all(n >= 3 for n in counts) and all(0 <= i < len(points) for i in indices),
++                f'{prim.GetPath()} 的碰撞网格无效')
++        start = 0
++        for index, count in enumerate(counts):
++            if index not in holes:
++                yield [points[i] for i in indices[start:start + count]]
++            start += count
++    else:
++        raise ValueError(f'{prim.GetPath()} 不支持验证 {prim.GetTypeName()} 碰撞面')
++
++
++def scene_faces(stage, root):
++    """World-space polygons of enabled collision prims under one machine."""
++    prim = stage.GetPrimAtPath(root)
++    require(prim.IsValid() and prim.IsActive(), '场景中找不到机台：' + root)
++    transforms = UsdGeom.XformCache(TIME)
++    faces = []
++    for p in Usd.PrimRange(prim, Usd.TraverseInstanceProxies()):
++        if not p.IsA(UsdGeom.Gprim) or not p.HasAPI(UsdPhysics.CollisionAPI):
++            continue
++        if UsdPhysics.CollisionAPI(p).GetCollisionEnabledAttr().Get(TIME) is False:
++            continue
++        matrix = transforms.GetLocalToWorldTransform(p)
++        for face in collision_faces(p):
++            faces.append([matrix.Transform(Gf.Vec3d(*v)) for v in face])
++    require(faces, '机台下没有可读的碰撞几何：' + root)
++    return faces
++
++
++def to_map(faces, frame, low, high):
++    """Project actual polygon slices in the vehicle height band, retaining gaps."""
++    c, s = math.cos(frame.yaw), math.sin(frame.yaw)
++    result = []
++    for face in faces:
++        points = [(c*x - s*y + frame.x, s*x + c*y + frame.y, z) for x, y, z in face]
++        require(all(math.isfinite(v) for p in points for v in p), '碰撞面坐标无效')
++        levels = sorted({low, high, *(z for _, _, z in points if low < z < high)})
++        # Horizontal faces constrain the outline but offer no vertical docking face.
++        if all(z == points[0][2] for _, _, z in points):
++            if low <= points[0][2] <= high:
++                result.extend([[(x, y)] for x, y, _ in points])
++            continue
++        # Between consecutive vertex heights the same edges intersect each slice.
++        # Pair crossings in order so a concave mesh face can yield disjoint spans.
++        edges = [(a, b) for a, b in zip(points, points[1:] + points[:1]) if a[2] != b[2]]
++        for z0, z1 in zip(levels, levels[1:]):
++            mid = (z0 + z1) / 2
++            spans = []
++            for a, b in edges:
++                if not min(a[2], b[2]) < mid < max(a[2], b[2]):
++                    continue
++                dx, dy = (b[0]-a[0]) / (b[2]-a[2]), (b[1]-a[1]) / (b[2]-a[2])
++                spans.append([(a[0] + dx*(z-a[2]), a[1] + dy*(z-a[2])) for z in (mid, z0, z1)])
++            if not spans:
++                continue
++            require(len(spans) % 2 == 0, '碰撞面切片无效')
++            axis = max((0, 1), key=lambda i: max(p[0][i] for p in spans) - min(p[0][i] for p in spans))
++            spans.sort(key=lambda p: p[0][axis])
++            for left, right in zip(spans[::2], spans[1::2]):
++                corners = left[1:] + right[1:]
++                x, y = left[0]
++                dx, dy = right[0][0] - x, right[0][1] - y
++                length = math.hypot(dx, dy)
++                if length > FACE_EPS and all(abs(dx*(v-y) - dy*(u-x)) <= FACE_EPS * length
++                                             for u, v in corners):
++                    result.append(corners)
++                else:
++                    # A sloped panel's silhouette alone is not a docking face.
++                    result.extend([p] for p in corners)
++    return result
++
++
++def hull(points):
++    """Convex hull of 2D points in counter-clockwise order (monotone chain, no repeats)."""
++    pts = sorted(set((round(x, 9), round(y, 9)) for x, y in points))
++    if len(pts) < 3:
++        return pts
++
++    def cross(o, a, b):
++        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
++
++    lower, upper = [], []
++    for p in pts:
++        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
++            lower.pop()
++        lower.append(p)
++    for p in reversed(pts):
++        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
++            upper.pop()
++        upper.append(p)
++    return lower[:-1] + upper[:-1]
++
++
++def directions(shape):
++    """Unit approach headings d (vehicle moves along +d into the face) for each hull edge."""
++    result = []
++    for i, p in enumerate(shape):
++        q = shape[(i + 1) % len(shape)]
++        dx, dy = q[0] - p[0], q[1] - p[1]
++        length = math.hypot(dx, dy)
++        if length < 1e-6:
++            continue
++        # Hull is CCW, so (dy, -dx) points outward; the vehicle drives opposite to it.
++        d = (-dy / length, dx / length)
++        if not any(abs(d[0] * o[0] + d[1] * o[1] - 1) < 1e-6 and abs(d[0] * o[1] - d[1] * o[0]) < 1e-6
++                   for o in result):
++            result.append(d)
++    return result
++
++
++def corridor(pose, d, model, grid, clearance, minimum, maximum):
++    """Free straight approach length behind the dock pose, capped at maximum."""
++    def clear(length):
++        # The Minkowski sum of the footprint and the entire straight segment.
++        half = length / 2
++        center = Pose(pose.x - half * d[0], pose.y - half * d[1], pose.yaw)
++        return grid.footprint_free(center, model, clearance, longitudinal=half)
++
++    if clear(maximum):
++        return maximum
++    if not clear(minimum):
++        return None
++    while maximum - minimum > LENGTH_EPS:
++        mid = (minimum + maximum) / 2
++        if clear(mid):
++            minimum = mid
++        else:
++            maximum = mid
++    return minimum
++
++
++def face_blocked(grid, envelope, half, d, gap):
++    """True when the map has an occupied cell between the vehicle front and the station point."""
++    hx, hy = half
++    c, s = math.cos(envelope.yaw), math.sin(envelope.yaw)
++    ex, ey = -s, c  # lateral unit vector in map coordinates
++    reach = hx + max(gap - 0.025, 0.0)
++    lo_x = envelope.x - abs(c) * reach - abs(ex) * hy
++    lo_y = envelope.y - abs(s) * reach - abs(ey) * hy
++    hi_x = envelope.x + abs(c) * reach + abs(ex) * hy
++    hi_y = envelope.y + abs(s) * reach + abs(ey) * hy
++    x0, y0 = grid.coordinates(lo_x, lo_y)
++    x1, y1 = grid.coordinates(hi_x, hi_y)
++    for y in range(y0, y1 + 1):
++        for x in range(x0, x1 + 1):
++            if grid.at(x, y) == 0:
++                continue
++            dx = grid.origin[0] + (x + 0.5) * grid.resolution - envelope.x
++            dy = grid.origin[1] + (y + 0.5) * grid.resolution - envelope.y
++            along = dx * c + dy * s
++            across = dx * ex + dy * ey
++            if 0 < along < reach and abs(across) <= hy:
++                return True
++    return False
++
++
++def surface_present(grid, point, d):
++    """True when a map cell just inside the machine at the station point is occupied."""
++    x, y = point[0] + d[0] * SURFACE_DEPTH, point[1] + d[1] * SURFACE_DEPTH
++    return grid.at(*grid.coordinates(x, y)) > 0
++
++
++def station_ids(roots):
++    ids, taken = [], set()
++    for root in roots:
++        parts = [part for part in root.split('/') if part]
++        candidate = ''
++        for k in range(1, len(parts) + 1):
++            piece = '-'.join(parts[-k:])
++            piece = re.sub(r'[^0-9A-Za-z_\u4e00-\u9fff-]+', '-', piece).strip('-')[:48]
++            if piece and re.match(r'[0-9A-Za-z_\u4e00-\u9fff]', piece):
++                candidate = piece
++                if candidate not in taken:
++                    break
++        candidate = candidate or 'S'
++        n = 2
++        base = candidate
++        while candidate in taken:
++            suffix = '-' + str(n)
++            candidate = base[:48 - len(suffix)] + suffix
++            n += 1
++        taken.add(candidate)
++        ids.append(candidate)
++    return ids
++
++
++def dock_pose(ident, root, d, bottom, e, lat, gap, gap_m, hx, model):
++    """Return (spec, dock, envelope, point) for one lateral position on a docking face."""
++    point = (bottom * d[0] + lat * e[0], bottom * d[1] + lat * e[1])
++    yaw = wrap(math.atan2(d[1], d[0]))
++    spec = dict(id=ident, machine_root=root, side='front', gap_mm=gap,
++                station_map=[round(point[0], 6), round(point[1], 6), yaw])
++    dock = Pose(*target_center(model, spec))
++    envelope = model.envelope_pose(model.base(dock))[0]
++    expected = (point[0] - (hx + gap_m) * d[0], point[1] - (hx + gap_m) * d[1])
++    if abs(envelope.x - expected[0]) > 1e-4 or abs(envelope.y - expected[1]) > 1e-4:
++        raise ValueError('与包络口径不一致')
++    return spec, dock, envelope, point
++
++
++def supported_faces(shape, hull_points):
++    """Use the hull for headings only. Merge touching, collinear real edges."""
++    parts = [hull(part) for part in shape]
++    for d in directions(hull_points):
++        bottom = min(x*d[0] + y*d[1] for x, y in hull_points)
++        intervals = []
++        for part in parts:
++            lateral = [-x*d[1] + y*d[0] for x, y in part
++                       if abs(x*d[0] + y*d[1] - bottom) <= FACE_EPS]
++            if len(lateral) >= 2 and max(lateral) - min(lateral) > FACE_EPS:
++                intervals.append((min(lateral), max(lateral)))
++        merged = []
++        for lo, hi in sorted(intervals):
++            if merged and lo <= merged[-1][1] + FACE_EPS:
++                merged[-1] = (merged[-1][0], max(hi, merged[-1][1]))
++            else:
++                merged.append((lo, hi))
++        for lo, hi in merged:
++            yield d, bottom, lo, hi
++
++
++def best_station(ident, root, shape, model, grid, clearance, gap, minimum, maximum, half):
++    """Pick the most open verified docking face of one machine, or explain why none works."""
++    hx, hy = half
++    gap_m = gap / 1000.0
++    hull_points = hull([p for rect in shape for p in rect])
++    require(len(hull_points) >= 3, f'{root} 的碰撞几何在车辆高度范围内不足以形成停靠面')
++    best, notes = None, []
++    for d, bottom, lat_min, lat_max in supported_faces(shape, hull_points):
++        e = (-d[1], d[0])
++        mid = (lat_min + lat_max) / 2
++        yaw = wrap(math.atan2(d[1], d[0]))
++        label = f'方向 {math.degrees(yaw):.0f}°'
++        chosen, reason = None, None
++        steps = int((lat_max - lat_min) / (2 * SLIDE_STEP)) + 1
++        for k in range(steps):
++            for sign in ((0,) if k == 0 else (1, -1)):
++                lat = mid + sign * k * SLIDE_STEP
++                if not lat_min - 1e-9 <= lat <= lat_max + 1e-9:
++                    continue
++                try:
++                    spec, dock, envelope, point = dock_pose(
++                        ident, root, d, bottom, e, lat, gap, gap_m, hx, model)
++                except ValueError as exc:
++                    reason = f'{label} 被拒绝：{exc}'
++                    k = steps
++                    break
++                if not grid.footprint_free(dock, model, clearance):
++                    reason = f'{label} 停靠位被占用或贴边'
++                    continue
++                if not surface_present(grid, point, d):
++                    reason = f'{label} 地图上该机台表面不在工位点'
++                    continue
++                if face_blocked(grid, envelope, (hx, hy), d, gap_m):
++                    reason = f'{label} 前方净距内有其他障碍'
++                    continue
++                length = corridor(dock, d, model, grid, clearance, minimum, maximum)
++                if length is None:
++                    reason = f'{label} 后方直线通道不足 {minimum:g} m'
++                    continue
++                chosen = (spec, lat, length)
++                break
++            if chosen:
++                break
++        if chosen is None:
++            if reason:
++                notes.append(reason)
++            continue
++        spec, lat, length = chosen
++        score = (length, lat_max - lat_min, -round(abs(lat - mid), 6))
++        if best is None or score > best[0]:
++            best = (score, spec, math.degrees(yaw), length, lat_max - lat_min)
++    return best, notes
++
++
++def stations(course, gap_mm=None, minimum=0.5, maximum=2.0):
++    """Return (stops, report) for one production course; raises ValueError on bad input."""
++    require(0 <= minimum <= maximum and math.isfinite(maximum), '需要有限的 0 <= minimum <= maximum')
++    case = load_case(Path(course))
++    settings = case.settings
++    model, grid, frame = case.model, case.planning_grid, case.map_from_world
++    clearance = float(settings['clearance_m']['static'])
++    limit = float(settings.get('measurement_range_m', 3.0))
++    if gap_mm is None:
++        gap_mm = max(120.0, round(clearance * 1000) + 20.0)
++    gap_mm = float(gap_mm)
++    require(clearance < gap_mm / 1000 <= limit,
++            f'gap_mm 须大于静态安全余量 {clearance * 1000:g} mm 且不超过测量范围 {limit * 1000:g} mm')
++    roots = settings['coverage'].get('machine_roots', []) if isinstance(settings.get('coverage'), dict) else []
++    require(roots, '场景没有已审核的 coverage.machine_roots')
++    usd = case.assets['usd']
++    stage = Usd.Stage.Open(str(usd))
++    require(stage, '无法打开 USD 根文件：' + str(usd))
++    require(UsdGeom.GetStageUpAxis(stage) == 'Z' and abs(UsdGeom.GetStageMetersPerUnit(stage) - 1) < 1e-8,
++            '需要 Z-up、1 单位 = 1 米的 USD 场景')
++    floor = float(settings.get('floor_z_m', 0.0))
++    low = floor + model.bottom_z
++    half = ((model.envelope[2] - model.envelope[0]) / 2, (model.envelope[3] - model.envelope[1]) / 2)
++    stops, report = [], []
++    for ident, root in zip(station_ids(roots), roots):
++        try:
++            faces = scene_faces(stage, root)
++            shape = to_map(faces, frame, low, low + model.envelope_height)
++            require(shape, f'{root} 在车辆高度带内没有碰撞几何')
++            best, notes = best_station(ident, root, shape, model, grid, clearance, gap_mm,
++                                       minimum, maximum, half)
++        except (ValueError, RuntimeError, Tf.ErrorException) as exc:
++            best, notes = None, [str(exc)]
++        if best is None:
++            report.append(f'{root}: 未生成工位（{"; ".join(notes) or "没有可用方向"}）')
++            continue
++        _, spec, yaw, corridor_m, face_m = best
++        stops.append(spec)
++        report.append(f'{root}: {ident} 朝向 {yaw:.1f}° 工位 ({spec["station_map"][0]:.3f}, '
++                      f'{spec["station_map"][1]:.3f}) 净距 {gap_mm:g} mm 面宽 {face_m * 1000:.0f} mm '
++                      f'通道 {corridor_m:.2f} m')
++    return stops, report
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument('course', help='production course JSON (with coverage.machine_roots)')
++    parser.add_argument('--gap-mm', type=float, help='envelope-to-machine gap in mm (default: static clearance + 20, at least 120)')
++    parser.add_argument('--min-approach-m', type=float, default=0.5, help='shortest accepted straight approach behind the dock (default 0.5)')
++    parser.add_argument('--max-approach-m', type=float, default=2.0, help='corridor length that counts as fully open (default 2.0)')
++    parser.add_argument('--out', help='write the JSON stops to this file instead of stdout')
++    args = parser.parse_args()
++    if args.min_approach_m < 0 or args.max_approach_m < args.min_approach_m:
++        parser.error('需要 0 <= min-approach-m <= max-approach-m')
++    try:
++        stops, report = stations(args.course, args.gap_mm, args.min_approach_m, args.max_approach_m)
++    except (ValueError, OSError) as exc:
++        print(f'错误：{exc}', file=sys.stderr)
++        return 1
++    for line in report:
++        print(line, file=sys.stderr)
++    if len(stops) > 24:
++        print(f'注意：生成 {len(stops)} 个工位，Studio 每个项目最多保存 24 个，请先挑选。', file=sys.stderr)
++    text = json.dumps(stops, ensure_ascii=False, indent=2) + '\n'
++    if args.out:
++        Path(args.out).write_text(text, encoding='utf-8')
++    else:
++        sys.stdout.write(text)
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+diff --git a/vehicle_core/station.py b/vehicle_core/station.py
+index ce41242d2e2a11eefe220e161fb28c3b3b6afc0d..c4198fd6186ee12ae2eceeec5c2cc31920a22a9d 100644
+--- a/vehicle_core/station.py
++++ b/vehicle_core/station.py
+@@ -134,6 +134,17 @@ def dispatch(root,observer):
+             report(root)
+ 
+ 
++def rviz_enabled(parent,default):
++    """Studio may override --rviz for the next dispatch."""
++    try:
++        settings = read_json(parent/'.mrp-rviz.json')
++    except (OSError,ValueError,RecursionError):
++        return default
++    if isinstance(settings,dict) and isinstance(settings.get('enabled'),bool):
++        return settings['enabled']
++    return default
++
++
+ def heartbeat(parent,rviz,stop):
+     from ament_index_python.packages import get_packages_with_prefixes
+     from vehicle_core.nav_config import CONTROLLER_PACKAGES,PLANNER_PACKAGES
+@@ -142,7 +153,8 @@ def heartbeat(parent,rviz,stop):
+     packages = sorted(wanted.intersection(get_packages_with_prefixes()))
+     while not stop.is_set():
+         write_json(parent/'.mrp-station.json',dict(time=time.time(),parent=str(parent),
+-            ros=os.environ.get('ROS_DISTRO'),packages=packages,rviz=rviz,
++            ros=os.environ.get('ROS_DISTRO'),packages=packages,
++            rviz=rviz_enabled(parent,rviz),rviz_control=True,
+             display=bool(os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY'))))
+         stop.wait(2)
+ 
+@@ -155,10 +167,22 @@ def main():
+     require(os.environ.get('ROS_DISTRO')=='jazzy','source Jazzy and the built workspace')
+     parent = args.runs.resolve(strict=True)
+     require(parent.is_dir(),'use a trusted shared directory')
+-    observer = Observer() if args.rviz=='true' else None
++    default = args.rviz=='true'
++    observer = None
++
++    def update_observer():
++        # Only the dispatch thread may close RViz, between trials.
++        nonlocal observer
++        if rviz_enabled(parent,default):
++            if observer is None:
++                observer = Observer()
++        elif observer is not None:
++            observer.close()
++            observer = None
++
+     import threading
+     stop = threading.Event()
+-    threading.Thread(target=heartbeat,args=(parent,observer is not None,stop),daemon=True).start()
++    threading.Thread(target=heartbeat,args=(parent,default,stop),daemon=True).start()
+     print('Waiting for Kit under',parent,flush=True)
+     try:
+         while True:
+@@ -168,10 +192,13 @@ def main():
+                         or (root/'halt.json').exists() or (root/'ros_trial.started').exists()):
+                     continue
+                 try:
++                    update_observer()
+                     dispatch(root,observer)
+                     print('Finished',root,flush=True)
+                 except Exception as exc:
+                     print(root,exc,flush=True)
++            if observer is not None:
++                update_observer()
+             time.sleep(.25)
+     finally:
+         stop.set()

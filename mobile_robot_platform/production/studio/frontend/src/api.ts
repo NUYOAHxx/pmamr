@@ -157,6 +157,7 @@ export type Setup = {
     history: string[]
     usd: string[]
     robots: string[]
+    launcher?: string | null
   }
 }
 export type Grid = {
@@ -182,6 +183,7 @@ export type Station = {
   packages: string[]
   display?: boolean
   rviz?: boolean
+  rviz_control?: boolean
 }
 export type Prepared = { skipped?: number; id: string; path: string; usd: string }
 export type Run = { source: number; id: string; kind: string; status: string; mtime: number }

@@ -77,6 +77,7 @@ def mount(app, store, files):
     async def read(key: str, request: Request, detail: str = "full"):
         require(detail in ("auto", "overview", "full"), "无效的预览方式")
         anchors = []
+        machines = []
         if key.startswith("generated-"):
             import re
             from vehicle_core.course import digest
@@ -92,6 +93,7 @@ def mount(app, store, files):
             course, raw = store.source(key)
             path = (course.parent / raw["usd"]).resolve(strict=True)
             require(path.suffix.lower() in SUFFIXES and path.is_file(), "场景不是可读的 USD 根文件")
+            machines = raw.get("coverage", {}).get("machine_roots", [])
             anchors = [p["prim"] for p in raw.get("registration_anchors", [])]
         async with worker:
             tmp = tempfile.TemporaryDirectory(prefix="studio-usd-")
@@ -113,7 +115,8 @@ def mount(app, store, files):
                     try:
                         async with asyncio.timeout(300):
                             async with asyncio.TaskGroup() as tasks:
-                                job = tasks.create_task(proc.communicate(json.dumps(anchors).encode()))
+                                payload = json.dumps(dict(anchors=anchors, machines=machines)).encode()
+                                job = tasks.create_task(proc.communicate(payload))
                                 while not job.done():
                                     await asyncio.wait([job], timeout=0.5)
                                     if not job.done() and await request.is_disconnected():

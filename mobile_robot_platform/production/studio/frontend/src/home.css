@@ -194,10 +194,7 @@
   margin-top: 9px;
 }
 .home .homeProject .actions {
-  flex-wrap: nowrap;
-  gap: 4px;
-}
-.home .homeProject .actions {
+  flex-wrap: wrap;
   flex: 0 0 auto;
 }
 .chips {

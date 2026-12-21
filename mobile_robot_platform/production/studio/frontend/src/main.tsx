@@ -1,3 +1,6 @@
+import './style.css'
+import './workflow.css'
+import './studioLayout.css'
 import { DesignDrive } from './PhysicalProfile'
 import { mappingIssue, driveLabel } from './JointMapping'
 import RobotTrial from './RobotTrial'
@@ -52,11 +55,8 @@ import RouteEditor, { countVisits } from './RouteEditor'
 import History from './History'
 import SceneEditor, { type Survey } from './SceneEditor'
 import Simulation from './Simulation'
-import './style.css'
-import './workflow.css'
-import './studioLayout.css'
 
-const order = [8, 2, 1, 6, 0, 9, 5, 3]
+const order = [8, 2, 1, 6, 0, 9, 5, 4, 3]
 const pages = [
   ['任务设计', Map],
   ['车辆设计', Box],
@@ -107,6 +107,7 @@ function quote(value: string) {
 }
 function launchCommand(paths: NonNullable<Setup['paths']>, multiline = true) {
   const parts = ['python -B -m studio --open --home ' + quote(paths.home), '--runs ' + quote(paths.runs)]
+  if (paths.launcher) parts.push('--isaac-sim ' + quote(paths.launcher))
   for (const p of paths.courses) parts.push('--course ' + quote(p))
   for (const p of paths.history) parts.push('--history ' + quote(p))
   for (const p of paths.usd) parts.push('--usd ' + quote(p))
@@ -141,6 +142,9 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
   const [copied, setCopied] = useState('复制启动命令')
   const [engine, setEngine] = useState<{
     online: boolean
+    starting?: boolean
+    operation?: unknown
+    waiting?: boolean
     timeline?: string
     busy?: boolean
     run?: string
@@ -169,7 +173,7 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
       <div className="auditStats">
         <div>
           <span>Isaac Sim</span>
-          <b>{!engine ? '正在连接' : engine.online ? '已连接' : '未连接'}</b>
+          <b>{!engine ? '正在连接' : engine.online ? '已连接' : engine.starting ? '启动中' : engine.operation || engine.waiting ? '等待回执' : '未连接'}</b>
         </div>
         <div>
           <span>时间线</span>
@@ -201,7 +205,7 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
         </p>
         {s?.online && (
           <p>
-            RViz · {s.rviz ? '启用' : '未启用'}　显示环境 · {s.display ? '已配置' : '未配置'}
+            RViz2 自动启动 · {s.rviz ? '启用' : '未启用'}　显示环境 · {s.display ? '已配置' : '未配置'}
             <br />
             {s.packages.join(' · ') || '未报告已安装的插件'}
           </p>
@@ -219,6 +223,7 @@ function Environment({ station: s, paths }: { station?: Station; paths?: Setup['
         </summary>
         {paths ? (
           <div className="dirList">
+            {paths.launcher && <DirRow label="引擎启动脚本" value={paths.launcher} note="从仿真运行页手动启动" />}
             <DirRow label="数据目录" value={paths.home} note="项目数据库与回收目录" />
             <DirRow label="试验目录" value={paths.runs} note="新车试验写入此处，Kit 需指向同一目录" />
             {paths.courses.map((p) => (
@@ -527,7 +532,7 @@ function App() {
             ? '全部 ' + stops.length + ' 个工位 × 每站 ' + (draft.station_repeats ?? 1) + ' 趟'
             : stops.length + ' 站 × ' + (draft.station_repeats ?? 1) + ' 趟 · 逐站复位'
           : '临时终点'
-  const compatible = setup.api_version === 29
+  const compatible = setup.api_version === 30
   function open(d: Draft, p?: Project, target = 1) {
     if (p && p.id === project?.id && (dirty || survey)) {
       nav(target)
@@ -734,10 +739,6 @@ function App() {
                 </button>
               )
             })}
-            <button className={page === 4 ? 'active' : ''} onClick={() => nav(4)}>
-              <ShieldCheck />
-              环境与验收
-            </button>
             <button className={page === 7 ? 'active' : ''} onClick={() => nav(7)}>
               <BookOpen />
               使用指南
@@ -815,7 +816,7 @@ function App() {
               <div>
                 <small>
                   STUDIO　/　
-                  {page === 7 ? '帮助' : page === 4 ? '环境' : '0' + (order.indexOf(page) + 1)}
+                  {page === 7 ? '帮助' : '0' + (order.indexOf(page) + 1)}
                 </small>
                 <h1>{pages[page][0]}</h1>
                 <p>
@@ -833,7 +834,15 @@ function App() {
                 <button
                   className="primary"
                   disabled={!sceneReady || !!survey || fleetMissing > 0}
-                  title={fleetMissing ? `当前车队至少需要两辆车，请先再添加 ${fleetMissing} 辆车` : undefined}
+                  title={
+                    survey
+                      ? '配准试算尚未计入项目，请在「地图配准」应用或放弃试算'
+                      : fleetMissing
+                        ? `当前车队至少需要两辆车，请先再添加 ${fleetMissing} 辆车`
+                        : !sceneReady
+                          ? '正在读取场景…'
+                          : undefined
+                  }
                   onClick={() => nav(0)}
                 >
                   {fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 任务设计'} <ArrowRight />
@@ -859,7 +868,12 @@ function App() {
                   结果分析 <ArrowRight />
                 </button>
               )}
-              {page === 3 && <button onClick={() => nav(9)}>返回试验与选型</button>}
+              {page === 3 && (
+                <div className="headingActions">
+                  <button onClick={() => nav(4)}>环境与验收</button>
+                  <button onClick={() => nav(9)}>返回试验与选型</button>
+                </div>
+              )}
               {page === 2 && (
                 <button className="primary" onClick={() => nav(8)}>
                   新建场景项目
@@ -886,7 +900,7 @@ function App() {
                 {([1, 6, 0, 9] as const).map((n, i) => (
                   <button key={n} aria-current={n === page ? 'step' : undefined} onClick={() => nav(n)}>
                     <small>
-                      0{i + 1} · {pages[n][0]}
+                      0{order.indexOf(n) + 1} · {pages[n][0]}
                     </small>
                     <b>
                       {
@@ -916,7 +930,7 @@ function App() {
             {page === 4 && (
               <>
                 <Environment station={station} paths={setup?.paths} />
-                {compatible && (
+                {compatible ? (
                   <Validation
                     station={station}
                     open={runPrepared}
@@ -925,6 +939,10 @@ function App() {
                       nav(3)
                     }}
                   />
+                ) : (
+                  <section className="card padded">
+                    <p>后端版本与页面不一致，暂时无法读取验收状态。重启 Studio 后刷新页面即可恢复。</p>
+                  </section>
                 )}
               </>
             )}
@@ -992,6 +1010,11 @@ function App() {
                     ))}
                 </div>
                 {page === 9 && <button onClick={() => nav(0)}>返回任务设计</button>}
+                {page === 9 && !chosen && (
+                  <p className="flowHint flowHintWide">
+                    尚未选中试验。修改设计或切换试验类型后需要重新准备；准备完成后会自动选中该试验，可点右上角「查看仿真运行」。
+                  </p>
+                )}
               </section>
             )}
             {page === 0 && (

@@ -370,7 +370,13 @@ export default function Matrix({
                     choose(e.target.checked ? [...selected, i] : selected.filter((n) => n !== i))
                   }}
                 />
-                <button disabled={busy || working || !ok} onClick={() => edit({ ...a, mode: 'single' })}>
+                <button
+                  disabled={busy || working || !ok}
+                  onClick={() => {
+                    if (window.confirm('应用此方案会替换当前单车草稿的车型、尺寸和导航配置，继续？'))
+                      edit({ ...a, mode: 'single' })
+                  }}
+                >
                   应用到单车
                 </button>{' '}
                 {models[a.model] || '原车'}{' '}

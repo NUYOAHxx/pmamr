@@ -20,6 +20,70 @@ from vehicle_core.visual import map_parts, observer_profile
 from vehicle_core.workbench import camera_views, sized_vehicle
 
 
+class RvizControl(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.parent = Path(temp.name)
+        self.control = self.parent/'.mrp-rviz.json'
+
+    def test_only_boolean_overrides_cli(self):
+        for default in (False,True):
+            self.assertIs(station.rviz_enabled(self.parent,default),default)
+            for text in ('{','[]','{}','{"enabled":"false"}','{"enabled":1}'):
+                self.control.write_text(text)
+                self.assertIs(station.rviz_enabled(self.parent,default),default)
+            write_json(self.control,dict(enabled=not default))
+            self.assertIs(station.rviz_enabled(self.parent,default),not default)
+            self.control.unlink()
+
+    def test_heartbeat_reads_next_trial_setting_each_tick(self):
+        packages = SimpleNamespace(get_packages_with_prefixes=lambda: {'rviz2':'prefix'})
+        stop = Mock()
+        stop.is_set.side_effect = [False,False,False,True]
+        states = []
+        def tick(seconds):
+            data = read_json(self.parent/'.mrp-station.json')
+            self.assertIs(data['rviz_control'],True)
+            states.append(data['rviz'])
+            if len(states)==1:
+                write_json(self.control,dict(enabled=False))
+            elif len(states)==2:
+                self.control.unlink()
+        stop.wait.side_effect = tick
+        with patch.dict(sys.modules,{'ament_index_python.packages':packages}):
+            station.heartbeat(self.parent,True,stop)
+        self.assertEqual(states,[True,False,True])
+
+    def test_toggle_between_queued_trials_and_idle_cleanup(self):
+        for name in 'abcde':
+            root = self.parent/name
+            root.mkdir()
+            (root/'ros.request').touch()
+        first,second = Mock(),Mock()
+        seen = []
+        def dispatch(root,observer):
+            if root.name in ('a','d'):
+                write_json(self.control,dict(enabled=True))
+            elif root.name=='c':
+                write_json(self.control,dict(enabled=False))
+            elif root.name=='e':
+                self.control.unlink()
+            seen.append((observer,first.close.call_count,second.close.call_count))
+        def idle(seconds):
+            second.close.assert_called_once_with()
+            raise KeyboardInterrupt
+        with patch.object(sys,'argv',['station','--runs',str(self.parent),'--rviz','false']), \
+             patch.dict(station.os.environ,ROS_DISTRO='jazzy'), patch('threading.Thread'), \
+             patch.object(station,'Observer',side_effect=[first,second]), \
+             patch.object(station,'dispatch',side_effect=dispatch), \
+             patch.object(station.time,'sleep',side_effect=idle), self.assertRaises(KeyboardInterrupt):
+            station.main()
+        self.assertEqual(seen,[(None,0,0),(first,0,0),(first,0,0),(None,1,0),(second,1,0)])
+        first.close.assert_called_once_with()
+        second.close.assert_called_once_with()
+
+
 class Station(Files):
     def setUp(self):
         super().setUp()

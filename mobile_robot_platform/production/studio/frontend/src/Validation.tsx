@@ -45,6 +45,7 @@ export default function Validation({
     [data, show] = useState<Review>(),
     [busy, work] = useState('读取轮次'),
     [error, warn] = useState('')
+  const [historyLimit, setHistoryLimit] = useState(50)
   const [edit, change] = useState<{ index: number; status: string; evidence: string }>()
   useEffect(() => {
     if (!edit || !data) return
@@ -69,6 +70,7 @@ export default function Validation({
     if (key) {
       const v = await api<Review>('acceptance/' + key + '?audit=' + audit)
       show(v)
+      setHistoryLimit(50)
       const saved = sessionStorage.getItem('mrp.note.' + key)
       if (saved) {
         try {
@@ -266,11 +268,14 @@ export default function Validation({
           {data.history.length > 0 && (
             <details>
               <summary>旧试验 · {data.history.length}</summary>
-              {data.history.map((t) => (
+              {data.history.slice(0, historyLimit).map((t) => (
                 <button disabled={locked} key={t.name} onClick={() => history(t.name)}>
                   {names[t.scenario]} · {t.name}
                 </button>
               ))}
+              {data.history.length > historyLimit && (
+                <button onClick={() => setHistoryLimit(historyLimit + 50)}>加载更多旧试验</button>
+              )}
             </details>
           )}
           {edit && (

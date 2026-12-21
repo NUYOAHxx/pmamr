@@ -10,6 +10,14 @@ import uvicorn
 
 from .server import WEB, create_app
 
+DEFAULT_USD = Path(__file__).resolve().parents[1] / "assets/pm_demo_ze_v6_mrp.usd"
+DEFAULT_COURSE = Path(__file__).resolve().parents[1] / "configs/fab-site.course.json"
+
+
+def scene_paths(values, default):
+    paths = values or ([default] if default.is_file() else [])
+    return list(dict.fromkeys(p.expanduser().resolve() for p in paths))
+
 
 def main():
     cli = argparse.ArgumentParser(description="MRP Studio · 移动机器人设计、仿真与选型平台")
@@ -25,16 +33,20 @@ def main():
         "--usd", type=Path, action="append", default=[], help="只读加载可信 USD 根文件，可重复，无需地图"
     )
     cli.add_argument("--robot",type=Path,action="append",default=[],help="可选的可信原车模型，可重复")
+    cli.add_argument("--isaac-sim", type=Path, help="可选的本机 isaac-sim.sh 可执行文件，供手动启动")
     cli.add_argument("--port", type=int, default=8765)
     cli.add_argument("--frontend-port", type=int, default=5173, help="开发模式的页面端口，默认 5173")
     cli.add_argument("--open", action="store_true", help="同时打开浏览器")
     cli.add_argument("--dev", action="store_true", help="使用前端源码，热更新，不生成部署文件")
     args = cli.parse_args()
+    args.usd = scene_paths(args.usd, DEFAULT_USD)
+    args.course = scene_paths(args.course, DEFAULT_COURSE)
     if not args.dev and not (WEB / "index.html").is_file():
         cli.error("请先在 studio/frontend 执行 npm ci 和 npm run build，或安装已构建的离线前端。")
     home = args.home.expanduser().resolve()
     app = create_app(
-        home, (args.runs or home / "runs").expanduser(), args.course, args.history, args.usd, args.robot
+        home, (args.runs or home / "runs").expanduser(), args.course, args.history, args.usd, args.robot,
+        launcher=args.isaac_sim,
     )
     if args.dev:
         vite = WEB.parent / "node_modules/.bin/vite"

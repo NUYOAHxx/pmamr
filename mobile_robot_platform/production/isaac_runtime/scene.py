@@ -70,6 +70,28 @@ def preview(stage, model, center, floor):
         curve.CreateDisplayColorAttr([Gf.Vec3f(*color)])
 
 
+# Kit and Replicator create these ancestors separately, before the typed prim.
+_RENDER_SCOPES = {'/Render', '/Render/OmniverseKit', '/Render/OmniverseKit/HydraTextures',
+                  '/Render/Products', '/Render/Vars', '/Render/Settings'}
+
+
+_RENDER_TYPES = {'RenderProduct', 'RenderSettings', 'RenderVar'}
+
+
+def _render_property(prim, name):
+    return (name in prim.GetPrimDefinition().GetPropertyNames() or
+            name.startswith(('omni:kit:', 'omni:render:', 'rtx:', 'outputs:')))
+
+
+def _render_prim(prim):
+    kind = prim.GetTypeName()
+    if kind in ('', 'Scope') and str(prim.GetPath()) in _RENDER_SCOPES:
+        return not prim.GetPrimTypeInfo().GetAppliedAPISchemas() and not prim.GetAuthoredProperties()
+    return (kind in _RENDER_TYPES and
+            not prim.GetPrimTypeInfo().GetAppliedAPISchemas() and
+            all(_render_property(prim, prop.GetName()) for prop in prim.GetAuthoredProperties()))
+
+
 class Scene:
     def __init__(self, app, case, others=(), *, existing_stage=None):
         self.case = case
@@ -141,7 +163,7 @@ class Scene:
             vehicle.dynamic_roots = roots
         self.changed_environment = None
         if existing_stage is not None:
-            self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
+            self._watch_stage()
             return
         from isaacsim.core.api import SimulationContext
         self.simulation = SimulationContext(physics_dt=DT, rendering_dt=DT,
@@ -151,6 +173,10 @@ class Scene:
         self.simulation.step(render=False)
         self.simulation.step(render=False)
         self.verify_physics()
+        self._watch_stage()
+
+    def _watch_stage(self):
+        self._render_state = self._render_subtree('/Render')
         self.stage_notice = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.on_change, self.stage)
 
     def verify_physics(self):
@@ -211,13 +237,35 @@ class Scene:
         if self.carter:
             self.preflight['carter'] = self.carter.evidence
 
+    def _render_subtree(self, name):
+        root = self.stage.GetPrimAtPath(name)
+        if not root:
+            return {}
+        return {str(prim.GetPath()): _render_prim(prim) for prim in Usd.PrimRange.AllPrims(root)}
+
+    def _render_change(self, path, name):
+        if path.IsPropertyPath():
+            prim = self.stage.GetPrimAtPath(name)
+            return (prim and prim.GetTypeName() in _RENDER_TYPES and _render_prim(prim)
+                    and _render_property(prim, path.name))
+        if not path.IsPrimPath():
+            return False
+        # A resync can replace or remove an entire subtree in one notice. Check
+        # both versions so a deleted collider cannot disappear behind a safe parent.
+        before = {p: ok for p, ok in self._render_state.items() if under(p, name)}
+        after = self._render_subtree(name)
+        for p in before:
+            del self._render_state[p]
+        self._render_state.update(after)
+        return bool(before or after) and all(before.values()) and all(after.values())
+
     def on_change(self, notice, _sender):
         for path in list(notice.GetResyncedPaths()) + list(notice.GetChangedInfoOnlyPaths()):
-            if getattr(self,'creating_products',False) and under(str(path.GetPrimPath()),'/Render'):
-                continue
-            if any(under(str(path.GetPrimPath()),root) for root in self.render_paths):
-                continue
-            if not any(under(str(path.GetPrimPath()), vehicle.robot_path) for vehicle in self.vehicles.values()):
+            name = str(path.GetPrimPath())
+            if under(name, '/Render') or name in self.render_paths:
+                if self._render_change(path, name):
+                    continue
+            if not any(under(name, vehicle.robot_path) for vehicle in self.vehicles.values()):
                 self.changed_environment = str(path)
 
     def audit_static_stage(self, physics):

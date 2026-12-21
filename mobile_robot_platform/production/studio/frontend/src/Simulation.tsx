@@ -80,6 +80,17 @@ type Sample = {
   steer: number[]
 }
 type Kit = {
+  launch_configured?: boolean
+  launch_failed?: boolean
+  can_launch?: boolean
+  starting?: boolean
+  waiting?: boolean
+  operation?: { run: string; phase: string }
+  scene_phase?: string
+  scene_progress?: number | null
+  elapsed?: number
+  load_error?: string
+  error_run?: string
   diagnosis?: { title: string; page: string; action: string; fault: string } | null
   supply?: {
     standby?: string | null
@@ -142,6 +153,48 @@ const phases: Record<string, string> = {
 }
 const angle = (v: number) => ((v * 180) / Math.PI).toFixed(1) + '°'
 
+function RvizControl({ station }: { station?: Station }) {
+  const [requested, requestChange] = useState<boolean>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (requested === undefined) return
+    if (station?.online && station.rviz === requested) {
+      requestChange(undefined)
+      return
+    }
+    const timer = setTimeout(() => {
+      requestChange(undefined)
+      setError('尚未收到导航服务确认，请检查共享目录和服务心跳。')
+    }, 10000)
+    return () => clearTimeout(timer)
+  }, [requested, station?.online, station?.rviz])
+  const reason = !station?.online ? '等待导航服务连接'
+    : !station.rviz_control ? '请更新并重启导航服务以启用开关'
+    : !station.display ? '导航服务未配置图形显示环境'
+    : !station.packages.includes('rviz2') ? '导航环境缺少 rviz2' : ''
+  return (
+    <div className="rvizSetting">
+      <label className="toggle">
+        <input type="checkbox" checked={requested ?? !!station?.rviz}
+          disabled={requested !== undefined || !station?.online || !station.rviz_control || (!!reason && !station.rviz)}
+          onChange={async (e) => {
+            const enabled = e.currentTarget.checked
+            requestChange(enabled)
+            setError('')
+            try {
+              await api('station/rviz', { enabled })
+            } catch (err) {
+              requestChange(undefined)
+              setError(message(err))
+            }
+          }} />
+        下次导航试验自动启动 RViz2
+      </label>
+      <small role="status">{error || (requested !== undefined ? '等待导航服务确认…' : reason || '同一试验目录共用此设置，当前试验不受影响。')}</small>
+    </div>
+  )
+}
+
 export default function Simulation({
   initial,
   prepare,
@@ -174,7 +227,10 @@ export default function Simulation({
     else sessionStorage.removeItem('mrp.activeRun')
   }
   function receive(state?: Kit) {
-    if (state?.online) {
+    if (state?.operation) {
+      latch(state.operation.run)
+      hold(state.operation.run)
+    } else if (state?.online) {
       latch(state.pending || (state.controlled ? state.run : ''))
       hold('')
       if (lastRun.current) select(lastRun.current)
@@ -212,7 +268,7 @@ export default function Simulation({
         const state = await api<Kit>('kit', undefined, ctrl.signal)
         if (ctrl.signal.aborted) return
         receive(state)
-        online = state.online
+        online = !!(state.online || state.operation || state.starting)
       } catch {
         if (!ctrl.signal.aborted) receive()
       }
@@ -281,6 +337,17 @@ export default function Simulation({
         ? '缺少导航组件 ' + missing.join('、')
         : ''
 
+  async function launch() {
+    wait(true)
+    warn('')
+    try {
+      await api('kit/launch', {})
+    } catch (err) {
+      warn(message(err))
+    } finally {
+      wait(false)
+    }
+  }
   async function send(action: string) {
     if (busy || held || !name) return
     if (
@@ -300,7 +367,13 @@ export default function Simulation({
         refresh((n) => n + 1)
       } else {
         latch(name)
-        const state = await api<Kit>('kit', { action, run: name, token: kit?.token })
+        const command = { action, run: name, token: kit?.token }
+        if (['setup', 'open', 'attach'].includes(action)) {
+          await api('kit/load', command)
+          hold(name)
+          return
+        }
+        const state = await api<Kit>('kit', command)
         receive(state)
         if (state.controlled) {
           select(state.run)
@@ -344,7 +417,10 @@ export default function Simulation({
                   : !bench && !station?.online
                     ? '等待导航服务连接，请检查服务状态。'
                     : ''
-  const phase = held
+  const progress = kit?.operation?.phase || (kit?.starting || kit?.waiting ? kit.message :
+    kit?.loading || pending ? kit?.scene_phase || '正在加载场景' : '')
+  const connection = kit?.online ? '已连接' : kit?.starting ? '启动中' : kit?.operation || kit?.waiting ? '等待回执' : '未连接'
+  const phase = progress || (held
     ? '连接中断，正在复核「' + held + '」。仿真可能仍在运行，已锁定操作，不会重发指令。'
     : owned && kit?.diagnosis
       ? '试验发生故障，请查看诊断和记录。'
@@ -366,11 +442,16 @@ export default function Simulation({
             ? ['pending', 'running', 'incomplete'].includes(record.status)
               ? '记录尚未完成，请检查运行状态。此时不能重复挂载。'
               : '当前记录已使用。可查看结果，或选择另一条已准备的试验。'
-            : blocker || '已具备挂载条件。请先保存并关闭其他场景，再打开本次场景。'
+            : blocker || '可直接挂载。同一场景会自动复用，切换场景前请先保存并关闭原场景。')
   return (
     <div className="workspace runWorkspace">
       <Viewport
         online={!!kit?.online}
+        progress={progress}
+        status={kit}
+        loadError={!kit?.error_run || kit.error_run === name ? kit?.load_error : undefined}
+        launch={launch}
+        busy={busy}
         head={
           <>
             <h3>
@@ -379,7 +460,7 @@ export default function Simulation({
             </h3>
             <div className="stageChips">
               <span data-ok={!!kit?.online}>
-                Isaac Sim · {kit?.online ? '已连接' : '未连接'}
+                Isaac Sim · {connection}
               </span>
               {name && <span>{name}</span>}
               {kit?.online && kit.controlled && (
@@ -470,7 +551,7 @@ export default function Simulation({
             </h3>
             {!archived && (
               <span className="stepMeta runChecks">
-                <span data-ok={!!kit?.online}>Isaac Sim · {kit?.online ? '已连接' : '未连接'}</span>
+                <span data-ok={!!kit?.online}>Isaac Sim · {connection}</span>
                 <span data-ok={!!bench || !!station?.online}>
                   {bench ? '动力学试验 · 无需导航' : '导航 · ' + (station?.online ? '在线' : '未连接')}
                 </span>
@@ -480,6 +561,7 @@ export default function Simulation({
           <p role="status" className="flowNote">
             {phase}
           </p>
+          <RvizControl station={station} />
           {error && <p className="alert">{error}</p>}
           {verified?.profiles.some((v) => v.physical) && (
             <p className="runHint">
@@ -636,7 +718,7 @@ export default function Simulation({
             <Activity /> 运行数据
           </h3>
           <span className="liveState" data-ok={!!kit?.online}>
-            {kit?.online ? (owned ? '试验挂载中' : '引擎已连接') : '未连接'}
+            {owned ? '试验已挂载' : connection}
           </span>
           <button
             className="ghost small"
@@ -714,7 +796,7 @@ export default function Simulation({
             </p>
           </div>
         ) : (
-          kit?.message && <p>{kit.message}</p>
+          !progress && kit?.message && <p>{kit.message}</p>
         )}
         {kit?.online ? (
           <>
@@ -893,6 +975,8 @@ export default function Simulation({
                 </section>
               ))}
           </>
+        ) : progress ? (
+          <p>Studio 会自动检查连接，无需重复操作。</p>
         ) : (
           <div className="liveIdle">
             {!kit?.message && <p>仿真引擎未连接。按下面几步接通后即可看到实时数据。</p>}
@@ -989,7 +1073,10 @@ export default function Simulation({
   )
 }
 
-function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
+function Viewport({ online, head, progress, status, loadError, launch, busy }: {
+  loadError?: string
+  online: boolean; head?: ReactNode; progress: string; status?: Kit; launch: () => void; busy: boolean
+}) {
   const [native, enable] = useState(false)
   const image = useRef<HTMLImageElement>(null)
   useEffect(() => {
@@ -1065,8 +1152,9 @@ function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
       <div className="stageHead">
         {head}
         <div className="stageActions">
+          {status?.can_launch && <button className="primary" disabled={busy} onClick={launch}>启动 Isaac Sim</button>}
           <button
-            className={native || active ? undefined : 'primary'}
+            className={native || active || !online ? undefined : 'primary'}
             disabled={!online || active}
             onClick={() => {
               warn('')
@@ -1080,6 +1168,16 @@ function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
           </button>
         </div>
       </div>
+      {progress && (
+        <div className="engineProgress">
+          <strong role="status">{progress}</strong>
+          <progress aria-label="引擎与场景加载" max={100} value={status?.scene_progress ?? undefined} />
+          <span>{status?.scene_progress != null && `文件 ${status.scene_progress}% · `}
+            {status?.elapsed != null ? `已等待 ${status.elapsed} 秒` : '自动重连中'}</span>
+        </div>
+      )}
+      {loadError && <p role="alert" className="alert">{loadError}</p>}
+      {status?.launch_failed && <p role="alert" className="alert">{status.message}</p>}
       <div className="stageFrame">
         <img ref={image} hidden={!native} alt="仿真视口当前帧" />
         <video
@@ -1093,11 +1191,13 @@ function Viewport({ online, head }: { online: boolean; head?: ReactNode }) {
         {!native && !active && (
           <div className="stageIdle">
             <MonitorPlay />
-            <strong>{online ? '仿真画面未开启' : '等待 Isaac Sim 连接'}</strong>
+            <strong>{progress || (online ? '仿真画面未开启' : '等待 Isaac Sim 连接')}</strong>
             <p>
-              {online
-                ? '点击「预览仿真视口」抓取仿真视口画面，或共享 Isaac 应用程序窗口。'
-                : '启动Isaac Sim仿真引擎并启用 Studio 连接后，可在此预览实际运行画面。'}
+              {progress ? '正在自动检查状态，请勿重复启动或挂载。'
+                : online ? '点击「预览仿真视口」抓取画面，或共享 Isaac 应用程序窗口。'
+                : status?.can_launch ? '可点击上方「启动 Isaac Sim」，已有实例请等待连接。'
+                : status?.launch_configured ? status.message
+                : '请启动 Isaac Sim 并启用 Studio 扩展。启动 Studio 时可用 --isaac-sim 配置启动脚本。'}
             </p>
           </div>
         )}

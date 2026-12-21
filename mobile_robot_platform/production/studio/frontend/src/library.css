@@ -86,8 +86,8 @@
 }
 .library .libraryProject .actions {
   flex: 0 0 auto;
-  flex-wrap: nowrap;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: var(--action-gap);
   margin-left: 4px;
 }
 .library .libraryProject .versionPanel {

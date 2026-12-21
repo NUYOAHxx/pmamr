@@ -24,6 +24,10 @@ PY="$HOME/.mrp/studio-venv/bin/python"
 
 ## 现场配置
 
+前端与后端请配套更新。当前 API 版本为 30，USD 几何格式为 2。更新后重启服务并刷新浏览器。
+
+若 `production/assets/pm_demo_ze_v6_mrp.usd` 或 `production/configs/fab-site.course.json` 存在，启动时会自动载入对应的默认资源。显式指定 `--usd` 或 `--course` 会覆盖同类默认值。两项都可重复指定，同一实际路径只加载一次。
+
 下列为示例路径，请替换为实际值。`--course` 和 `--history` 均可重复。只传入可信资源；共享目录仅允许试验人员写入。
 
 ```bash
@@ -32,7 +36,7 @@ PY="$HOME/.mrp/studio-venv/bin/python"
   --runs /work/mrp/runs --history /work/mrp/previous-runs
 ```
 
-- `--course` 必须是原始单车单点文件（含起终点、配准、地图和覆盖配置），不是批次、任务清单或冻结的 `case.json`。启动后在「项目管理」选择相应场景。项目绑定配置文件路径和内容摘要，不复制资产。源 JSON 变更后需重启并新建项目。地图、USD 及依赖变化也应重新加载、复核和准备。
+- `--course` 必须是原始单车单点文件（含起终点、配准、地图和覆盖配置），不是批次、任务清单或冻结的 `case.json`。启动后在「项目与资源」选择相应场景。项目绑定配置文件路径和内容摘要，不复制资产。源 JSON 变更后需重启并新建项目。地图、USD 及依赖变化也应重新加载、复核和准备。
 - `--home` 默认为 `~/.mrp/studio`，项目库是 `studio.sqlite3`。每次保存项目都会保留版本快照。升级时为现有项目和回收站项目登记当前版本。未传 `--runs` 时，输出到 `--home` 下的 `runs/`，与原始数据分离。`--history` 传历史父目录，不是单个试验目录。
 - 「环境与验收」每 3 秒读取 `.mrp-station.json`，要求 Jazzy、同路径和 6 秒内有效心跳。它不是 Kit 或 Nav2 连接证明。目录长度检查也不代替目录挂载、读写和 socket 测试。
 
@@ -48,7 +52,7 @@ Studio 可通过系统文件选择器指定可信模型。Linux 桌面使用 zen
 
 在同一 Linux 宿主、同一用户、同一临时目录命名空间运行 Studio 与 Full Kit。仅在可信文件系统启用，ROS station 仍在容器中。启动 Kit 前显式设置 `MRP_STUDIO=1`、`MRP_RUNS=/work/mrp/runs`，启用含桥接代码的 `mrp.fullkit`；Studio 也传 `--runs /work/mrp/runs`。默认不监听。每个目录只允许一个 Kit 桥接实例。不要把旧版扩展与新版 Studio 混用。
 
-5. 需要回到旧面板时，先结束任务，取消 `MRP_STUDIO` 再重启扩展。桥接启动失败不会偷偷恢复旧窗口。巡回任务支持 Web 挂载；运行时临时追加任务仍沿用原流程。
+- 需要回到旧面板时，先结束任务，取消 `MRP_STUDIO` 再重启扩展。桥接启动失败不会偷偷恢复旧窗口。巡回任务支持 Web 挂载；运行时临时追加任务仍沿用原流程。
 
 ## 首次联调
 
@@ -58,3 +62,18 @@ Studio 可通过系统文件选择器指定可信模型。Linux 桌面使用 zen
 - 用通过的单车证据准备 PhysX，确认未发 ROS 请求，核查 bench_result.json 与结果页。
 
 验收轮次、登记试验和人工记录与项目使用同一个 SQLite 数据库。保留数据库和对应试验目录才能再次复核。导出的验收 JSON 仅作结果快照，不能恢复原始轨迹。
+
+
+## 可选的引擎启动与 RViz2 控制
+
+在图形桌面会话中，从 production 目录启动。请按实际安装位置替换脚本路径。
+
+```bash
+MRP_SCENE_TIMEOUT=1200 python -B -m studio --runs /work/mrp/runs --isaac-sim /opt/isaacsim/isaac-sim.sh --open
+```
+
+点击「启动 Isaac Sim」后，Studio 仅运行管理员在命令行指定的可执行文件，自动传入 `--ext-folder <production>/exts --enable mrp.fullkit`，并设置 `MRP_STUDIO=1` 和 `MRP_RUNS`。启动日志在数据目录 `isaac-startup.log`，每次启动覆盖。已有桥接或本服务启动的进程存活时不会再次启动。外部启动但桥接尚未建立的进程无法识别，请等待连接。退出 Studio 不关闭引擎。未传启动路径时仍可手动启动并连接。
+
+`MRP_SCENE_TIMEOUT` 控制场景命令排队及 Kit 打开场景的等待上限，默认 600 秒，接受 1 至 86400 的整数。手动启动 Kit 时需在 Studio 和 Kit 两侧配置。状态探测保持 2 秒短超时，超时后继续核对，不自动重试挂载。场景加载超时会取消后续自动挂载，不强制终止引擎。
+
+ROS station 需同步更新并重新启动一次。安装 `rviz2`，配置 `DISPLAY` 或 `WAYLAND_DISPLAY` 和图形访问权限。共享目录 `.mrp-rviz.json` 保存下一次导航试验的开关，缺失时沿用 `--rviz true|false`。心跳报告的是启动策略，不代表窗口已经显示。

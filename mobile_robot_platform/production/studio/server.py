@@ -6,6 +6,7 @@ from base64 import b64encode
 from contextlib import closing
 from pathlib import Path
 from shutil import move
+from tempfile import TemporaryDirectory
 from threading import Lock
 from time import strftime
 from uuid import uuid4
@@ -21,6 +22,7 @@ from vehicle_core.launcher import destination, prepared_scene, rerun
 
 from . import scenes, usd_library, vendor
 from .advanced import Fleet, Matrix
+from .engine import Engine
 from .bridge import ENDPOINT, rpc, run_folder, station
 from .preflight import check_navigation, inspect_run
 from .history import list_runs, read_run
@@ -53,8 +55,13 @@ class Named(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
 
-def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
+class RvizSetting(BaseModel):
+    enabled: bool = Field(strict=True)
+
+
+def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, launcher=None):
     store = Projects(home, runs, [FAB, *courses])
+    engine = Engine(store, launcher)
     roots = [store.runs, *(p.resolve(strict=True) for p in archives)]
     sample = ROOT / "dist/FAB-p01"
     if (sample / "results.csv").is_file() and not sample.is_symlink():
@@ -99,7 +106,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
             return [str(Path(p).expanduser().resolve()) for p in items]
 
         return {
-            "api_version": 29,
+            "api_version": 30,
             "templates": templates,
             "projects": store.list(),
             "trash": store.list(True),
@@ -111,12 +118,26 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
                 "history": paths(archives),
                 "usd": paths(usd_files),
                 "robots": paths(robots),
+                "launcher": str(engine.launcher) if engine.launcher else None,
             },
         }
 
     @app.get("/api/station")
     def health():
         return station(store.runs)
+
+    @app.post("/api/station/rviz")
+    def configure_rviz(setting: RvizSetting):
+        info = station(store.runs)
+        if not info.get('online') or not info.get('rviz_control'):
+            raise HTTPException(409, '请连接支持 RViz2 控制的新版导航服务')
+        if setting.enabled and (not info.get('display') or 'rviz2' not in info['packages']):
+            raise HTTPException(409, '导航服务需要安装 rviz2 并配置图形显示环境')
+        with TemporaryDirectory(dir=store.runs, prefix='.rviz-') as temp:
+            draft = Path(temp) / 'setting.json'
+            draft.write_text(json.dumps({'enabled': setting.enabled}))
+            draft.replace(store.runs / '.mrp-rviz.json')
+        return {'enabled': setting.enabled}
 
     import asyncio
     capture_lock = asyncio.Lock()
@@ -178,12 +199,31 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
         except (TypeError, IndexError, AttributeError, OverflowError) as exc:
             raise ValueError("试验输入结构异常，请重新准备") from exc
 
-    @app.get("/api/kit")
-    def kit():
+    def probe():
         try:
             return rpc(store.runs)
+        except TimeoutError:
+            return {"online": False, "waiting": True, "message": "引擎暂未响应，正在等待下一次状态回执"}
         except (OSError, ValueError) as exc:
             return {"online": False, "message": str(exc)}
+
+    @app.get("/api/kit")
+    def kit():
+        return engine.status(probe)
+
+    @app.post("/api/kit/launch")
+    def launch():
+        return engine.launch()
+
+    @app.post("/api/kit/load", status_code=202)
+    def load_scene(command: Command):
+        if command.action not in ('open', 'setup', 'attach'):
+            raise HTTPException(422, '仅支持打开场景或挂载试验')
+        return engine.submit(command, background_control)
+
+    def background_control(command, sent):
+        with run_lock:
+            return send_control(command, sent)
 
     # Do not let a second browser attach a run between the status check and the move.
     run_lock = Lock()
@@ -193,7 +233,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
         with run_lock:
             return send_control(command)
 
-    def send_control(command: Command):
+    def send_control(command: Command, sent=None):
         try:
             if command.action in ("setup", "attach", "play"):
                 if Path(command.run).name != command.run or command.run.startswith("."):
@@ -211,6 +251,8 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
             if command.action == "play":
                 # Inputs are already locked after attach. Recheck packages before starting the clock.
                 check_navigation(inspect_run(store.runs,command.run,attached=True),station(store.runs))
+            if sent:
+                sent()
             return rpc(store.runs, command.action, command.run, command.token)
         except OSError as exc:
             raise HTTPException(
@@ -317,18 +359,26 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=()):
 
     @app.post("/api/physics/{name}")
     def physics(name: str, parameters: dict[str, float]):
+        with run_lock:
+            return prepare_physics(name, parameters)
+
+    def prepare_physics(name, parameters):
         from isaac_runtime.dynamics import prepare
         from vehicle_core.course import write_json
 
         source = run_folder(store.runs, name)
         if not (source / "manifest.json").is_file():
             raise ValueError("仅支持已通过的单车试验")
+        record = read_run(source)
+        if record["kind"] != "single" or record["status"] != "passed":
+            raise ValueError("仅支持已通过的单车试验")
         target = destination(store.runs)
-        folder = store.runs / ".studio-scenes" / target.name
-        folder.mkdir(parents=True)
-        config = folder / "physics.json"
-        write_json(config, dict(run=str(source), physics=parameters))
-        prepare(config, target)
+        with TemporaryDirectory(dir=store.runs, prefix=".physics-") as temp:
+            config = Path(temp) / "physics.json"
+            staged = Path(temp) / target.name
+            write_json(config, dict(run=str(source), physics=parameters))
+            prepare(config, staged)
+            staged.rename(target)
         return str(target)
 
     @app.post("/api/vehicle-check")

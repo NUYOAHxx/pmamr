@@ -134,6 +134,17 @@ def dispatch(root,observer):
             report(root)
 
 
+def rviz_enabled(parent,default):
+    """Studio may override --rviz for the next dispatch."""
+    try:
+        settings = read_json(parent/'.mrp-rviz.json')
+    except (OSError,ValueError,RecursionError):
+        return default
+    if isinstance(settings,dict) and isinstance(settings.get('enabled'),bool):
+        return settings['enabled']
+    return default
+
+
 def heartbeat(parent,rviz,stop):
     from ament_index_python.packages import get_packages_with_prefixes
     from vehicle_core.nav_config import CONTROLLER_PACKAGES,PLANNER_PACKAGES
@@ -142,7 +153,8 @@ def heartbeat(parent,rviz,stop):
     packages = sorted(wanted.intersection(get_packages_with_prefixes()))
     while not stop.is_set():
         write_json(parent/'.mrp-station.json',dict(time=time.time(),parent=str(parent),
-            ros=os.environ.get('ROS_DISTRO'),packages=packages,rviz=rviz,
+            ros=os.environ.get('ROS_DISTRO'),packages=packages,
+            rviz=rviz_enabled(parent,rviz),rviz_control=True,
             display=bool(os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY'))))
         stop.wait(2)
 
@@ -155,10 +167,22 @@ def main():
     require(os.environ.get('ROS_DISTRO')=='jazzy','source Jazzy and the built workspace')
     parent = args.runs.resolve(strict=True)
     require(parent.is_dir(),'use a trusted shared directory')
-    observer = Observer() if args.rviz=='true' else None
+    default = args.rviz=='true'
+    observer = None
+
+    def update_observer():
+        # Only the dispatch thread may close RViz, between trials.
+        nonlocal observer
+        if rviz_enabled(parent,default):
+            if observer is None:
+                observer = Observer()
+        elif observer is not None:
+            observer.close()
+            observer = None
+
     import threading
     stop = threading.Event()
-    threading.Thread(target=heartbeat,args=(parent,observer is not None,stop),daemon=True).start()
+    threading.Thread(target=heartbeat,args=(parent,default,stop),daemon=True).start()
     print('Waiting for Kit under',parent,flush=True)
     try:
         while True:
@@ -168,10 +192,13 @@ def main():
                         or (root/'halt.json').exists() or (root/'ros_trial.started').exists()):
                     continue
                 try:
+                    update_observer()
                     dispatch(root,observer)
                     print('Finished',root,flush=True)
                 except Exception as exc:
                     print(root,exc,flush=True)
+            if observer is not None:
+                update_observer()
             time.sleep(.25)
     finally:
         stop.set()

@@ -16,12 +16,11 @@ import numpy as np
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
 TIME = Usd.TimeCode.Default()
-MAX_BYTES = 1024**3
 
 
 def triangles(mesh, points):
     counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(TIME), dtype=np.int64)
-    ids = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(TIME), dtype=np.int64)
+    ids = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(TIME), dtype=np.int32)
     if (
         counts.ndim != 1
         or not counts.size
@@ -90,22 +89,27 @@ def overview_prims(stage):
     return Usd.PrimRange.Stage(stage, Usd.TraverseInstanceProxies(predicate))
 
 
-def needs_overview(stage):
-    """Check composed layers without loading payloads or fetching mesh buffers."""
+def layer_bytes(stage):
+    """Sum local layer sizes without decoding any mesh buffers."""
     size = 0
     for layer in stage.GetUsedLayers():
         path = Path(layer.realPath)
         if path.is_file():
             size += path.stat().st_size
-        if size >= OVERVIEW_BYTES:
-            return True
+    return size
+
+
+def needs_overview(stage):
+    """Check composed layers without loading payloads or fetching mesh buffers."""
+    if layer_bytes(stage) >= OVERVIEW_BYTES:
+        return True
     for n, prim in enumerate(overview_prims(stage)):
         if n >= 4000 or prim.HasPayload() or prim.IsA(UsdGeom.PointInstancer):
             return True
     return False
 
 
-def overview(stage, output, file):
+def overview(stage, output, file, size=0):
     """Bound the browser work. Never decode a mesh's points or expand point instances."""
     objects = []
     warnings = Counter()
@@ -158,22 +162,24 @@ def overview(stage, output, file):
         raise ValueError("没有可用的预计算边界。请使用二维地图，或在查看 USD 中选择精细读取。")
     info = dict(file=Path(file).name, overview=True, up=str(UsdGeom.GetStageUpAxis(stage)),
                 unit=UsdGeom.GetStageMetersPerUnit(stage), layers=len(stage.GetUsedLayers())-1,
-                prims=count, count=len(objects), hidden=hidden, anchors={}, objects=objects,
+                bytes=size, prims=count, count=len(objects), hidden=hidden, anchors={}, objects=objects,
                 geometries=[dict(kind="Cube",size=1)], warnings=dict(warnings.most_common(20)),
                 issues=sum(warnings.values()))
     return finish(info,output)
 
 
-def convert(file, output, anchors=(), detail="full"):
+def convert(file, output, anchors=(), detail="full", machines=()):
     if detail not in ("auto","overview","full"):
         raise ValueError("无效的预览方式")
+    root = Path(file)
     stage = Usd.Stage.Open(str(file), load=Usd.Stage.LoadAll if detail=="full" else Usd.Stage.LoadNone)
     if not stage:
         raise ValueError("无法打开 USD 根文件")
     if not isfinite(UsdGeom.GetStageMetersPerUnit(stage)) or UsdGeom.GetStageMetersPerUnit(stage) <= 0:
         raise ValueError("无效的场景单位")
-    if detail=="overview" or (detail=="auto" and (Path(file).stat().st_size >= OVERVIEW_BYTES or needs_overview(stage))):
-        return overview(stage,output,file)
+    size = layer_bytes(stage)
+    if detail=="overview" or (detail=="auto" and (root.stat().st_size >= OVERVIEW_BYTES or needs_overview(stage))):
+        return overview(stage,output,file,size)
     unit = UsdGeom.GetStageMetersPerUnit(stage)
     up = str(UsdGeom.GetStageUpAxis(stage))
     if not isfinite(unit) or unit <= 0 or up not in ("Y", "Z"):
@@ -182,6 +188,8 @@ def convert(file, output, anchors=(), detail="full"):
     geometries = []
     objects = []
     cache = {}
+    compact_limits = {}
+    machine_roots = set(machines)
     warnings = Counter()
     for error in stage.GetCompositionErrors():
         warnings["图层组合异常：" + str(error)[:350]] += 1
@@ -193,18 +201,28 @@ def convert(file, output, anchors=(), detail="full"):
         data = np.ascontiguousarray(array, dtype=dtype)
         if not np.isfinite(data).all():
             raise ValueError("几何数据含无效数值")
+        # Each slice must support a direct typed-array view in the browser.
+        output.write(bytes(-output.tell() % 4))
         start = output.tell()
-        if start + data.nbytes > MAX_BYTES:
-            raise OverflowError("几何数据超过 1 GiB，请按车间拆分根场景")
         output.write(memoryview(data).cast("B"))
         return [start, data.size]
 
-    def geometry(prim):
+    def geometry(prim, matrices, exact):
         source = prim.GetPrimInPrototype() if prim.IsInstanceProxy() else prim
         key = source.GetPath()
+        kind = prim.GetTypeName()
+        if kind == "Mesh":
+            # USD uses row vectors. Bound the Euclidean quantization error for
+            # every instance, including non-uniform scales and shear.
+            linear = np.asarray(matrices)[:, :3, :3]
+            stretch = unit * np.linalg.norm(linear, axis=(1, 2)).max()
+            # A shared prototype may also appear at a different scale or on an
+            # audited machine. Never reuse a compact copy for precision picking.
+            exact = exact or stretch > compact_limits.get(key, float("inf"))
+            if exact:
+                key = (key, "float")
         if key in cache:
             return cache[key]
-        kind = prim.GetTypeName()
         shape = {"kind": kind}
         if kind == "Mesh":
             mesh = UsdGeom.Mesh(prim)
@@ -216,7 +234,24 @@ def convert(file, output, anchors=(), detail="full"):
                 raise ValueError("网格没有可渲染面")
             if mesh.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded:
                 faces = faces[:, ::-1]
-            shape.update(points=add(points, "<f4"), indices=add(faces, "<u4"))
+            lo = points.min(axis=0).astype(np.float64)
+            half = (points.max(axis=0) - lo) / 2
+            center = lo + half
+            # Reserve 0.1 mm for position encoding, independent of scene units.
+            error = np.linalg.norm(half) / 65534
+            if not exact and error and error * stretch <= 0.0001:
+                scale = np.where(half > 0, half, 1.0)
+                encoded = np.empty_like(points, dtype="<i2")
+                for start in range(0, len(points), 65536):
+                    block = slice(start, start + 65536)
+                    encoded[block] = np.rint((points[block] - center) * (32767 / scale))
+                shape.update(points=add(encoded, "<i2"), bounds=[*center, *scale])
+                compact_limits[key] = 0.0001 / error
+            else:
+                shape["points"] = add(points, "<f4")
+            # WebGL2 reserves 0xffff for primitive restart.
+            narrow = bool(faces.max() < 65535)
+            shape.update(indices=add(faces, "<u2" if narrow else "<u4"), index16=narrow)
         elif kind in ("Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane"):
             for name in ("size", "radius", "height", "width", "length", "axis"):
                 attr = prim.GetAttribute(name)
@@ -236,7 +271,11 @@ def convert(file, output, anchors=(), detail="full"):
 
     def emit(prim, matrices, name):
         nonlocal render_count
-        index = geometry(prim)
+        # Point instance paths start with the outer instancer, like the UI path.
+        path = name.split(" → ", 1)[0]
+        while machine_roots and path and path not in machine_roots:
+            path = path.rpartition("/")[0]
+        index = geometry(prim, matrices, path in machine_roots)
         if render_count + len(matrices) > 2_000_000:
             raise OverflowError("场景实例超过 200 万，请分区加载")
         objects.append(
@@ -337,6 +376,7 @@ def convert(file, output, anchors=(), detail="full"):
         "up": up,
         "unit": unit,
         "layers": len(stage.GetUsedLayers(includeClipLayers=False)) - 1,
+        "bytes": size,
         "prims": prim_count,
         "count": render_count,
         "hidden": skipped,
@@ -350,6 +390,7 @@ def convert(file, output, anchors=(), detail="full"):
 
 
 def finish(info,output):
+    info["format"] = 2
     meta = json.dumps(info, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     output.write(meta)
     output.write(struct.pack("<I", len(meta)))
@@ -359,7 +400,11 @@ def finish(info,output):
 if __name__ == "__main__":
     try:
         with Path(sys.argv[2]).open("xb") as stream:
-            convert(sys.argv[1], stream, json.load(sys.stdin),sys.argv[3] if len(sys.argv)>3 else "full")
+            request = json.load(sys.stdin)
+            if isinstance(request, list):
+                request = {"anchors": request}
+            convert(sys.argv[1], stream, request["anchors"], sys.argv[3] if len(sys.argv) > 3 else "full",
+                    request.get("machines", ()))
     except (ValueError, RuntimeError, TypeError, OSError, OverflowError) as exc:
         print("USD：" + str(exc)[:800], file=sys.stderr)
         sys.exit(1)

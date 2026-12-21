@@ -289,6 +289,61 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(list(self.runs.iterdir()), [])
 
+    async def test_rviz_setting_requires_capability(self):
+        url = '/api/station/rviz'
+        self.assertEqual((await self.client.post(url, json={'enabled': True})).status_code, 409)
+        data = dict(time=time.time(), packages=['rviz2'], parent=str(self.runs), ros='jazzy', rviz_control=True)
+        flag = self.runs / '.mrp-station.json'
+        flag.write_text(json.dumps(data))
+        self.assertEqual((await self.client.post(url, json={'enabled': True})).status_code, 409)
+        flag.write_text(json.dumps(dict(data, display=True)))
+        for enabled in [True, False]:
+            (await self.client.post(url, json={'enabled': enabled})).raise_for_status()
+            self.assertEqual(json.loads((self.runs / '.mrp-rviz.json').read_text()), {'enabled': enabled})
+        self.assertEqual((await self.client.post(url, json={'enabled': 'false'})).status_code, 422)
+
+    async def test_background_scene_request_is_single_flight(self):
+        import asyncio
+        from threading import Event
+        from unittest.mock import patch
+        release = Event()
+        def stalled(*args):
+            release.wait(5)
+            raise ValueError('拒绝加载')
+        cmd = dict(action='open', run='r-test', token='0'*32)
+        url = '/api/kit/load'
+        with patch('studio.server.rpc', side_effect=stalled) as mock:
+            try:
+                self.assertEqual((await self.client.post(url, json=cmd)).status_code, 202)
+                self.assertEqual((await self.client.post(url, json=cmd)).status_code, 409)
+                state = (await self.client.get('/api/kit')).json()
+                self.assertEqual(state['operation']['run'], 'r-test')
+                self.assertGreaterEqual(state['elapsed'], 0)
+            finally:
+                release.set()
+            await asyncio.sleep(.05)
+            self.assertEqual(mock.call_count, 1)
+        self.assertEqual((await self.client.get('/api/kit')).json()['load_error'], '拒绝加载')
+
+    async def test_launch_explicit_script_once(self):
+        from unittest.mock import patch
+        self.assertEqual((await self.client.post('/api/kit/launch')).status_code, 409)
+        launcher = self.home / 'start.sh'
+        launcher.touch(mode=0o700)
+        app = create_app(self.home, self.runs, launcher=launcher)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1',
+                                     headers={'X-MRP-Studio': '1'}) as client:
+            with patch('studio.engine.subprocess.Popen') as spawn:
+                spawn.return_value.poll.return_value = None
+                for started in (True, False):
+                    self.assertEqual((await client.post('/api/kit/launch')).json()['started'], started)
+                self.assertEqual(spawn.call_count, 1)
+                self.assertEqual(spawn.call_args.kwargs['env']['MRP_RUNS'], str(self.runs))
+                (self.home / 'isaac-startup.log').write_text('[ext: omni.test-1.0] startup')
+                state = (await client.get('/api/kit')).json()
+                self.assertTrue(state['starting'])
+                self.assertIn('omni.test', state['message'])
+
     async def test_station_heartbeat_must_match_time_path_distro(self):
         data = {"time": time.time(), "packages": ["rviz2"], "parent": str(self.runs), "ros": "jazzy"}
         for change in (
@@ -876,3 +931,36 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(moved.is_dir() and moved.parent == trash)
         rows = (await self.client.get("/api/runs")).json()
         self.assertFalse([r for r in rows if r["source"] == 0])
+
+    def test_explicit_scene_paths_override_defaults(self):
+        from studio.__main__ import scene_paths
+        alias = self.home / 'alias.json'
+        alias.symlink_to(self.other)
+        self.assertEqual(scene_paths([alias, self.other], FAB), [self.other])
+        self.assertEqual(scene_paths([], FAB), [FAB.resolve()])
+
+    async def test_failed_physics_preparation_leaves_no_partial_run(self):
+        from unittest.mock import patch
+        source = self.runs / 'r-1234567890'
+        source.mkdir()
+        (source / 'manifest.json').write_text('{}')
+        before = set(self.runs.iterdir())
+        def fail(config, root):
+            root.mkdir()
+            (root / 'dynamics.json').write_text('{')
+            raise ValueError('partial')
+        with patch('studio.server.read_run', return_value={'kind':'single','status':'passed'}), \
+                patch('isaac_runtime.dynamics.prepare', side_effect=fail):
+            result = await self.client.post('/api/physics/' + source.name, json={})
+        self.assertEqual(result.status_code, 422)
+        self.assertIn('partial', result.text)
+        self.assertEqual(set(self.runs.iterdir()), before)
+
+    async def test_physics_requires_passed_single(self):
+        project = await self.save(self.draft)
+        prepared = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+        name = prepared.raise_for_status().json()["id"]
+        result = await self.client.post(f"/api/physics/{name}", json={})
+        self.assertEqual(result.status_code, 422)
+        self.assertIn("仅支持已通过的单车试验", result.text)
+        self.assertFalse((self.runs / ".studio-scenes").exists())

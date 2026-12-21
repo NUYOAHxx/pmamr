@@ -129,8 +129,10 @@ export default function SceneEditor({
   }, [survey, d.anchors, scene, t.synthetic])
   const supplier = d.vehicle_source === 'supplier' && !(d.mode === 'fleet' && d.fleet_plan?.jobs.length)
   useEffect(() => {
-    reportScene(!!scene && !loading && !error && (!supplier || !!d.robot_plan?.key) && tab === 'engineering')
-  }, [scene, loading, error, supplier, d.robot_plan?.key, tab, reportScene])
+    // Readiness depends on the loaded scene, not on which tab is open: staying in
+    // alignment or USD must not silently freeze the next-step button.
+    reportScene(!!scene && !loading && !error && (!supplier || !!d.robot_plan?.key))
+  }, [scene, loading, error, supplier, d.robot_plan?.key, reportScene])
   const count = d.stops?.length ?? 0
 
   const navigation = (
@@ -706,12 +708,13 @@ export default function SceneEditor({
                         e.stopPropagation()
                         setPin(i)
                       }}
+                      style={{ cursor: 'pointer' }}
                     >
                       <circle
-                        r={unit * 14}
-                        fill={i === pin ? '#0058b0' : '#0058b0'}
+                        r={unit * (i === pin ? 17 : 14)}
+                        fill={i === pin ? '#0058b0' : '#86868b'}
                         stroke="white"
-                        strokeWidth={unit * 2}
+                        strokeWidth={unit * (i === pin ? 3 : 2)}
                       />
                       <text textAnchor="middle" fontSize={unit * 15} y={unit * 5} fill="white">
                         {i + 1}

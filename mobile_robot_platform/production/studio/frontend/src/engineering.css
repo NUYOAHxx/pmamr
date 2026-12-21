@@ -9,7 +9,7 @@
 .layoutStatus,
 .planList {
   display: flex;
-  gap: 7px;
+  gap: var(--action-gap);
   align-items: center;
   flex-wrap: wrap;
 }
@@ -17,7 +17,7 @@
   width: auto;
   max-width: 135px;
 }
-.planBar button,
+.planBar > button,
 .planBar select,
 .planInspector button,
 .planFoot button {

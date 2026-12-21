@@ -9,6 +9,8 @@
   color: #1d1d1f;
   background: #f5f5f7;
   --line: #e8e8ed;
+  --action-gap: 8px;
+  --tool-height: 34px;
   --accent: #0071e3;
   --ink: #1d1d1f;
   --muted: #6e6e73;
@@ -51,12 +53,12 @@ button {
   justify-content: center;
   cursor: pointer;
   font-weight: 550;
-  transition: background 0.15s;
+  transition: background-color 150ms, border-color 150ms, box-shadow 150ms;
   white-space: nowrap;
 }
 button:hover:not(:disabled) {
-  background: #eff5ff;
-  border-color: #dbe9fb;
+  background: #f5f5f7;
+  border-color: #b8b8be;
 }
 button:disabled {
   opacity: 0.52;
@@ -82,7 +84,10 @@ button.small {
   padding: 6px 10px;
   font-size: 12px;
 }
-button:focus-visible,
+button:focus-visible {
+  outline: 2px solid #515154;
+  outline-offset: 2px;
+}
 input:focus,
 select:focus {
   outline: 2px solid #0071e3;
@@ -110,6 +115,18 @@ input[type='checkbox'] {
   height: 16px;
   accent-color: var(--accent);
   margin: 0;
+}
+input[type='range'] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+}
+.planBar select,
+.routeRow select,
+.signals select,
+.auditActions select {
+  margin-top: 0;
 }
 svg.lucide {
   width: 17px;
@@ -181,7 +198,10 @@ h1 {
     inset 0 -14px 18px -14px #fff,
     0 14px 30px -15px #1d1d1f5c,
     0 2px 6px #1d1d1f1a;
-  padding: 12px 18px;
+  padding-inline: 16px;
+}
+.primary:where(.wide) {
+  padding-block: 12px;
 }
 /* 镜面高光：左上大片白色反光 + 底部玻璃聚光 */
 .primary:before {
@@ -214,6 +234,7 @@ h1 {
   pointer-events: none;
 }
 .primary:hover:not(:disabled) {
+  border-color: #fff;
   background:
     linear-gradient(172deg, #ffffffe6 0%, #ffffff8f 42%, #e5e8efb8 78%, #d8dde5 100%);
   box-shadow:
@@ -233,8 +254,7 @@ h1 {
 .primary:disabled {
   background: #e8e8ed;
   border-color: transparent;
-  color: #86868b;
-  font-weight: 550;
+  color: #6e6e73;
   box-shadow: none;
   opacity: 1;
   backdrop-filter: none;
@@ -406,6 +426,14 @@ article {
 .heading p {
   margin-top: 4px;
 }
+.headingActions {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .workspace,
 .history {
   display: grid;
@@ -472,14 +500,21 @@ article {
   border-radius: 9px;
   background: #f5f5f7;
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 3px;
   padding: 3px;
 }
 .segment button {
+  margin: 0;
+  min-height: var(--tool-height);
+  padding: 6px 10px;
+  font-size: 13px;
   border-color: transparent;
   background: none;
   color: #6e6e73;
 }
-.segment .selected {
+.segment .selected, .segment button.selected:hover:not(:disabled) {
   color: var(--accent);
   background: white;
   box-shadow: 0 2px 6px #00000014;
@@ -641,8 +676,9 @@ article > h3 {
 }
 .recordBarActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .runNote {
   margin: 8px 12px 12px;
@@ -780,7 +816,10 @@ th {
     padding: 10px;
   }
   .primary {
-    padding: 10px 13px;
+    padding-inline: 13px;
+  }
+  .primary:where(.wide) {
+    padding-block: 10px;
   }
   h3 {
     font-size: 15px;
@@ -831,7 +870,23 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:10px 
  aside nav button svg{display:none}
 }
 .projectRow{margin-bottom:16px}
-.actions,.projectRow{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.actions,.projectRow{display:flex;flex-wrap:wrap;gap:var(--action-gap);align-items:center}
+/* 仅约束操作组的直接子项，保留卡片、分段选择和嵌套工具的布局。 */
+:is(.actions, .headingActions, .recordBarActions, .auditActions, .modelActions, .runFoot, .stageActions) > button {
+  margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-self: stretch;
+}
+@media (max-width: 740px) {
+  .headingActions { width: 100%; }
+  .headingActions > button { flex: 1 1 128px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  .primary:active:not(:disabled) { transform: none; }
+}
 .projectRow{justify-content:space-between}
 .projectRow h3,.projectRow p{margin:0 0 6px;overflow-wrap:anywhere}
 .projectRow .actions{margin:18px 0}
@@ -841,7 +896,7 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:10px 
 .trialControls .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:7px}
 .trialControls .fields>*{min-width:0}
 .trialControls input[type=number]{width:100%;padding:8px}
-.trialControls button{margin:3px 4px 3px 0;white-space:normal}
+:where(.trialControls) button{margin:3px 4px 3px 0;white-space:normal}
 .trialControls label{font-size:12px}
 .trialControls details>label{display:block}
 @media(min-width:941px){.trials{grid-template-columns:minmax(0,1fr) minmax(305px,32%)}}
@@ -866,7 +921,7 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:10px 
   font-size: 12.5px;
   line-height: 1.6;
 }
-.routeEditor .actions { display:flex; flex-wrap:wrap; gap:6px; }
+
 
 .guide {display:grid;gap:16px;max-width:1240px;margin:0 auto}
 .guideGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}

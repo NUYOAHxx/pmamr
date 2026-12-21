@@ -16,7 +16,7 @@ PATTERNS = (
     'studio/frontend/index.html', 'studio/frontend/package.json', 'studio/frontend/package-lock.json',
     'studio/frontend/tsconfig.json', 'studio/frontend/vite.config.mjs', 'studio/frontend/src/*.tsx',
     'studio/frontend/src/*.ts', 'studio/frontend/src/*.css',
-    'tools/sim2real_examples.py', *('scenes/FAB/'+f for f in (
+    'tools/sim2real_examples.py', 'tools/stations_from_scene.py', *('scenes/FAB/'+f for f in (
         'FAB.usda','FAB.png','FAB.yaml','course.json','six.json','faces.json','middle.svg','sizes.json','scan.json','plan.svg','fit.csv','layout.json')),
     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
     'vehicle_core/*.py', 'evaluation/*.py', 'isaac_runtime/*.py', 'tests/test_*.py',

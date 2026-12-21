@@ -99,6 +99,7 @@ export default function VehicleEditor(props: Props) {
             <button
               key={s}
               className={s === section ? 'selected' : ''}
+              aria-pressed={s === section}
               onClick={() => {
                 show(s)
                 highlight('')

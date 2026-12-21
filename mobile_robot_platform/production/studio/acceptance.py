@@ -99,21 +99,29 @@ def mount(app, store):
                                (name,key,kind,json.dumps(inputs),json.dumps(inspect_run(store.runs,name)['packages'])))
         return {'id':key}
 
+    def latest(db, key):
+        return list(db.execute("""
+            SELECT id,scenario,inputs,packages FROM acceptance_runs
+            WHERE rowid IN (SELECT MAX(rowid) FROM acceptance_runs WHERE group_id=? GROUP BY scenario)
+            ORDER BY rowid DESC
+        """, (key,)))
+
     @app.get('/api/acceptance/{key}')
     def detail(key:str, audit:bool=False):
         with closing(connect()) as db:
+            db.execute('BEGIN')
             created,checks=check(db,key)
             notes={i:dict(status=s,evidence=e,modified=t) for i,s,e,t in db.execute(
                 'SELECT item,status,evidence,modified FROM acceptance_notes WHERE group_id=?',(key,))}
-            runs=list(db.execute('SELECT id,scenario,inputs,packages FROM acceptance_runs WHERE group_id=? ORDER BY rowid DESC',(key,)))
+            runs=latest(db,key)
+            current_ids={r[0] for r in runs}
+            history=[dict(name=name,scenario=kind) for name,kind in db.execute(
+                'SELECT id,scenario FROM acceptance_runs WHERE group_id=? ORDER BY rowid DESC',(key,))
+                if name not in current_ids]
         manual=[dict(title=title,step=step,**notes.get(i,dict(status='pending',evidence='')))
                 for i,(title,step) in enumerate(CHECKS)]
         current={}
-        history=[]
         for name,kind,inputs,packages in runs:
-            if kind in current:
-                history.append(dict(name=name,scenario=kind))
-                continue
             row=current[kind]=dict(name=name,scenario=kind,packages=json.loads(packages),status='invalid')
             try:
                 root=store.runs/name
@@ -138,7 +146,8 @@ def mount(app, store):
                 row['reason']=str(exc)[:360] or '证据复核失败'
         if audit:
             with closing(connect()) as db:
-                require(runs==list(db.execute('SELECT id,scenario,inputs,packages FROM acceptance_runs WHERE group_id=? ORDER BY rowid DESC',(key,))),
+                db.execute('BEGIN')
+                require(runs==latest(db,key),
                         '复核期间试验已更新，请重新复核')
                 fresh={i:dict(status=s,evidence=e,modified=t) for i,s,e,t in db.execute(
                     'SELECT item,status,evidence,modified FROM acceptance_notes WHERE group_id=?',(key,))}

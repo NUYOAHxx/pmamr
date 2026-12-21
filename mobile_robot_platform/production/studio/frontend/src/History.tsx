@@ -102,7 +102,7 @@ export default function History({
   )
   const [filter, search] = useState(''),
     [status, setStatus] = useState(''),
-    [page, to] = useState(0),
+    [requestedPage, to] = useState(0),
     [err, warn] = useState('')
   const [dropping, drop] = useState('')
   const [notice, tell] = useState('')
@@ -110,7 +110,6 @@ export default function History({
     const ctrl = new AbortController()
     warn('')
     load(true)
-    show(undefined)
     api<Run[]>('runs', undefined, ctrl.signal)
       .then((rows) => {
         if (ctrl.signal.aborted) return
@@ -134,10 +133,8 @@ export default function History({
     }
     const ctrl = new AbortController()
     warn('')
-    show(undefined)
-    search('')
-    setStatus('')
-    to(0)
+    // Keep the current record visible while refreshing; clear only when switching records.
+    show((current) => (current && id(current) === active ? current : undefined))
     api<RecordData>('runs/' + active, undefined, ctrl.signal)
       .then((v) => {
         if (ctrl.signal.aborted) return
@@ -152,6 +149,11 @@ export default function History({
       })
     return () => ctrl.abort()
   }, [active, runs, loading])
+  useEffect(() => {
+    search('')
+    setStatus('')
+    to(0)
+  }, [active])
   async function remove(entry: Run) {
     if (dropping || entry.source !== 0) return
     if (
@@ -262,6 +264,10 @@ export default function History({
         (!status || r.status === status) &&
         [models[r.model], ...Object.values(r)].join(' ').toLowerCase().includes(filter.trim().toLowerCase()),
     ) ?? []
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(rows.length / 20) - 1))
+  useEffect(() => {
+    if (data && page !== requestedPage) to(page)
+  }, [data, page, requestedPage])
   return (
     <div className="history">
       <div className="card runPane">

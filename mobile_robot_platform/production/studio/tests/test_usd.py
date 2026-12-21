@@ -171,6 +171,78 @@ class UsdScenes(unittest.TestCase):
         self.assertEqual(info["objects"][0]["path"],"/Unit")
         self.assertEqual(info["layers"],1)  # Root layer only, excluding the session layer.
 
+    def test_compact_mesh_encoding_and_sizes_are_reported(self):
+        stage = Usd.Stage.Open(str(self.file))
+        mesh = UsdGeom.Mesh.Get(stage, "/Asset/Panel")
+        mesh.CreateExtentAttr([(0, 0, 0), (1, 1, 1)])
+        stage.GetRootLayer().Save()
+        stream = io.BytesIO()
+        info = convert(self.file, stream, detail="full")
+        data = stream.getvalue()
+        shape = info["geometries"][0]
+        self.assertTrue(shape["index16"])
+        [offset, count] = shape["indices"]
+        indices = np.frombuffer(data, dtype="<u2", count=count, offset=offset)
+        self.assertEqual(len(indices), 9)
+        self.assertLess(indices.max(), 5)
+        cx, cy, cz, sx, sy, sz = shape["bounds"]
+        [offset, count] = shape["points"]
+        q = np.frombuffer(data, dtype="<i2", count=count, offset=offset).reshape(-1, 3)
+        points = q / 32767 * np.array([sx, sy, sz]) + np.array([cx, cy, cz])
+        np.testing.assert_allclose(
+            points, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0.5, 0.5, 0), (0, 1, 0)], atol=1e-4
+        )
+        self.assertGreater(info["bytes"], 0)
+        with patch("studio.usd_stage.OVERVIEW_BYTES", 1):
+            overview = convert(self.file, io.BytesIO(), detail="auto")
+        self.assertTrue(overview["overview"])
+        self.assertEqual(overview["bytes"], info["bytes"])
+
+    def test_aligned_slices_and_restart_index(self):
+        stage = Usd.Stage.Open(str(self.file))
+        for name, last in (("Panel", 3), ("Small", 65534), ("Wide", 65535)):
+            mesh = UsdGeom.Mesh.Define(stage, "/Asset/" + name)
+            mesh.CreatePointsAttr([(0,0,0), (1,0,0)] + [(0,1,0)] * (last - 1))
+            mesh.CreateFaceVertexCountsAttr([3])
+            mesh.CreateFaceVertexIndicesAttr([0,1,last])
+        stage.GetRootLayer().Save()
+        stream = io.BytesIO()
+        info = convert(self.file, stream)
+        self.assertEqual(info['format'], 2)
+        for obj in info['objects']:
+            shape = info['geometries'][obj['geometry']]
+            for offset, _ in (shape['points'], shape['indices'], obj['matrices']):
+                self.assertEqual(offset % 4, 0)
+            self.assertEqual(shape['index16'], not obj['path'].endswith('/Wide'))
+            if not shape['index16']:
+                self.assertEqual(struct.unpack_from('<3I', stream.getvalue(), shape['indices'][0]), (0,1,65535))
+
+    def test_scaled_instances_share_only_compatible_precision(self):
+        path = self.base / 'scales.usda'
+        stage = Usd.Stage.CreateNew(str(path))
+        UsdGeom.SetStageMetersPerUnit(stage, 1)
+        for i, scale in enumerate((1, 500, 1)):
+            cell = UsdGeom.Xform.Define(stage, f'/Cell{i}')
+            cell.AddScaleOp().Set((scale, 1, 1))
+            cell.GetPrim().GetReferences().AddReference('cell.usdc')
+            cell.GetPrim().SetInstanceable(True)
+        stage.GetRootLayer().Save()
+        info = convert(path, io.BytesIO())
+        self.assertEqual(['bounds' in info['geometries'][o['geometry']] for o in info['objects']],
+                         [True, False, True])
+
+    def test_machine_pick_preserves_original_mesh_even_for_shared_prototypes(self):
+        path = self.base / 'machines.usda'
+        stage = Usd.Stage.CreateNew(str(path))
+        for name in ('Decor', 'Station', 'Station2'):
+            cell = UsdGeom.Xform.Define(stage, '/' + name)
+            cell.GetPrim().GetReferences().AddReference('cell.usdc')
+            cell.GetPrim().SetInstanceable(True)
+        stage.GetRootLayer().Save()
+        info = convert(path, io.BytesIO(), machines=['/Station'])
+        compact = {o['path']: 'bounds' in info['geometries'][o['geometry']] for o in info['objects']}
+        self.assertEqual(compact, {'/Decor/Panel': True, '/Station/Panel': False, '/Station2/Panel': True})
+
     def test_holes_and_quad_triangulation(self):
         stage = Usd.Stage.Open(str(self.file))
         mesh = UsdGeom.Mesh.Get(stage, "/Asset/Panel")

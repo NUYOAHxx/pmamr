@@ -299,8 +299,17 @@ class Panels:
             raise ValueError('Stop before opening USD')
         if stage is not None and (not root.anonymous or any(l.dirty for l in stage.GetUsedLayers())):
             raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭')
+        from studio.bridge import scene_timeout
         self._scene_pending = None
-        self._scene_wait = (target,now+180)
+        self._scene_wait = (target,now+scene_timeout())
         self._status.text = 'Loading / 加载中：'+target.name
-        if ctx.open_stage(str(target)) is False:
+        if getattr(self, '_web', False) and hasattr(ctx, 'open_stage_with_callback'):
+            # Keep Kit updates (including progress probes) flowing during a large open.
+            # Store results on this request only, so late callbacks cannot modify a later run.
+            result = []
+            self._scene_wait = (*self._scene_wait, result)
+            accepted = ctx.open_stage_with_callback(str(target), lambda ok, msg: result.append((ok, msg)))
+        else:
+            accepted = ctx.open_stage(str(target))
+        if accepted is False:
             raise ValueError('Kit rejected '+str(target))

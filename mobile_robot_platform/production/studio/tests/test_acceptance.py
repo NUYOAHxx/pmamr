@@ -21,6 +21,32 @@ class Acceptance(IsolatedAsyncioTestCase):
     async def review(self):
         return (await self.c.get(self.url+'?audit=true')).raise_for_status().json()
 
+    async def test_retests_never_hide_other_scenarios(self):
+        import sqlite3
+        from contextlib import closing
+        from studio.acceptance import SCENARIOS
+        key = self.url.split('/')[-1]
+        with closing(sqlite3.connect(self.home / 'studio.sqlite3')) as db, db:
+            db.executemany('INSERT INTO acceptance_runs VALUES (?,?,?,?,?)',
+                           [(str(i), key, kind, '{}', '[]') for i, kind in
+                            enumerate([*SCENARIOS, *(['chassis'] * 501)])])
+        with patch('studio.acceptance.read_run', return_value={'status':'recorded'}), \
+                patch('studio.acceptance.verify', return_value=1):
+            result = await self.review()
+        self.assertEqual(set(result['runs']), set(SCENARIOS))
+        self.assertEqual(result['runs']['chassis']['name'], '507')
+        self.assertEqual(len(result['history']), 501)
+        self.assertEqual(result['history'][-1]['name'], '0')
+        def change_evidence(*args):
+            with closing(sqlite3.connect(self.home / 'studio.sqlite3')) as db, db:
+                db.execute("UPDATE acceptance_runs SET inputs='[1]' WHERE scenario='traffic'")
+            return 1
+        with patch('studio.acceptance.read_run', return_value={'status': 'recorded'}), \
+                patch('studio.acceptance.verify', side_effect=change_evidence):
+            response = await self.c.get(self.url + '?audit=true')
+        self.assertEqual(response.status_code, 422)
+        self.assertIn('复核期间试验已更新', response.text)
+
     async def test_suite_fresh_then_tampered(self):
         for i in range(2):
             response=await self.c.post(self.url+'/prepare/all')

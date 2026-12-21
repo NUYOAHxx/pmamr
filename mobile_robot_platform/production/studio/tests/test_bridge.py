@@ -1,6 +1,7 @@
 """Real local socket, real frozen FAB case; Kit UI, timeline and physics are test doubles."""
 
 import importlib.util
+import json
 import os
 import select
 import socket
@@ -13,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock, Mock, patch
 
-from studio.bridge import ENDPOINT, KitBridge, rpc
+from studio.bridge import ENDPOINT, KitBridge, rpc, scene_timeout, station
 from studio.projects import FAB
 from vehicle_core.course import prepare, verify_run, write_json
 from vehicle_core.model import Pose
@@ -83,6 +84,7 @@ class ExtensionTests(unittest.TestCase):
         prepare(FAB, folder)
         stage = bridge.context.get_stage.return_value
         stage.GetRootLayer.return_value.realPath = str(verify_run(folder).assets["usd"])
+        stage.GetRootLayer.return_value.dirty = False
         write_json(
             self.parent / ".mrp-station.json",
             {"time": time.time(), "parent": str(self.parent), "ros": "jazzy", "packages": []},
@@ -101,6 +103,42 @@ class ExtensionTests(unittest.TestCase):
         self.assertFalse((folder / "ros.request").exists())
         self.assertTrue((folder / "halt.json").exists())
         self.ui.Window.assert_not_called()
+
+    def test_web_open_uses_configured_timeout_and_protects_other_stage(self):
+        self.env["MRP_SCENE_TIMEOUT"] = "1200"
+        self.ext.on_startup("test")
+        self.addCleanup(self.ext.on_shutdown)
+        bridge = self.ext._studio
+        bridge.timeline.is_stopped.return_value = True
+        folder = self.parent / "r-open"
+        prepare(FAB, folder)
+        target = verify_run(folder).assets["usd"]
+        stage = bridge.context.get_stage.return_value
+        root = stage.GetRootLayer.return_value
+        root.realPath, root.anonymous = "/other.usda", False
+        with self.assertRaisesRegex(ValueError, "protected"):
+            bridge.command("open", folder.name, bridge.token)
+        bridge.context.open_stage.assert_not_called()
+        root.realPath, root.anonymous = "", True
+        before = time.monotonic()
+        bridge.command("open", folder.name, bridge.token)
+        bridge.context.open_stage.assert_not_called()
+        call = bridge.context.open_stage_with_callback.call_args
+        self.assertEqual(call.args[0], str(target))
+        self.assertGreaterEqual(self.ext._scene_wait[1], before + 1200)
+        self.assertIsNone(bridge.status()["scene_progress"])
+        root.realPath = str(target)
+        bridge.poll()
+        self.assertTrue(bridge.status()['loading'])
+        call.args[1](True, '')
+        bridge.poll()
+        self.assertEqual(bridge.status()["scene_progress"], 100)
+        root.realPath = ''
+        bridge.command('open', folder.name, bridge.token)
+        bridge.context.open_stage_with_callback.call_args.args[1](False, 'broken asset')
+        bridge.poll()
+        self.assertIn('broken asset', self.ext._status.text)
+        self.assertIsNone(self.ext._scene_wait)
 
     def test_invalid_parent_does_not_reenable_legacy_controls(self):
         self.env["MRP_RUNS"] = "relative"
@@ -142,9 +180,10 @@ class KitTests(unittest.TestCase):
         self.clock.is_stopped.return_value = True
         self.clock.is_playing.return_value = False
         self.context = Mock()
-        self.context.get_stage.return_value.GetRootLayer.return_value.realPath = str(
-            self.case.assets["usd"]
-        )
+        self.stage = self.context.get_stage.return_value
+        self.stage.GetRootLayer.return_value.realPath = str(self.case.assets["usd"])
+        self.stage.GetRootLayer.return_value.dirty = False
+        self.stage.GetUsedLayers.return_value = []
         self.p = NS(
             _run=None,
             _preparing=None,
@@ -338,7 +377,67 @@ class KitTests(unittest.TestCase):
         self.bridge.release()
         self.assertFalse(self.bridge.status()["controlled"])
 
+    def test_setup_reuses_only_clean_matching_stage(self):
+        self.stage.GetUsedLayers.return_value = [NS(realPath="/child.usda", dirty=True)]
+        with self.assertRaisesRegex(ValueError, "未保存"):
+            self.command("setup")
+        self.stage.GetUsedLayers.return_value = []
+        self.stage.GetRootLayer.return_value.dirty = True
+        with self.assertRaisesRegex(ValueError, "未保存"):
+            self.command("setup")
+        self.p._attach.assert_not_called()
+        self.stage.GetRootLayer.return_value.dirty = False
+        status = self.request("setup", self.bridge.token)
+        self.assertEqual(status["scene_phase"], "试验已挂载")
+        self.assertEqual(status["scene_progress"], 100)
+        self.p._open_if_ready.assert_not_called()
+        self.p._attach.assert_called_once_with(self.root)
+        self.clock.play.assert_not_called()
+
+    def test_loading_status_reports_only_native_counts(self):
+        self.context.get_stage.return_value = None
+        self.assertIsNone(self.request()["scene_progress"])
+        self.p._scene_pending = self.case.assets["usd"]
+        self.assertEqual(self.request()["scene_phase"], "等待打开场景")
+        self.bridge.loading = lambda: True
+        counts = self.context.get_stage_loading_status
+        for value, expected in [
+            (("", 1, 4), 25), (("", 0, 5), 0), (("", 5, 5), 100), (("", 0, 0), None),
+            (("", -1, 5), None), (("", 6, 5), None), (None, None),
+        ]:
+            counts.return_value = value
+            status = self.request()
+            self.assertTrue(status["loading"])
+            self.assertEqual(status["scene_progress"], expected)
+        counts.side_effect = RuntimeError("not supported")
+        self.assertIsNone(self.request()["scene_progress"])
+
+    def test_long_scene_commands_sent_once_with_long_deadline(self):
+        with patch.dict(os.environ, MRP_SCENE_TIMEOUT="900"), patch("studio.bridge.socket.socket") as factory:
+            for action, wait in [("setup", 900), ("open", 900), ("attach", 900), ("status", 2), ("play", 2)]:
+                sock = factory.return_value.__enter__.return_value
+                sock.reset_mock()
+                sock.recv.return_value = b'{}'
+                before = time.monotonic()
+                rpc(self.parent, action)
+                sock.send.assert_called_once()
+                deadline = json.loads(sock.send.call_args.args[0])["deadline"]
+                self.assertTrue(before + wait <= deadline <= time.monotonic() + wait)
+                sock.settimeout.assert_called_once_with(wait if action == "status" else wait + 10)
+        with patch.dict(os.environ, MRP_SCENE_TIMEOUT="invalid"):
+            self.assertEqual(scene_timeout(), 600)
+
+    def test_station_requires_boolean_rviz_control(self):
+        path = self.parent / ".mrp-station.json"
+        data = json.loads(path.read_text())
+        self.assertFalse(station(self.parent)["rviz_control"])
+        for flag in (True, "true", False):
+            write_json(path, dict(data, rviz_control=flag))
+            self.assertIs(station(self.parent)["rviz_control"], flag is True)
+
     def start_setup(self):
+        self.stage.GetRootLayer.return_value.realPath = ""
+
         def scene(now):
             if self.p._scene_pending:
                 self.p._scene_wait = (self.p._scene_pending, now + 180)

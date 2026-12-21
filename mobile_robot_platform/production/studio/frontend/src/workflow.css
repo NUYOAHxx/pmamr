@@ -85,9 +85,7 @@
 }
 .trials .routeEditor .segment button {
   flex: auto;
-  font-size: 13px;
-  padding: 8px 6px;
-  margin: 0;
+  padding-inline: 6px;
 }
 .flowNote,
 .reviewBrief > strong {
@@ -104,6 +102,10 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
+}
+.flowHintWide {
+  flex-basis: 100%;
+  margin: 0;
 }
 .trajectoryNote {
   margin: 10px 0 0;
@@ -306,10 +308,13 @@
 }
 .stageActions {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
   margin-left: auto;
 }
 .stageActions button {
+  min-height: var(--tool-height);
   padding: 7px 12px;
   font-size: 12.5px;
 }
@@ -483,7 +488,7 @@
     margin-left: 0;
   }
   .stageActions button {
-    flex: 1 1 0;
+    flex: 1 1 120px;
     justify-content: center;
   }
   .runFilters {
@@ -868,8 +873,6 @@
 .runFoot button {
   flex: 1 1 130px;
   justify-content: center;
-  background: #fff;
-  border-color: #d2d2d7;
 }
 .runWorkspace .runFoot button[hidden] {
   display: none;
@@ -1422,4 +1425,36 @@
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+.engineProgress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f5f5f7;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.engineProgress progress {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 8px;
+  accent-color: #515154;
+}
+.engineProgress span { color: var(--muted); }
+.rvizSetting {
+  margin: 14px 0;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.rvizSetting .toggle { margin: 0; color: var(--ink); }
+.rvizSetting small { margin: 5px 0 0 24px; }
+@media (max-width: 740px) {
+  .engineProgress strong { flex-basis: 100%; }
+  .stageHead .stageActions { flex-wrap: wrap; }
+  .stageHead .stageActions > button { flex: 1 1 120px; }
 }

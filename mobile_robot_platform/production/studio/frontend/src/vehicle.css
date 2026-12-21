@@ -1,16 +1,15 @@
 .vehicleEditor .assemblyToolbar,
 .vehicleEditor .assemblyToolbar > div,
-.vehicleEditor .bar,
-.vehicleEditor .segment {
+.vehicleEditor .bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--action-gap);
 }
 .vehicleEditor .assemblyToolbar,
 .vehicleEditor .bar {
   justify-content: space-between;
-  gap: 9px;
+  gap: var(--action-gap);
 }
 .vehicleEditor .assemblyToolbar {
   padding: 9px 18px;
@@ -27,7 +26,7 @@
   max-width: 100px;
   accent-color: var(--accent);
 }
-.vehicleEditor .assemblyToolbar button,
+.vehicleEditor .assemblyToolbar > button,
 .vehicleEditor .structureForm .bar button {
   padding: 6px 9px;
   font-size: 12px;

@@ -1,3 +1,4 @@
+import { createPicker } from './usdPicking'
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -53,6 +54,8 @@ type Shape = {
   axis?: string
   points?: Slice
   indices?: Slice
+  bounds?: [number, number, number, number, number, number]
+  index16?: boolean
 }
 type Item = { path: string; geometry: number; color: number[]; matrices: Slice }
 type Stage = {
@@ -61,6 +64,7 @@ type Stage = {
   unit: number
   up: string
   layers: number
+  bytes?: number
   prims: number
   hidden: number
   count: number
@@ -72,6 +76,8 @@ type Stage = {
 }
 type Asset = { key: string; name: string; folder: string }
 type Scene = { data: ArrayBuffer; index: Stage }
+const volume = (n: number) =>
+  n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' GB' : Math.max(1, Math.round(n / 1024 ** 2)) + ' MB'
 type Controls = {
   place: (list: Placement[]) => void
   focus: (key?: string) => void
@@ -79,6 +85,7 @@ type Controls = {
   frame: (top: boolean) => void
   isolate: (i: number) => void
   wire: (on: boolean) => void
+  setEditable: (on: boolean) => void
 }
 function shape(s: Shape, data: ArrayBuffer) {
   let g: T.BufferGeometry
@@ -87,8 +94,18 @@ function shape(s: Shape, data: ArrayBuffer) {
       g = new T.BufferGeometry()
       const [p, n] = s.points!,
         [i, m] = s.indices!
-      g.setAttribute('position', new T.BufferAttribute(new Float32Array(data, p, n), 3))
-      g.setIndex(new T.BufferAttribute(new Uint32Array(data, i, m), 1))
+      if (s.bounds) {
+        g.setAttribute('position', new T.BufferAttribute(new Int16Array(data, p, n), 3, true))
+        g.userData.bounds = s.bounds
+      } else {
+        g.setAttribute('position', new T.BufferAttribute(new Float32Array(data, p, n), 3))
+      }
+      g.setIndex(
+        new T.BufferAttribute(
+          s.index16 ? new Uint16Array(data, i, m) : new Uint32Array(data, i, m),
+          1,
+        ),
+      )
       g.computeVertexNormals()
       return g
     }
@@ -118,6 +135,12 @@ export function populate(root: T.Group, { data, index }: Scene) {
   if (index.up === 'Y') root.rotation.x = Math.PI / 2
   const material = new T.MeshStandardMaterial({ roughness: 0.82, metalness: 0.025, side: T.DoubleSide })
   const geometries = index.geometries.map((s) => shape(s, data))
+  // Quantized meshes carry local bounds [cx, cy, cz, sx, sy, sz]; fold that dequantizing
+  // scale/translation into every instance matrix so vertex data stays 16-bit.
+  const dequant = geometries.map((g) => {
+    const b = g.userData.bounds as Shape['bounds']
+    return b ? new T.Matrix4().makeScale(b[3], b[4], b[5]).setPosition(b[0], b[1], b[2]) : undefined
+  })
   // Batch native USD instance proxies, point instances and repeated primitives into shared draws.
   const batches = new Map<number, number[]>(),
     draws: T.InstancedMesh[] = [],
@@ -129,7 +152,8 @@ export function populate(root: T.Group, { data, index }: Scene) {
   const mat = new T.Matrix4(),
     rgb = new T.Color()
   for (const [geo, ids] of batches) {
-    const geometry = geometries[geo]
+    const geometry = geometries[geo],
+      dq = dequant[geo]
     geometry.computeBoundingBox()
     const size = ids.reduce((a, i) => a + index.objects[i].matrices[1] / 16, 0)
     const mesh = new T.InstancedMesh(geometry, material, size),
@@ -145,6 +169,7 @@ export function populate(root: T.Group, { data, index }: Scene) {
       rgb.fromArray(item.color)
       for (let k = 0; k < count; k += 16) {
         mat.fromArray(values, k)
+        if (dq) mat.multiply(dq)
         mesh.setMatrixAt(n, mat)
         mesh.setColorAt(n, rgb)
         owners[n++] = id
@@ -158,21 +183,24 @@ export function populate(root: T.Group, { data, index }: Scene) {
   root.updateWorldMatrix(true, true)
   const total = new T.Box3()
   for (const box of boxes) total.union(box.applyMatrix4(root.matrixWorld))
-  return { material, geometries, draws, boxes, total, rgb }
+  return { material, geometries, draws, boxes, total, rgb, dequant }
 }
 export function decode(data: ArrayBuffer): Scene {
+  if (data.byteLength < 4) throw new Error('USD 数据不完整')
   const n = new DataView(data).getUint32(data.byteLength - 4, true)
-  return {
-    data,
-    index: JSON.parse(new TextDecoder().decode(new Uint8Array(data, data.byteLength - 4 - n, n))),
-  }
+  if (n > data.byteLength - 4) throw new Error('USD 索引长度无效')
+  const index = JSON.parse(new TextDecoder().decode(new Uint8Array(data, data.byteLength - 4 - n, n)))
+  if (index.format !== 2) throw new Error('USD 几何格式不兼容，请更新并重启 Studio 后刷新页面')
+  return { data, index }
 }
 function viewport(
   el: HTMLDivElement,
   { data, index }: Scene,
   pick: (i: number) => void,
   locate: (v: string) => void,
+  editable = true,
 ) {
+  let canPick = editable
   const renderer = new T.WebGLRenderer({ antialias: true }),
     canvas = renderer.domElement
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -187,7 +215,7 @@ function viewport(
   const sun = new T.DirectionalLight(0xffffff, 2.05)
   sun.position.set(-3, -4, 8)
   scene.add(root, sun, new T.HemisphereLight(0xffffff, 0xd2d2d7, 1.85))
-  const { material, geometries, draws, boxes, total, rgb } = populate(root, { data, index })
+  const { material, geometries, draws, boxes, total, rgb, dequant } = populate(root, { data, index })
   const ext = total.getSize(new T.Vector3())
   locate(
     ext
@@ -199,6 +227,16 @@ function viewport(
   helper.visible = false
   scene.add(helper)
   const render = () => renderer.render(scene, camera)
+  const contextLost = (e: Event) => {
+    e.preventDefault()
+    el.dataset.lost = '1'
+  }
+  const contextRestored = () => {
+    delete el.dataset.lost
+    render()
+  }
+  canvas.addEventListener('webglcontextlost', contextLost)
+  canvas.addEventListener('webglcontextrestored', contextRestored)
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = el
     if (!w || !h) return
@@ -236,7 +274,15 @@ function viewport(
       const item = index.objects[id],
         [offset, count] = item.matrices
       solo = new T.InstancedMesh(geometries[item.geometry], material, count / 16)
-      solo.instanceMatrix.array.set(new Float32Array(data, offset, count))
+      solo.userData.owners = new Uint32Array(count / 16).fill(id)
+      const values = new Float32Array(data, offset, count),
+        dq = dequant[item.geometry],
+        matrix = new T.Matrix4()
+      for (let k = 0, n = 0; k < count; k += 16, n++) {
+        matrix.fromArray(values, k)
+        if (dq) matrix.multiply(dq)
+        solo.setMatrixAt(n, matrix)
+      }
       solo.setColorAt(0, rgb.fromArray(item.color))
       for (let n = 1; n < count / 16; n++) solo.setColorAt(n, rgb)
       root.add(solo)
@@ -379,6 +425,7 @@ function viewport(
     if (state) place([...states.values()])
   }
 
+  const picker = createPicker(renderer, scene, root, camera)
   const end = (e: PointerEvent) => {
     if (drag === e.pointerId && dragged) {
       const state = states.get(dragged),
@@ -404,28 +451,22 @@ function viewport(
       ),
       camera,
     )
-    const hit = ray.intersectObjects(solo ? [solo] : draws, false)[0]
+    const hit = canPick ? picker.pick(solo ? [solo] : draws, ray, e, active()?.mode === '创建工位') : undefined
     const body = hitVehicle()
     if (body) {
       const key = owner(body)
       if (key) states.get(key)?.pick?.()
     }
     if (hit) {
-      const id = solo ? isolated : hit.object.userData.owners[hit.instanceId!]
+      const id = hit.id
       const state = active()
-      if (state?.mode === '创建工位') {
-        const normal = hit.face?.normal.clone()
-        if (normal && hit.instanceId !== undefined) {
-          const m = new T.Matrix4()
-          ;(hit.object as T.InstancedMesh).getMatrixAt(hit.instanceId, m)
-          normal.applyNormalMatrix(new T.Matrix3().getNormalMatrix(m.premultiply(hit.object.matrixWorld)))
-          if (normal.dot(ray.ray.direction) > 0) normal.negate()
-          if (Math.abs(normal.z) > 0.2) {
-            window.alert('请选择近似竖直的机台停靠面')
-            return
-          }
-          state.commit([hit.point.x, hit.point.y, Math.atan2(-normal.y, -normal.x)], index.objects[id].path)
+      if (state?.mode === '创建工位' && hit.normal && hit.point) {
+        const normal = hit.normal
+        if (Math.abs(normal.z) > 0.2) {
+          window.alert('请选择近似竖直的机台停靠面')
+          return
         }
+        state.commit([hit.point.x, hit.point.y, Math.atan2(-normal.y, -normal.x)], index.objects[id].path)
       }
       pick(id)
       select(id)
@@ -454,6 +495,9 @@ function viewport(
       material.wireframe = on
       render()
     },
+    setEditable: (on: boolean) => {
+      canPick = on
+    },
     dispose: () => {
       for (const g of cars.values()) dispose(g)
       cars.clear()
@@ -464,11 +508,14 @@ function viewport(
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointercancel', cancel)
       canvas.removeEventListener('pointerup', end)
+      canvas.removeEventListener('webglcontextlost', contextLost)
+      canvas.removeEventListener('webglcontextrestored', contextRestored)
       geometries.forEach((g) => g.dispose())
       draws.forEach((m) => m.dispose())
       solo?.dispose()
       helper.dispose()
       material.dispose()
+      picker.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       canvas.remove()
@@ -493,12 +540,14 @@ function Inspection({
     [filter, search] = useState(''),
     [page, go] = useState(0),
     [solo, isolate] = useState(false),
-    [wire, mesh] = useState(false)
+    [wire, mesh] = useState(false),
+    [light, setLight] = useState(false)
   const s = scene.index,
     item = s.objects[selection]
+  const readonly = light
   useLayoutEffect(() => {
     try {
-      const v = viewport(host.current!, scene, pick, locate)
+      const v = viewport(host.current!, scene, pick, locate, !readonly)
       controls.current = v
       return () => {
         v.dispose()
@@ -508,6 +557,9 @@ function Inspection({
       warn('三维视口初始化失败，请检查 WebGL 2 和显存。' + message(e))
     }
   }, [scene])
+  useEffect(() => {
+    controls.current?.setEditable(!readonly)
+  }, [readonly])
   const { draft: d, edit, template } = project
   const [mode, change] = useState('浏览'),
     [models, setModels] = useState<Record<string, AssemblyData>>({}),
@@ -515,6 +567,12 @@ function Inspection({
   const [local, stage] = useState([0, 0, 0]),
     [floor, level] = useState(0)
   const matrix = binding?.matrix
+  const modes = matrix
+      ? readonly
+        ? ['浏览']
+        : ['浏览', '创建工位']
+      : ['浏览', '放置起点', '调整朝向'],
+    active = modes.includes(mode) ? mode : '浏览'
   const plan = d.fleet_plan,
     jobs = plan?.jobs ?? []
   const fleet = !!matrix && d.mode === 'fleet' && jobs.length > 0
@@ -526,7 +584,7 @@ function Inspection({
   const keys = displayed.map(geometry)
   const pose = (i: number) =>
     matrix ? transform((fleet ? jobs[i] : d.start)?.slice(0, 3) ?? d.start, matrix, true) : local
-  const enabled = mode !== '浏览'
+  const enabled = active !== '浏览'
   useEffect(() => {
     if (!enabled && !matrix) return
     const c = new AbortController()
@@ -559,7 +617,7 @@ function Inspection({
         return
       }
       const v = transform(p, matrix)
-      if (mode === '创建工位') {
+      if (active === '创建工位') {
         const stops = d.stops ?? []
         if (stops.length >= 24) {
           report('工位数量已达到 24')
@@ -604,7 +662,7 @@ function Inspection({
         pose: pose(i),
         floor: matrix ? binding!.grid.floor : floor,
         model: models[keys[i]],
-        mode,
+        mode: active,
         active: i === car,
         show: !!matrix || enabled,
         margin: Math.max(0, template.clearance || 0),
@@ -626,10 +684,11 @@ function Inspection({
         <section className="card padded">
           <div className="usdRow">
             <div className="segment">
-              {(matrix ? ['浏览', '创建工位'] : ['浏览', '放置起点', '调整朝向']).map((m) => (
+              {modes.map((m) => (
                 <button
                   key={m}
-                  className={m === mode ? 'selected' : ''}
+                  className={m === active ? 'selected' : ''}
+                  aria-pressed={m === active}
                   onClick={() => {
                     change(m)
                     report('')
@@ -639,6 +698,21 @@ function Inspection({
                 </button>
               ))}
             </div>
+            <label
+              className="toggle usdLight"
+              title="关闭三维创建工位与画布点选，只保留真实几何显示和试摆车辆"
+            >
+              <input
+                type="checkbox"
+                checked={light}
+                onChange={(e) => {
+                  setLight(e.target.checked)
+                  if (e.target.checked) change('浏览')
+                  report('')
+                }}
+              />
+              仅展示
+            </label>
             {fleet && (
               <div className="segment" aria-label="选择车辆">
                 {displayed.map((_, i) => (
@@ -683,13 +757,19 @@ function Inspection({
             )}
           </div>
           <p className="usdHint">
-            {enabled
-              ? matrix
-                ? '选取机台竖直面创建工位，坐标写入当前项目。'
-                : '独立试摆，坐标不写入项目。'
-              : fleet
-                ? '选车核对各车位置，改位置请回场景设计画布。'
-                : '点击对象查看 Prim 路径，也可在右侧列表搜索。'}{' '}
+            {readonly
+              ? enabled
+                ? '仅展示：可试摆车辆，坐标不写入项目。'
+                : fleet
+                  ? '仅展示：选车核对各车位置，改位置请回场景设计画布。'
+                  : '仅展示：已关闭三维创建工位与画布点选；可用右侧列表选件查看，工位与车辆位置在场景设计画布调整。'
+              : enabled
+                ? matrix
+                  ? '选取机台竖直面创建工位，坐标写入当前项目。'
+                  : '独立试摆，坐标不写入项目。'
+                : fleet
+                  ? '选车核对各车位置，改位置请回场景设计画布。'
+                  : '点击对象查看 Prim 路径，也可在右侧列表搜索。'}{' '}
             {fleet && (
               <>
                 {displayed.length} 辆车 ·{' '}
@@ -702,7 +782,11 @@ function Inspection({
             </span>
           </p>
           {matrix && issue && <p className="alert">{issue}</p>}
-          {problem && <p className="usdHint">{problem}</p>}
+          {problem && (
+            <p className="usdHint" role="alert">
+              {problem}
+            </p>
+          )}
         </section>
         <section className="card">
           <div className="bar">
@@ -715,6 +799,7 @@ function Inspection({
               <button onClick={() => controls.current?.frame(true)}>俯视</button>
               <button
                 className={wire ? 'selected' : ''}
+                aria-pressed={wire}
                 onClick={() => {
                   mesh(!wire)
                   controls.current?.wire(!wire)
@@ -729,7 +814,13 @@ function Inspection({
           </div>
           <div className="bar">
             <small>
-              {enabled ? '选取表面后写入工位 · 右键平移 · 滚轮缩放' : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
+              {readonly
+                ? enabled
+                  ? '拖动车辆试摆 · 右键平移 · 滚轮缩放'
+                  : '左键旋转 · 右键平移 · 滚轮缩放 · 仅展示，点击选件已关闭'
+                : enabled
+                  ? '选取表面后写入工位 · 右键平移 · 滚轮缩放'
+                  : '左键旋转 · 右键平移 · 滚轮缩放 · 点击选择'}
             </small>
             <b>{extent}</b>
           </div>
@@ -863,6 +954,7 @@ export default function UsdView({
   const [quality, qualityFor] = useState({ key, mode: 'auto' })
   const detail = quality.key === key ? quality.mode : 'auto'
   const [stopped, stop] = useState(false)
+  const [progress, setProgress] = useState('')
   const [library, list] = useState<Asset[]>([]),
     [revision, reload] = useState(0),
     [scene, load] = useState<Scene>(),
@@ -877,16 +969,33 @@ export default function UsdView({
     const ctrl = new AbortController()
     load(undefined)
     warn('')
+    setProgress('')
     if (stopped) return
-    request('usd/' + key + '?detail=' + detail, undefined, ctrl.signal)
-      .then((r) => r.arrayBuffer())
+    const read = async () => {
+      const r = await request('usd/' + key + '?detail=' + detail, undefined, ctrl.signal)
+      const total = Number(r.headers.get('content-length') ?? 0)
+      if (!r.body || !total) return r.arrayBuffer()
+      const bytes = new Uint8Array(total),
+        reader = r.body.getReader()
+      let got = 0
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (got + value.length > total) throw new Error('USD 响应长度与声明不符')
+        bytes.set(value, got)
+        got += value.length
+        if (!ctrl.signal.aborted)
+          setProgress(
+            `正在读取 USD 场景… ${Math.floor((got / total) * 100)}%（${volume(got)} / ${volume(total)}）`,
+          )
+      }
+      setProgress('')
+      return got === total ? bytes.buffer : bytes.slice(0, got).buffer
+    }
+    read()
       .then((data) => {
         if (ctrl.signal.aborted) return
-        const n = new DataView(data).getUint32(data.byteLength - 4, true)
-        const index: Stage = JSON.parse(
-          new TextDecoder().decode(new Uint8Array(data, data.byteLength - 4 - n, n)),
-        )
-        load({ data, index })
+        load(decode(data))
       })
       .catch((e) => {
         if (!ctrl.signal.aborted) warn(message(e))
@@ -944,8 +1053,8 @@ export default function UsdView({
           </select>
         </label>
         <div className="usdToolActions">
-          {!scene && !error && (
-            <button onClick={() => stop(!stopped)}>{stopped ? '恢复读取' : '取消读取'}</button>
+          {!scene && !error && !stopped && (
+            <button onClick={() => stop(true)}>取消读取</button>
           )}
           <button className="primary" disabled={picking} onClick={open}>
             <FolderOpen />
@@ -999,8 +1108,10 @@ export default function UsdView({
               : undefined
           }
         />
+      ) : stopped ? (
+        <section className="card padded">已取消读取。点击「重新读取」将从头加载场景。</section>
       ) : (
-        !error && !stopped && <section className="card padded">正在读取 USD 场景…</section>
+        !error && <section className="card padded">{progress || '正在读取 USD 场景…'}</section>
       )}
     </div>
   )

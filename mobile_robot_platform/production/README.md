@@ -1,6 +1,6 @@
 # 移动机器人单车与多车导航验收
 
-**MRP Studio 0.8 开发版**　[启动与操作说明](studio/README.md) · [现场 USD](docs/studio/studio-usd.png) · [车辆结构设计](docs/studio/studio-mechanics.png) · [载荷](docs/studio/studio-load.png) · [三维布局](docs/studio/studio-scene.png) · [地图配准](docs/studio/studio-fit.png) · [工位设计](docs/studio/studio-station.png)。可用 OpenUSD 读取可信根场景，编辑参数化 FAB 和四种自研车辆，导入厂商外观和产品规格，准备单点、重复工位、车型矩阵和车队试验。`MRP_STUDIO=1` 时暂停两个旧窗口，由 Web 发起单车、批次、车队与 PhysX 挂载，提供监控和结果回放，Kit 执行仿真。旧模式仍可恢复。三维预览和准备完成均不等于物理仿真通过。
+**MRP Studio 1.0**　[启动与操作说明](studio/README.md) · [现场 USD](docs/studio/studio-usd.png) · [车辆结构设计](docs/studio/studio-mechanics.png) · [载荷](docs/studio/studio-load.png) · [三维布局](docs/studio/studio-scene.png) · [地图配准](docs/studio/studio-fit.png) · [工位设计](docs/studio/studio-station.png)。可用 OpenUSD 读取可信根场景，编辑参数化 FAB 和四种自研车辆，导入厂商外观和产品规格，准备单点、重复工位、车型矩阵和车队试验。`MRP_STUDIO=1` 时暂停两个旧窗口，由 Web 发起单车、批次、车队与 PhysX 挂载，提供监控和结果回放，Kit 执行仿真。旧模式仍可恢复。三维预览和准备完成均不等于物理仿真通过。
 
 **开发周报与七篇日报**　[PDF 正式汇报](docs/PRODUCTION_WEEKLY.pdf) · [HTML 离线图文版](docs/PRODUCTION_WEEKLY.html) · [Markdown 可编辑版](docs/PRODUCTION_WEEKLY.md)。单文件迁移包仅附文字版，PDF 和 HTML 请从仓库 `docs/` 目录单独下载。
 

@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import os
 import socket
 import tempfile
 import time
@@ -75,6 +76,14 @@ def first_case(root):
     return verify_run(root)
 
 
+def scene_timeout():
+    try:
+        seconds = int(os.environ.get("MRP_SCENE_TIMEOUT", "600"))
+    except ValueError:
+        return 600
+    return seconds if 0 < seconds <= 86400 else 600
+
+
 def rpc(parent, action="status", run="", token=""):
     # One request per ephemeral return address. Never retry ambiguous mutations.
     endpoint = parent / ENDPOINT
@@ -84,12 +93,13 @@ def rpc(parent, action="status", run="", token=""):
         tempfile.TemporaryDirectory(dir="/tmp") as tmp,
         socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock,
     ):
-        sock.settimeout(2 if action == "status" else 12)
+        queue_timeout = scene_timeout() if action in ("open", "setup", "attach") else 2
+        sock.settimeout(queue_timeout if action == "status" else queue_timeout + 10)
         sock.bind(str(Path(tmp) / "reply"))
         sock.connect(str(endpoint))
         sock.send(
             json.dumps(
-                {"action": action, "run": run, "token": token, "deadline": time.monotonic() + 2}
+                {"action": action, "run": run, "token": token, "deadline": time.monotonic() + queue_timeout}
             ).encode()
         )
         result = json.loads(sock.recv(65536))
@@ -201,6 +211,12 @@ class KitBridge:
             return
         now = time.monotonic()
         require(now <= p._scene_wait[1], "场景加载超时，已取消自动挂载，请核对 仿真引擎日志。")
+        if len(p._scene_wait) == 3:
+            result = p._scene_wait[2]
+            if not result:
+                return
+            ok, reason = result[0]
+            require(ok, reason or "引擎未能打开 USD")
         if self.loading():
             return
         p._open_if_ready(now)
@@ -257,12 +273,37 @@ class KitBridge:
             except OSError:
                 pass
 
+    def _scene_status(self, root, controlled):
+        p = self.panel
+        if self.loading():
+            progress = None
+            try:
+                # Kit reports files loaded and total files to load, not bytes or elapsed time.
+                _, loaded, total = self.context.get_stage_loading_status()
+                if type(loaded) is int and type(total) is int and total > 0 and 0 <= loaded <= total:
+                    progress = 100 * loaded // total
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                pass  # An unavailable counter must not block status or abort.
+            return True, "正在加载场景资源", progress
+        if p._scene_pending:
+            return True, "等待打开场景", None
+        if p._scene_wait:
+            return True, "等待场景打开完成", None
+        if self.pending:
+            return True, "等待挂载试验", None
+        if controlled:
+            return False, "试验已挂载", 100
+        if root and root.realPath:
+            return False, "场景已打开", 100
+        return False, "未打开场景", None
+
     def status(self):
         p = self.panel
         stage = self.context.get_stage()
         root = stage.GetRootLayer() if stage is not None else None
         run = p._run
         controlled = run is not None and run is self.owned
+        loading, scene_phase, scene_progress = self._scene_status(root, controlled)
         playing = self.timeline.is_playing()
         vehicles = []
         fault = str(getattr(run,'fault',None) or '')[:512] if controlled else ''
@@ -362,7 +403,9 @@ class KitBridge:
             "run": self.name,
             "controlled": controlled,
             "busy": bool(run is not None or p._preparing or p._preview),
-            "loading": bool(self.loading() or p._scene_pending or p._scene_wait),
+            "loading": loading,
+            "scene_phase": scene_phase,
+            "scene_progress": scene_progress,
             "usd": root.realPath if root else "",
             "auto_ros": True,
             "timeline": "playing" if playing else "stopped" if self.timeline.is_stopped() else "paused",
@@ -410,8 +453,19 @@ class KitBridge:
             if action != "attach":
                 if action == "setup":
                     require((folder / "dynamics.json").is_file() or station(self.parent)["online"], "请检查导航服务心跳")
-                case = first_case(folder)
-                p._scene_pending = case.assets["usd"]
+                target = first_case(folder).assets["usd"]
+                if action == "setup":
+                    stage = self.context.get_stage()
+                    root = stage.GetRootLayer() if stage is not None else None
+                    if root and root.realPath and Path(root.realPath).resolve() == target:
+                        # Match Host.check_stage: Kit's anonymous session layer may
+                        # carry viewport state. Never discard unsaved file edits.
+                        require(not root.dirty and not any(
+                            layer.realPath and layer.dirty for layer in stage.GetUsedLayers()
+                        ), "场景存在未保存的修改，请保存或还原后重新准备试验")
+                        self._attach(self._available(name))
+                        return
+                p._scene_pending = target
                 try:
                     p._open_if_ready(time.monotonic())
                 except Exception:
@@ -490,6 +544,7 @@ def station(parent):
                 reason="已收到 Jazzy导航服务心跳",
                 packages=data["packages"],
                 rviz=data.get("rviz") is True,
+                rviz_control=data.get("rviz_control") is True,
                 display=data.get("display") is True,
             )
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
