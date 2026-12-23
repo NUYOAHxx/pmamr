@@ -2,7 +2,7 @@
   "course": "warehouse.json",
   "repeats": 1,
   "variants": [
-    {"id": "diff_810", "vehicle": {"model": "differential"}, "dimensions_mm": [810,510,650], "linked": true}
+    {"id": "diff_840", "vehicle": {"model": "differential"}, "dimensions_mm": [840,510,612], "linked": true}
   ],
   "targets": [
     {"id": "P01", "goal_center_map": [null,null,null]},

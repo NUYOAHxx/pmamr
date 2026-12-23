@@ -87,8 +87,8 @@ class Replanning(Files):
             self.assertEqual(cost['plugins'], ['static_layer','obstacle_layer','vehicle_layer','inflation_layer'])
             self.assertEqual(cost['footprint_padding'], .02)
             self.assertEqual(cost['static_layer']['map_topic'], '/map')
-            self.assertEqual(cost['obstacle_layer']['scan']['topic'], 'scene_scan')
-            self.assertEqual(cost['vehicle_layer']['scan']['topic'], 'planning_scan')
+            self.assertEqual(cost['obstacle_layer']['scan']['topic'], '/robot01/scene_scan')
+            self.assertEqual(cost['vehicle_layer']['scan']['topic'], '/robot01/planning_scan')
             self.assertEqual(cost['vehicle_layer']['combination_method'], 1)
             self.assertTrue(cost['vehicle_layer']['scan']['clearing'])
         self.assertEqual(params['collision_monitor']['ros__parameters']['scan']['topic'], 'scan')
@@ -122,7 +122,7 @@ class Replanning(Files):
                 self.assertEqual(costmap['robot_base_frame'], robot + '/base_link')
                 source = costmap['obstacle_layer']['scan']
                 self.assertTrue(source['marking'] and source['clearing'] and source['inf_is_valid'])
-                self.assertEqual(source['topic'], 'scan')
+                self.assertEqual(source['topic'], f'/{robot}/scan')
             self.assertEqual(params['collision_monitor']['ros__parameters']['scan']['topic'], 'scan')
 
     def test_telemetry_is_relative(self):

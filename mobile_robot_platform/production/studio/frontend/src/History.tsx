@@ -1,3 +1,5 @@
+import Sensitivity from './Sensitivity'
+import TrialAudit from './TrialAudit'
 import { confirmAction } from './confirmAction'
 import { CapacityResults } from './Capacity'
 import { Diagnosis, type FocusPoint } from './Diagnosis'
@@ -522,6 +524,25 @@ export default function History({
                 )}
               </section>
             )}
+            {!!data.sensor_layouts?.length && (
+              <details className="parameterStudy">
+                <summary>传感器布局 · 空载与带载覆盖</summary>
+                <p>设计阶段的几何估计，不代表实测成功率。按 300 mm 高目标采样；— 表示未装上层雷达。</p>
+                <div className="parameterTable" tabIndex={0} role="region" aria-label="布局覆盖率">
+                  <table>
+                    <thead><tr><th>布局</th><th>总高 mm</th><th>上层遮挡 °</th>
+                      {Object.keys(data.sensor_layouts[0].directions).map(k=><th key={k}>{k} %</th>)}
+                    </tr></thead>
+                    <tbody>{data.sensor_layouts.map(row=><tr key={row.variant}>
+                      <th>{row.variant} · {row.label}</th><td>{row.height_mm}</td>
+                      <td>{row.roof_blocked_deg===''?'—':row.roof_blocked_deg}</td>
+                      {Object.keys(data.sensor_layouts![0].directions).map(k=><td key={k}>{row.directions[k]??'—'}</td>)}
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </details>
+            )}
+            {data.kind === 'batch' && <Sensitivity key={id(data)} path={id(data)} version={`${data.status}:${data.mtime}`} />}
             <Diagnosis key={'diagnosis/' + active} data={data} jump={(point) => locate({ data, point })} />
             <div key={'sections/' + active} className="resultSections">
               {data.total > 0 && (
@@ -688,6 +709,9 @@ export default function History({
                     </p>
                   ))}
                 </details>
+              )}
+              {['single', 'batch', 'fleet'].includes(data.kind) && (
+                <TrialAudit key={id(data)} path={id(data)} data={data} />
               )}
               <AnalysisPanel
                 focus={jump?.data === data ? jump.point : undefined}

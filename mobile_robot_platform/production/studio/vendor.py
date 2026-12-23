@@ -2,7 +2,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat
-from vehicle_core.nav_config import navigation_selection, tuning
+from vehicle_core.nav_config import navigation_selection, tuning, TUNING_LIMITS
 from vehicle_core.course import require
 from vehicle_core.model import load_model
 from . import mechanics
@@ -51,7 +51,7 @@ class Navigation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     planner: Literal["navfn", "smac"]
     controller: Literal["dwb", "mppi", "rpp"]
-    tuning: dict[str, StrictFloat] = Field(default_factory=dict, max_length=16)
+    tuning: dict[str, StrictFloat] = Field(default_factory=dict, max_length=len(TUNING_LIMITS))
 
 
 class MeshConfig(BaseModel):

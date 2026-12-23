@@ -54,6 +54,12 @@ def generate(root,rows,summary):
     html = ['<!doctype html><meta charset=utf-8><title>MRP 车型选型报告</title>',
             '<style>body{max-width:960px;margin:auto;font:16px/1.6 system-ui;color:#17344e}h2{border-top:2px solid #458;padding-top:12px}li{break-inside:avoid;overflow-wrap:anywhere}</style>',
             '<h1>MRP 车型选型报告</h1><a href="results.html">查看逐趟结果、净距和轨迹</a>']
+    calc = ('计数口径：组合 = 底盘类型 × 载荷 × 尺寸档（长×宽×高网格）× 工位，'
+            '逐行计数；"全部工位可用"= 候选尺寸在每一个工位的预筛/实测中都未越界；'
+            '"逐工位最大底面积"= 每个工位按同一完整组合取长×宽面积最大的记录，'
+            '不是把不同组合的长、宽拼接成一台车。')
+    md.insert(1, f'- {calc}')
+    html.insert(4, f'<p>{escape(calc)}</p>')
     for title,lines in sections:
         md.extend(['','## '+title,''])
         html.append('<h2>'+escape(title)+'</h2><ul>')

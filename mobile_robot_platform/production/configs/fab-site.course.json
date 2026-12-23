@@ -1,0 +1,1504 @@
+{
+  "mode": "production",
+  "low_rtf": true,
+  "robot": "robot01",
+  "parked": [],
+  "reversal_confirm_s": 0.1,
+  "vehicle": {
+    "model": "differential",
+    "overrides": {}
+  },
+  "navigation": {
+    "planner": "navfn",
+    "controller": "dwb"
+  },
+  "usd": "../../assets/pm_demo_ze_v6_mrp.usd",
+  "map_source": "site",
+  "map_yaml": "../../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/fab_map_true.yaml",
+  "map_pgm": "../../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/fab_map_true.pgm",
+  "clearance_m": {
+    "static": 0.01,
+    "vehicle": 0.05
+  },
+  "measurement_range_m": 3.0,
+  "physics_scene_prim": "/physicsScene",
+  "floor_z_m": 0.014,
+  "floor_clearance_m": 0.01,
+  "map_from_world": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "start_center_map": [
+    1.5,
+    6.0,
+    0.0
+  ],
+  "goal_center_map": [
+    4.28,
+    8.86,
+    -2.5307274
+  ],
+  "registration_anchors": [
+    {
+      "prim": "/root/ALL_NEW_with_open_nx",
+      "map_xy": [
+        3.0,
+        9.5
+      ]
+    },
+    {
+      "prim": "/root/ALL_NEW_with_open_nx_002",
+      "map_xy": [
+        13.0,
+        9.5
+      ]
+    },
+    {
+      "prim": "/root/JT6a5f53f03",
+      "map_xy": [
+        8.0,
+        14.8
+      ]
+    }
+  ],
+  "coverage": {
+    "review": "fab v6（MRP 专属副本 pm_demo_ze_v6_mrp.usd）：机台/设备碰撞已烘焙（tri-mesh none）；人形 Xform/Xform_01 保留碰撞并逐体 probe；/root/Root 的 9 个 z≈0.008 碎片碰撞体已禁用（埋入新增地板下方，远离路线）；地砖/装饰车/tubes 无碰撞列 nonblocking；/root/MRP_Floor 为新增碰撞地板，顶面 z=0.014 与 GROUND_PLANE_Z 对齐",
+    "floor_colliders": [
+      "/root/MRP_Floor"
+    ],
+    "obstacle_roots": [
+      "/root/ALL_NEW_with_open_nx",
+      "/root/ALL_NEW_with_open_nx_002",
+      "/root/ALL_NEW_with_open_nx_1",
+      "/root/Applied_Centris_Sym3_002",
+      "/root/Applied_Centris_Sym3_007",
+      "/root/Applied_Centris_Sym3_008",
+      "/root/Applied_Centris_Sym3_009",
+      "/root/JT6a5f53f010",
+      "/root/JT6a5f53f02",
+      "/root/JT6a5f53f02_001",
+      "/root/JT6a5f53f02_002",
+      "/root/JT6a5f53f03",
+      "/root/JT6a5f53f03_001",
+      "/root/JT6a5f53f04",
+      "/root/JT6a5f53f04_001",
+      "/root/JT6a5f53f07_001",
+      "/root/JT6a5f53f08",
+      "/root/JT6a5f53f09",
+      "/root/Xform",
+      "/root/Xform_01"
+    ],
+    "nonblocking_visual_roots": [
+      "/root/hole_cube",
+      "/root/tubes",
+      "/root/AMR_MiR200_Cargo",
+      "/root/Root"
+    ],
+    "overlap_probes": [
+      {
+        "map_xyz": [
+          1.5,
+          6.0,
+          0.3
+        ],
+        "half_extents_m": [
+          0.05,
+          0.05,
+          0.05
+        ],
+        "expected_obstacle_root": null
+      },
+      {
+        "map_xyz": [
+          8.1084,
+          9.6926,
+          1.2118
+        ],
+        "half_extents_m": [
+          2.005,
+          2.0834,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx_1"
+      },
+      {
+        "map_xyz": [
+          3.1084,
+          9.6142,
+          1.2218
+        ],
+        "half_extents_m": [
+          2.005,
+          2.005,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx"
+      },
+      {
+        "map_xyz": [
+          1.3333,
+          11.1667,
+          1.46
+        ],
+        "half_extents_m": [
+          0.155,
+          0.155,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx"
+      },
+      {
+        "map_xyz": [
+          2.1667,
+          10.8,
+          1.46
+        ],
+        "half_extents_m": [
+          0.055,
+          0.055,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx"
+      },
+      {
+        "map_xyz": [
+          3.5,
+          10.8,
+          1.46
+        ],
+        "half_extents_m": [
+          0.055,
+          0.055,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx"
+      },
+      {
+        "map_xyz": [
+          4.1,
+          9.8,
+          1.46
+        ],
+        "half_extents_m": [
+          0.055,
+          0.055,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx"
+      },
+      {
+        "map_xyz": [
+          3.0125,
+          2.9913,
+          1.3331
+        ],
+        "half_extents_m": [
+          1.7455,
+          2.1553,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          1.0,
+          1.468,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          2.5307,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          4.6175,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          3.3654,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          4.6175,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          1.4106,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          1.4106,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+      },
+      {
+        "map_xyz": [
+          13.1084,
+          9.6142,
+          1.2218
+        ],
+        "half_extents_m": [
+          2.005,
+          2.005,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/ALL_NEW_with_open_nx_002"
+      },
+      {
+        "map_xyz": [
+          13.0125,
+          2.9913,
+          1.3331
+        ],
+        "half_extents_m": [
+          1.7455,
+          2.1553,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          10.9952,
+          1.468,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          12.5259,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          14.6127,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          13.3606,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          14.6127,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          11.4058,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          11.4058,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_008"
+      },
+      {
+        "map_xyz": [
+          18.0125,
+          2.9913,
+          1.3331
+        ],
+        "half_extents_m": [
+          1.7455,
+          2.1553,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          15.9811,
+          1.468,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          17.5118,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          19.5986,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          18.3466,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          19.5986,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          16.3917,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          16.3917,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_009"
+      },
+      {
+        "map_xyz": [
+          8.0125,
+          2.9913,
+          1.3331
+        ],
+        "half_extents_m": [
+          1.7455,
+          2.1553,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          5.963,
+          1.468,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          7.4937,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          9.5805,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          8.3285,
+          0.9967,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          9.5805,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          6.3736,
+          2.1486,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          6.3736,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/Applied_Centris_Sym3_002"
+      },
+      {
+        "map_xyz": [
+          28.12,
+          3.0744,
+          0.9166
+        ],
+        "half_extents_m": [
+          1.7403,
+          1.98,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          25.9479,
+          1.468,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          26.7913,
+          1.7779,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          27.937,
+          1.3108,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          26.7717,
+          3.0285,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          28.8897,
+          1.7779,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          28.8702,
+          3.0285,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f07_001"
+      },
+      {
+        "map_xyz": [
+          28.0341,
+          8.9865,
+          0.9352
+        ],
+        "half_extents_m": [
+          1.185,
+          1.47,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f010"
+      },
+      {
+        "map_xyz": [
+          23.0814,
+          3.0579,
+          0.9177
+        ],
+        "half_extents_m": [
+          1.79,
+          1.875,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          21.1695,
+          1.468,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          22.3008,
+          1.7779,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          23.5715,
+          1.7324,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          21.5801,
+          2.5395,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          21.5801,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          24.209,
+          3.0424,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          24.209,
+          2.5395,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f08"
+      },
+      {
+        "map_xyz": [
+          12.9642,
+          15.1842,
+          0.9235
+        ],
+        "half_extents_m": [
+          1.78,
+          1.84,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02"
+      },
+      {
+        "map_xyz": [
+          10.4584,
+          13.6383,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02"
+      },
+      {
+        "map_xyz": [
+          14.3162,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02"
+      },
+      {
+        "map_xyz": [
+          14.3162,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02"
+      },
+      {
+        "map_xyz": [
+          11.6326,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02"
+      },
+      {
+        "map_xyz": [
+          11.6326,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02"
+      },
+      {
+        "map_xyz": [
+          17.9642,
+          15.1842,
+          0.9235
+        ],
+        "half_extents_m": [
+          1.78,
+          1.84,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_001"
+      },
+      {
+        "map_xyz": [
+          15.6066,
+          13.6383,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_001"
+      },
+      {
+        "map_xyz": [
+          19.4644,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_001"
+      },
+      {
+        "map_xyz": [
+          19.4644,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_001"
+      },
+      {
+        "map_xyz": [
+          16.7808,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_001"
+      },
+      {
+        "map_xyz": [
+          16.7808,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_001"
+      },
+      {
+        "map_xyz": [
+          22.9642,
+          15.1842,
+          0.9235
+        ],
+        "half_extents_m": [
+          1.78,
+          1.84,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_002"
+      },
+      {
+        "map_xyz": [
+          20.5008,
+          13.6383,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_002"
+      },
+      {
+        "map_xyz": [
+          24.3587,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_002"
+      },
+      {
+        "map_xyz": [
+          24.3587,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_002"
+      },
+      {
+        "map_xyz": [
+          21.6751,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_002"
+      },
+      {
+        "map_xyz": [
+          21.6751,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f02_002"
+      },
+      {
+        "map_xyz": [
+          7.9713,
+          15.1028,
+          0.9332
+        ],
+        "half_extents_m": [
+          1.84,
+          1.87,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03"
+      },
+      {
+        "map_xyz": [
+          5.5113,
+          13.6383,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03"
+      },
+      {
+        "map_xyz": [
+          9.3691,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03"
+      },
+      {
+        "map_xyz": [
+          9.3691,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03"
+      },
+      {
+        "map_xyz": [
+          6.6855,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03"
+      },
+      {
+        "map_xyz": [
+          6.6855,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03"
+      },
+      {
+        "map_xyz": [
+          2.9713,
+          15.1028,
+          0.9332
+        ],
+        "half_extents_m": [
+          1.84,
+          1.87,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03_001"
+      },
+      {
+        "map_xyz": [
+          0.4744,
+          13.6383,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03_001"
+      },
+      {
+        "map_xyz": [
+          4.3323,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03_001"
+      },
+      {
+        "map_xyz": [
+          4.3323,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03_001"
+      },
+      {
+        "map_xyz": [
+          1.6487,
+          14.067,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03_001"
+      },
+      {
+        "map_xyz": [
+          1.6487,
+          14.7074,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f03_001"
+      },
+      {
+        "map_xyz": [
+          18.0046,
+          9.8882,
+          0.9296
+        ],
+        "half_extents_m": [
+          1.83,
+          2.45,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          16.156,
+          11.5,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          17.244,
+          12.0584,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          18.7312,
+          11.9287,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          19.476,
+          9.86,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          19.476,
+          10.6353,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          16.4102,
+          10.6353,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          16.4102,
+          9.86,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04"
+      },
+      {
+        "map_xyz": [
+          28.1501,
+          15.6977,
+          0.9566
+        ],
+        "half_extents_m": [
+          1.49,
+          1.265,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f09"
+      },
+      {
+        "map_xyz": [
+          23.0046,
+          9.8882,
+          0.9296
+        ],
+        "half_extents_m": [
+          1.83,
+          2.45,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          21.2156,
+          11.5,
+          1.46
+        ],
+        "half_extents_m": [
+          0.185,
+          0.185,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          22.3036,
+          12.0584,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          23.7908,
+          11.9287,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          24.5356,
+          9.86,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          24.5356,
+          10.6353,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          21.4698,
+          10.6353,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          21.4698,
+          9.86,
+          1.46
+        ],
+        "half_extents_m": [
+          0.065,
+          0.065,
+          0.3
+        ],
+        "expected_obstacle_root": "/root/JT6a5f53f04_001"
+      },
+      {
+        "map_xyz": [
+          1.5,
+          6.0,
+          1.5
+        ],
+        "half_extents_m": [
+          0.2,
+          0.2,
+          0.2
+        ],
+        "expected_obstacle_root": null
+      },
+      {
+        "map_xyz": [
+          1.9,
+          6.0,
+          1.5
+        ],
+        "half_extents_m": [
+          0.2,
+          0.2,
+          0.2
+        ],
+        "expected_obstacle_root": null
+      },
+      {
+        "map_xyz": [
+          9.57,
+          10.62,
+          1.09
+        ],
+        "half_extents_m": [
+          0.3,
+          0.25,
+          1.0
+        ],
+        "expected_obstacle_root": "/root/Xform"
+      },
+      {
+        "map_xyz": [
+          10.47,
+          12.33,
+          1.09
+        ],
+        "half_extents_m": [
+          0.2,
+          0.3,
+          1.0
+        ],
+        "expected_obstacle_root": "/root/Xform_01"
+      }
+    ],
+    "ray_probe": {
+      "map_xy": [
+        1.5,
+        6.0
+      ],
+      "map_yaw": -1.5708,
+      "hit_distance_m": [
+        2.2,
+        2.8
+      ],
+      "expected_obstacle_root": "/root/Applied_Centris_Sym3_007"
+    }
+  }
+}

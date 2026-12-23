@@ -28,7 +28,7 @@ class Cargo(TestCase):
         cargo = template()['loads'][1]['load']
         for name in template()['scan']['models']:
             model = load_model(dict(model=name,load=cargo))
-            self.assertAlmostEqual(model.envelope_height,.95)
+            self.assertAlmostEqual(model.envelope_height,.912)
             self.assertGreater(scan_heights(model)[-1],.85)
             self.assertAlmostEqual(model.envelope[2]-model.center_x,.50)
             self.assertGreaterEqual(dimensions(model)['envelope_width_mm'],620)
@@ -151,7 +151,7 @@ class Measurements(TestCase):
                  'b':(MODEL.envelope_pose(Pose(1.2,0,0)),.02)}
         record = SweepLog(3.).step(channel,moves)
         self.assertAlmostEqual(record['static']['low'],.8-MODEL.envelope[2]-.01,delta=.0005)
-        self.assertAlmostEqual(record['peer']['low'],.36,delta=.0005)
+        self.assertAlmostEqual(record['peer']['low'],.33,delta=.0005)
         self.assertEqual(record['peer']['hits'],['b'])
 
 
@@ -167,7 +167,7 @@ class Offline(Files):
     def test_screen_only_and_frozen_pair(self):
         data = template()
         data.update(course=self.course.name,targets=[dict(id='A',goal_center_map=[.7,.2,0])])
-        data['only'] = ['differential_810x510x650__cargo__smac_mppi']
+        data['only'] = ['differential_840x510x612__cargo__smac_mppi']
         write_json(self.config,data)
         path = self.root/'screen'
         rows = prepare_batch(self.config,path,screen=True)

@@ -4,5 +4,5 @@
   "dwb_samples": [25, 1, 21],
   "dwb_sim_time_s": 1.7,
   "mppi_time_steps": 40,
-  "rpp_lookahead_m": 0.5
+  "rpp_lookahead_m": 0.35
 }

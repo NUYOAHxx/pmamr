@@ -344,6 +344,31 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(state['starting'])
                 self.assertIn('omni.test', state['message'])
 
+    async def test_launch_only_reclaims_abandoned_socket(self):
+        import socket
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from fastapi import HTTPException
+        from studio.bridge import ENDPOINT
+        from studio.engine import Engine
+
+        with TemporaryDirectory(dir='/tmp') as folder, patch('studio.engine.subprocess.Popen') as spawn:
+            runs = Path(folder)
+            launcher = runs / 'start.sh'
+            launcher.touch(mode=0o700)
+            engine = Engine(SimpleNamespace(runs=runs, db=runs / 'db'), launcher)
+            endpoint = runs / ENDPOINT
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as owner:
+                owner.bind(str(endpoint))
+                self.assertFalse(engine.status(lambda: {'online': False})['can_launch'])
+                with self.assertRaises(HTTPException):
+                    engine.launch()
+            self.assertTrue(engine.status(lambda: {'online': False})['can_launch'])
+            self.assertTrue(engine.launch()['started'])
+            spawn.assert_called_once()
+            self.assertTrue(endpoint.is_socket())  # KitBridge unlinks under flock.
+
     async def test_station_heartbeat_must_match_time_path_distro(self):
         data = {"time": time.time(), "packages": ["rviz2"], "parent": str(self.runs), "ros": "jazzy"}
         for change in (
@@ -536,6 +561,175 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         path.symlink_to(self.other)
         self.assertEqual((await self.client.get(url)).status_code,422)
 
+    async def test_integrated_closed_loop_batch(self):
+        values=dict(low_front=True,low_rear=True,front_camera=True,side_cameras=True,rear_camera=True,
+                    roof_lidar=True,integrated_sensors=True,mounted_navigation=True)
+        d=dict(self.draft,model='differential',structure=dict(model='differential',values=values))
+        info=(await self.client.post('/api/check',json=d)).raise_for_status().json()
+        for axis,expected in zip(('length','width','height'),(840,510,612)):
+            self.assertAlmostEqual(info['envelope_'+axis+'_mm'],expected)
+        report=(await self.client.post('/api/navigation-safety',json=d)).raise_for_status().json()
+        self.assertIsNone(report['scan']['origin'])
+        self.assertEqual(set(report['scan']['sources']),{'scan_low_front','scan_low_rear'})
+        batch=(await self.client.post('/api/matrix',json=dict(drafts=[d],screen=False))).raise_for_status().json()
+        directory=self.runs/batch['id']/'r00001'
+        text=(directory/'nav2.yaml').read_text()
+        for topic in ['scan_low_front','scan_low_rear']:
+            self.assertEqual(text.count('/robot01/'+topic),2)
+        self.assertNotIn('/robot01/scan"',text)
+        self.assertTrue(json.loads((directory/'case.json').read_text())['vehicle']['design']['mounted_navigation'])
+        for bad in [dict(mode='fleet'),dict(entry_mm=250),dict(design_physics={})]:
+            self.assertEqual((await self.client.post('/api/vehicle-check',json=dict(d,**bad))).status_code,422)
+        values['scan_loss_pct']=2
+        self.assertEqual((await self.client.post('/api/check',json=d)).status_code,422)
+
+    async def test_loaded_sensor_layouts_preserve_goal_and_dimensions(self):
+        switches=dict(front_camera=True,roof_lidar=True)
+        plan=dict(all=False,nav=False,axes=[[0,0,1]]*3,sensor_layouts=switches,loads=True)
+        d=dict(self.draft,model='differential',matrix_plan=plan,mode='matrix')
+        grid=(await self.client.post('/api/comparison-grid',json=d)).raise_for_status().json()
+        self.assertEqual(len(grid['rows']),6)
+        drafts=[]
+        for row in grid['rows']:
+            fields=dict(row['sensor_values'],loaded=row['loaded'])
+            candidate=dict(d,structure=dict(model='differential',values=fields))
+            result=(await self.client.post('/api/check',json=candidate)).raise_for_status().json()
+            self.assertAlmostEqual(result['envelope_length_mm'],840)
+            report=result['sensor_coverage']
+            if fields['roof_lidar'] and fields['loaded']:
+                self.assertGreater(report['roof_blocked_deg'],0)
+            if fields['low_front']:
+                self.assertEqual(report['directions']['前进'],100)
+            drafts.append(candidate)
+        batch=(await self.client.post('/api/matrix',json=dict(drafts=drafts,screen=False))).raise_for_status().json()
+        self.assertEqual(batch['total'],6)
+        saved=json.loads((self.runs/batch['id']/'studio.json').read_text())
+        self.assertEqual(len(saved['sensor_layout_labels']),6)
+        url='/api/runs/0/'+batch['id']
+        report=(await self.client.get(url)).raise_for_status().json()['sensor_layouts']
+        self.assertEqual(len(report),6)
+        self.assertEqual(report[0]['roof_blocked_deg'],'')
+        self.assertEqual(report[-1]['height_mm'],852)
+        self.assertEqual(report[-1]['roof_blocked_deg'],149)
+        bad=await self.client.post('/api/comparison-grid',json=dict(d,vehicle_source='supplier'))
+        self.assertEqual(bad.status_code,422)
+
+    async def test_mounted_camera_is_frozen_and_visible(self):
+        values=dict(front_camera=True,roof_lidar=True,record_rgb=True,mast_height_mm=180)
+        d=dict(self.draft,model='differential',structure=dict(model='differential',values=values))
+        preview=(await self.client.post('/api/assembly/parts',json=d)).raise_for_status().json()
+        self.assertAlmostEqual(preview['dimensions']['envelope_height_mm'],820)
+        self.assertTrue(preview['sensors']['record_rgb'])
+        batch=(await self.client.post('/api/matrix',json=dict(drafts=[d],screen=False))).raise_for_status().json()
+        frozen=json.loads((self.runs/batch['id']/'r00001/case.json').read_text())
+        self.assertTrue(frozen['native_sensors']['rgb'])
+        self.assertEqual(frozen['vehicle_model']['design']['mast_height_mm'],180)
+        values['loaded']=True
+        info=(await self.client.post('/api/check',json=d)).raise_for_status().json()
+        self.assertGreater(info['sensor_coverage']['roof_blocked_deg'],0)
+        values['mast_x_mm']=220
+        self.assertEqual((await self.client.post('/api/vehicle-check',json=d)).status_code,422)
+
+    async def test_safety_preview_and_invalid_coverage(self):
+        d=dict(self.draft,model='differential',speed=1.2,low_rtf=True,nav_tuning=dict(mark_range_m=.5))
+        result=(await self.client.post('/api/navigation-safety',json=d)).raise_for_status().json()
+        self.assertTrue(result['errors'])
+        self.assertEqual(result['scan']['hz'],10)
+        self.assertEqual(len(result['scan']['heights_m']),3)
+        self.assertAlmostEqual(result['stopping_m'],1.68)
+        for path in ('vehicle-check','navigation-preview','check'):
+            self.assertEqual((await self.client.post('/api/'+path,json=d)).status_code,422)
+        d['nav_tuning']=dict(mark_range_m=6,local_publish_hz=7,collision_horizon_s=3)
+        preview=(await self.client.post('/api/navigation-preview',json=d)).raise_for_status().json()
+        self.assertEqual(preview['costmaps']['local']['publish_frequency'],2)
+        self.assertEqual(preview['monitor']['FootprintApproach']['time_before_collision'],3)
+
+    async def test_policy_history_and_recalculation(self):
+        path = '/api/navigation-presets/'
+        d = dict(self.draft,model='differential',controller='rpp',speed=1.2,nav_tuning={'rpp_speed_mps':.8})
+        request = dict(draft=d,name='FAB 试验',revision=0,note='测试')
+        saved = await self.client.post(path+'save',json=request)
+        self.assertEqual(saved.status_code,200,saved.text)
+        self.assertEqual((await self.client.post(path+'save',json=request)).status_code,422)
+        d['nav_tuning']['rpp_speed_mps']=.4
+        d['speed']=.6
+        request['revision']=1
+        self.assertEqual((await self.client.post(path+'save',json=request)).json()['revision'],2)
+        rows = (await self.client.post(path+'list',json=d)).json()
+        self.assertEqual([r['revision'] for r in rows],[2,1])
+        result = (await self.client.post(path+'compare',params=dict(name=request['name'],revision=1),json=d)).json()
+        self.assertEqual(result['policy']['nav_tuning']['rpp_speed_mps'],.8)
+        self.assertNotIn('speed',result['policy'])
+        for section in ('drift','changes'):
+            self.assertTrue(any(r['key'].endswith('desired_linear_vel') and r['after']==.6 for r in result[section]))
+        other = dict(d,model='mecanum',controller='dwb')
+        self.assertEqual((await self.client.post(path+'list',json=other)).json(),[])
+
+    async def test_dual_axis_frozen_grid(self):
+        plan = dict(all=False,nav=False,axes=[[0,0,1]]*3,sweep=dict(key='dwb_sim_time_s',values=[1.,2.]),
+                    secondary=dict(key='dwb_path_dist_scale',values=[12.,18.]))
+        d = dict(self.draft,model='differential',controller='dwb',matrix_plan=plan)
+        grid=(await self.client.post('/api/comparison-grid',json=d)).raise_for_status().json()
+        drafts=[dict(d,nav_tuning=row['nav_tuning']) for row in grid['rows']]
+        self.assertEqual(len(drafts),4)
+        result=(await self.client.post('/api/matrix',json=dict(drafts=drafts,screen=False))).raise_for_status().json()
+        root=self.runs/result['id']
+        rows=json.loads((root/'batch.json').read_text())
+        self.assertEqual(len(rows),4)
+        self.assertEqual(len({(root/r['run']/'nav2.yaml').read_text() for r in rows}),4)
+        from studio.tests.test_sensitivity import finish
+        for i,r in enumerate(rows):
+            finish(root,r,seconds=[1,2,3,4][i],clearance=[100,150,110,120][i])
+        study=(await self.client.get('/api/runs/0/'+root.name+'?sensitivity=true')).json()
+        self.assertEqual(len(study['groups']),4,study)
+        self.assertEqual([r['frontier'] for r in study['joint'][0]['rows']],[True,True,False,False])
+        self.assertTrue(all(len(g['fixed'])==1 for g in study['groups']))
+        plan['secondary']=plan['sweep']
+        self.assertEqual((await self.client.post('/api/comparison-grid',json=d)).status_code,422)
+        plan.update(sweep=dict(key='rpp_lookahead_m',values=[.2,.3]),secondary=dict(key='rpp_time_s',values=[1,2]))
+        self.assertEqual((await self.client.post('/api/comparison-grid',json=dict(d,controller='rpp'))).status_code,422)
+
+    async def test_single_parameter_sweep_freezes_each_variant(self):
+        plan = dict(all=False, nav=False, axes=[[0,0,1]]*3,
+                    sweep=dict(key='rpp_time_s', values=[1.1,1.7]))
+        d = dict(self.draft, model='differential', controller='rpp', matrix_plan=plan,
+                 nav_tuning=dict(rpp_lookahead_m=.45, tolerance=.032))
+        grid = (await self.client.post('/api/comparison-grid', json=d)).raise_for_status().json()
+        drafts = [dict(d, nav_tuning=row['nav_tuning']) for row in grid['rows']]
+        self.assertEqual(len(drafts), 2)
+        batch = (await self.client.post('/api/matrix', json=dict(drafts=drafts, screen=False))).raise_for_status().json()
+        root = self.runs/batch['id']
+        rows = json.loads((root/'batch.json').read_text())
+        self.assertEqual(len(rows), 2)
+        for row, value in zip(rows, [1.1,1.7]):
+            self.assertEqual(row['nav_tuning'], dict(rpp_time_s=value, tolerance=.032))
+            yaml = (root/row['run']/'nav2.yaml').read_text()
+            self.assertIn(f'lookahead_time: {value}', yaml)
+            self.assertIn('use_velocity_scaled_lookahead_dist: true', yaml)
+        self.assertIn('rpp_time_s = 1.7', (root/'results.html').read_text())
+        from vehicle_core.batch import series
+        self.assertEqual(len(series(root)), 2)
+        for other in (drafts[0], dict(drafts[1],speed=.51), dict(drafts[1],nav_tuning={'rpp_time_s':1.7})):
+            bad = await self.client.post('/api/matrix', json=dict(drafts=[drafts[0],other],screen=True))
+            self.assertEqual(bad.status_code,422,bad.text)
+        for key, values in [('rpp_time_s',[1,1]), ('rpp_time_s',[0,1]), ('batch_size',[64,128])]:
+            plan['sweep'] = dict(key=key,values=values)
+            self.assertEqual((await self.client.post('/api/comparison-grid', json=d)).status_code,422)
+
+    async def test_station_rule_frozen_in_batch_and_audit(self):
+        rule=dict(source='fixture / v1',offset_x_mm=400,offset_y_mm=20,normal_mm=1,tangent_mm=.5,yaw_deg=.1,gap_error_mm=1)
+        d=dict(self.draft,stops=[dict(id='A',face='P01A',gap_mm=120,interface=rule)])
+        response=await self.client.post('/api/matrix',json=dict(drafts=[d],screen=False))
+        self.assertEqual(response.status_code,200,response.text)
+        name=response.json()['id']
+        case=json.loads((self.runs/name/'r00001/case.json').read_text())
+        self.assertEqual(case['comparison']['target']['interface'],rule)
+        audit=(await self.client.get(f'/api/runs/0/{name}?audit=true&member=r00001')).raise_for_status().json()
+        self.assertEqual(audit['checks'][0]['status'],'pending')
+        self.assertEqual(audit['checks'][0]['source'],rule['source'])
+        rule['tangent_mm']=0
+        self.assertEqual((await self.client.post('/api/check',json=d)).status_code,422)
+
     async def test_screen_then_prepare_matrix(self):
         from vehicle_core.batch import roster
         for stops in ([], [dict(id="A",face="P01A",gap_mm=120)]):
@@ -589,6 +783,177 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(state["trash"]),int(action=="archive"))
         verify_run(Path(trial["path"]))
 
+    async def test_arrival_checker_and_dwb_share_goal_radius(self):
+        url = '/api/navigation-preview'
+        options = dict(goal_xy_m=.06, goal_yaw_rad=.09, goal_stopped=1, goal_linear_mps=.02,
+                       goal_angular_rps=.04, progress_radius_m=.08, smoothing_hz=40)
+        draft = dict(self.draft, controller='dwb', model='mecanum', nav_tuning=options)
+        data = (await self.client.post(url,json=draft)).raise_for_status().json()
+        self.assertEqual(data['goal']['plugin'], 'nav2_controller::StoppedGoalChecker')
+        self.assertFalse(data['goal']['stateful'])
+        self.assertEqual(data['goal']['rot_stopped_velocity'], .04)
+        self.assertEqual(data['smoother']['smoothing_frequency'],40.)
+        self.assertEqual(data['progress']['required_movement_radius'], .08)
+        writes = {r['key']:r['generated'] for r in data['review']['writes']}
+        self.assertEqual(set(writes['goal_xy_m'].values()),{.06})
+        self.assertEqual(len(writes['goal_xy_m']),3)
+        options['goal_stopped'] = 0
+        data = (await self.client.post(url,json=draft)).raise_for_status().json()
+        self.assertNotIn('trans_stopped_velocity',data['goal'])
+        self.assertIn('goal_linear_mps',data['review']['inactive'])
+        options['goal_xy_m'] = .11
+        self.assertEqual((await self.client.post(url,json=draft)).status_code,422)
+
+    async def test_navigation_registry_matches_profiles_validation_and_grid(self):
+        from vehicle_core.nav_config import sweep_keys, tuning
+        template = self.setup['templates'][0]
+        fields = template['nav_fields']
+        self.assertEqual(set(fields), set(template['nav_limits']))
+        for key, field in fields.items():
+            self.assertEqual(field['bounds'], template['nav_limits'][key])
+            self.assertTrue(field['source'] and field['label'] and field['group'])
+            self.assertTrue(field['binding'] and field['effect'])
+            if field['step'] >= 1:
+                with self.assertRaises(ValueError):
+                    tuning({'nav_tuning': {key: field['bounds'][0] + .5}})
+        for planner in ('navfn', 'smac'):
+            for controller in ('dwb','mppi','rpp'):
+                self.assertEqual(sweep_keys(planner, controller),
+                                 {k for k,v in fields.items() if v['sweep'] and
+                                  v['owner'] in (None, planner, controller)})
+        for profile in template['profiles'].values():
+            for key, field in fields.items():
+                if field['group'] not in ('全局规划','局部控制','轨迹评分','到达与停车'):
+                    continue
+                if field['owner'] in ('hybrid','rpp') and profile['lateral']:
+                    continue
+                if key in ('vy_samples','mppi_vy_std') and not profile['lateral']:
+                    continue
+                for name in (('navfn_tolerance','smac_tolerance') if key == 'tolerance' else (key,)):
+                    tuning({'nav_tuning': {key: profile[name]}})
+        self.assertEqual(fields['angle_quantization_bins']['step'], 2)
+        self.assertFalse(fields['vy_samples']['sweep'])
+
+    async def test_planar_api_guards(self):
+        from studio.planar import Trial
+        data = dict(scene='corner',model='mecanum',planner='smac',controller='dwb')
+        spec = Trial(**data,use_candidate=True)
+        self.assertEqual(spec.options()['goal_xy_m'],.05)
+        self.assertEqual(spec.options()['travel_mode'],1)
+        self.assertEqual((await self.client.get('/api/planar')).json()['state'],'idle')
+        self.assertEqual((await self.client.get('/api/planar/history')).json(),[])
+        for patch in [dict(controller='rpp'),dict(repeat=20),dict(scene='..'),dict(overrides={'unknown':1}),dict(path='/tmp')]:
+            res = await self.client.post('/api/planar',json={**data,**patch})
+            self.assertEqual(res.status_code,422,res.text)
+        self.assertEqual((await self.client.get('/api/planar/trace/invalid/0')).status_code,422)
+
+    async def test_dwb_ratio_limits_forward_not_smoother(self):
+        draft = dict(self.draft, model='differential', planner='navfn', controller='dwb',
+                     nav_tuning={'dwb_forward_ratio': .5})
+        data = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+        self.assertAlmostEqual(data['controllers']['FollowPath']['max_vel_x'], data['forward'] * .5)
+        self.assertAlmostEqual(data['smoother']['max_velocity'][0], data['forward'])
+
+    async def test_hybrid_direction_couples_rpp_only_for_hybrid(self):
+        for planner, expected in [('navfn', None), ('smac', 'DUBIN')]:
+            draft = dict(self.draft, model='differential', planner=planner, controller='rpp',
+                         nav_tuning={'hybrid_forward': 1, 'reverse_penalty': 3})
+            data = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            self.assertEqual(data['planner'].get('motion_model_for_search'), expected)
+            self.assertTrue(data['controllers']['FollowPath']['use_rotate_to_heading'])
+            self.assertFalse(data['controllers']['FollowPath']['allow_reversing'])
+            self.assertTrue(data['controllers']['FollowPath']['use_collision_detection'])
+            self.assertEqual(bool(data['review']['writes']), bool(expected))
+
+    async def test_every_registered_override_has_a_generated_destination(self):
+        from vehicle_core.nav_config import NAV_FIELDS, SAFETY_FIELDS, editor_profile
+        from vehicle_core.model import MODELS
+        seen = set()
+        for model, planner, controller, fixed in [('differential', 'navfn', 'dwb', False),
+                                                   ('differential', 'smac', 'rpp', True),
+                                                   ('differential', 'smac', 'rpp', False),
+                                                   ('mecanum', 'smac', 'mppi', False),
+                                                   ('mecanum', 'smac', 'dwb', False)]:
+            profile = editor_profile(MODELS[model])
+            opts = {k: profile[k] for k in NAV_FIELDS if k in profile}
+            opts.update({k: v[0] for k,v in SAFETY_FIELDS.items()})
+            opts['goal_stopped'] = 1
+            opts['tolerance'] = .04
+            base = dict(self.draft, model=model, planner=planner, controller=controller, nav_tuning={})
+            safety = (await self.client.post('/api/navigation-safety', json=base)).raise_for_status().json()
+            opts.update(safety['defaults'])
+            if model == 'differential':
+                opts.pop('vy_samples', None)
+            if not fixed:
+                opts.pop('rpp_lookahead_m', None)
+            draft = dict(self.draft, model=model, planner=planner, controller=controller, nav_tuning=opts)
+            res = await self.client.post('/api/navigation-preview', json=draft)
+            self.assertEqual(res.status_code, 200, res.text[:500])
+            for row in res.json()['review']['writes']:
+                self.assertTrue(row['generated'], row)
+                seen.add(row['key'])
+        self.assertEqual(seen, set(NAV_FIELDS))
+
+    async def test_navigation_review_separates_clamps_from_dormant_overrides(self):
+        draft = dict(self.draft, speed=.4, planner='navfn', controller='rpp', low_rtf=True,
+                     nav_tuning=dict(rpp_speed_mps=.9, batch_size=900, reverse_penalty=4,
+                                     rpp_lookahead_m=.3, rpp_time_s=2))
+        response = await self.client.post('/api/navigation-preview', json=draft)
+        audit = response.raise_for_status().json()['review']
+        self.assertEqual(set(audit['inactive']), {'batch_size', 'reverse_penalty', 'rpp_time_s'})
+        changes = {x['key']: x for x in audit['changes']}
+        self.assertEqual(changes['rpp_speed_mps']['actual'], .4)
+        self.assertAlmostEqual(audit['braking']['distance'], .4**2/(2*audit['braking']['decel']))
+        self.assertFalse(audit['braking']['explicit'])
+        self.assertEqual(audit['braking']['approach'], .6)
+        writes = {row['key']:row['generated'] for row in audit['writes']}
+        self.assertEqual(set(writes), {'rpp_lookahead_m','rpp_speed_mps'})
+        self.assertEqual(writes['rpp_speed_mps'], {'controller_server.FollowPath.desired_linear_vel': .4})
+        self.assertEqual(changes['local_publish_hz']['actual'], 2)
+        draft.update(controller='mppi')
+        audit = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()['review']
+        self.assertEqual(audit['changes'][0]['actual'], 512)
+        self.assertNotIn('batch_size', audit['inactive'])
+
+    async def test_navigation_preview_reports_caps_and_overrides(self):
+        for controller, values, expected in [
+            ('rpp', {'rpp_curve_radius_m': .7, 'rpp_approach_dist_m': .4},
+             {'regulated_linear_scaling_min_radius': .7, 'approach_velocity_scaling_dist': .4}),
+            ('mppi', {'mppi_cost_weight': 4.6, 'mppi_path_angle_weight': 2.8},
+             {'CostCritic': {'consider_footprint': True, 'collision_cost': 1000000., 'cost_weight': 4.6},
+              'PathAngleCritic': {'cost_weight': 2.8}}),
+            ('mppi', {'mppi_temperature': .25, 'mppi_gamma': .02, 'mppi_iterations': 2},
+             {'temperature': .25, 'gamma': .02, 'iteration_count': 2}),
+            ('dwb', {'dwb_path_forward_m': .14, 'dwb_goal_forward_m': .13, 'dwb_slowing': 4},
+             {'PathAlign.forward_point_distance': .14, 'GoalAlign.forward_point_distance': .13,
+              'RotateToGoal.slowing_factor': 4.0}),
+            ('rpp', {'rpp_min_m': .25, 'rpp_max_m': .85}, {'min_lookahead_dist': .25, 'max_lookahead_dist': .85, 'desired_linear_vel': .8}),
+            ('mppi', {'mppi_vx_std': .18, 'mppi_wz_std': .31, 'batch_size': 1200}, {'vx_std': .18, 'wz_std': .31, 'batch_size': 512}),
+            ('dwb', {'dwb_linear_step_m': .02, 'dwb_angular_step_rad': .04}, {'linear_granularity': .02, 'angular_granularity': .04}),
+        ]:
+            draft = dict(self.draft, speed=1.2, controller=controller, low_rtf=True, nav_tuning=values)
+            data = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            self.assertEqual(data['forward'], 1.2)
+            for row in data['review']['writes']:
+                self.assertTrue(row['generated'], row)
+            for key, value in expected.items():
+                self.assertEqual(data['controllers']['FollowPath'][key], value)
+        draft = dict(self.draft, controller='rpp', nav_tuning={'rpp_min_m': .7, 'rpp_max_m': .4})
+        self.assertEqual((await self.client.post('/api/navigation-preview', json=draft)).status_code, 422)
+
+    async def test_smac_rpp_editor_matches_prepared_run(self):
+        template = self.setup['templates'][0]
+        profile = template['profiles']['differential']
+        self.assertEqual((profile['smac_tolerance'], profile['max_planning_time']), (.02, 5))
+        self.assertIn('rpp_time_s', template['nav_limits'])
+        values = dict(rpp_time_s=1.8, rpp_speed_mps=.23, reverse_penalty=3.5, minimum_turning_radius=.42)
+        project = await self.save(dict(self.draft, planner='smac', controller='rpp', nav_tuning=values))
+        trial = (await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")).raise_for_status().json()
+        text = (Path(trial['path'])/'nav2.yaml').read_text()
+        for item in ('lookahead_time: 1.8', 'desired_linear_vel: 0.23', 'reverse_penalty: 3.5',
+                     'minimum_turning_radius: 0.42', 'use_velocity_scaled_lookahead_dist: true'):
+            self.assertIn(item, text)
+
     async def test_motion_and_navigation_reach_frozen_parameters(self):
         for controller, expected in [("dwb","sim_time: 2.35"), ("mppi","time_steps: 53"),
                                      ("rpp","lookahead_dist: 0.62")]:
@@ -628,7 +993,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         from vehicle_core.fleet import load_fleet
         jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
         profiles = [
-            dict(model="differential", size=[810,510,650],speed=.73,planner="navfn",
+            dict(model="differential", size=[840,510,612],speed=.73,planner="navfn",
                  controller="rpp", motion={"reverse":.27},nav_tuning={"rpp_lookahead_m":.63}),
             dict(model="mecanum",size=[820,530,660],speed=.91,planner="smac",
                  controller="mppi",nav_tuning={"mppi_time_steps":51,"batch_size":670}),

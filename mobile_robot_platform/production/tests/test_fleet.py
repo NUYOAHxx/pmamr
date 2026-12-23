@@ -448,9 +448,9 @@ class FleetPreparation(Files):
             params = nav_parameters(case)
             for key in ('local_costmap', 'global_costmap'):
                 layer = params[key][key]['ros__parameters']['obstacle_layer']
-                self.assertEqual(layer['scan']['topic'], 'scene_scan')
+                self.assertEqual(layer['scan']['topic'], f'/{case.robot}/scene_scan')
                 vehicle = params[key][key]['ros__parameters']['vehicle_layer']
-                self.assertEqual(vehicle['scan']['topic'], 'planning_scan')
+                self.assertEqual(vehicle['scan']['topic'], f'/{case.robot}/planning_scan')
             self.assertEqual(params['collision_monitor']['ros__parameters']['scan']['topic'], 'scan')
         self.assertEqual(cases['robot01'].assets['usd'], cases['robot02'].assets['usd'])
         (self.run_dir / 'robot01/manifest.json').write_text('{}')

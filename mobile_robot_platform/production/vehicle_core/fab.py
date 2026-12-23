@@ -197,8 +197,8 @@ def build(cfg, out):
             variants=[dict(id='front_drive',vehicle=case['vehicle'])],targets=subset))
     write_json(out/'sizes.json',dict(entry_distance_m=.25,adaptive_entry=True,course='course.json',variants=variants,targets=targets))
     write_json(out/'scan.json',dict(entry_distance_m=.25,adaptive_entry=True,course='course.json',
-        scan=dict(models=list(MODELS),length_mm=[810,950,35],width_mm=[510,670,40],
-                  height_mm=[650,650,1]),targets=targets))
+        scan=dict(models=list(MODELS),length_mm=[840,950,35],width_mm=[510,670,40],
+                  height_mm=[612,612,1]),targets=targets))
     case = load_case(out/'course.json')
     preview(out,cfg,w,h,boxes,targets,start,variants,case)
 
@@ -245,16 +245,16 @@ def draw_plan(out,w,h,boxes,targets,start,label,case):
             gate = entry(goal,plan['back_m'],plan['lateral_m'])
             pivot, end = departure(MODEL,gate,plan['turn_rad'])
             svg.append(f'<g transform="translate({1000*end.x} {h+750-1000*end.y}) rotate({90-end.yaw*180/pi})">'
-                       '<rect x="-255" y="-405" width="510" height="810" fill="#d1f5eb" stroke="#14746d" '
+                       '<rect x="-255" y="-420" width="510" height="840" fill="#d1f5eb" stroke="#14746d" '
                        'stroke-width="13" stroke-dasharray="35 22"/>'
-                       '<path d="M0 -810V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>')
+                       '<path d="M0 -840V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>')
         x,y = 1000*x,h+750-1000*y
         ax,ay,_ = t['station_map']
         svg.append(f'<g transform="translate({x} {y}) rotate({90-yaw*180/pi})">'
-                   f'<path d="M0 405v{plan["back_m"]*1000 if plan else 0}" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/>'
-                   '<rect x="-255" y="-405" width="510" height="810" rx="40" fill="#ffcd69"/>'
+                   f'<path d="M0 420v{plan["back_m"]*1000 if plan else 0}" stroke="#188880" stroke-width="22" stroke-dasharray="42 22"/>'
+                   '<rect x="-255" y="-420" width="510" height="840" rx="40" fill="#ffcd69"/>'
                    '<path d="M-200 -120h400" stroke="#76380a" stroke-width="44"/>'
-                   '<path d="M0 -340l-100 130h200Z" fill="#76380a"/>'
+                   '<path d="M0 -350l-100 130h200Z" fill="#76380a"/>'
                    f'<text y="160" font-size="155">{t["id"]}</text></g>'
                    f'<circle cx="{1000*ax}" cy="{h+750-1000*ay}" r="32" fill="#e56040"/>')
     x,y = start[0]*1000,h+750-start[1]*1000

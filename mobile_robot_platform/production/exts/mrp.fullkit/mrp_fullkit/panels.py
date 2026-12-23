@@ -297,7 +297,10 @@ class Panels:
             raise ValueError('Invalid local USD: '+str(target))
         if self._run or self._preparing or not omni.timeline.get_timeline_interface().is_stopped():
             raise ValueError('Stop before opening USD')
-        if stage is not None and (not root.anonymous or any(l.dirty for l in stage.GetUsedLayers())):
+        # Kit can dirty an empty startup layer; an untitled scene with authored
+        # prim specs is not an empty startup layer.
+        if stage is not None and (not root.anonymous or any(
+                layer.dirty and (layer.realPath or layer.rootPrims) for layer in stage.GetUsedLayers())):
             raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭')
         from studio.bridge import scene_timeout
         self._scene_pending = None

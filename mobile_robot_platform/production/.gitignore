@@ -4,3 +4,20 @@
 /ros2_ws/log/
 __pycache__/
 *.pyc
+
+# 单文件离线包（发布物，不入库）
+production-copy.txt
+
+# pytest 临时目录（运行时生成）
+tests/t-*
+SHA256SUMS
+
+# 内部进度汇报文档（不入库）
+PROJECT_REPORT.md
+TONIGHT_REPORT.md
+
+# 批测运行证据（screen/prepare/run 产物，含大 CSV 与内嵌地图 HTML）
+/runs/
+
+# 合并残留不入库（用户定版 2026-12-17）
+/*.orig

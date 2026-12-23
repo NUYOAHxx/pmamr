@@ -1,3 +1,4 @@
+import { CostmapInspector } from './CostmapInspector'
 import { runnable, type Queue } from './TrialQueue'
 import './monitor.css'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
@@ -60,7 +61,13 @@ type Sample = {
   request?: string
   phase_s?: number
   minimum?: { static?: number; peer?: number }
-  progress?: { number: number; total: number; cycle: number; target: string; waiting: boolean } | null
+  progress?: {
+    number: number
+    total: number
+    cycle: number
+    target: string
+    waiting: boolean
+  } | null
   robot: string
   phase: string
   mode: string
@@ -93,7 +100,12 @@ export type Kit = {
   elapsed?: number
   load_error?: string
   error_run?: string
-  diagnosis?: { title: string; page: string; action: string; fault: string } | null
+  diagnosis?: {
+    title: string
+    page: string
+    action: string
+    fault: string
+  } | null
   supply?: {
     standby?: string | null
     action: string
@@ -1038,7 +1050,8 @@ export default function Simulation({
             {record && Object.keys(record.metrics).length > 0 && (
               <div className="liveSummary">
                 <h3>
-                  记录摘要<small>{labels[record.status] || record.status}</small>
+                  记录摘要
+                  <small>{labels[record.status] || record.status}</small>
                 </h3>
                 <ul className="liveRows">
                   {Object.entries(record.metrics).map(([key, value]) => (
@@ -1055,6 +1068,12 @@ export default function Simulation({
             <div className="bar">
               <h3>车辆状态</h3>
             </div>
+            <CostmapInspector
+              run={name}
+              member={owned ? kit?.member || '' : ''}
+              robots={owned ? kit?.vehicles.map((v) => v.robot) || [] : []}
+              unsupported={!!bench || !!(owned && kit?.supplier)}
+            />
             {(!owned || !kit?.online || (!kit.supplier && !kit.vehicles.length)) && (
               <p>{owned ? '等待车辆反馈。' : '挂载试验后显示车辆反馈。'}</p>
             )}
@@ -1130,7 +1149,8 @@ export default function Simulation({
                   )}
                   {v.minimum && (
                     <p>
-                      累计最小净距下界　{v.minimum.static != null && <>环境 {v.minimum.static} mm　</>}
+                      累计最小净距下界　
+                      {v.minimum.static != null && <>环境 {v.minimum.static} mm　</>}
                       {v.minimum.peer != null && <>车辆 {v.minimum.peer} mm</>}
                     </p>
                   )}
@@ -1195,10 +1215,14 @@ export default function Simulation({
                   </div>
                   {v.velocity_gap != null && <p>轮式里程计与刚体速度差　{v.velocity_gap.toFixed(3)} m/s</p>}
                   {v.physical && v.target_rates && (
-                    <p>目标轮速 rad/s　{v.target_rates.map((n) => n.toFixed(2)).join('　')}</p>
+                    <p>
+                      目标轮速 rad/s　
+                      {v.target_rates.map((n) => n.toFixed(2)).join('　')}
+                    </p>
                   )}
                   <p>
-                    {v.physical ? '实测轮速' : '轮速'} rad/s　{v.wheels.map((n) => n.toFixed(2)).join('　')}
+                    {v.physical ? '实测轮速' : '轮速'} rad/s　
+                    {v.wheels.map((n) => n.toFixed(2)).join('　')}
                   </p>
                   {v.steer.length > 0 && <p>舵角　{v.steer.map(angle).join('　')}</p>}
                 </section>
@@ -1269,47 +1293,74 @@ function CameraFeed({ id, stop }: { id: string; stop: () => void }) {
     </>
   )
 }
-function ExtraWindow({ slot, cameras }: { slot: number; cameras: Camera[] }) {
-  const [camera, choose] = useState('')
-  const source = cameras.find((c) => c.id === camera)
+function useWindowShare() {
   const video = useRef<HTMLVideoElement>(null)
   const [active, setActive] = useState(false)
   const [requesting, wait] = useState(false)
   const [error, warn] = useState('')
+  function stop(el: HTMLVideoElement) {
+    const stream = el.srcObject as MediaStream | null
+    el.srcObject = null
+    stream?.getTracks().forEach((track) => track.stop())
+  }
   useEffect(() => {
     const el = video.current!
-    return () => (el.srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop())
+    return () => stop(el)
   }, [])
   async function toggle() {
     const el = video.current!
+    warn('')
     if (active) {
-      ;(el.srcObject as MediaStream)?.getTracks().forEach((track) => track.stop())
-      el.srcObject = null
+      stop(el)
       setActive(false)
       return
     }
+    if (!window.isSecureContext) return warn('当前地址不允许共享。请通过 HTTPS 或 localhost 打开 Studio。')
+    if (!navigator.mediaDevices?.getDisplayMedia)
+      return warn('浏览器不支持窗口共享，请用独立浏览器打开，或使用原生视口。')
     wait(true)
-    warn('')
+    let attached = false
+    let stream: MediaStream | undefined
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
+      stream = await navigator.mediaDevices.getDisplayMedia({
         video: { displaySurface: 'window' },
         audio: false,
       })
-      if (!video.current) return stream.getTracks().forEach((track) => track.stop())
+      if (video.current !== el) return stream.getTracks().forEach((t) => t.stop())
+      const track = stream.getVideoTracks()[0]
+      if (!track || track.readyState === 'ended') throw new Error('没有可用的视频轨道')
       el.srcObject = stream
-      stream.getVideoTracks()[0].onended = () => {
-        if (el.srcObject === stream) {
-          el.srcObject = null
-          setActive(false)
-        }
+      attached = true
+      track.onended = () => {
+        if (el.srcObject !== stream) return
+        stop(el)
+        setActive(false)
       }
       setActive(true)
-    } catch {
-      warn('未共享窗口')
+      await el.play()
+    } catch (e) {
+      stream?.getTracks().forEach((t) => t.stop())
+      if (video.current !== el || (attached && el.srcObject !== stream)) return
+      stop(el)
+      setActive(false)
+      const name = e instanceof Error ? e.name : ''
+      const reasons: Record<string, string> = {
+        NotAllowedError: '已取消或权限被拒绝。请检查浏览器、系统录屏权限及页面共享策略。',
+        NotReadableError: '系统无法采集该窗口，请检查录屏权限或远程桌面会话。',
+        InvalidStateError: '请在当前活动标签页重新点击共享。',
+        NotFoundError: '未找到可共享画面。远程 Isaac 请使用原生视口预览。',
+      }
+      warn(reasons[name] || `共享失败：${message(e)}`)
     } finally {
       wait(false)
     }
   }
+  return { video, active, requesting, error, toggle }
+}
+function ExtraWindow({ slot, cameras }: { slot: number; cameras: Camera[] }) {
+  const [camera, choose] = useState('')
+  const source = cameras.find((c) => c.id === camera)
+  const { video, active, requesting, error, toggle } = useWindowShare()
   return (
     <div className="extraWindow">
       <video hidden={!active} ref={video} autoPlay muted playsInline />
@@ -1335,8 +1386,9 @@ function ExtraWindow({ slot, cameras }: { slot: number; cameras: Camera[] }) {
             </select>
           )}
           <button disabled={requesting} onClick={toggle}>
-            {active ? '停止共享' : error || '选择窗口'} · {slot}
+            {active ? '停止共享' : requesting ? '等待授权…' : '选择窗口'} · {slot}
           </button>
+          {error && <small role="alert">{error}</small>}
         </div>
       )}
     </div>
@@ -1425,43 +1477,8 @@ function Viewport({
       if (url) URL.revokeObjectURL(url)
     }
   }, [native, online])
-  const video = useRef<HTMLVideoElement>(null)
-  const [active, set] = useState(false),
-    [note, warn] = useState('')
-  useEffect(() => {
-    const el = video.current!
-    return () => {
-      ;(el.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop())
-    }
-  }, [])
-  async function share() {
-    const el = video.current!
-    if (active) {
-      ;(el.srcObject as MediaStream)?.getTracks().forEach((t) => t.stop())
-      el.srcObject = null
-      set(false)
-      return
-    }
-    try {
-      warn('')
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: 'window' },
-        audio: false,
-      })
-      if (!video.current) {
-        stream.getTracks().forEach((t) => t.stop())
-        return
-      }
-      el.srcObject = stream
-      set(true)
-      stream.getVideoTracks()[0].onended = () => {
-        el.srcObject = null
-        set(false)
-      }
-    } catch {
-      warn('未共享窗口，请选择 Isaac Sim 窗口并允许浏览器共享。')
-    }
-  }
+  const [note, warn] = useState('')
+  const { video, active, requesting, error, toggle } = useWindowShare()
   return (
     <div className="stagePanel" ref={panel}>
       <div className="stageHead">
@@ -1474,7 +1491,7 @@ function Viewport({
           )}
           <button
             className={native || active || !online ? undefined : 'primary'}
-            disabled={!online || active}
+            disabled={!online || active || requesting}
             onClick={() => {
               warn('')
               enable(!native)
@@ -1482,11 +1499,28 @@ function Viewport({
           >
             {native ? '停止视口预览' : '预览仿真视口'}
           </button>
-          <button disabled={native} onClick={share}>
-            {active ? '停止窗口预览' : '共享 Isaac 窗口'}
+          <button
+            disabled={requesting}
+            onClick={() => {
+              enable(false)
+              warn('')
+              void toggle()
+            }}
+          >
+            {active ? '停止窗口预览' : requesting ? '等待选择窗口…' : '共享 Isaac 窗口'}
           </button>
         </div>
       </div>
+      {!native && error && (
+        <p role="alert" className="shareError">
+          {error}
+        </p>
+      )}
+      {requesting && (
+        <p role="status">
+          请在浏览器弹窗中选择窗口。仅能共享浏览器所在桌面的窗口，远程 Isaac 请用「预览仿真视口」。
+        </p>
+      )}
       {progress && (
         <div className="engineProgress">
           <strong role="status">{progress}</strong>

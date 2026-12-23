@@ -58,7 +58,29 @@ def controls(name):
     add("emergency_mm", "body", "急停钮直径 mm", d.emergency_mm, 15, 70)
     add("light_segments", "body", "灯带段数", d.light_segments, 1, 12)
     add("scan_height", "body", "扫描平面高 mm", v.scan_height * 1000, 1, 4999, 1, 2)
-    add("optical_windows", "body", "光学窗口", d.optical_windows)
+    add("optical_windows", "body", "前脸装饰光学窗（不采集）", d.optical_windows)
+    add('integrated_sensors','sensors','内嵌传感器 · 顶板下光学层',False)
+    add('mounted_navigation','sensors','使用实装扫描器导航 · 需前后低位双雷达',False)
+    add('low_front','sensors','前左低位扫描器 · 270°',False)
+    add('low_rear','sensors','后右低位扫描器 · 270°',False)
+    add('front_lift_mm','sensors','前左扫描器垫高 mm',0,0,100,1)
+    add('rear_lift_mm','sensors','后右扫描器垫高 mm',0,0,100,1)
+    add('rear_camera','sensors','后视相机',False)
+    add('side_cameras','sensors','左右侧视相机',False)
+    add('roof_lidar','sensors','安装顶部 360° 激光雷达',False)
+    add('front_camera','sensors','安装前视 RGB 相机',False)
+    add('mast_x_mm','sensors','底座前向偏移 mm',d.mast_x_mm,-2500,2500,5,0)
+    add('mast_y_mm','sensors','底座左向偏移 mm',d.mast_y_mm,-2500,2500,5)
+    add('mast_height_mm','sensors','支架基准高度 mm',d.mast_height_mm,130,1000,5)
+    add('camera_fov_deg','sensors','相机水平视场 °',d.camera_fov_deg,30,120,1)
+    add('camera_pitch_deg','sensors','镜头向下俯角 °',d.camera_pitch_deg,0,35,1)
+    add('record_rgb','sensors','Kit 试验记录原生 RGB',False)
+    add('record_depth','sensors','同步记录前视深度 · RGB-D',False)
+    add('scan_record','sensors','记录安装点测距 · 独立试验通道',False)
+    add('scan_bias_mm','sensors','测距偏差 mm',0,-500,500,1)
+    add('scan_noise_mm','sensors','测距噪声标准差 mm',0,0,500,1)
+    add('scan_delay_ms','sensors','模拟到达延迟 ms',0,0,2000,10)
+    add('scan_loss_pct','sensors','整帧丢失率 %',0,0,100,1)
     add("hole_mm", "deck", "安装孔径 mm", d.hole_mm, 3, 20, 0.5)
     add("grip_count", "deck", "防滑条数", d.grip_count, 3, 9)
     add("loaded", "load", "安装载荷", False)
@@ -107,6 +129,10 @@ def selection(name, size, speed, overrides=None):
             hardware[key] = value
     if "battery_percent" in values:
         hardware["battery_fraction"] = values["battery_percent"] / 100
+    if not (hardware.get('front_camera') or hardware.get('roof_lidar') or hardware.get('record_rgb')):
+        from vehicle_core.sensor_mount import MOUNT_KEYS
+        for key in MOUNT_KEYS:
+            hardware.pop(key,None)
     if hardware:
         result["design"] = hardware
     if "axle" in values:

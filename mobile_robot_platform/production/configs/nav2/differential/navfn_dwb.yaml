@@ -71,7 +71,6 @@ controller_server:
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
       debug_trajectory_details: false
-      stateful: true
       short_circuit_trajectory_evaluation: true
 local_costmap:
   local_costmap:
@@ -83,7 +82,7 @@ local_costmap:
       publish_frequency: 5.0
       resolution: 0.05
       transform_tolerance: 0.3
-      footprint: "[[-0.525, -0.255], [0.28500000000000003, -0.255], [0.28500000000000003, 0.255], [-0.525, 0.255]]"
+      footprint: "[[-0.54, -0.255], [0.3, -0.255], [0.3, 0.255], [-0.54, 0.255]]"
       footprint_padding: 0.01
       track_unknown_space: false
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -99,19 +98,19 @@ local_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true
           inf_is_valid: true
-          max_obstacle_height: 0.65
+          max_obstacle_height: 0.612
           obstacle_min_range: 0.0
           raytrace_min_range: 0.0
           obstacle_max_range: 10.0
           raytrace_max_range: 11.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.598
+        inflation_radius: 0.611
         cost_scaling_factor: 4.0
       rolling_window: true
       width: 7
@@ -126,7 +125,7 @@ global_costmap:
       publish_frequency: 2.0
       resolution: 0.05
       transform_tolerance: 0.3
-      footprint: "[[-0.525, -0.255], [0.28500000000000003, -0.255], [0.28500000000000003, 0.255], [-0.525, 0.255]]"
+      footprint: "[[-0.54, -0.255], [0.3, -0.255], [0.3, 0.255], [-0.54, 0.255]]"
       footprint_padding: 0.01
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -142,19 +141,19 @@ global_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true
           inf_is_valid: true
-          max_obstacle_height: 0.65
+          max_obstacle_height: 0.612
           obstacle_min_range: 0.0
           raytrace_min_range: 0.0
           obstacle_max_range: 10.0
           raytrace_max_range: 11.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.598
+        inflation_radius: 0.611
         cost_scaling_factor: 4.0
 planner_server:
   ros__parameters:

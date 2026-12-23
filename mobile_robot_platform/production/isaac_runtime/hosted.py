@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 
 from isaac_runtime.run import Channel, CourseLoop, run_inputs, save_results
-from vehicle_core.course import FEEDBACK_TIMEOUT, require
+from vehicle_core.course import FEEDBACK_TIMEOUT, require, write_json
 from vehicle_core.perception import SCAN_PERIOD_STEPS
 from vehicle_core.protocol import NANO
 
@@ -68,7 +68,22 @@ class HostedRun:
             if self.steps < 3:
                 return
             if self.loop is None:
-                self.scene.verify_physics()
+                try:
+                    self.scene.verify_physics()
+                except Exception as exc:
+                    self.fail(f'{type(exc).__name__}: {exc}')
+                    for name, vehicle in self.scene.vehicles.items():
+                        try:
+                            write_json(self.folders[name] / 'isaac_preflight_failure.json', {
+                                'coverage_ok': False, 'reason': self.fault, 'robot': name,
+                                'version': self.host.version, 'stamp_ns': stamp,
+                                'colliders': getattr(vehicle, 'collisions', None),
+                                'probes': getattr(vehicle, 'probe_evidence', []),
+                                'dependencies_sha256': getattr(vehicle, 'dependencies', {}),
+                            })
+                        except Exception as error:
+                            self.fault += f' · {name} 预检取证失败: {error}'
+                    return
                 for name, vehicle in self.scene.vehicles.items():
                     vehicle.preflight['runtime'] = 'full_kit_extension'
                     vehicle.preflight['physics_dt_s'] = float(dt)
@@ -124,9 +139,14 @@ class HostedRun:
         if self.closed:
             return
         self.closed = True
-        if reason:
-            self.isolated_failure = None
-            self.fail(reason)
+        try:
+            if reason:
+                self.isolated_failure = None
+                self.fail(reason)
+        except Exception as exc:
+            # fail() must never skip stack.close() below, or aborted vehicles
+            # stay composed on the session layer and block the next mount.
+            self.fault = self.fault or f'cleanup during fail: {exc}'
         for sensor in self.sensors:
             try:
                 sensor.finish()

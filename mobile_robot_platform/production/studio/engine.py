@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 from threading import Lock, Thread
 from time import monotonic
@@ -25,24 +26,50 @@ class Engine:
         self.error_run = ''
         self.started = self.loading_since = None
 
+    def _endpoint_available(self):
+        endpoint = self.runs / ENDPOINT
+        if endpoint.is_symlink():
+            return False
+        if not endpoint.is_socket():
+            return not endpoint.exists()
+        # A stalled Kit still owns its datagram socket. Probe without sending
+        # any RPC and leave stale socket removal to KitBridge under its lock.
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
+                probe.connect(str(endpoint))
+        except (ConnectionRefusedError, FileNotFoundError):
+            return True
+        except OSError:
+            return False
+        return False
+
     def launch(self):
         with self.lock:
             if not self.launcher:
                 raise HTTPException(409, '请在启动 Studio 时配置 --isaac-sim')
-            endpoint = self.runs / ENDPOINT
             if self.process and self.process.poll() is None:
                 return {'started': False}
-            if self.operation or endpoint.exists() or endpoint.is_symlink():
+            if self.operation or not self._endpoint_available():
                 raise HTTPException(409, '当前目录已有引擎连接或正在处理试验，请检查现有进程')
             extensions = Path(__file__).resolve().parents[1] / 'exts'
             # Only the operator-supplied executable and fixed Studio arguments are allowed.
+            # ROS 域必须与容器 station 一致（本机约定 98，见 start_station.sh）：Kit 落默认域
+            # 0 会复现"实车压测 0/8 全灭"的域失配断链。中文字体旗标按 start_kit.sh 口径，
+            # 由 MRP_FONT 指向 CJK ttc 时才加（面板中文否则变方块）。
+            font = os.environ.get('MRP_FONT', '')
+            region = extensions / 'mrp.fullkit/fonts/cjk_region.txt'
+            kit_args = [str(self.launcher), '--ext-folder', str(extensions), '--enable', 'mrp.fullkit']
+            if font and Path(font).is_file() and region.is_file():
+                kit_args += [f'--/app/font/file={font}', f'--/app/font/customFontPath={font}',
+                             f'--/app/font/customRegionFiles/0={region}']
             fd = os.open(self.log, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, 'wb') as log:
                 self.process = subprocess.Popen(
-                    [str(self.launcher), '--ext-folder', str(extensions), '--enable', 'mrp.fullkit'],
+                    kit_args,
                     cwd=self.launcher.parent, stdin=subprocess.DEVNULL, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=True,
-                    env=dict(os.environ, MRP_STUDIO='1', MRP_RUNS=str(self.runs)))
+                    env=dict(os.environ, MRP_STUDIO='1', MRP_RUNS=str(self.runs),
+                             ROS_DOMAIN_ID=os.environ.get('ROS_DOMAIN_ID') or '98'))
             self.loading_since = None
             self.started = monotonic()
             self.error = ''
@@ -101,10 +128,9 @@ class Engine:
             now = monotonic()
             online = state['online']
             running = self.process is not None and self.process.poll() is None
-            endpoint = self.runs / ENDPOINT
             state['launch_configured'] = bool(self.launcher)
             state['can_launch'] = bool(self.launcher and not running and not online and not self.operation
-                                       and not endpoint.exists() and not endpoint.is_symlink())
+                                       and self._endpoint_available())
             if online:
                 self.started = None
             if self.operation:

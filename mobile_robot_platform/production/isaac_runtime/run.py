@@ -38,6 +38,8 @@ class Channel:
             self.pose = scene.pose()
             stack.callback(self.physical.stop)
         self.model = scene.model
+        from vehicle_core.mounted_navigation import sources
+        self.mounted_navigation = sources(self.model, scene.case.settings)
         self.name = scene.case.robot
         self.group = scene.case.settings.get('fleet', {})
         self.folder = folder
@@ -59,6 +61,13 @@ class Channel:
         self.sweeps = SweepLog(scene.case.settings.get('measurement_range_m', 3.))
         self.blocked = None
         self.retreat = None
+        self.mounted_scans = None
+        if self.model.design.scan_record:
+            from vehicle_core.sensor_coverage import coverage, scanners, layout as sensor_layout
+            self.mounted_scans = FrameLog(stack,folder/'mounted_scans.jsonl',True)
+            write_json(folder/'mounted_sensors.json',dict(geometry=scanners(sensor_layout(self.model)),
+                       coverage=coverage(self.model), source='simulated independent rays',
+                       convention='base_link -180..179 deg, -1 blind, null no return, ranges in metres'))
         self.frames = FrameLog(stack,folder/'raw_gt.jsonl',scene.case.settings.get('low_rtf',False))
         write_json(folder / 'isaac_preflight.json', dict(scene.preflight, version=version,
                                                         case_sha256=self.control.digest))
@@ -315,11 +324,23 @@ class Channel:
             self.sample['arrival'] = self.arrival
         due = self.sequence % SCAN_PERIOD_STEPS == self.scan_offset
         if self.reset or self.last_scan is None or due:
-            rings = self.scene.scan(self.pose)
             peers = [(other.model, other.pose) for other in channels.values() if other is not self]
             if parked:
                 world = self.scene.case.map_from_world.inverse()
                 peers.extend((model, world.compose(base)) for model, base in parked.values())
+            mounted = getattr(self, 'mounted_navigation', None)
+            if mounted or getattr(self, 'mounted_scans', None):
+                from vehicle_core.sensor_coverage import sample
+                frame = sample(self.model, self.pose, self.scene.ray, peers, self.sample['stamp_ns'])
+                if self.mounted_scans:
+                    self.mounted_scans.append(frame)
+                if mounted:
+                    require(not peers and not self.control.watch, 'unsupported mounted scan consumer')
+                    self.sample['mounted_scan'] = frame
+                    self.last_scan = self.sequence
+                    self.wire.send(self.sample)
+                    return
+            rings = self.scene.scan(self.pose)
             if peers:
                 self.sample['scene_rings'] = [ring[:] for ring in rings]
             self.sample['scan_rings'] = add_peers(rings, self.model, self.pose, peers)

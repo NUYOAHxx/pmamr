@@ -8,7 +8,7 @@ from pathlib import Path
 from vehicle_core.course import digest,read_json,require,verify_run,write_json
 from vehicle_core.model import Pose,raw_pose,wrap
 from vehicle_core.casters import layout
-from vehicle_core.visual import frame_bottom, roller_train
+from vehicle_core.visual import roller_train
 from vehicle_core.geometry import surface as mesh_surface
 
 
@@ -81,8 +81,8 @@ def build(stage,case,p,root='/MRP_PhysX'):
             P.FilteredPairsAPI.Apply(prim).CreateFilteredPairsRel().SetTargets([b.GetPath() for b in bodies])
         bodies.append(prim)
         return prim
-    def shape(body,kind,size,off=(0,0,0),rubber=False):
-        obj = kind.Define(stage,str(body.GetPath())+'/Geometry')
+    def shape(body,kind,size,off=(0,0,0),rubber=False,name='Geometry'):
+        obj = kind.Define(stage,str(body.GetPath())+'/'+name)
         obj.AddTranslateOp().Set(Gf.Vec3d(*off))
         if kind==UsdGeom.Cube:
             obj.CreateSizeAttr(1.)
@@ -115,8 +115,26 @@ def build(stage,case,p,root='/MRP_PhysX'):
             mass.CreateDiagonalInertiaAttr(Gf.Vec3f(*values.tolist()))
             rotation = Gf.Matrix3d(*axes.T.flatten().tolist()).ExtractRotation().GetQuat()
             mass.CreatePrincipalAxesAttr(Gf.Quatf(rotation))
-    bottom = frame_bottom(m)
-    shape(body,UsdGeom.Cube,(m.length,m.width,m.height-bottom),(m.center_x,m.center_y,(m.height+bottom)/2))
+    from vehicle_core.sensor_mount import body_boxes, parts as mount_parts
+    for key,(x0,y0,z0,x1,y1,z1) in body_boxes(m):
+        shape(body,UsdGeom.Cube,(x1-x0,y1-y0,z1-z0),
+              ((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),name=key)
+    for part in mount_parts(m):
+        path = str(body.GetPath())+'/'+part.name
+        if part.cylinder:
+            sensor = UsdGeom.Cylinder.Define(stage,path)
+            sensor.CreateRadiusAttr(part.size[0]/2)
+            sensor.CreateHeightAttr(part.size[2])
+            sensor.CreateAxisAttr('Z')
+        else:
+            sensor = UsdGeom.Cube.Define(stage,path)
+            sensor.CreateSizeAttr(1.)
+        sensor.AddTranslateOp().Set(Gf.Vec3d(*part.position))
+        if part.cylinder:
+            sensor.AddOrientOp().Set(Gf.Quatf(part.rotation[3],Gf.Vec3f(*part.rotation[:3])))
+        else:
+            sensor.AddScaleOp().Set(Gf.Vec3f(*part.size))
+        P.CollisionAPI.Apply(sensor.GetPrim())
     if m.payload:
         l,w,h,dx,dy = m.payload
         xyz = m.center_x+dx,m.center_y+dy,m.height+h/2

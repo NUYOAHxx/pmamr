@@ -1,4 +1,5 @@
 """Build reproducible ZIP and a pasteable Python file, locally and offline."""
+import argparse
 import base64
 from hashlib import sha256
 import io
@@ -8,7 +9,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = 'studio/Start Studio.command'
+EXECUTABLES = (LAUNCHER, 'start_kit.sh', 'start_station.sh')
 PATTERNS = (
+    'start_kit.sh','start_station.sh','studio/requirements.txt','exts/mrp.fullkit/fonts/cjk_region.txt',
+    'tools/planar*.py','tools/nav2_planar.py','tools/plot_planar.py','tools/check_nav2_jazzy.py',
+    'tools/compare_nav2_catalog.py','tools/NAV2_JAZZY_CHECK.md','configs/fab-site.course.json',
+    'DEPLOY_NAV.md',
     'README.md', 'GUIDE.md', 'SITE_SEARCH.md', 'WORKBENCH.md', 'DESIGN.md', 'SIM_TO_REAL.md', 'TONIGHT_REPORT.md', 'PROJECT_REPORT.md', 'DEVELOPMENT_REPORT.md', '.gitignore', 'tools/pack_offline.py', 'tools/check_mount.py',
     'docs/plans/2026-12-16-chassis-control-design.md', 'CHASSIS_DESIGN_AND_CONTROL.md', 'docs/PRODUCTION_WEEKLY.md',
     'docs/plans/2026-12-19-studio-web-control-design.md', 'docs/studio/*.md', 'docs/studio/*.html', 'docs/studio/*.png',
@@ -66,9 +72,9 @@ def unpack():
         manifest = "".join(hashlib.sha256((root/name).read_bytes()).hexdigest()+"  "+name+"\n" for name in names)
         if hashlib.sha256(manifest.encode()).hexdigest() != MANIFEST:
             sys.exit("Invalid extracted contents")
-        launcher = root / "studio/Start Studio.command"
-        if launcher.is_file():
-            launcher.chmod(0o755)
+        for name in ('studio/Start Studio.command', 'start_kit.sh', 'start_station.sh'):
+            if (root/name).is_file():
+                (root/name).chmod(0o755)
         (root/"SHA256SUMS").write_bytes(manifest.encode())
         root.rename(dest)
     print("Verified", len(names), "files in", dest)
@@ -85,9 +91,9 @@ if __name__ == "__main__":
 '''
 
 
-def collect():
+def collect(web=False):
     files = {}
-    for pattern in PATTERNS:
+    for pattern in PATTERNS + (('studio/frontend/dist/index.html','studio/frontend/dist/assets/*') if web else ()):
         paths = sorted(ROOT.glob(pattern))
         if not paths:
             raise ValueError('Missing input: ' + pattern)
@@ -109,20 +115,24 @@ def archive(files, compression):
         for name, data in sorted(files.items()):
             info = zipfile.ZipInfo('production/' + name)
             info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.external_attr = (0o100755 if name in EXECUTABLES else 0o100644) << 16
             output.writestr(info, data, compress_type=compression)
     return buffer.getvalue()
 
 
 def main():
-    files = collect()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--with-web', action='store_true', help='include prebuilt Studio web assets')
+    parser.add_argument('--output', type=Path, help='new output directory')
+    args = parser.parse_args()
+    files = collect(args.with_web)
     payload = lzma.compress(archive({k:v for k,v in files.items() if k != 'SHA256SUMS'}, zipfile.ZIP_STORED))
     text = base64.b85encode(payload).decode('ascii')
     encoded = '\n'.join(text[i:i+512] for i in range(0, len(text), 512))
     script = UNPACK.replace('@DIGEST@', sha256(payload).hexdigest())
     script = script.replace('@MANIFEST@', sha256(files['SHA256SUMS']).hexdigest()).replace('@PAYLOAD@', encoded)
-    folder = ROOT / 'dist'
-    folder.mkdir(exist_ok=True)
+    folder = args.output or ROOT / 'dist'
+    folder.mkdir(parents=True, exist_ok=args.output is None)
     for name, data in [('production-offline.zip', archive(files, zipfile.ZIP_DEFLATED)),
                        ('production-copy.txt', script.encode('ascii'))]:
         (folder / name).write_bytes(data)

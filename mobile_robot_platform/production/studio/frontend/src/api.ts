@@ -9,6 +9,7 @@ export type Layout = {
 export type Pair = { prim: string; world: number[]; map_xy: number[] }
 export type Route = { ids: string[]; cycles: number; return_home: boolean }
 export type Stop = {
+  interface?: { source:string; offset_x_mm:number; offset_y_mm:number; normal_mm:number; tangent_mm:number; yaw_deg:number; gap_error_mm:number } | null
   goal_center_map?: number[] | null
   id: string
   face?: string | null
@@ -27,7 +28,7 @@ export type Scene = Grid & {
   anchors: { prim: string; map_xy: number[] }[]
 }
 export type Dock = { target: Stop; center: number[]; gate: number[] | null }
-export type StructureGroup = 'body' | 'drive' | 'caster' | 'deck' | 'load'
+export type StructureGroup = 'body' | 'drive' | 'caster' | 'deck' | 'load' | 'sensors'
 export type StructureSpec = {
   size: number[]
   controls: Record<
@@ -86,6 +87,9 @@ export type Draft = {
   motion?: Record<string, number>
   nav_tuning?: Record<string, number>
   matrix_plan?: {
+    sensor_layouts?: Record<string, boolean> | null
+    sweep?: {key: string; values: number[]} | null
+    secondary?: {key: string; values: number[]} | null
     models?: string[] | null
     planners?: string[] | null
     controllers?: string[] | null
@@ -133,7 +137,21 @@ export type Draft = {
   entry_mm?: number | null
 }
 export type Project = { id: string; revision: number; draft: Draft }
+export type NavField = {
+  binding: string
+  effect: string
+  label: string
+  group: string
+  owner: string | null
+  source: string
+  unit: string
+  bounds: [number, number]
+  step: number
+  sweep: boolean
+}
 export type Template = {
+  nav_fields: Record<string, NavField>
+  nav_limits?: Record<string, [number, number]>
   profiles?: Record<string, { dwb_samples: number[]; [key: string]: number | number[] }>
   name: string
   draft: Draft
@@ -169,8 +187,14 @@ export type Grid = {
   png: string
 }
 export type Check = {
+  controller_speed: number
+  estimated_stop_m: number
+  safety_warnings: string[]
+  safety_limits: Record<string, number>
   stations: Dock[]
   envelope_width_mm: number
+  envelope_length_mm: number
+  envelope_height_mm: number
   spin_diameter_mm: number
   stopping_m: number
   wheels: number
@@ -189,6 +213,7 @@ export type Prepared = { skipped?: number; id: string; path: string; usd: string
 export type Run = { source: number; id: string; kind: string; status: string; mtime: number }
 export type SupplyEvent = { label: string; stamp_ns: number; source: string }
 export type RecordData = Run & {
+  sensor_layouts?: {variant:string;label:string;height_mm:number;roof_blocked_deg:number|'';directions:Record<string,number>}[]
   diagnosis?: import('./Diagnosis').Diagnostic
   physics?: Record<string, number>
   supply?: SupplyEvent[]

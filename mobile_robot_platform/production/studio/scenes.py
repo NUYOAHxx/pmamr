@@ -43,7 +43,18 @@ class Pair(Form):
     map_xy: tuple[float, float]
 
 
+class Interface(Form):
+    source: str = Field(min_length=1, max_length=160)
+    offset_x_mm: float = Field(ge=-100000, le=100000)
+    offset_y_mm: float = Field(ge=-100000, le=100000)
+    normal_mm: float = Field(gt=0, le=100000)
+    tangent_mm: float = Field(gt=0, le=100000)
+    yaw_deg: float = Field(gt=0, le=180)
+    gap_error_mm: float = Field(gt=0, le=100000)
+
+
 class Stop(Form):
+    interface: Interface | None = None
     id: str = Field(max_length=48)
     gap_mm: float = Field(gt=0, le=100000)
     goal_center_map: tuple[float, float, float] | None = None
@@ -169,7 +180,7 @@ def targets(stops, raw, synthetic, layout):
     result = []
     for stop in stops:
         if stop.goal_center_map is not None:
-            require(not (stop.face or stop.station_map or stop.machine_root), "自由停车点不能同时绑定机台")
+            require(not (stop.face or stop.station_map or stop.machine_root or stop.interface), "自由停车点不能同时绑定机台")
             item = {"id": stop.id, "goal_center_map": list(stop.goal_center_map)}
         elif synthetic:
             require(stop.face in faces and stop.side == "front", "请绑定 FAB 的有效机台面")
@@ -181,7 +192,9 @@ def targets(stops, raw, synthetic, layout):
                 and stop.machine_root in raw["coverage"].get("machine_roots", []),
                 "请选择已审核的机台并填写停靠面坐标",
             )
-            item = stop.model_dump(mode="json", exclude={"face", "goal_center_map"})
+            item = stop.model_dump(mode="json", exclude={"face", "goal_center_map", "interface"})
+        if stop.interface:
+            item["interface"] = stop.interface.model_dump()
         result.append(item)
     return entries(result, stations=True)
 

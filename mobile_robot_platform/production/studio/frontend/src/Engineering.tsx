@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  CarFront,
+  ChevronRight,
+  EyeOff,
+  Flag,
   Layers,
+  LockKeyhole,
+  SquareDashed,
+  Search,
+  SquareParking,
+  TriangleAlert,
+  Wrench,
   PanelLeft,
   PanelRight,
   MapPin,
@@ -25,6 +35,14 @@ const objectLayers = {
   zone: '交通区',
   bay: '退让位',
 }
+const objectIcons = {
+  car: CarFront,
+  goal: Flag,
+  stop: MapPin,
+  zone: SquareDashed,
+  bay: SquareParking,
+}
+const dimensions = ([w, h]: number[]) => `${w.toFixed(2)} × ${h.toFixed(2)} m`
 const layerNames = {
   map: '地图底图',
   solids: '墙体与设备',
@@ -240,7 +258,7 @@ export default function Engineering({
     lines: PathLine[] = []
   const openProperties = () => (compact ? setPanel('properties') : setPropertiesOpen(true))
   const pick = (key: string) => {
-    if (key === 'traffic' || key === 'stations') openProperties()
+    if (key === 'traffic' || key === 'stations' || key === 'equipment') openProperties()
     select(key)
     useTool('select')
     warn('')
@@ -503,7 +521,14 @@ export default function Engineering({
   const hints: Record<string, string> = {
     bay: '在通道旁的空地点击放置。全队共用，请留出驶入和重新汇入的空间。',
     face: '点击黄色停靠面绑定机台。停车中心根据车辆外廓和净距计算。',
-    select: '拖动车辆或自由工位调整位置，橙色手柄调整朝向。设备已锁定。',
+    select:
+      active === 'traffic'
+        ? '选择区域类型后，在画布上拖出矩形。'
+        : selected.zone
+          ? '拖动区域调整位置，在属性中精确设置边界。'
+          : selected.locked
+            ? '机台工位随停靠面定位，可在属性中调整绑定和净距。'
+            : '拖动所选对象调整位置，橙色手柄调整朝向。',
     vehicle: fleet
       ? `点击地面放置车 ${plan.jobs.length + 1}。已保留前一辆车的起点，放置后再设置它的临时终点。`
       : '点击地面添加车辆。首次添加保留原起点车辆，自动切换多车任务。',
@@ -521,22 +546,46 @@ export default function Engineering({
   )
   const hidden = available.filter((key) => !layers[key]).length
   const toggleLayer = (key: Layer) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))
-  const groups = (Object.keys(objectLayers) as (keyof typeof objectLayers)[])
+  const objects = marks.filter((m) => !m.ghost)
+  function description(m: Mark) {
+    const i = Number(m.key.slice(m.layer.length))
+    switch (m.layer) {
+      case 'car':
+      case 'goal':
+        return title(displayed[i])
+      case 'stop':
+        return m.locked ? `机台 · ${stops[i].face || stops[i].machine_root || '表面工位'}` : '自由工位'
+      case 'zone':
+        return dimensions(m.zone!)
+      case 'bay':
+        return '车队共用'
+    }
+  }
+  const groups = (Object.keys(objectLayers) as Mark['layer'][])
     .map((prefix) => ({
       name: objectLayers[prefix],
       prefix,
-      items: marks
-        .filter((m) => !m.ghost && m.layer === prefix)
-        .map((m) => ({
-          ...m,
-          label:
-            m.title +
-            (prefix === 'car' ? ' · ' + title(displayed[+m.key.slice(3)]) : '') +
-            (m.bad ? ' · 请检查' : ''),
-        }))
-        .filter((m) => `${objectLayers[prefix]} ${m.label} ${m.key}`.toLowerCase().includes(search)),
+      Icon: objectIcons[prefix],
+      items: objects
+        .filter((m) => m.layer === prefix)
+        .map((m) => ({ ...m, detail: description(m) }))
+        .filter((m) => {
+          const text = [
+            objectLayers[prefix],
+            m.title,
+            m.key,
+            m.detail,
+            m.bad && '请检查',
+            !layers[prefix] && '已隐藏',
+          ]
+          return text.filter(Boolean).join(' ').toLowerCase().includes(search)
+        }),
     }))
     .filter((group) => group.items.length)
+  const matches = groups.reduce((sum, group) => sum + group.items.length, 0)
+  const SelectedIcon = objectIcons[selected.layer]
+  const currentRoute = route(car)
+  const vehicle = displayed[car]
   return (
     <div ref={editor} className="engineering">
       <div className="planBar">
@@ -594,7 +643,7 @@ export default function Engineering({
         <button
           title="选择和拖动"
           className={tool === 'select' && !['traffic', 'stations', 'equipment'].includes(active) ? 'on' : ''}
-          onClick={() => pick('car' + car)}
+          onClick={() => pick(active === selected.key ? active : 'car' + car)}
         >
           <MousePointer2 />
           选择
@@ -667,41 +716,76 @@ export default function Engineering({
           </section>
         )}
         <section id="planObjects" hidden={!showTree} className="objectTree card" aria-label="场景对象">
-          <h3>场景对象</h3>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="搜索场景对象"
-            placeholder="搜索名称、类型或车型"
-          />
+          <div className="objectHeading">
+            <h3>场景对象</h3>
+            <span aria-live="polite">
+              {search ? `${matches} / ` : ''}
+              {objects.length}
+            </span>
+          </div>
+          <div className="objectSearch">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="搜索场景对象"
+              placeholder="名称、类型或车型"
+            />
+          </div>
           <div className="objectGroups" ref={tree}>
-            {!groups.length && <small>{search ? '没有匹配的对象' : '暂无对象'}</small>}
-            {groups.map(({ name, prefix, items }) => (
+            {!groups.length && (
+              <div className="objectEmpty">
+                {search ? '没有匹配的对象' : '暂无对象'}
+                {search && <button onClick={() => setQuery('')}>清除搜索</button>}
+              </div>
+            )}
+            {groups.map(({ name, prefix, items, Icon }) => (
               <details open key={prefix + (search ? '-search' : '')} className="objectGroup">
                 <summary>
-                  {name} · {items.length}
-                  {!layers[prefix] && ' · 已隐藏'}
+                  <ChevronRight aria-hidden="true" />
+                  {name}
+                  {!layers[prefix] && <EyeOff aria-label="已隐藏" />}
+                  <span>{items.length}</span>
                 </summary>
                 <div className="objectItems">
                   {items.map((m) => (
                     <button
                       key={m.key}
                       aria-pressed={active === m.key}
+                      title={`${m.title} · ${m.detail}${m.bad ? ' · 请检查' : ''}`}
                       onClick={() => {
                         pick(m.key)
+                        openProperties()
                         locate((n) => n + 1)
-                        if (compact) setPanel(null)
                       }}
                     >
-                      <i style={{ background: m.bad ? '#d70015' : m.color }} />
-                      {m.label}
+                      <Icon style={{ color: m.color }} aria-hidden="true" />
+                      <span>
+                        {m.title}
+                        <small>{m.detail}</small>
+                      </span>
+                      {m.bad ? (
+                        <TriangleAlert aria-label="请检查" />
+                      ) : (
+                        m.locked && <LockKeyhole aria-label="绑定机台" />
+                      )}
                     </button>
                   ))}
                 </div>
               </details>
             ))}
           </div>
+          {equipment && (
+            <button
+              className="fixtureEdit"
+              aria-pressed={active === 'equipment'}
+              onClick={() => pick(active === 'equipment' ? 'car' + car : 'equipment')}
+            >
+              <Wrench />
+              {active === 'equipment' ? '结束设备编辑' : '编辑示例场景设备'}
+            </button>
+          )}
         </section>
         <div className="stageCard card">
           <div className="planHint">
@@ -729,7 +813,10 @@ export default function Engineering({
               lines,
               active: ['equipment', 'stations', 'traffic'].includes(active) ? active : selected.key,
               tool,
-              pick,
+              pick: (key) => {
+                setQuery('')
+                pick(key)
+              },
 
               equipment: (name, x, y) => {
                 pick('equipment')
@@ -789,9 +876,25 @@ export default function Engineering({
           className="planInspector card"
           aria-label="属性检查器"
         >
+          {tool === 'vehicle' ? (
+            <h3>添加车辆</h3>
+          ) : (
+            active === selected.key && (
+              <div className="propertyHeading">
+                <SelectedIcon style={{ color: selected.color }} aria-hidden="true" />
+                <div>
+                  <small>{objectLayers[selected.layer]}</small>
+                  <h3>{selected.title}</h3>
+                </div>
+                {!layers[selected.layer] && (
+                  <button onClick={() => toggleLayer(selected.layer)}>显示图层</button>
+                )}
+              </div>
+            )
+          )}
           {(active.startsWith('car') || tool === 'vehicle') && (
             <details open={tool === 'vehicle'}>
-              <summary>车辆库 · 添加或替换</summary>{' '}
+              <summary>{members && tool !== 'vehicle' ? '车辆库 · 添加或替换' : '车辆库'}</summary>{' '}
               <label>
                 车辆库
                 <select value={library} onChange={(e) => chooseModel(+e.target.value)}>
@@ -810,18 +913,23 @@ export default function Engineering({
               >
                 {tool === 'vehicle' ? '请在画布点击起点' : '拖入画布或点击添加'} · {title(source.profile)}
               </button>
+              {members && tool !== 'vehicle' && (
+                <button
+                  onClick={() => {
+                    if (confirm('用车辆库所选车型及导航配置替换本车，保留路线和起点？'))
+                      fleetEdit({
+                        profiles: setAt(profiles, car, source.profile),
+                      })
+                  }}
+                >
+                  应用所选车型
+                </button>
+              )}
             </details>
-          )}{' '}
-          {equipment && (
-            <button
-              className="fixtureEdit"
-              aria-pressed={active === 'equipment'}
-              onClick={() => pick(active === 'equipment' ? 'car' + car : 'equipment')}
-            >
-              {active === 'equipment' ? '结束布局编辑并锁定设备' : '高级 · 编辑示例场景设备'}
-            </button>
           )}
-          {active === 'traffic' ? (
+          {tool === 'vehicle' ? (
+            <small>在画布上点选新车起点，再设置临时终点。</small>
+          ) : active === 'traffic' ? (
             <>
               <h3>划定通行区域</h3>
               <small>禁行区对所有车辆生效。交叉口、通道和退让位用于多车调度。</small>
@@ -851,7 +959,14 @@ export default function Engineering({
               <small>选好区域类型后在画布拖出矩形。点已有区域可调整边界或删除。</small>
             </>
           ) : active === 'equipment' ? (
-            equipment
+            <>
+              <h3>设备布局</h3>
+              <button onClick={() => pick('car' + car)}>
+                <LockKeyhole />
+                结束布局编辑并锁定设备
+              </button>
+              {equipment}
+            </>
           ) : active === 'stations' ? (
             <>
               <h3>添加工位 · {stops.length} / 24</h3>
@@ -882,7 +997,6 @@ export default function Engineering({
             </>
           ) : (
             <>
-              <h3>{selected.title} · 属性</h3>
               {zone ? (
                 <>
                   {zone.kind !== 'keep' && (
@@ -906,15 +1020,20 @@ export default function Engineering({
                       </select>
                     </label>
                   )}
-                  {zone.bounds.map((n, k) => (
-                    <Numeric
-                      key={selected.key + k}
-                      value={n}
-                      label={['最小 X', '最小 Y', '最大 X', '最大 Y'][k] + ' (m)'}
-                      step={0.05}
-                      set={(v) => updateArea(index, setAt(zone.bounds, k, v))}
-                    />
-                  ))}
+                  <div className="propertySection">
+                    区域边界 <span>{description(selected)}</span>
+                  </div>
+                  <div className="boundsRow">
+                    {zone.bounds.map((n, k) => (
+                      <Numeric
+                        key={selected.key + k}
+                        value={n}
+                        label={['最小 X', '最小 Y', '最大 X', '最大 Y'][k] + ' (m)'}
+                        step={0.05}
+                        set={(v) => updateArea(index, setAt(zone.bounds, k, v))}
+                      />
+                    ))}
+                  </div>
                   <small>
                     {zone.kind === 'keep'
                       ? '全部导航试验使用禁行地图，原始地图保持不变。'
@@ -935,28 +1054,31 @@ export default function Engineering({
               ) : (
                 <>
                   {!selected.locked && (
-                    <div className="poseRow">
-                      {selected.pose.map((v, k) => (
-                        <Numeric
-                          key={selected.key + k}
-                          label={['X (m)', 'Y (m)', '航向 (°)'][k]}
-                          value={k === 2 ? (v * 180) / Math.PI : v}
-                          step={k === 2 ? 1 : 0.01}
-                          set={(n) =>
-                            commit(
-                              selected.key,
-                              setAt(
-                                selected.pose,
-                                k,
-                                k === 2
-                                  ? Math.atan2(Math.sin((n * Math.PI) / 180), Math.cos((n * Math.PI) / 180))
-                                  : n,
-                              ),
-                            )
-                          }
-                        />
-                      ))}
-                    </div>
+                    <>
+                      <div className="propertySection">地图位姿</div>
+                      <div className="poseRow">
+                        {selected.pose.map((v, k) => (
+                          <Numeric
+                            key={selected.key + k}
+                            label={['X (m)', 'Y (m)', '航向 (°)'][k]}
+                            value={k === 2 ? (v * 180) / Math.PI : v}
+                            step={k === 2 ? 1 : 0.01}
+                            set={(n) =>
+                              commit(
+                                selected.key,
+                                setAt(
+                                  selected.pose,
+                                  k,
+                                  k === 2
+                                    ? Math.atan2(Math.sin((n * Math.PI) / 180), Math.cos((n * Math.PI) / 180))
+                                    : n,
+                                ),
+                              )
+                            }
+                          />
+                        ))}
+                      </div>
+                    </>
                   )}
                   {selected.key.startsWith('bay') ? (
                     <>
@@ -983,7 +1105,22 @@ export default function Engineering({
                           {note}（未加入本车任务）
                         </div>
                       ))}
-                      {selected.locked && <small>停车中心随车身包络及机台净距更新。</small>}
+                      {selected.locked && (
+                        <>
+                          <div className="propertySection">计算停车中心</div>
+                          <small>
+                            {!loading && review[car]?.centers[stop.id]
+                              ? review[car].centers[stop.id]
+                                  .map((v, k) =>
+                                    k === 2
+                                      ? `${((v * 180) / Math.PI).toFixed(1)}°`
+                                      : `${'XY'[k]} ${v.toFixed(3)} m`,
+                                  )
+                                  .join(' · ')
+                              : '停车中心随车身包络及机台净距更新。'}
+                          </small>
+                        </>
+                      )}
                       {members && (
                         <label>
                           预览停车包络
@@ -1005,10 +1142,24 @@ export default function Engineering({
                     </>
                   ) : (
                     <>
-                      <small>
-                        {title(displayed[car])} · {displayed[car].size.join(' × ')} mm ·{' '}
-                        {displayed[car].planner.toUpperCase()} / {displayed[car].controller.toUpperCase()}
-                      </small>
+                      <dl className="propertyFacts">
+                        <dt>车型</dt>
+                        <dd>{title(vehicle)}</dd>
+                        <dt>尺寸</dt>
+                        <dd>{vehicle.size.join(' × ')} mm</dd>
+                        <dt>导航</dt>
+                        <dd>
+                          {vehicle.planner.toUpperCase()} / {vehicle.controller.toUpperCase()}
+                        </dd>
+                        <dt>任务</dt>
+                        <dd>
+                          {currentRoute
+                            ? `${currentRoute.ids.length} 站 · ${currentRoute.cycles} 轮${currentRoute.return_home ? ' · 返航' : ''}`
+                            : resetStops
+                              ? `${stops.length} 站 · 独立复位`
+                              : '临时终点'}
+                        </dd>
+                      </dl>
                       {selected.key.startsWith('car') && (
                         <button onClick={() => startTool('start')}>点选起点</button>
                       )}
@@ -1036,14 +1187,6 @@ export default function Engineering({
                       )}
                       {members && selected.key.startsWith('car') && (
                         <>
-                          <button
-                            onClick={() => {
-                              if (confirm('用车辆库所选车型及导航配置替换本车，保留路线和起点？'))
-                                fleetEdit({ profiles: setAt(profiles, car, source.profile) })
-                            }}
-                          >
-                            应用所选车型
-                          </button>
                           <button
                             disabled={plan.supply || plan.jobs.length <= 1}
                             title={

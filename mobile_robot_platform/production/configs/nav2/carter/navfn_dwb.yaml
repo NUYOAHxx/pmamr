@@ -71,7 +71,6 @@ controller_server:
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
       debug_trajectory_details: false
-      stateful: true
       short_circuit_trajectory_evaluation: true
 local_costmap:
   local_costmap:
@@ -99,7 +98,7 @@ local_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true
@@ -142,7 +141,7 @@ global_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true

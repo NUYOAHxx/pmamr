@@ -41,12 +41,13 @@ def layout(model):
                         for sign,name in ((-1,'CasterRear'),(1,'CasterFront'))))
     dx = d.caster_wheelbase_mm/2000 or .36*model.length
     dy = d.caster_track_mm/2000 or .28*model.width
-    # Keep the four pivots symmetric. Only an automatic track may move inboard.
+    ends = ((-1, 'Rear'),) if d.caster_rear_only else ((-1, 'Rear'), (1, 'Front'))
+    # Keep each pair symmetric. Only an automatic track may move inboard.
     for step in range(1 if d.caster_track_mm else ceil(dy*1000)):
         offset = dy-step*.001
         mounts = tuple(Caster('Caster'+end+side,model.center_x+sx*dx,
                               model.center_y+sy*offset,r,w,t,h)
-                       for sx,end in ((-1,'Rear'),(1,'Front'))
+                       for sx,end in ends
                        for sy,side in ((1,'Left'),(-1,'Right')))
         try:
             return _checked(model,mounts)

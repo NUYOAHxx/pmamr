@@ -1,5 +1,5 @@
 """Virtual ray rings in the laser frame and conservative planar projection."""
-from math import cos, inf, isfinite, pi, sin
+from math import atan2, cos, hypot, inf, isfinite, pi, radians, sin
 from struct import pack
 
 
@@ -11,8 +11,10 @@ ANGLES = tuple(-pi + index * (2 * pi / SCAN_COUNT) for index in range(SCAN_COUNT
 
 
 def scan_heights(model):
+    # A mount must not silently move the legacy virtual navigation rings.
+    body_top = model.height + (model.payload[2] if model.payload else 0.)
     return (min(0.06, model.scan_height / 2), model.scan_height,
-            model.envelope_height - min(0.05, (model.envelope_height - model.scan_height) / 2))
+            body_top - min(0.05, (body_top - model.scan_height) / 2))
 
 
 def sample_rings(model, base, ray):
@@ -59,3 +61,22 @@ def face_ranges(model,ranges):
         if x0<=x<=x1:
             include('left' if y>=model.center_y else 'right',y-y1 if y>=model.center_y else y0-y)
     return result
+
+
+def mounted_hits(model, geometry, scans):
+    """Hit-only approximation for the existing speed preview, never a ROS clearing source."""
+    hits = [float('nan')] * SCAN_COUNT
+    for topic, ranges in scans.items():
+        sensor = geometry[topic]
+        sx, sy, _ = sensor['origin']
+        yaw = radians(sensor['yaw_deg'])
+        for distance, angle in zip(ranges, ANGLES):
+            if not isfinite(distance):
+                continue
+            x = sx - model.center_x + distance*cos(angle+yaw)
+            y = sy - model.center_y + distance*sin(angle+yaw)
+            index = round((atan2(y,x)+pi)*SCAN_COUNT/(2*pi)) % SCAN_COUNT
+            distance_to_center = hypot(x, y)
+            if not isfinite(hits[index]) or distance_to_center < hits[index]:
+                hits[index] = distance_to_center
+    return hits

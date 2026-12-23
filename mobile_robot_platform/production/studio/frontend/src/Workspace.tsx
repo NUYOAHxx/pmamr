@@ -2,37 +2,66 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Box, MapPin, Navigation } from 'lucide-react'
 import { standardSize, api, models, message, type Draft, type Dock, type Grid, type Template } from './api'
 
-export type Props = { draft: Draft; edit: (patch: Partial<Draft>) => void; template: Template }
+export type Props = {
+  draft: Draft
+  edit: (patch: Partial<Draft>) => void
+  template: Template
+}
 
 export function Numeric({
   label,
   value,
   set,
   step = 1,
+  bounds,
+  inputId,
 }: {
   label: string
   value: number
   set: (n: number) => void
   step?: number
+  bounds?: [number, number]
+  inputId?: string
 }) {
   const [text, change] = useState<string>()
+  const [invalid, markInvalid] = useState(false)
+  const Wrapper = inputId ? 'div' : 'label'
   return (
-    <label>
-      {label}
+    <Wrapper>
+      {!inputId && label}
       <input
+        id={inputId}
+        aria-label={inputId ? label : undefined}
+        required={!!inputId}
         type="number"
-        step={step}
+        min={bounds?.[0]}
+        max={bounds?.[1]}
+        step={bounds && step < 1 ? 'any' : step}
         value={text ?? Number(value.toFixed(5))}
-        onChange={(e) => change(e.target.value)}
+        onChange={(e) => {
+          markInvalid(false)
+          change(e.target.value)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
-        onBlur={() => {
+        onBlur={(event) => {
+          if (bounds && !event.currentTarget.validity.valid) {
+            markInvalid(true)
+            change(undefined)
+            return
+          }
           if (text && Number.isFinite(+text)) set(+text)
           change(undefined)
         }}
       />
-    </label>
+      {invalid && bounds && (
+        <small role="alert">
+          未应用，已恢复原值。请输入 {bounds.join('–')} 范围内的
+          {step === 2 ? '偶数' : step === 1 ? '整数' : '数值'}。
+        </small>
+      )}
+    </Wrapper>
   )
 }
 
@@ -67,7 +96,7 @@ export function VehicleForm({ draft: d, edit, template: t }: Props) {
                 ? model === 'original'
                   ? { size: t.draft.size, speed: t.draft.speed }
                   : original
-                    ? { size: standardSize, speed: 1.2 }
+                    ? { size: standardSize, speed: Number(t.profiles?.[model]?.forward ?? t.draft.speed) }
                     : {}
                 : {}),
               controller:
@@ -124,7 +153,25 @@ export function VehicleForm({ draft: d, edit, template: t }: Props) {
   )
 }
 
-export function NavigationForm({ draft: d, edit, template: t, member }: Props & { member?: boolean }) {
+const Workbench = lazy(() => import('./NavigationWorkbench'))
+export function NavigationForm(props: Props & { member?: boolean }) {
+  const [open, show] = useState(false)
+  return (
+    <>
+      <NavigationChoices {...props} />
+      <button type="button" className="primary" onClick={() => show(true)}>
+        打开导航策略工作台
+      </button>
+      <p>参数覆盖 {Object.keys(props.draft.nav_tuning ?? {}).length} 项 · 含保留项</p>
+      {open && (
+        <Suspense fallback={<p role="status">正在打开工作台…</p>}>
+          <Workbench {...props} close={() => show(false)} />
+        </Suspense>
+      )}
+    </>
+  )
+}
+export function NavigationChoices({ draft: d, edit, template: t, member }: Props & { member?: boolean }) {
   const model = d.model === 'original' ? t.original : d.model
   return (
     <>
@@ -137,7 +184,11 @@ export function NavigationForm({ draft: d, edit, template: t, member }: Props & 
             行驶策略
             <select
               value={d.nav_tuning?.travel_mode ?? 0}
-              onChange={(e) => edit({ nav_tuning: { ...d.nav_tuning, travel_mode: +e.target.value } })}
+              onChange={(e) =>
+                edit({
+                  nav_tuning: { ...d.nav_tuning, travel_mode: +e.target.value },
+                })
+              }
             >
               <option value={0}>直路朝前 · 转弯绕障自动调整（默认）</option>
               <option value={1}>自由全向 · 导航可横移</option>
@@ -153,16 +204,16 @@ export function NavigationForm({ draft: d, edit, template: t, member }: Props & 
           </p>
         </>
       )}
-      <div className="fields">
+      <div className="navAlgorithms">
         <label>
-          全局规划
+          全局规划器
           <select value={d.planner} onChange={(e) => edit({ planner: e.target.value })}>
             <option value="navfn">NavFn</option>
             <option value="smac">Smac</option>
           </select>
         </label>
         <label>
-          局部控制
+          局部控制器
           <select value={d.controller} onChange={(e) => edit({ controller: e.target.value })}>
             <option value="dwb">DWB</option>
             <option value="mppi">MPPI</option>
@@ -193,7 +244,11 @@ export function RoutePreview({
   docks,
   carIndex,
   selectCar,
-}: Props & { carIndex: number; selectCar: (n: number) => void; docks?: Dock[] }) {
+}: Props & {
+  carIndex: number
+  selectCar: (n: number) => void
+  docks?: Dock[]
+}) {
   const stations =
     d.mode !== 'fleet' && !(d.mode === 'single' && d.single_goal && !d.route) && !!d.stops?.length
   function visitNumbers(ids: string[], target: string) {

@@ -82,6 +82,13 @@ def comparison(root, rows, tracks):
     summary = standings(rows)
     write_json(root/'selection.json',summary)
     html = [viewer(root,rows,tracks),panel(summary),'<h2>选型结论</h2>']
+    overrides = {r['variant']: r.get('nav_tuning', {}) for r in rows if r.get('status') != 'invalid'}
+    keys = sorted({k for values in overrides.values() for k in values})
+    if keys:
+        html.append('<h3>导航参数对照</h3><p>列出各方案的输入覆盖值，不代表 ROS 节点读回值。未覆盖项按车型和算法生成。</p>')
+        for variant, values in overrides.items():
+            detail = ' · '.join(f'{key} = {values.get(key, "未覆盖")}' for key in keys)
+            html.append(f'<p><strong>{escape(variant)}</strong> · {escape(detail)}</p>')
     if summary['partial']:
         html.append('<p>此批次只包含重试项，不单独推荐。</p>')
     if any(r['status'] in ('pending','incomplete','invalid') for r in rows):

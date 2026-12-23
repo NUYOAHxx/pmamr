@@ -10,9 +10,9 @@
   },
   "scan": {
     "models": ["differential","mecanum","orthogonal_omni","dual_steer"],
-    "length_mm": [810,950,35],
+    "length_mm": [840,950,35],
     "width_mm": [510,670,40],
-    "height_mm": [650,650,1]
+    "height_mm": [612,612,1]
   },
   "refine_mm": 10,
   "adaptive_entry": true,

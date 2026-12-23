@@ -213,14 +213,13 @@ export default function RobotTrial({
           {key && <p>模型和关节由 Isaac Sim 加载。请按厂商资料核对运动限制。</p>}
           {valid && (
             <>
-              <Tuning draft={draft} edit={edit} template={template} section="motion" />
+              <Tuning draft={draft} edit={edit} template={template} />
               <NavigationForm
                 draft={draft}
                 edit={edit}
                 template={template}
                 member={!!draft.fleet_plan?.jobs.length && draft.mode === 'fleet'}
               />
-              <Tuning draft={draft} edit={edit} template={template} section="nav_tuning" />
             </>
           )}
           {valid && (

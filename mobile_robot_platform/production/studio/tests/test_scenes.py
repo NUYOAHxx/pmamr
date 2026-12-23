@@ -162,7 +162,7 @@ class Scenes(unittest.TestCase):
         self.d = self.store.template(self.site_key)["draft"]
         self.d.stops = [Stop(**self.scene["faces"][0])]
         row = self.store.check(self.d)["stations"][0]
-        self.assertAlmostEqual(math.dist(row["center"][:2], row["target"]["station_map"][:2]), 0.525)
+        self.assertAlmostEqual(math.dist(row["center"][:2], row["target"]["station_map"][:2]), 0.54)
         self.d.stops[0].gap_mm = 100
         with self.assertRaisesRegex(ValueError, "P01A：机台净距须大于静态净距 100 mm"):
             self.store.check(self.d)

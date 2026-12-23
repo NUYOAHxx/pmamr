@@ -40,6 +40,41 @@ class RenderChanges(unittest.TestCase):
         self.scene._watch_stage()
         self.addCleanup(self.scene.stage_notice.Revoke)
 
+    def test_preview_does_not_remove_authored_prim(self):
+        from vehicle_core.model import MODELS, Pose
+        self.stage.DefinePrim('/MRP_Preview', 'Cube')
+        self.scene.world_from_map = pose = Pose(0., 0., 0.)
+        self.scene.model = MODELS['differential']
+        with self.assertRaisesRegex(ValueError, 'USD path already exists'):
+            self.scene.insert_vehicle(SimpleNamespace(robot='Preview', start=pose, goal=pose))
+        self.assertEqual(self.stage.GetPrimAtPath('/MRP_Preview').GetTypeName(), 'Cube')
+
+    def test_collision_evidence_distinguishes_mesh_proxy_and_session_override(self):
+        mesh = self.stage.DefinePrim('/Robot/arm', 'Mesh')
+        enabled = UsdPhysics.CollisionAPI.Apply(mesh).CreateCollisionEnabledAttr(True)
+        approximation = UsdPhysics.MeshCollisionAPI.Apply(mesh).CreateApproximationAttr('none')
+        self.assertEqual(Scene.collider_evidence(mesh)['approximation'], 'none')
+        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
+            enabled.Set(False)
+            approximation.Set('boundingCube')
+        record = Scene.collider_evidence(mesh)
+        self.assertEqual(record['type'], 'Mesh')
+        self.assertEqual(record['approximation'], 'boundingCube')
+        self.assertFalse(record['enabled'])
+        self.assertEqual(record['sources']['enabled'][0], self.stage.GetSessionLayer().identifier)
+        cube = self.stage.DefinePrim('/Robot/body', 'Cube')
+        UsdPhysics.CollisionAPI.Apply(cube)
+        self.assertEqual(Scene.collider_evidence(cube)['type'], 'Cube')
+
+    def test_viewport_ordered_vars_does_not_hide_geometry(self):
+        self.watch()
+        path = '/Render/OmniverseKit/HydraTextures/omni_kit_widget_viewport_42'
+        viewport = self.stage.DefinePrim(path)
+        viewport.CreateRelationship('orderedVars').SetTargets(['/Render/Vars/Color'])
+        self.assertIsNone(self.scene.changed_environment)
+        self.stage.DefinePrim(path + '/Obstacle', 'Cube')
+        self.assertIsNotNone(self.scene.changed_environment)
+
     def test_stream_and_sensor_lifecycle(self):
         self.watch()
         product = UsdRender.Product.Define(self.stage, PRODUCT)

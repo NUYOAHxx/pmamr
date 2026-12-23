@@ -66,10 +66,10 @@ article:has(.engineering) {
   align-items: start;
 }
 .planGrid:has(.objectTree:not([hidden])) {
-  --objects: clamp(166px, 14vw, 225px);
+  --objects: clamp(182px, 15vw, 238px);
 }
 .planGrid:has(.planInspector:not([hidden])) {
-  --properties: clamp(258px, 20vw, 320px);
+  --properties: clamp(272px, 21vw, 334px);
 }
 .planGrid > [hidden] {
   display: none;
@@ -175,7 +175,7 @@ article:has(.engineering) {
 }
 .planInspector {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   padding: 13px;
   overflow: auto;
   max-height: calc(var(--canvas-height) + 125px);
@@ -259,65 +259,205 @@ article:has(.engineering) {
 .objectTree {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 10px;
   padding: 12px 10px;
   max-height: calc(var(--canvas-height) + 125px);
   min-width: 0;
 }
-.objectTree h3 {
+.planGrid[data-compact='false'] :is(.objectTree, .planInspector) {
+  contain: size;
+  align-self: stretch;
+  max-height: none;
+}
+.planGrid > .objectTree {
+  background: #f8f9fb;
+}
+.objectHeading,
+.propertyHeading,
+.propertySection,
+.objectGroup summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.objectHeading {
   margin: 0 3px;
 }
-.objectTree input {
-  font-size: 13px;
-  min-width: 0;
-  width: 100%;
-  padding: 8px;
+.objectHeading h3,
+.planInspector h3 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
-.objectGroups {
+.objectHeading span,
+.objectGroup summary span,
+.propertySection span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.objectSearch {
+  position: relative;
+}
+.objectSearch svg {
+  position: absolute;
+  inset: 50% auto auto 9px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+.objectSearch input {
+  font-size: 13px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 7px 6px 29px;
+  background: #edf0f4;
+  border-color: transparent;
+}
+.objectSearch input:focus {
+  background: white;
+}
+.objectGroups,
+.planInspector {
   overflow: auto;
   scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.objectEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 .objectGroup summary {
-  padding: 8px 4px;
+  padding: 7px 5px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  list-style: none;
+}
+.objectGroup summary::-webkit-details-marker {
+  display: none;
+}
+.objectGroup summary svg,
+.objectItems button > svg:last-child {
+  height: 13px;
+  width: 13px;
+  color: var(--muted);
+}
+.objectGroup[open] summary svg:first-child {
+  transform: rotate(90deg);
 }
 .objectGroup + .objectGroup {
-  margin-top: 6px;
+  margin-top: 5px;
   border-top: 1px solid var(--line);
 }
 .objectItems button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   width: 100%;
-  padding: 8px;
+  padding: 6px 7px;
   border-color: transparent;
   background: transparent;
-  justify-content: flex-start;
   text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
   margin: 0;
   font-size: 13px;
+  line-height: 1.4;
 }
-.objectItems i {
-  height: 8px;
-  width: 8px;
-  flex: none;
-  border-radius: 50%;
+.objectItems button > svg:first-child {
+  height: 16px;
+  width: 16px;
+}
+.objectItems button > svg.lucide-triangle-alert {
+  color: #c32d1d;
+}
+.objectItems span,
+.objectItems small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.objectItems small {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
 }
 .objectItems button[aria-pressed='true'],
 .fixtureEdit[aria-pressed='true'] {
-  background: #eff5ff;
-  border-color: #0071e3;
+  background: #dfedff;
+  border-color: transparent;
   color: #0058b0;
 }
-.planInspector .fixtureEdit {
-  background: #f5f5f7;
-  color: #6e6e73;
-  margin: 0;
+.objectItems button[aria-pressed='true'] small {
+  color: #336496;
+}
+.objectTree .fixtureEdit {
+  padding: 7px 4px;
   font-size: 12px;
+  white-space: normal;
+}
+.propertyHeading {
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.propertyHeading > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.propertyHeading > div {
+  min-width: 0;
+}
+.propertyHeading button {
+  flex: none;
+  margin-left: auto;
+}
+.propertySection {
+  font-weight: 600;
+  font-size: 13px;
+}
+.planInspector .boundsRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.planInspector :is(.poseRow, .boundsRow) label {
+  min-width: 0;
+  font-size: 12px;
+}
+.planInspector :is(input:not([type='checkbox']), select) {
+  padding: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.propertyFacts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 12px;
+  margin: 2px 0;
+  padding-block: 11px;
+  border-block: 1px solid var(--line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.propertyFacts dt {
+  color: var(--muted);
+}
+.propertyFacts dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .planCanvas .sceneInfo {
   position: absolute;

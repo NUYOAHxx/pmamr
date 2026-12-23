@@ -946,3 +946,17 @@ aside{overflow-y:auto}
 .trialReview>*{min-width:0}
 .trialReview .blocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
 @media(max-width:880px){header,header>div{flex-wrap:wrap}header>div:first-child{flex-basis:100%}}
+
+.tuningField small { display:flex; align-items:center; gap:6px; flex-wrap:wrap; color:var(--muted); margin-top:4px; }
+.tuningField small button { margin:0 0 0 auto; padding:2px 6px; min-height:24px; font-size:12px; }
+.tuningField input:invalid { border-color:#b43d29; }
+
+.navPreview { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; overflow-wrap:anywhere; }
+.navPreview pre { white-space:pre-wrap; max-height: 300px; overflow:auto; font-size:11px; }
+.navPreview p { margin:6px 0; }
+
+.trialAudit { overflow-wrap:anywhere; line-height:1.55; }
+.trialAudit details { margin:6px 0; padding:6px 10px; border-left:2px solid var(--line); }
+.trialAudit summary { cursor:pointer; }
+.trialAudit h4 { margin:16px 0 6px; }
+.trialAudit select { max-width:100%; }

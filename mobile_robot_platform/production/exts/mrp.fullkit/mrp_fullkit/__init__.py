@@ -40,13 +40,23 @@ class KitHost:
         root = self.stage.GetRootLayer()
         if usd is not None and (not root.realPath or Path(root.realPath).resolve(strict=True) != usd):
             raise ValueError(f'Open USD differs from prepared scene: {root.identifier} vs {usd}')
-        dirty = sorted(layer.realPath for layer in self.stage.GetUsedLayers() if layer.realPath and layer.dirty)
-        if dirty:
-            raise ValueError('Unsaved layers: '+', '.join(dirty)+'. Revert unintended changes or save, then Revalidate + Attach.')
+        # Kit can mark a layer dirty without changing its contents. Compare a fresh
+        # disk copy, not the cached layer or just the on-disk manifest hash.
+        if usd is not None:
+            for layer in self.stage.GetUsedLayers():
+                if layer.realPath and layer.dirty:
+                    saved = Sdf.Layer.OpenAsAnonymous(layer.realPath)
+                    if not saved or saved.ExportToString() != layer.ExportToString():
+                        raise ValueError(f'Unsaved layer: {layer.identifier}')
         self.session = self.stage.GetSessionLayer()
 
     def attach(self, stack):
         self.layer = Sdf.Layer.CreateAnonymous('mrp-course.usda')
+        # 一次崩溃/未走完 close 的挂载会留下旧 course 匿名层（车内残骸的载体），
+        # 挂新层前先清掉同源旧层，否则 /MRP_* 残留会挡住后续挂载
+        for path in list(self.session.subLayerPaths):
+            if path.startswith('anon:') and path.endswith(':mrp-course.usda'):
+                self.session.subLayerPaths.remove(path)
         self.session.subLayerPaths.insert(0, self.layer.identifier)
         stack.callback(self.detach)
 
@@ -73,15 +83,24 @@ class KitHost:
             from vehicle_core.workbench import camera_views
             viewport = get_active_viewport()
             self.monitor_paths = []
-            for vehicle in getattr(scene, 'vehicles', {0: scene}).values():
-                for key,eye,target,up in camera_views(vehicle.model):
-                    path = vehicle.robot_path+'/MRP_'+key
-                    camera = UsdGeom.Camera.Define(self.stage,path)
-                    camera.CreateFocalLengthAttr(18.)
-                    camera.CreateClippingRangeAttr(Gf.Vec2f(.02,1000.))
-                    matrix = Gf.Matrix4d(1.).SetLookAt(Gf.Vec3d(*eye),Gf.Vec3d(*target),Gf.Vec3d(*up))
-                    camera.AddTransformOp().Set(matrix.GetInverse())
-                    self.monitor_paths.append(path)
+            # 相机必须落在课程匿名层：显式指定编辑目标，防止调用方上下文丢失时
+            # 落到根层并随场景保存污染文件（16:59 实测残骸在根层 spec）
+            with Usd.EditContext(self.stage, Usd.EditTarget(self.layer)):
+                for vehicle in getattr(scene, 'vehicles', {0: scene}).values():
+                    for key,eye,target,up in camera_views(vehicle.model):
+                        path = vehicle.robot_path+'/MRP_'+key
+                        camera = UsdGeom.Camera.Define(self.stage,path)
+                        camera.CreateFocalLengthAttr(18.)
+                        camera.CreateClippingRangeAttr(Gf.Vec2f(.02,1000.))
+                        matrix = Gf.Matrix4d(1.).SetLookAt(Gf.Vec3d(*eye),Gf.Vec3d(*target),Gf.Vec3d(*up))
+                        camera.AddTransformOp().Set(matrix.GetInverse())
+                        self.monitor_paths.append(path)
+                    if vehicle.model.design.front_camera:
+                        self.monitor_paths.append(vehicle.robot_path+'/MRP_RGB')
+                    if vehicle.model.design.rear_camera:
+                        self.monitor_paths.append(vehicle.robot_path+'/MRP_RearRGB')
+                    if vehicle.model.design.side_cameras:
+                        self.monitor_paths.extend(vehicle.robot_path+'/MRP_'+k+'RGB' for k in ('Left','Right'))
             if viewport is None:
                 return
             self.camera = viewport,viewport.camera_path,self.monitor_paths[:2]
@@ -413,7 +432,9 @@ class Extension(Panels, omni.ext.IExt):
         self._launch('screen',False)
 
     def _attach(self,folder=None):
-        if self._run is not None or self._preparing:
+        if self._run is not None:
+            raise ValueError('当前舞台已有试验在运行，请先中止再挂载（否则旧运行会被覆盖泄漏车辆 prim）')
+        if self._preparing:
             return
         try:
             from isaac_runtime.hosted import HostedRun, HostedBatch, HostedMission

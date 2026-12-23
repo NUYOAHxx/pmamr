@@ -29,7 +29,7 @@ def map_parts(model, positions, steers, pose, color=None, casters=None, detail="
                     continue
                 if name.startswith('Roller'):
                     part = replace(part,corner=0.)
-            elif not name.startswith(('Chassis','LowerGuard','Cabinet','Belt','Front','Deck','Payload','Grip')):
+            elif not name.startswith(('Chassis','LowerGuard','Cabinet','Belt','Front','Deck','Payload','Grip','Sensor')):
                 continue
             if part.pattern or part.wall:
                 part = replace(part,pattern=(),wall=0.)
@@ -169,6 +169,8 @@ def body_parts(model):
     if model.name == 'carter':
         yield from _reference_body(model)
         return
+    from vehicle_core.sensor_mount import parts as sensor_parts, optical_bay
+    yield from sensor_parts(model)
     L, W, H = model.length, model.width, model.height
     x, y = model.center_x, model.center_y
     z = frame_bottom(model)
@@ -185,16 +187,31 @@ def body_parts(model):
         return Part(name,(L*length,W*width,h*(b-a)),rgb,(x,y,z+h*(a+b)/2),
                     corner=min(radius,.45*min(L*length,W*width)))
     yield layer('Chassis',0,.054,1,1,accent)
-    yield layer('Isolator',.054,.082,.97,.96,DARK)
-    yield layer('LowerGuard',.082,.175,1,1,GRAPHITE)
-    yield layer('Belt',.175,.198,.989,.986,AMBER)
-    yield replace(layer('Cabinet',.198,.81,.952,.92,SHELL),wall=min(opt.wall_mm/1000,r*.9))
-    yield layer('Gasket',.81,.837,.949,.91,DARK)
-    yield layer('Front',.837,.925,.982,.97,accent)
+    if opt.low_front or opt.low_rear:
+        from vehicle_core.sensor_mount import skirt_boxes
+        for i,(x0,y0,x1,y1) in enumerate(skirt_boxes(model)):
+            for name,lo,hi,rgb in [('Isolator',.054,.082,DARK),('LowerGuard',.082,.175,GRAPHITE),('Belt',.175,.198,AMBER)]:
+                yield Part(name+str(i),(x1-x0,y1-y0,h*(hi-lo)),rgb,
+                           ((x0+x1)/2,(y0+y1)/2,z+h*(lo+hi)/2),corner=.003)
+    else:
+        yield layer('Isolator',.054,.082,.97,.96,DARK)
+        yield layer('LowerGuard',.082,.175,1,1,GRAPHITE)
+        yield layer('Belt',.175,.198,.989,.986,AMBER)
+    bay = optical_bay(model)
+    cabinet_top,deck_base = .81,.925
+    if bay:
+        floor,ceiling = bay
+        cabinet_top,deck_base = (floor-.006-z)/h,(ceiling-z)/h
+    yield replace(layer('Cabinet',.198,cabinet_top,.952,.92,SHELL),wall=min(opt.wall_mm/1000,r*.9))
+    if bay:
+        yield layer('Gasket',cabinet_top,(floor-z)/h,1,1,DARK)
+    else:
+        yield layer('Gasket',.81,.837,.949,.91,DARK)
+        yield layer('Front',.837,.925,.982,.97,accent)
     mx,my,d = mounting_pattern(model)[-1]
     # Flush traction strips define the load datum. Keep the four bores clear.
     grip = min(.003,.018*h)
-    plate = layer('Deck',.925,1-grip/h,.96,.94,GRAPHITE)
+    plate = layer('Deck',deck_base,1-grip/h,.96,.94,GRAPHITE)
     yield replace(plate,pattern=(mx-x,my-y,d))
     for i in range(opt.grip_count):
         v = (i-(opt.grip_count-1)/2)*.49/(opt.grip_count-1)

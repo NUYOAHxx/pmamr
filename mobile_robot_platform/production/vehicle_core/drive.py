@@ -7,6 +7,7 @@ from vehicle_core.model import Pose, STOP, Twist, clamp, wrap
 # Numerical stop bands about zero error at the control origin. Acceptance
 # is independently recomputed at the geometric centre in evaluation/verify.py.
 FINE_XY_M = 0.00005
+CENTER_HOLD_M = 0.0015  # Legacy early hold, not a demonstrated positioning accuracy.
 FINE_YAW_RAD = pi / 18000
 
 
@@ -248,7 +249,7 @@ class PrecisionApproach:
                 # a station or a gate feeding the stricter insertion corridor.
                 center, target = self.model.center(pose), self.model.center(self.goal)
                 if (not self.gate and not self.station and abs(rel.yaw) <= pi/360 and
-                        hypot(center.x-target.x, center.y-target.y) <= .0015):
+                        hypot(center.x-target.x, center.y-target.y) <= CENTER_HOLD_M):
                     self.leg = 'center_hold'
                     return STOP, True
                 # Reserve room to straighten the front corner before the last
@@ -334,11 +335,12 @@ def fine_command(model, pose, goal, actual, *, finishing=False):
         if not model.steering:
             command = saturated(model, model.twist(command.components(), fine=True))
         return command, False
-    heading = wrap(atan2(dy, dx) - pose.yaw)
-    direction = 1
-    if abs(heading) > pi / 2:
-        heading = wrap(heading + pi)
-        direction = -1
+    bearing = wrap(atan2(dy, dx) - pose.yaw)
+    # 选"初始对准 + 终端回正"总旋转量最小的一侧。贴机台时的大幅原地摆动既费时，
+    # 又直接撑大刹停扫掠预测的包络（2026-12-16 goal3/6/9 fine_braking_static 判阻诱因）。
+    yaw_error = wrap(goal.yaw - pose.yaw)
+    heading, direction = min(((bearing, 1), (wrap(bearing + pi), -1)),
+                             key=lambda side: abs(side[0]) + abs(wrap(yaw_error - side[0])))
     if abs(heading) > 0.06:
         return Twist(0, clamp(2.0 * heading, -0.35, 0.35)), False
     return Twist(direction * speed, 2.0 * heading), False

@@ -273,3 +273,6 @@
   grid-area: 1/1;
   z-index: 2;
 }
+
+.stagePanel .shareError { margin: 0 0 10px; color: #92371f; font-size: 13px; line-height: 1.5; }
+.feedChoice [role='alert'] { display: block; margin-top: 6px; }

@@ -72,9 +72,10 @@ class AdaptiveGuard:
         if stamp==self.last:
             if command==STOP:
                 self.last_in = self.last_out = STOP
-            elif command != self.last_in:
-                raise ValueError('conflicting command at same stamp')
-            return self.last_out
+                return self.last_out
+            # 低 RTF 下同一仿真戳内会到多条不同指令（mobile 版无此冲突检查，顺序放行）：
+            # 落回正常路径按 dt=0 处理，由限加速度逻辑消化（12-16 目标机修复，快照缺失）
+            pass
         dt = min(.2,(stamp-self.last)/1e9) if self.last is not None else .05
         if dt<0:
             raise ValueError('navigation command time regressed')

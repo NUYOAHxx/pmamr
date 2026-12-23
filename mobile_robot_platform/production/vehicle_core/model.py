@@ -117,6 +117,26 @@ class Design:
     roller_count: int = 12
     hole_mm: float = 9.
     optical_windows: bool = True
+    roof_lidar: bool = False
+    front_camera: bool = False
+    mast_x_mm: float = 300.
+    mast_y_mm: float = 0.
+    mast_height_mm: float = 160.
+    camera_fov_deg: float = 90.
+    camera_pitch_deg: float = 0.
+    record_rgb: bool = False
+    record_depth: bool = False
+    low_front: bool = False
+    low_rear: bool = False
+    side_cameras: bool = False
+    rear_camera: bool = False
+    front_lift_mm: float = 0.
+    rear_lift_mm: float = 0.
+    scan_record: bool = False
+    scan_bias_mm: float = 0.
+    scan_noise_mm: float = 0.
+    scan_delay_ms: float = 0.
+    scan_loss_pct: float = 0.
     battery_fraction: float = .38
     wall_mm: float = 2.
     caster_diameter_mm: float = 125.
@@ -124,6 +144,9 @@ class Design:
     caster_trail_mm: float = 30.
     caster_wheelbase_mm: float = 0.  # Differential pivot spacings. Zero selects automatic placement.
     caster_track_mm: float = 0.
+    caster_rear_only: bool = False  # 前置驱动轴布局（如 Nova Carter）只有两只后置脚轮
+    integrated_sensors: bool = False
+    mounted_navigation: bool = False
 
 
 def design_options(raw):
@@ -138,8 +161,17 @@ def design_options(raw):
                     (d.caster_wheelbase_mm,0,10000),(d.caster_track_mm,0,10000)):
         if type(v) not in (int,float) or not lo <= v <= hi:
             raise ValueError('invalid design dimension in mm')
-    if type(d.optical_windows) is not bool:
-        raise ValueError('optical_windows requires a boolean')
+    for key,lo,hi in [('mast_x_mm',-2500,2500),('mast_y_mm',-2500,2500),('mast_height_mm',130,1000),('camera_fov_deg',30,120),('camera_pitch_deg',0,35),('front_lift_mm',0,100),('rear_lift_mm',0,100),('scan_bias_mm',-500,500),('scan_noise_mm',0,500),('scan_delay_ms',0,2000),('scan_loss_pct',0,100)]:
+        v = getattr(d,key)
+        if type(v) not in (int,float) or not lo <= v <= hi:
+            raise ValueError('invalid sensor mount: '+key)
+    sensor_switches = (d.integrated_sensors,d.mounted_navigation,d.front_camera,d.roof_lidar,
+                       d.record_rgb,d.record_depth,d.low_front,d.low_rear,d.rear_camera,
+                       d.side_cameras,d.scan_record)
+    if any(type(v) is not bool for v in sensor_switches):
+        raise ValueError('invalid sensor switch')
+    if type(d.optical_windows) is not bool or type(d.caster_rear_only) is not bool:
+        raise ValueError('optical_windows/caster_rear_only require a boolean')
     return d
 
 
@@ -147,9 +179,9 @@ def design_options(raw):
 class Vehicle:
     name: str
     wheels: tuple
-    length: float = 0.810
+    length: float = 0.840
     width: float = 0.510
-    height: float = 0.650
+    height: float = 0.612
     bottom_z: float = 0.0
     center_x: float = -0.120  # Centre behind the front drive axle (+X forward).
     center_y: float = 0.0
@@ -166,7 +198,11 @@ class Vehicle:
 
     @property
     def envelope_height(self):
-        return self.height + (self.payload[2] if self.payload else 0.)
+        top = self.height + (self.payload[2] if self.payload else 0.)
+        if self.design.roof_lidar or self.design.front_camera:
+            from vehicle_core.sensor_mount import layout
+            top = max(top,layout(self)['height_m'])
+        return top
 
     @property
     def holonomic(self):
@@ -182,6 +218,9 @@ class Vehicle:
         boxes = [(self.center_x - self.length / 2, self.center_y - self.width / 2,
                   self.center_x + self.length / 2, self.center_y + self.width / 2)]
         boxes.extend(wheel.bounds() for wheel in self.wheels)
+        if self.design.low_front or self.design.low_rear or self.design.rear_camera or self.design.side_cameras:
+            from vehicle_core.sensor_mount import exterior_boxes
+            boxes.extend(exterior_boxes(self))
         if self.payload:
             length, width, _, dx, dy = self.payload
             x, y = self.center_x+dx, self.center_y+dy
@@ -213,6 +252,18 @@ class Vehicle:
         result['wheels'] = [asdict(wheel) for wheel in self.wheels]
         if self.design == Design():
             result.pop('design')
+        else:
+            from vehicle_core.sensor_mount import MOUNT_KEYS, EXTRA_KEYS
+            # Preserve pre-integration frozen snapshots even when EXTRA_KEYS were active.
+            for key in ('integrated_sensors','mounted_navigation','front_lift_mm','rear_lift_mm'):
+                if not getattr(self.design,key):
+                    result['design'].pop(key)
+            if not (self.design.roof_lidar or self.design.front_camera):
+                for key in MOUNT_KEYS:
+                    result['design'].pop(key)
+            if all(getattr(self.design,k)==getattr(Design(),k) for k in EXTRA_KEYS):
+                for key in EXTRA_KEYS:
+                    result['design'].pop(key)
         if self.payload:
             result['payload'] = list(self.payload)
         else:
@@ -387,6 +438,9 @@ def load_model(selection):
             e,f,g,h = other.bounds()
             if not (c <= e or g <= a or d <= f or h <= b):
                 raise ValueError(f'wheel travel envelopes overlap: {wheel.name}, {other.name}')
+    from vehicle_core.sensor_mount import layout as sensor_layout
+    if sensor_layout(model) and 'supplier_asset' in selection:
+        raise ValueError('厂商模型需独立安装面标定，不可直接套用参数化支架')
     return model
 
 

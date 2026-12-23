@@ -6,13 +6,26 @@ import unittest
 
 from test_production import Files,ROOT
 from vehicle_core import workspace as ws
-from vehicle_core.batch import prepare_batch
+from vehicle_core.batch import calc_note, prepare_batch
 from vehicle_core.course import read_json,write_json,load_case,verify_run,digest
 from vehicle_core.heights import binding
 from vehicle_core.stability import AdaptiveGuard
 from vehicle_core.model import Pose,Twist,STOP
 from vehicle_core.live_bay import replay,Watch
 from isaac_runtime.hosted import HostedBatch
+
+
+class CountNote(unittest.TestCase):
+    def test_note_handles_empty_and_nonuniform_heights(self):
+        self.assertIn('暂无记录', calc_note([]))
+        note = calc_note([
+            dict(model='differential', load_profile='empty', target='P01', body_length_mm=840,
+                 body_width_mm=510, height_mm=612, status='passed'),
+            dict(model='differential', load_profile='empty', target='P01', body_length_mm=900,
+                 body_width_mm=510, height_mm=650, status='failed'),
+        ])
+        self.assertIn('高 612–650', note)
+        self.assertIn('总行数 2', note)
 
 
 class Projects(Files):
@@ -139,8 +152,11 @@ class Guard(unittest.TestCase):
         self.assertTrue(g.oscillating)
         self.assertLess(g.scale,.6)
         self.assertEqual(g.filter(900000000,STOP),STOP)
-        with self.assertRaises(ValueError):
-            g.filter(900000000,Twist(.1))
+        # 低 RTF 同戳不同值顺序放行（12-16 定版）：落回正常路径，dt=0 不推scale
+        scale_before = g.scale
+        out = g.filter(900000000,Twist(.1))
+        self.assertEqual(out, Twist(.1).scale(scale_before))
+        self.assertEqual(g.scale, scale_before)
         for i in range(10,70):
             g.observe(1.)
             g.filter(i*100000000,Twist(.2))
@@ -180,7 +196,7 @@ class Guard(unittest.TestCase):
         rays[180] = .705
         rays[90] = .455
         gaps = face_ranges(MODEL,rays)
-        self.assertAlmostEqual(gaps['front'],.3)
+        self.assertAlmostEqual(gaps['front'],.285)
         self.assertAlmostEqual(gaps['right'],.2)
         self.assertIsNone(gaps['left'])
         self.assertIsNone(gaps['rear'])

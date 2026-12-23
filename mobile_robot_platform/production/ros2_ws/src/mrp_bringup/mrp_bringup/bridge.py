@@ -1,7 +1,7 @@
 """ROS 2 Jazzy messages and live preflight for the single local instance."""
 from hashlib import sha256
-from functools import lru_cache
-from math import atan2, cos, hypot, pi, sin
+from functools import lru_cache, partial
+from math import atan2, cos, hypot, pi, radians, sin
 import socket
 import time
 
@@ -13,8 +13,15 @@ from nav_msgs.msg import OccupancyGrid, Odometry, Path
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from rclpy.qos import (DurabilityPolicy, QoSProfile, qos_profile_action_status_default,
-                       qos_profile_clock, qos_profile_sensor_data)
+from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy,
+                       qos_profile_action_status_default, qos_profile_sensor_data)
+
+# Jazzy rclpy 无 qos_profile_clock（rolling 才有），按其定义内联（同 mobile 栈修法）：
+qos_profile_clock = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=1)
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from std_msgs.msg import String
@@ -23,6 +30,9 @@ from visualization_msgs.msg import Marker, MarkerArray
 from tf2_ros import Buffer, StaticTransformBroadcaster, TransformBroadcaster, TransformException, TransformListener
 from nav2_msgs.action import NavigateToPose
 
+from .costmaps import Costmaps
+
+from vehicle_core import mounted_navigation as mounted
 from vehicle_core.course import COMMAND_TIMEOUT, DT, FEEDBACK_TIMEOUT, require
 from vehicle_core.clearance import arrival_label
 from vehicle_core.model import STOP, Pose, Twist, raw_pose, wrap
@@ -83,6 +93,7 @@ class Bridge(Node):
         self.sample_wall = self.heartbeat_wall = self.scan_wall = 0.0
         self.map_ok = False
         self.nav = None
+        self._last_drive_stamp = 0
         self.route_after = 0
         self.isolated = False
         self.guard = AdaptiveGuard(case.settings)
@@ -100,7 +111,11 @@ class Bridge(Node):
         self.clock_owner = case.settings.get('fleet', {}).get('clock_owner', case.robot)
         self.clock = self.create_publisher(Clock, '/clock', qos_profile_clock) if self.clock_owner == case.robot else None
         self.odom = self.create_publisher(Odometry, 'odom', 10)
-        self.scan = self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
+        self.mounts = mounted.sources(self.model, case.settings)
+        self.mounted_evidence = mounted.evidence() if self.mounts else None
+        self.mounted_publishers = {topic: self.create_publisher(LaserScan, topic, qos_profile_sensor_data)
+                                   for topic in self.mounts}
+        self.scan = None if self.mounts else self.create_publisher(LaserScan, 'scan', qos_profile_sensor_data)
         self.cost_scans = {topic: self.create_publisher(LaserScan, topic, qos_profile_sensor_data)
                            for topic in (SCENE_SCAN, PLANNING_SCAN)} if separate_obstacles(case.settings) else {}
         self.cloud = self.create_publisher(PointCloud2, 'obstacle_points', qos_profile_sensor_data)
@@ -138,19 +153,40 @@ class Bridge(Node):
         static = self._transform(case.frame('base_link'), case.frame('laser'), 0,
                                  float(self.model.center_x), float(self.model.center_y), float(self.model.scan_height), 0.0)
         identity = self._transform('map', case.frame('odom'), 0, 0.0, 0.0, 0.0, 0.0)
-        transforms = [identity,static]
+        transforms = [identity] if self.mounts else [identity, static]
+        for topic, sensor in self.mounts.items():
+            transforms.append(self._transform(case.frame('base_link'), case.frame(topic), 0,
+                                              *map(float, sensor['origin']), radians(sensor['yaw_deg'])))
         self.image = None
         if case.settings.get('native_sensors',{}).get('rgb'):
             self.image = self.create_publisher(Image,'camera/front/image_raw',qos_profile_sensor_data)
-            optical = self._transform(case.frame('base_link'),case.frame('front_optical'),0,
-                                      float(self.model.center_x),float(self.model.center_y),
-                                      self.model.bottom_z+self.model.envelope_height+.04,0.)
+            eye, quaternion = mounted.optical_frame(self.model)
+            optical = self._transform(case.frame('base_link'),case.frame('front_optical'),0,*map(float,eye),0.)
             q = optical.transform.rotation
-            q.x,q.y,q.z,q.w = -.5,.5,-.5,.5
+            q.x,q.y,q.z,q.w = quaternion
             transforms.append(optical)
         self.static_tf.sendTransform(transforms)
         self.goals = self.create_publisher(MarkerArray,'course_targets',1)
         self.prepare_display()
+
+        self.costmaps = None
+        try:
+            self.costmaps = Costmaps()
+            for layer in ('local', 'global'):
+                self.create_subscription(OccupancyGrid, f'{layer}_costmap/costmap',
+                    partial(self._observe_costmap, layer),
+                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
+                               durability=DurabilityPolicy.VOLATILE))
+        except Exception as exc:
+            self.get_logger().warning(f'Costmap preview unavailable: {exc}')
+
+    def _observe_costmap(self, layer, msg):
+        if not self.sample or self.isolated or self.sample['phase'] == 'done':
+            return
+        stamp = stamp_ns(msg.header.stamp)
+        earliest = max(1, self.route_after, self.sample['stamp_ns'] - 5 * NANO)
+        if earliest <= stamp <= self.sample['stamp_ns'] + NANO // 10:
+            self.costmaps.submit(layer, self.run_dir, self.case.robot, stamp, msg)
 
     def prepare_display(self):
         self.next_display = self.last_image = 0
@@ -198,11 +234,16 @@ class Bridge(Node):
                 'previous trial did not stop')
         self.isolated = False
         require(self.case.robot==case.robot and self.model==case.model,'incompatible warm restart')
+        require(self.mounts == mounted.sources(case.model, case.settings), 'incompatible laser configuration')
+        self.mounted_evidence = mounted.evidence() if self.mounts else None
+        if self.costmaps:
+            self.costmaps.reset()
         self.route_after = self.sample['stamp_ns']+1
         self.case,self.run_dir,self.case_hash = case,run_dir,case_hash
         self.out_seq = self.next_visual_ns = self.max_age = 0
         self.sample_wall = self.heartbeat_wall = self.action_feedback_wall = 0.
         self.nav = self.own_goal = self.sample = self.reset_sample = None
+        self._last_drive_stamp = 0
         self.scan_stamp = self.scan_sequence = self.window = None
         self.scan_wall = 0.
         self.guard = AdaptiveGuard(case.settings)
@@ -215,6 +256,8 @@ class Bridge(Node):
         self.prepare_display()
 
     def begin_route(self):
+        self.plan_route = getattr(self, 'plan_route', 0) + 1
+        self.plan_start_ns = self.sample['stamp_ns']
         self.preview = TravelSelector()
         self.travel = None
         if self.case.settings.get('travel_policy') == 'adaptive':
@@ -236,7 +279,15 @@ class Bridge(Node):
         if getattr(self,'preview',None) and stamp >= self.route_after:
             self.preview.plan(stamp, [(p.x,p.y) for p in points])
         length = sum(hypot(end.x - start.x, end.y - start.y) for start, end in zip(points, points[1:]))
-        self.plan_observations.append({'stamp_ns': stamp, 'poses': len(points), 'length_m': length})
+        observation = dict(stamp_ns=stamp, poses=len(points), length_m=length)
+        if getattr(self, 'plan_route', 0) and stamp >= self.plan_start_ns:
+            observation.update(route=self.plan_route, start_ns=self.plan_start_ns,
+                               available_ns=max(stamp, self.sample['stamp_ns']))
+            # Bound the optional geometry in ros_trial.json; incomplete series are not scored.
+            self.plan_point_count += len(points)
+            if self.plan_point_count <= 100000:
+                observation['xy'] = [[p.x, p.y] for p in points]
+        self.plan_observations.append(observation)
 
     def _check_map(self, msg):
         grid = self.case.grid
@@ -306,16 +357,26 @@ class Bridge(Node):
             require(sample['seq'] == self.sample['seq'] + 1, 'vehicle feedback sequence gap')
             delta = sample['stamp_ns'] - self.sample['stamp_ns']
             require(0 < delta <= 0.05 * NANO, 'simulation clock jumped or stalled')
+        if self.sample and (sample['phase'] != self.sample['phase']
+                            or sample.get('gate_index') != self.sample.get('gate_index')):
+            self._last_drive_stamp = 0
         if self.sample and sample.get('gate_index')!=self.sample.get('gate_index'):
             self.gate_seq = sample['seq']
             if sample['phase']=='nav':
                 self.guard.reset_direction()
         self.sample, self.sample_wall = sample, time.monotonic()
+        scan_key = 'mounted_scan' if self.mounts else 'scan_rings'
+        if self.mounts:
+            require('scan_rings' not in sample, 'unexpected virtual scan in installed mode')
+            if self.scan_sequence is None or sample['seq'] % SCAN_PERIOD_STEPS == 0:
+                require(scan_key in sample, 'missing scheduled installed scan')
         if sample['reset']:
+            self._last_drive_stamp = 0
             self.reset_sample = sample
             self.track.poses = []
             self.plan_observations.clear()
-            require('scan_rings' in sample, 'reset requires a fresh obstacle scan')
+            self.plan_route = self.plan_point_count = 0
+            require(scan_key in sample, 'reset requires a fresh obstacle scan')
         stamp = sample['stamp_ns']
         if self.window is None:
             self.window = stamp, self.sample_wall
@@ -344,9 +405,12 @@ class Bridge(Node):
         if self.scan_stamp is not None:
             require(stamp - self.scan_stamp <= round(2 * SCAN_PERIOD_STEPS * DT * NANO) + 1, 'obstacle scan stale')
             if sample['seq'] - self.scan_sequence >= SCAN_PERIOD_STEPS:
-                require('scan_rings' in sample, 'missing scheduled obstacle scan')
-        if 'scan_rings' in sample:
-            self._publish_scan(sample['scan_rings'], stamp)
+                require(scan_key in sample, 'missing scheduled obstacle scan')
+        if scan_key in sample:
+            if self.mounts:
+                self._publish_mounted(sample[scan_key], stamp)
+            else:
+                self._publish_scan(sample[scan_key], stamp)
             self.scan_sequence = sample['seq']
             if 'fleet_view' in sample and self.peers.get_subscription_count():
                 self._publish_fleet(sample['fleet_view'], stamp)
@@ -569,9 +633,8 @@ class Bridge(Node):
             array.markers.append(marker)
         self.prediction.publish(array)
 
-    def _publish_scan(self, rings, stamp):
-        cloud_requested = bool(self.cloud.get_subscription_count())
-        ranges, points = project_rings(rings, self.model, cloud=cloud_requested)
+    def _update_preview(self, ranges):
+        stamp = self.sample['stamp_ns']
         if self.dashboard.get_subscription_count():
             from vehicle_core.perception import face_ranges
             self.laser_gaps = 'scan mm '+' '.join(k+(' --' if v is None else f' {1000*v:.0f}')
@@ -582,14 +645,42 @@ class Bridge(Node):
             speed = hypot(*self.sample['measured_vxyw'][:2])
             if self.preview.update(stamp, base, speed, self.model, ranges) != previous and self.travel:
                 self._select_controller(stamp)
+
+    def _laser_message(self, frame, ranges, stamp):
         msg = LaserScan()
-        msg.header.frame_id, msg.header.stamp = self.case.frame('laser'), stamp_at(stamp)
+        msg.header.frame_id, msg.header.stamp = self.case.frame(frame), stamp_at(stamp)
         msg.angle_min = -pi
         msg.angle_increment = 2 * pi / len(ranges)
         msg.angle_max = msg.angle_min + (len(ranges) - 1) * msg.angle_increment
         msg.scan_time = (stamp-self.scan_stamp)/NANO if self.scan_stamp is not None else SCAN_PERIOD_STEPS * DT
         msg.range_min, msg.range_max = SCAN_RANGE_MIN, SCAN_RANGE_MAX
         msg.ranges = ranges
+        return msg
+
+    def _publish_mounted(self, frame, stamp):
+        from vehicle_core.perception import mounted_hits
+        scans = mounted.decode(self.model, self.mounts, frame, raw_pose(self.sample), stamp)
+        if not stamp:
+            # Validate a zero-clock startup sample, but never advertise it as fresh TF data.
+            self.scan_stamp = 0
+            return
+        self._update_preview(mounted_hits(self.model, self.mounts, scans))
+        for topic, ranges in scans.items():
+            self.mounted_publishers[topic].publish(self._laser_message(topic, ranges, stamp))
+        self.scan_stamp = stamp
+        self.scan_wall = time.monotonic()
+        record = self.mounted_evidence
+        record['frames'] += 1
+        record['first_stamp_ns'] = record['first_stamp_ns'] or stamp
+        record['last_stamp_ns'] = stamp
+        if self.costmaps:
+            self.costmaps.submit('scans', self.run_dir, self.case.robot, stamp, scans)
+
+    def _publish_scan(self, rings, stamp):
+        cloud_requested = bool(self.cloud.get_subscription_count())
+        ranges, points = project_rings(rings, self.model, cloud=cloud_requested)
+        self._update_preview(ranges)
+        msg = self._laser_message('laser', ranges, stamp)
         self.scan.publish(msg)
         for topic, publisher in self.cost_scans.items():
             projected = LaserScan(header=msg.header, angle_min=msg.angle_min, angle_max=msg.angle_max,
@@ -642,7 +733,13 @@ class Bridge(Node):
         require(0 < stamp <= self.sample['stamp_ns'] and self.sample['stamp_ns'] - stamp <= COMMAND_TIMEOUT * NANO,
                 'Nav2 command has a zero, future, or expired timestamp')
         self.max_age = max(self.max_age, self.sample['stamp_ns'] - stamp)
+        # 慢 RTF 下 /clock 停走时 Nav2 会在同一仿真拍连发多条不同速度，
+        # 协议把"同戳不同值"判为冲突锁停。同一 stamp 只保留首条非零指令；
+        # 但停止指令必须始终放行，避免首条非零指令把后续 STOP 吞掉。
         command = self.model.twist(values)
+        if stamp == self._last_drive_stamp and command != STOP:
+            return
+        self._last_drive_stamp = stamp
         if getattr(self,'preview',None):
             command = self.preview.bound(command)
         command = self.guard.filter(stamp, command)
@@ -666,7 +763,6 @@ class Bridge(Node):
         topics = {
             '/clock': ('rosgraph_msgs/msg/Clock', {'trial'}), '/map': ('nav_msgs/msg/OccupancyGrid', {'map_server'}),
             f'{namespace}/odom': ('nav_msgs/msg/Odometry', {'trial'}),
-            f'{namespace}/scan': ('sensor_msgs/msg/LaserScan', {'trial'}),
             f'{namespace}/joint_states': ('sensor_msgs/msg/JointState', {'trial'}),
             f'{namespace}/tf': ('tf2_msgs/msg/TFMessage', {'trial'}),
             f'{namespace}/tf_static': ('tf2_msgs/msg/TFMessage', {'trial'}),
@@ -674,8 +770,8 @@ class Bridge(Node):
             f'{namespace}/cmd_vel_smoothed': (NAV_TYPE, {'velocity_smoother'}),
             f'{namespace}/{NAV_TOPIC}': (NAV_TYPE, {NAV_PUBLISHER}),
         }
-        costmap_scans = tuple(self.cost_scans) or ('scan',)
-        for topic in costmap_scans:
+        scan_topics = tuple(self.mounts) or ('scan', *self.cost_scans)
+        for topic in scan_topics:
             topics[f'{namespace}/{topic}'] = ('sensor_msgs/msg/LaserScan', {'trial'})
         for topic, (msg_type, owners) in topics.items():
             endpoints = self.get_publishers_info_by_topic(topic)
@@ -683,18 +779,39 @@ class Bridge(Node):
             if topic == '/clock':
                 expected_namespace = '/' + self.clock_owner
             actual = {(entry.node_name, entry.node_namespace, entry.topic_type) for entry in endpoints}
-            if actual != {(owner, expected_namespace, msg_type) for owner in owners} or len(endpoints) != len(owners):
+            # Jazzy creates a cmd_vel publisher per behavior. All other owners
+            # must still have exactly one endpoint, even with identical node names.
+            single = [entry.node_name for entry in endpoints
+                      if not (topic == f'{namespace}/cmd_vel_nav' and entry.node_name == 'behavior_server')]
+            if (actual != {(owner, expected_namespace, msg_type) for owner in owners}
+                    or len(single) != len(set(single))):
                 self.interface_wait = f'{topic}: expected {msg_type} from {sorted(owners)}, found {sorted(actual)}'
                 return False
-        for topic, expected in (('cmd_vel_nav', {'velocity_smoother'}), ('cmd_vel_smoothed', {NAV_PUBLISHER}),
-                                ('odom', {'controller_server'}), ('scan', {NAV_PUBLISHER}),
-                                *((topic, {'local_costmap', 'global_costmap'}) for topic in costmap_scans),
-                                ('tf', {'bt_navigator'}), ('tf_static', {'bt_navigator'})):
+        # Legacy runs tolerate missing costmap discovery on some RMWs. Installed
+        # lasers instead require both matching consumers and compatible sensor QoS.
+        required = [('cmd_vel_nav', {'velocity_smoother'}), ('cmd_vel_smoothed', {NAV_PUBLISHER}),
+                    ('odom', {'controller_server'}), ('tf', {'bt_navigator'}), ('tf_static', {'bt_navigator'})]
+        if not self.mounts:
+            required.append(('scan', {NAV_PUBLISHER}))
+        for topic, expected in required:
             endpoints = self.get_subscriptions_info_by_topic(f'{namespace}/{topic}')
             seen = {entry.node_name for entry in endpoints}
             if not expected.issubset(seen):
                 self.interface_wait = f'{namespace}/{topic}: missing subscribers {sorted(expected - seen)}'
                 return False
+        if self.mounts:
+            expected = {(NAV_PUBLISHER, namespace), ('local_costmap', namespace+'/local_costmap'),
+                        ('global_costmap', namespace+'/global_costmap')}
+            for topic in self.mounts:
+                endpoints = self.get_subscriptions_info_by_topic(f'{namespace}/{topic}')
+                seen = {(e.node_name, e.node_namespace) for e in endpoints
+                        if e.topic_type == 'sensor_msgs/msg/LaserScan'
+                        and e.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT
+                        and e.qos_profile.durability == DurabilityPolicy.VOLATILE}
+                if not expected <= seen:
+                    self.interface_wait = f'{namespace}/{topic}: missing installed scan consumers {sorted(expected-seen)}'
+                    return False
+            self.mounted_evidence['subscribers_matched'] = True
         ready = self.transforms_ready()
         self.interface_wait = None if ready else 'clock or map → odom → base_link → laser TF not ready'
         return ready
@@ -702,7 +819,16 @@ class Bridge(Node):
     def transforms_ready(self):
         try:
             world = self.tf_buffer.lookup_transform('map', self.case.frame('base_link'), Time())
-            laser = self.tf_buffer.lookup_transform(self.case.frame('base_link'), self.case.frame('laser'), Time())
+            frames = self.mounts or {'laser': dict(origin=(self.model.center_x, self.model.center_y,
+                                                           self.model.scan_height), yaw_deg=0)}
+            for frame, sensor in frames.items():
+                tf = self.tf_buffer.lookup_transform(self.case.frame('base_link'), self.case.frame(frame), Time())
+                offset = tf.transform.translation
+                q = tf.transform.rotation
+                if not (all(mounted.close(v, expected) for v, expected in zip((offset.x, offset.y, offset.z), sensor['origin']))
+                        and mounted.close(q.x, 0.) and mounted.close(q.y, 0.)
+                        and mounted.close(wrap(yaw_of(q)-radians(sensor['yaw_deg'])), 0.)):
+                    return False
         except TransformException:
             return False
         stamp = stamp_ns(world.header.stamp)
@@ -710,10 +836,6 @@ class Bridge(Node):
         lead = .05 * NANO if self.clock is None else 0
         if not (0 < stamp <= self.sample['stamp_ns'] and 0 < now <= self.sample['stamp_ns'] + lead
                 and self.sample['stamp_ns'] - min(stamp, now) < 0.25 * NANO):
-            return False
-        offset = laser.transform.translation
-        if (abs(offset.x - self.model.center_x) > 1e-7 or abs(offset.y - self.model.center_y) > 1e-7
-                or abs(offset.z - self.model.scan_height) > 1e-7):
             return False
         if self.sample['phase'] == 'ready':
             expected = self.model.base(self.case.start)
@@ -731,6 +853,8 @@ class Bridge(Node):
         return sha256(self.case.grid.data).hexdigest()
 
     def close(self):
+        if self.costmaps:
+            self.costmaps.close()
         if self.wire:
             self.wire.close()
         self.destroy_node()

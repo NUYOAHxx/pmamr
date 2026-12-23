@@ -47,7 +47,7 @@ def solid_guard(case):
 class Axles(TestCase):
     def test_front_drive_and_rotated_registration(self):
         self.assertEqual([round((w.x-MODEL.center_x)*1000) for w in MODEL.wheels],[120,120])
-        self.assertEqual([round(x*1000) for x in MODEL.envelope],[-525,-255,285,255])
+        self.assertEqual([round(x*1000) for x in MODEL.envelope],[-540,-255,300,255])
         self.assertEqual(len(casters(MODEL)),4)
         origin = MODEL.base(Pose(1,2,pi/2))
         self.assertAlmostEqual(origin.y,2.12)
@@ -121,9 +121,9 @@ class Fabrication(TestCase):
         with (FAB/'fit.csv').open() as stream:
             rows = list(csv.DictReader(stream))
         self.assertEqual(len(rows),144)
-        steer = next(r for r in rows if r['variant'].startswith('dual_steer_810'))
+        steer = next(r for r in rows if r['variant'].startswith('dual_steer_840'))
         self.assertLess(float(steer['opposite_wall_mm']),float(rows[0]['opposite_wall_mm']))
-        self.assertAlmostEqual(float(rows[0]['staging_opposite_mm']),114.90,places=2)
+        self.assertAlmostEqual(float(rows[0]['staging_opposite_mm']),99.90,places=2)
         narrow = layout(dict(read_json(DEFAULT),opening_deg=50))[3][0]
         self.assertAlmostEqual(narrow['station_map'][2],radians(130))
 

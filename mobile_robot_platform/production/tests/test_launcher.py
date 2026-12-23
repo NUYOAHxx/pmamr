@@ -209,8 +209,17 @@ class Startup(TestCase):
             root.realPath = str(scene)
             self.panel._dock()
             self.assertEqual(launcher.preferences()['usd'],str(scene))
+            root.realPath = ''
+            root.dirty = True
+            root.rootPrims = ['Unsaved']
+            stage.GetUsedLayers.return_value = [root]
+            self.panel._scene_pending = scene
+            self.panel._dock()
+            self.assertIn('protected', self.panel._status.text)
+            context.open_stage.assert_called_once()
             root.realPath = '/other.usd'
             root.anonymous = False
+            stage.GetUsedLayers.return_value = [SimpleNamespace(dirty=True,realPath='',rootPrims=[])]
             self.panel._scene_pending = scene
             self.panel._dock()
             self.assertIn('protected',self.panel._status.text)

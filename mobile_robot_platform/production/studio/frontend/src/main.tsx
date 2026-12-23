@@ -1,5 +1,6 @@
 import { confirmAction } from './confirmAction'
 import './style.css'
+import './designFlow.css'
 import './workflow.css'
 import './studioLayout.css'
 import { mappingIssue, driveLabel } from './JointMapping'
@@ -16,6 +17,8 @@ import {
   Redo2,
   House,
   ListChecks,
+  ListOrdered,
+  ChevronDown,
   BookOpen,
   Activity,
   ArrowLeft,
@@ -68,7 +71,32 @@ const pages = [
   ['工作首页', House],
   ['试验与选型', ListChecks],
   ['系统设置', Activity],
+  ['执行队列', ListOrdered],
 ] as const
+
+function WorkspaceSwitcher({ items, page, nav, numbered }: {
+  items: readonly { id: number; detail: string }[]
+  page: number
+  nav: (id: number) => void
+  numbered: boolean
+}) {
+  return (
+    <div className="workspaceSteps" role="group" aria-label={numbered ? '设计步骤' : '试验中心'}>
+      {items.map(({ id, detail }, index) => {
+        const [title, Icon] = pages[id]
+        return (
+          <button key={id} aria-label={title} aria-description={detail} title={detail}
+            aria-current={page === id ? (numbered ? 'step' : 'page') : undefined}
+            onClick={() => id !== page && nav(id)}>
+            <Icon aria-hidden="true" />
+            <span><b>{numbered && `${index + 1} · `}{title}</b><small>{detail}</small></span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 const tips = [
   '安排每台车的到站顺序和循环次数。完成后进入试验与选型。',
   '按实际轮组生成装配，设计参数与单车试验共用。',
@@ -516,6 +544,20 @@ function App() {
             ? '全部 ' + stops.length + ' 个工位 × 每站 ' + (draft.station_repeats ?? 1) + ' 趟'
             : stops.length + ' 站 × ' + (draft.station_repeats ?? 1) + ' 趟 · 逐站复位'
           : '临时终点'
+  const inDesign = isDesign(page) && !viewingUsd
+  const designItems = [
+    { id: 1, detail: mode === 'fleet' ? `${jobs.length} 辆车` : vehicle },
+    { id: 6, detail: `${survey ? '配准待确认' : t.name} · ${stops.length} 个工位` },
+    { id: 0, detail: taskSummary },
+  ]
+  const queueSummary = trialQueue.problem ? '队列更新异常' : trialQueue.revision < 0 ? '正在同步'
+    : `${trialQueue.ids.length} 项 · ${trialQueue.running ? '执行中' : '安排顺序'}`
+  const trialItems = [
+    { id: 9, detail: taskSummary },
+    { id: 11, detail: queueSummary },
+    { id: 4, detail: '按需核验仿真证据' },
+  ]
+  const inTrials = trialItems.some(item => item.id === page)
   const compatible = setup.api_version === 31
   async function open(d: Draft, p?: Project, target = 1) {
     if (p && p.id === project?.id && (dirty || survey)) {
@@ -662,7 +704,8 @@ function App() {
           {[
             ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
             ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
-            ['理论制动距离', check.stopping_m.toFixed(2) + ' m'],
+            ['理想前进制动距离', check.stopping_m.toFixed(2) + ' m'],
+            ['含扫描与更新延迟估算', check.estimated_stop_m?.toFixed(2) + ' m'],
             ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
           ].map(([label, val]) => (
             <div key={label}>
@@ -672,6 +715,7 @@ function App() {
           ))}
         </div>
       )}
+      {check?.safety_warnings?.map(text=><p key={text} className="safetyWarning">{text}</p>)}
       {page === 0 ? (
         <>
           <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
@@ -757,30 +801,31 @@ function App() {
             )}
             <SystemStatus engine={engine} station={station} nav={nav} />
           </header>
-          <article className={isDesign(page) ? 'designSpace' : page === 5 ? 'monitorSpace' : ''}>
+          <article className={isDesign(page) ? 'designSpace' : inTrials ? 'trialSpace' : page === 5 ? 'monitorSpace' : ''}>
             {!compatible && (
               <div className="alert">页面与后台版本不一致。请重启 Studio 后刷新，暂时仅查看已有记录。</div>
             )}
-            <div className="heading">
+            <div className={inDesign || inTrials ? 'heading workspaceHeading' : 'heading'}>
               <div>
-                <h1>{isDesign(page) && !viewingUsd ? '设计工作台' : viewingUsd ? 'USD 查看器' : [4, 9, 11].includes(page) ? '试验中心' : pages[page][0]}</h1>
-                {!isDesign(page) && ![5, 4, 9, 11].includes(page) && <p>{tips[page]}</p>}
-                {isDesign(page) && !viewingUsd && (
-                  <div className="modeStrip" role="group" aria-label="设计模式">
-                    {([6, 1, 0] as const).map((n) => {
-                      const [title, Icon] = pages[n]
-                      return <button key={n} aria-pressed={n === page} onClick={() => nav(n)}><Icon />{title}</button>
-                    })}
-                  </div>
-                )}
-                {[4, 9, 11].includes(page) && (
-                  <div className="modeStrip" role="group" aria-label="试验中心">
-                    <button aria-pressed={page === 9} onClick={() => nav(9)}><ListChecks />试验与选型</button>
-                    <button aria-pressed={page === 11} onClick={() => nav(11)}>执行队列{trialQueue.ids.length ? ` · ${trialQueue.ids.length}` : ''}</button>
-                    <button aria-pressed={page === 4} onClick={() => nav(4)}><ShieldCheck />联合验收</button>
-                  </div>
+                <h1>{inDesign ? '设计工作台' : viewingUsd ? 'USD 查看器' : inTrials ? '试验中心' : pages[page][0]}</h1>
+                {!inDesign && !viewingUsd && !inTrials && page !== 5 && <p>{tips[page]}</p>}
+                {inTrials && (
+                  <>
+                    <button className="summaryTrigger" popoverTarget="designSummary">设计摘要 <ChevronDown /></button>
+                    <div id="designSummary" popover="auto">
+                      <h3>当前设计</h3>
+                      {designItems.map(({ id, detail }) => (
+                        <button key={id} onClick={() => nav(id)}>
+                          <b>{pages[id][0]}</b><span>{detail}</span><ArrowRight />
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 )}
               </div>
+              {(inDesign || inTrials) && (
+                <WorkspaceSwitcher items={inDesign ? designItems : trialItems} page={page} nav={nav} numbered={inDesign} />
+              )}
               {page === 10 && <button onClick={() => nav(4)}>联合验收 <ArrowRight /></button>}
               {page === 4 && <button onClick={() => nav(10)}>检查服务连接</button>}
               {viewingUsd && <button onClick={() => nav(8)}>返回工作首页</button>}
@@ -849,13 +894,6 @@ function App() {
               )}
             </div>
             {error && <div className="alert">{error}</div>}
-            {(isDesign(page) || page === 9) && !viewingUsd && (
-              <div className="designContext">
-                <button onClick={() => nav(6)} title={t.name}>{survey ? '配准待确认' : t.name} · {stops.length} 个工位</button>
-                <button onClick={() => nav(1)}>{mode === 'fleet' && jobs.length ? jobs.length + ' 辆车' : vehicle}</button>
-                <button onClick={() => nav(0)}>{taskSummary}</button>
-              </div>
-            )}
             {page === 8 && chosen && (
               <div className="card padded resumeRun">
                 <b>最近选择 · {chosen}</b>

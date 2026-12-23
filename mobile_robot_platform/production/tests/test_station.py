@@ -204,6 +204,7 @@ class Station(Files):
         module.remove_ros_args.return_value = ['single_trial','--run',str(self.run_dir/'r00001'),
                                                '--series-end','r00009']
         bridge = module.Bridge.return_value
+        bridge.mounted_evidence = None  # Legacy central scanner in these warm-run fixtures.
         bridge.plan_observations,bridge.timing,bridge.travel_changes = [],[],[]
         bridge.goals.get_subscription_count.return_value = 0
         def confirm(root,row):
@@ -247,6 +248,7 @@ class Station(Files):
                                                '--series-end','r00009']
         bridge = module.Bridge.return_value
         bridge.case.settings = {'comparison':{}}
+        bridge.mounted_evidence = None  # Legacy central scanner in these warm-run fixtures.
         bridge.plan_observations,bridge.timing,bridge.travel_changes = [],[],[]
         bridge.goals.get_subscription_count.return_value = 0
         def confirm(root,row):

@@ -1,0 +1,335 @@
+.studioShell article.trialSpace {
+  max-width: none;
+}
+.studioShell .heading.workspaceHeading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.studioShell .heading.workspaceHeading > div:first-child {
+  min-height: 60px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+.workspaceHeading h1 {
+  white-space: nowrap;
+}
+.workspaceHeading .summaryTrigger {
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-size: 12px;
+  gap: 4px;
+}
+#designSummary {
+  width: min(420px, 92vw);
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--ink);
+  box-shadow: 0 12px 44px #141a2826;
+}
+#designSummary::backdrop {
+  background: #141a2826;
+}
+#designSummary h3 {
+  margin: 0 0 10px;
+}
+#designSummary button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.workspaceSteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  max-width: 610px;
+  min-width: 0;
+  padding: 4px;
+  background: #e7e8ec;
+  border-radius: 14px;
+  gap: 3px;
+}
+.workspaceSteps button {
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-start;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  color: #53565e;
+}
+.workspaceHeading .workspaceSteps button[aria-current] {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 5px #141a281a;
+}
+.workspaceSteps button[aria-current] svg {
+  color: var(--accent);
+}
+.workspaceSteps svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.workspaceSteps span {
+  min-width: 0;
+}
+.workspaceSteps b,
+.workspaceHeading .workspaceSteps small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspaceSteps b {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.workspaceHeading .workspaceSteps small {
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 450;
+  letter-spacing: normal;
+  margin-top: 1px;
+  color: #626673;
+}
+.partsTree {
+  padding: 14px 11px;
+  max-height: 75vh;
+  overflow: auto;
+}
+.partsTree h3,
+.vehicleProperties .inspectorTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+.partsTree svg,
+.vehicleProperties .inspectorTitle svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.partsTree small {
+  margin-left: auto;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 11px;
+}
+.partsTree summary {
+  padding: 9px 4px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.partsTree summary small {
+  float: right;
+}
+.partsTree button {
+  width: 100%;
+  padding: 7px 8px;
+  text-align: left;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 12px;
+  font-weight: 500;
+  border: none;
+  background: transparent;
+}
+.partsTree button[aria-pressed='true'],
+.partsTree .navShortcut {
+  background: #ebf3ff;
+  color: #045ebd;
+}
+.partsTree .navShortcut {
+  margin: 10px 0;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.partsTree input {
+  width: 100%;
+  font-size: 12px;
+}
+.vehicleWorkspace .vehicleProperties .propertyCategories {
+  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+}
+.vehicleWorkspace .vehicleProperties .propertyCategories button:last-child {
+  grid-column: span 2;
+}
+.vehicleWorkspace .selectedPart {
+  padding: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1220px) {
+  .workspace.vehicleWorkspace:has(.partsTree) {
+    grid-template-columns: clamp(186px, 15vw, 250px) minmax(0, 1fr) clamp(335px, 27vw, 436px);
+    gap: 12px;
+    align-items: start;
+  }
+}
+@media (max-width: 1219px) {
+  .partsTree {
+    grid-column: 1/-1;
+    max-height: 240px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .partsTree h3 {
+    margin: 8px;
+  }
+  .partsTree input,
+  .partsTree .navShortcut {
+    width: auto;
+    margin: 0;
+  }
+  .partsTree details[open] {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .partsTree details[open] button {
+    width: auto;
+  }
+}
+@media (max-width: 1120px) {
+  .studioShell .heading.workspaceHeading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .workspaceHeading .workspaceSteps {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: none;
+  }
+}
+@media (max-width: 610px) {
+  .workspaceHeading .workspaceSteps button {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 6px 3px;
+    gap: 3px;
+  }
+  .workspaceSteps span {
+    max-width: 100%;
+  }
+  .workspaceSteps b {
+    font-size: 12px;
+  }
+  .studioShell .workspaceHeading > button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .studioShell .heading.workspaceHeading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media print {
+  .workspaceHeading .summaryTrigger,
+  #designSummary,
+  .workspaceSteps,
+  .partsTree {
+    display: none;
+  }
+}
+
+.parameterStudy {
+  margin: 12px 0;
+  min-width: 0;
+  max-width: 100%;
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+}
+.parameterStudy summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.parameterStudy p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.parameterStudy h4 {
+  margin: 20px 0 6px;
+  overflow-wrap: anywhere;
+}
+.parameterTable {
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.parameterTable table {
+  min-width: 100%;
+  width: max-content;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.parameterTable :is(td, th) {
+  min-width: 98px;
+  padding: 9px 13px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.parameterTable th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: white;
+  min-width: 150px;
+}
+.parameterTable thead th,
+.parameterTable thead th:first-child,
+.parameterTable td:last-child {
+  background: #f5f6f9;
+}
+.parameterTable small {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.parameterTable thead small {
+  display: block;
+}
+
+.partsTree details button {
+  display: flex;
+  color: var(--ink);
+}
+.partsTree .navShortcut small {
+  flex-basis: 100%;
+  text-align: left;
+  padding-left: 24px;
+}
+@media (min-width: 1220px) {
+  .vehicleWorkspace .partsTree,
+  .vehicleWorkspace .vehicleEditor {
+    position: sticky;
+    top: 76px;
+  }
+  .vehicleWorkspace .vehicleEditor {
+    max-height: calc(100vh - 90px);
+    overflow: auto;
+  }
+}

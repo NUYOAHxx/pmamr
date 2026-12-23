@@ -22,7 +22,7 @@ MRP 代表 Mobile Robot Platform（移动机器人平台）。`$MRP` 是存放 p
 
 角度从地图 +X 逆时针计算。三台机台依次对应 P01/P02、P03/P04、P05/P06。后缀 A 或 B 指定杆面。six.json 仅测 A，faces.json 测 A 和 B，sizes.json 对全部 12 个停靠位做尺寸对比。
 
-差速车坐标 +X 朝车头，+Y 朝左。驱动轴中点为控制原点，默认两轮在车身中心前 120 mm，轮距 420 mm。若实测轴心距车头 260 mm，车长 810 mm，则 center_x = 0.260 − 0.810/2 = −0.145 m。大幅前移可能与前随动轮回转区冲突，必须按实际安装调整。尺寸联动会按比例缩放轮位和偏置，保持轮径不变。旧批次只按冻结快照复算，换布局后重新 prepare。
+差速车坐标 +X 朝车头，+Y 朝左。驱动轴中点为控制原点，默认两轮在车身中心前 120 mm，轮距 420 mm。若实测轴心距车头 260 mm，车长 840 mm，则 center_x = 0.260 − 0.840/2 = −0.160 m。大幅前移可能与前随动轮回转区冲突，必须按实际安装调整。尺寸联动会按比例缩放轮位和偏置，保持轮径不变。旧批次只按冻结快照复算，换布局后重新 prepare。
 
 在 production 下运行以下命令。宿主和容器使用同一个共享路径，需有 Pillow 读取 PNG。每条命令使用新的输出目录。
 
@@ -41,9 +41,9 @@ python3 -B -m vehicle_core.batch prepare --config scenes/FAB/six.json --root /wo
 4. settle 静止后在 exit 第一帧保存 arrival.json，核对指定杆、机台距离、3 mm 和 3°。沿原路回预停位并停稳，在 turn 阶段转 90°，depart 阶段沿杆倒出一个包络车长。各段使用实际速度、扫掠和制动检查。独立验收复算原始 GT，全程要求零碰撞。倒出一车长不保证已经进入主通道。
 5. results.csv 的 back_m、lateral_m、attempts、turn_rad 给出选点结果。dock_passed、exit_passed、turn_passed、depart_passed 分别记录停靠、退回、转向、倒出。exit_s 含转向及倒出。未完成时查看 failed_phase 和 pre_exit_front_mm。final_center_map 仍表示停靠位置。
 
-固定对照可关闭 adaptive_entry 并保留 entry_distance_m，此时只执行固定距离进退。删除这两个字段则停靠后结束。单点 course.json 只到站，测试转出请用批测配置。RTF 5% 时，仅以 0.05 m/s 倒出 810 mm 就需要至少 324 秒现实时间，建议先复制 six.json 到同目录，仅保留一个目标测试。
+固定对照可关闭 adaptive_entry 并保留 entry_distance_m，此时只执行固定距离进退。删除这两个字段则停靠后结束。单点 course.json 只到站，测试转出请用批测配置。RTF 5% 时，仅以 0.05 m/s 倒出 840 mm 就需要至少 336 秒现实时间，建议先复制 six.json 到同目录，仅保留一个目标测试。
 
-sizes.json 覆盖四种参数化底盘，每种 810 × 510 × 650、900 × 600 × 650、950 × 680 × 680 mm。正式批跑时将 prepare 的配置换成 sizes.json 并给新目录。沿杆轴从分叉中心量 1450 mm，以该处的杆侧面为基准，车头净距默认 120 mm。按具体 Claw 路径核验，接近错误的杆不能通过。更换现场地图需实测杆面位置、方向和净距后重新准备。
+sizes.json 覆盖四种参数化底盘，每种 840 × 510 × 612、900 × 600 × 650、950 × 680 × 680 mm。正式批跑时将 prepare 的配置换成 sizes.json 并给新目录。沿杆轴从分叉中心量 1450 mm，以该处的杆侧面为基准，车头净距默认 120 mm。按具体 Claw 路径核验，接近错误的杆不能通过。更换现场地图需实测杆面位置、方向和净距后重新准备。
 
 [fit.csv](scenes/FAB/fit.csv) 的 opposite_wall_mm 和 staging_opposite_mm 分别给出停靠和固定后退 250 mm 对照时车尾角到对面杆延长侧壁的保守法向净距。未扣除安全距离，未计入转向。实际预筛使用完整栅格，进出时仍逐帧扫掠。
 
@@ -586,7 +586,7 @@ cp -n configs/batch.example.json "$INPUT/compare.json"
 
 - `variants` 每项提供唯一 id 和完整 vehicle，可加 dimensions_mm、linked 和 navigation。未指定 navigation 时沿用 warehouse.json 的选择。车体变宽后以含轮组的实际包络判定。
 - `targets` 每项提供唯一 id。固定停车中心使用 goal_center_map。指定靠机台间距使用 station_map，依次填机台表面接近点的地图 X、Y 和期望车身朝向（米、米、弧度）。side 取 front、rear、left、right，指定朝向机台的一面。machine_root 必须已在 coverage.machine_roots 审核。gap_mm 要大于静态安全余量且在测距范围内。
-- 举例，表面点 [5, 2, 0]、车头朝 +X、正面距机台 100 mm。如果车身居中且车轮不突出，810 mm 长车目标中心为 [4.495, 2, 0]，950 mm 长车为 [4.425, 2, 0]。实际计算使用整个包络面的中点，含偏置。停稳后除了 ≤3 mm、≤3°、零碰撞，还要求该面最近障碍唯一匹配指定机台且净距偏差 ≤3 mm。若墙体挡住机台或该面同时命中多个机台，不能判通过。
+- 举例，表面点 [5, 2, 0]、车头朝 +X、正面距机台 100 mm。如果车身居中且车轮不突出，840 mm 长车目标中心为 [4.480, 2, 0]，950 mm 长车为 [4.425, 2, 0]。实际计算使用整个包络面的中点，含偏置。停稳后除了 ≤3 mm、≤3°、零碰撞，还要求该面最近障碍唯一匹配指定机台且净距偏差 ≤3 mm。若墙体挡住机台或该面同时命中多个机台，不能判通过。
 - 每个车型逐一执行各目标，每个组合执行 repeats 趟。每趟都从同一个起点重新开始，适合比较通过性。连续巡检和并发多车另行设计，多车同时运行仍按车队章节配置。
 
 在宿主机运行下列命令，或在面板填写同样的新批次绝对路径后点 Prepare batch。二选一。大型 USD 建议用命令行，避免重复读取和校验资产占用界面线程。每个 r00001 等子目录下的 io.sock 完整路径须少于 100 字节。
@@ -661,7 +661,7 @@ cp -n configs/selection.example.json "$INPUT/selection.json"
 | 输入 | 如何填写 |
 | --- | --- |
 | scan.models | 差速、麦克纳姆、正交全向、双舵轮的模型名。Carter 只能通过固定的 variants 条目接入，需保留官方映射，不能缩放和加货物 |
-| length_mm、width_mm、height_mm | 各自为 [最小值, 最大值, 步长] 正整数毫米。按步长递增至不超过最大值。例如 [810,910,50] 生成 810、860、910 |
+| length_mm、width_mm、height_mm | 各自为 [最小值, 最大值, 步长] 正整数毫米。按步长递增至不超过最大值。例如 [840,940,50] 生成 840、890、940 |
 | loads | 每组提供 id 和 load。空载填 null。货物 size_mm 为长宽高，offset_mm 为相对车身几何中心的前、左偏移，负值表示后、右。货物底面放在车顶，中心投影应落在车身内 |
 | limits | 满载下可单独降低 forward、reverse、lateral、yaw_rate、linear_accel、angular_accel、fine_speed。使用 m/s、rad/s、m/s² 和 rad/s²。差速不填 lateral。模板仅为试验值，请按实车填写 |
 | algorithms | planners 与 controllers 做笛卡尔组合，全向跳过 RPP。与每个 variant 单独的 navigation 二选一。省略该矩阵时可沿用 warehouse.json 的导航选择 |
@@ -682,7 +682,7 @@ python3 -B -m vehicle_core.batch screen --config "$INPUT/selection.json" --root 
 - bottleneck_map 给出一条候选连接上的限制栅格中心。bottleneck_spin 在该位置、车头朝地图 +X 的初始包络中心条件下，绕控制原点检查转身。start_spin 和 goal_spin 使用实际起终点。每 5° 检查一次，另加覆盖角度间隙的余量。clear 表示二维保守检查通过，blocked 表示采样发生重叠，uncertain 表示无法确认。
 - turn_review 提醒检查转弯空间。不能原地转身仍可能直行、分段调整或绕行，因此不会仅凭这个标记排除。预筛没有下发路径。
 
-**第三步，小批量实测。** 从报告复制 variant 完整名称，在配置顶层加 `"only": ["differential_810x510x650__cargo__smac_mppi"]`。需要多项就继续追加 ID。省略 only 会准备全部组合，注意磁盘空间及共享机器负载。
+**第三步，小批量实测。** 从报告复制 variant 完整名称，在配置顶层加 `"only": ["differential_840x510x612__cargo__smac_mppi"]`。需要多项就继续追加 ID。省略 only 会准备全部组合，注意磁盘空间及共享机器负载。
 
 ```bash
 cd "$MRP"

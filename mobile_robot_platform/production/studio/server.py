@@ -30,7 +30,7 @@ from .host_usage import HostUsage
 from .bridge import ENDPOINT, rpc, run_folder, station
 from .preflight import check_navigation, inspect_run
 from .history import list_runs, read_run
-from .projects import FAB, ROOT, Draft, Projects
+from .projects import FAB, ROOT, Draft, Projects, PresetSave
 
 WEB = Path(__file__).parent / "frontend/dist"
 
@@ -79,6 +79,8 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         roots.append(sample.parent)
     roots = list(dict.fromkeys(roots))
     scheduler = Scheduler(store)
+    from . import planar
+    lab = planar.Lab(home)
 
     def tick():
         if not run_lock.acquire(blocking=False):
@@ -106,6 +108,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         try:
             yield
         finally:
+            await asyncio.to_thread(lab.close)
             done.set()
             await task
 
@@ -120,6 +123,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         with run_lock:
             return scheduler.edit(edit.revision, edit.ids)
     from . import capacity, acceptance
+    planar.mount(app,lab)
     capacity.mount(app,store)
     acceptance.mount(app,store)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -276,10 +280,14 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         plan = draft.matrix_plan
         if plan is None:
             raise ValueError("缺少试验设计参数")
+        if plan.sensor_layouts is not None and draft.structure and draft.structure.values.get('mounted_navigation'):
+            raise ValueError('传感器布局对照请切换为三层虚拟基准')
+        if plan.sensor_layouts is not None and (draft.vehicle_source!='design' or draft.vendor):
+            raise ValueError('传感器布局对比仅支持自研底盘')
         original = load_model(store.source(draft.source)[1]["vehicle"]).name if draft.model=="original" else None
         fixed = draft.vehicle_source=="supplier" and draft.robot_plan and draft.robot_plan.physical
         return comparison_grid(draft.model,draft.size,draft.planner,draft.controller,
-                               plan.model_dump(),original=original,fixed=fixed)
+                               plan.model_dump(),original=original,fixed=fixed, tuning_values=draft.nav_tuning, slow=draft.low_rtf)
 
     @app.post("/api/validation/{scenario}")
     def validation(scenario: Literal["chassis", "physical", "docking", "patrol", "async", "shared", "traffic"]):
@@ -481,6 +489,26 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
             staged.rename(target)
         return str(target)
 
+    @app.post("/api/navigation-presets/list")
+    def presets(draft: Draft):
+        return store.presets(draft)
+
+    @app.post("/api/navigation-presets/save")
+    def save_preset(request: PresetSave):
+        return store.save_preset(request)
+
+    @app.post("/api/navigation-presets/compare")
+    def compare_preset(draft: Draft, name: str, revision: int):
+        return store.compare_preset(draft, name, revision)
+
+    @app.post("/api/navigation-safety")
+    def navigation_safety(draft: Draft):
+        return store.navigation_preview(draft, safety_only=True)
+
+    @app.post("/api/navigation-preview")
+    def navigation_preview(draft: Draft):
+        return store.navigation_preview(draft, explain=True)
+
     @app.post("/api/vehicle-check")
     def check_vehicle(draft: Draft):
         return store.check_vehicle(draft)
@@ -518,6 +546,11 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         return Response(
             store.assembly(draft, archive), media_type="application/zip" if archive else "text/plain"
         )
+
+    @app.get("/api/costmaps/{name}/{layer}")
+    def costmap(name: str, layer: Literal["local", "global", "scans"], member: str = "", robot: str = ""):
+        from .costmaps import read_costmap
+        return read_costmap(store.runs, name, layer, member, robot)
 
     @app.get("/api/runs")
     def index():
@@ -591,21 +624,33 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         return {"id": name, "trash": str(target)}
 
     @app.get("/api/runs/{source}/{name}")
-    def detail(source: int, name: str, trajectory: bool = False, geometry: bool = False, member: str = "", timeline: bool = False):
+    def detail(source: int, name: str, trajectory: bool = False, geometry: bool = False, member: str = "",
+               timeline: bool = False, audit: bool = False, sensitivity: bool = False):
         if not 0 <= source < len(roots) or Path(name).name != name or name in (".", ".."):
             raise HTTPException(404)
         parent = roots[source]
         folder = parent / name
         if folder.is_symlink() or not folder.is_dir() or (parent == sample.parent and folder != sample):
             raise HTTPException(404)
+        if sensitivity:
+            from .sensitivity import analyze
+            from vehicle_core.nav_config import NAV_FIELDS
+            return dict(analyze(folder), labels={k: (v['label']+' '+v['unit']).strip()
+                                                  for k,v in NAV_FIELDS.items() if v['sweep']})
         if timeline:
             from .history import replay_member, timeline as intervals
             if not member or not (folder / 'fleet.json').is_file():
                 raise ValueError('请选择车队成员')
             return intervals(replay_member(folder, member))
-        if member and (geometry or trajectory):
+        if member and (geometry or trajectory or audit):
             from .history import replay_member
             folder = replay_member(folder, member)
+        if audit:
+            from .history import trial_audit
+            try:
+                return trial_audit(folder)
+            except (OSError, TypeError, ValueError, KeyError, OverflowError, RecursionError) as exc:
+                raise ValueError('取证记录缺失、过大或格式不正确') from exc
         if geometry:
             from .history import replay_model
             return replay_model(folder, store, parent / name if source == 0 else None)

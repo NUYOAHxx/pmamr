@@ -78,8 +78,7 @@ class VehicleProfiles(TestCase):
                 self.assertEqual(dwb['sim_time'], profile['dwb_sim_time_s'])
                 self.assertEqual(render(model, {'controller': 'mppi'})[2]['time_steps'], profile['mppi_time_steps'])
                 if not model.holonomic:
-                    self.assertEqual(render(model, {'controller': 'rpp'})[2]['lookahead_dist'],
-                                     profile['rpp_lookahead_m'])
+                    self.assertEqual(render(model, {'controller': 'rpp'})[2]['lookahead_dist'], profile['rpp_lookahead_m'])
 
     def test_invalid_sampling_is_rejected(self):
         model = MODELS['differential']

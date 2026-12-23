@@ -4,14 +4,14 @@
   "course": "course.json",
   "variants": [
     {
-      "id": "differential_810x510x650",
+      "id": "differential_840x510x612",
       "vehicle": {
         "model": "differential"
       },
       "dimensions_mm": [
-        810,
+        840,
         510,
-        650
+        612
       ],
       "linked": true
     },
@@ -40,14 +40,14 @@
       "linked": true
     },
     {
-      "id": "mecanum_810x510x650",
+      "id": "mecanum_840x510x612",
       "vehicle": {
         "model": "mecanum"
       },
       "dimensions_mm": [
-        810,
+        840,
         510,
-        650
+        612
       ],
       "linked": true
     },
@@ -76,14 +76,14 @@
       "linked": true
     },
     {
-      "id": "orthogonal_omni_810x510x650",
+      "id": "orthogonal_omni_840x510x612",
       "vehicle": {
         "model": "orthogonal_omni"
       },
       "dimensions_mm": [
-        810,
+        840,
         510,
-        650
+        612
       ],
       "linked": true
     },
@@ -112,14 +112,14 @@
       "linked": true
     },
     {
-      "id": "dual_steer_810x510x650",
+      "id": "dual_steer_840x510x612",
       "vehicle": {
         "model": "dual_steer"
       },
       "dimensions_mm": [
-        810,
+        840,
         510,
-        650
+        612
       ],
       "linked": true
     },

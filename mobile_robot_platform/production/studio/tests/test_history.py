@@ -47,6 +47,21 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(run["rows"][0]["position_error_mm"], "")
         json.dumps(run, allow_nan=False)
 
+    def test_audit_distinguishes_query_and_shape(self):
+        from studio.history import trial_audit
+        root=self.folder('audit',isaac_preflight_failure=dict(reason='probe failure',
+            colliders=dict(obstacles={'/A':['/A/mesh','/A/box']},geometry={
+                '/A/mesh':dict(type='Mesh',enabled=True,approximation='none'),
+                '/A/box':dict(type='Mesh',enabled=True,approximation='boundingCube'),
+                '/A/off':dict(type='Cube',enabled=False)}),
+            probes=[dict(probe='overlap',hits=['/A/mesh','/Other'],half_extents_m=[.3,.2,1])]))
+        data=trial_audit(root)
+        self.assertEqual(data['boxes'],1)
+        self.assertEqual(data['missing'],['/A/box'])
+        self.assertEqual(data['unexpected'],['/Other'])
+        self.assertEqual(data['probes'][0]['size_mm'],[600,400,2000])
+        self.assertTrue(data['failure'])
+
     def test_single_prepared_and_evaluated(self):
         case = {
             "vehicle": {"model": "omni"},
@@ -91,6 +106,15 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(detail["rows"][0]["position_error_mm"], 0)
         self.assertEqual(detail["metrics"]["航向误差（°）"], 1.25)
         self.assertEqual(before, {f: f.stat().st_mtime_ns for f in self.parent.rglob("*")})
+
+    def test_parameter_drift_shown_without_granting_verdict(self):
+        audit = dict(status='mismatch', checked=42, differences={
+            'controller_server.FollowPath.max_vel_x': dict(expected=1.2, actual=.8)})
+        root = self.folder('drift', manifest={}, ros_trial={'navigation_readback': audit})
+        detail = read_run(root)
+        self.assertEqual(detail['status'], 'pending')
+        self.assertIn('不一致', detail['metrics']['Nav2 启动参数'])
+        self.assertEqual(detail['metrics']['参数偏差 controller_server.FollowPath.max_vel_x'], '冻结 1.2 · 节点 0.8')
 
     def test_requests_never_count_as_a_verdict(self):
         root = self.folder("changes", manifest={}, ros_trial={"travel_changes": [

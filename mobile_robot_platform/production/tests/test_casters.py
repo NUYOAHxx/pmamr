@@ -68,6 +68,12 @@ class Casters(TestCase):
             with self.assertRaises(ValueError):
                 load_model(dict(model='differential',design=dict(caster_track_mm=track)))
 
+    def test_rear_only_mounts(self):
+        m = load_model(dict(model='differential', design=dict(caster_rear_only=True)))
+        self.assertEqual([c.name for c in layout(m)], ['CasterRearLeft', 'CasterRearRight'])
+        parts = list(base_parts(m, [0., 0.], [0., 0.], [(0., 0.)]*2))
+        self.assertFalse(any(p.name.startswith('CasterFront') for p in parts))
+
     def test_reject_impossible_installations(self):
         for bad in (dict(caster_trail_mm=0),dict(caster_diameter_mm=175),dict(caster_width_mm=100)):
             with self.assertRaises(ValueError):

@@ -220,10 +220,10 @@ export default function Projects({
               <strong>单车测试项目</strong>
               <span>从车辆设计开始，配置场景、路线与试验。</span>
             </button>
-            <button className="launch" onClick={() => create({ ...template.draft, name: label }, 6, true)}>
+            <button className="launch" onClick={() => create({ ...template.draft, name: label }, 1, true)}>
               <Factory />
               <strong>多车测试项目</strong>
-              <span>先进入场景设计，添加车队再分配任务。</span>
+              <span>配置首辆车，再到场景添加车辆并分配任务。</span>
             </button>
             <button className="launch" onClick={view}>
               <Box />

@@ -3,9 +3,9 @@
   "repeats": 1,
   "scan": {
     "models": ["differential", "mecanum", "orthogonal_omni", "dual_steer"],
-    "length_mm": [810, 910, 100],
+    "length_mm": [840, 940, 100],
     "width_mm": [510, 610, 100],
-    "height_mm": [650, 650, 50]
+    "height_mm": [612, 612, 50]
   },
   "loads": [
     {"id": "empty", "load": null},

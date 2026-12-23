@@ -90,7 +90,7 @@ class MapAndConfiguration(Files):
         for name in ('local_costmap', 'global_costmap'):
             costmap = params[name][name]['ros__parameters']
             self.assertEqual(costmap['robot_base_frame'], 'robot01/base_link')
-            self.assertEqual(costmap['obstacle_layer']['scan']['topic'], 'scan')
+            self.assertEqual(costmap['obstacle_layer']['scan']['topic'], '/robot01/scan')
             self.assertEqual(json.loads(costmap['footprint']), MODEL.footprint)
         self.assertEqual(costmap['static_layer']['map_topic'], '/map')
         self.assertEqual(params['controller_server']['ros__parameters']['odom_topic'], 'odom')
@@ -99,7 +99,7 @@ class MapAndConfiguration(Files):
 
 class DifferentialDrive(unittest.TestCase):
     def test_dimensions_axle_offset_and_wheels(self):
-        self.assertEqual((MODEL.length, MODEL.width, MODEL.height), (0.81, 0.51, 0.65))
+        self.assertEqual((MODEL.length, MODEL.width, MODEL.height), (0.84, 0.51, 0.612))
         self.assertAlmostEqual(MODEL.footprint[2][0] - MODEL.footprint[0][0], MODEL.length)
         self.assertLessEqual(MODEL.track + MODEL.wheels[0].width, MODEL.width)
         base = Pose(2, 3, math.pi / 2)
@@ -290,7 +290,7 @@ class OfflineAcceptance(Files):
                       [('A',self.settings['goal_center_map']), ('B',[-.25,.20,-3.141])]]
             self.settings.update(fleet=dict(patrol=visits),comparison=visits[0]['comparison'])
         if bay:
-            self.settings.update(map_from_world=[0,0,0],goal_center_map=[.9,.2,0.])
+            self.settings.update(map_from_world=[0,0,0],goal_center_map=[.885,.2,0.])
             self.settings['coverage']['machine_roots'] = ['/World/Wall']
             self.settings['comparison'] = dict(entry_distance_m=.3,adaptive_entry=adaptive,target=dict(id='P1',
                 machine_root='/World/Wall',side='front',gap_mm=100,station_map=[1.405,.2,0.]))
@@ -487,11 +487,11 @@ class OfflineAcceptance(Files):
         result = evaluate(self.run_dir)
         self.assertEqual(result['status'],'passed',result)
         self.assertTrue(result['bay']['dock_passed'] and result['bay']['exit_passed'])
-        self.assertAlmostEqual(result['final_center_map'][0],.9,places=3)
+        self.assertAlmostEqual(result['final_center_map'][0],.885,places=3)
         self.assertLess(result['bay']['exit_error_mm'],.1)
         raw = self.run_dir/'raw_gt.jsonl'
         rows = [json.loads(line) for line in raw.read_text().splitlines()]
-        self.assertAlmostEqual(rows[-1]['xyz'][0]+MODEL.center_x,.6,places=3)
+        self.assertAlmostEqual(rows[-1]['xyz'][0]+MODEL.center_x,.585,places=3)
         next(r for r in rows if r['phase']=='exit')['demand_vxyw'][0] = .02
         raw.write_text(''.join(json.dumps(r)+'\n' for r in rows))
         self.assertEqual(evaluate(self.run_dir)['status'],'invalid')
@@ -619,7 +619,12 @@ class OfflineAcceptance(Files):
 
 class StaticSources(unittest.TestCase):
     def test_all_python_sources_compile(self):
+        # 跳过 colcon 生成目录：build/install 里的符号链接指向容器内绝对路径，
+        # 在宿主机上是悬空的（read_text 抛 FileNotFoundError，与源码无关）
         for path in ROOT.rglob('*.py'):
+            relative = str(path.relative_to(ROOT))
+            if relative.startswith(('ros2_ws/build', 'ros2_ws/install', 'ros2_ws/log')):
+                continue
             with self.subTest(path=path.relative_to(ROOT)):
                 compile(path.read_text(), str(path), 'exec')
 

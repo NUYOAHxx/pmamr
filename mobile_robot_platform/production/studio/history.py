@@ -305,7 +305,14 @@ class _Run:
                         self.metrics[(name+" " if name else "")+label] = _number(motion[key])
         if self.detail and not fleet and self.has("ros_trial.json"):
             try:
-                changes = self.data("ros_trial.json").get("travel_changes", [])
+                trial = self.data("ros_trial.json")
+                audit = _object(trial.get('navigation_readback') or {})
+                state = {'matched': '抽查一致', 'partial': '未完全核对', 'mismatch': '不一致，已拦截',
+                         'unavailable': '无法复现冻结配置'}.get(audit.get('status'), '无读回记录')
+                self.metrics['Nav2 启动参数'] = f"{state} · 已核对 {audit.get('checked', 0)} 项"
+                for key, diff in list(_object(audit.get('differences', {})).items())[:8]:
+                    self.metrics['参数偏差 ' + key] = f"冻结 {diff.get('expected')} · 节点 {diff.get('actual')}"
+                changes = trial.get('travel_changes', [])
                 reasons = Counter(row.get("reason") for row in changes if row.get("controller") == "Maneuver")
                 if changes:
                     self.metrics["全向机动请求"] = (f"{sum(reasons.values())} 次，弯道 {reasons['bend']} 次，"
@@ -426,6 +433,15 @@ class _Run:
             summary.update(
                 metrics=self.metrics, rows=self.rows, counts=dict(self.counts), total=self.total
             )
+        if self.detail and kind in ('screen','batch') and self.has('sensor_layouts.json'):
+            try:
+                items = self.data('sensor_layouts.json',list)
+                summary['sensor_layouts'] = [dict(variant=_text(item['variant']),label=_text(item['label']),
+                    height_mm=_number(item['height_mm']),roof_blocked_deg=_number(item['roof_blocked_deg']),
+                    directions={_text(k):_number(v) for k,v in _object(item['directions']).items()})
+                    for item in items[:96]]
+            except (ValueError, KeyError, TypeError, OSError, OverflowError):
+                summary['metrics']['传感器布局']='附加布局记录无效，请复核原试验'
         if self.detail and kind == "fleet" and self.has("supply.json"):
             from vehicle_core.supply import STEPS
             try:
@@ -476,6 +492,59 @@ def list_runs(parent: Path) -> list[dict]:
             except (OSError, ValueError):
                 continue
     return sorted(runs, key=lambda item: (-item["mtime"], item["id"]))
+
+
+def trial_audit(root):
+    """Read bounded, recorded evidence only. Do not reopen any USD paths from the record."""
+    with _directory(root) as fd:
+        record = _Run(fd, root.name, True)
+        failure = record.has('isaac_preflight_failure.json')
+        name = 'isaac_preflight_failure.json' if failure else 'isaac_preflight.json'
+        evidence = _object(json.loads(record.read(name, _CSV_LIMIT))) if record.has(name) else {}
+        result = record.data('evaluation.json') if record.has('evaluation.json') else {}
+        case = record.data('case.json') if record.has('case.json') else {}
+    colliders = _object(evidence.get('colliders') or {})
+    geometry = _object(colliders.get('geometry', {}))
+    boxes, shapes, observed = 0, [], set()
+    probes = []
+    for item in evidence.get('probes', []):
+        if _object(item).get('probe') != 'overlap':
+            continue
+        hits = [_text(hit) for hit in item['hits']]
+        observed.update(hits)
+        extents = item.get('half_extents_m') or []
+        probes.append(dict(root=_text(item.get('expected_root')), hits=hits,
+                           size_mm=[round(2000*_number(v), 3) for v in extents]))
+    audited = {path for paths in _object(colliders.get('obstacles', {})).values() for path in paths}
+    for path, row in geometry.items():
+        kind, approx = _text(_object(row).get('type')), _text(row.get('approximation'))
+        box = kind == 'Cube' or approx == 'boundingCube'
+        enabled = row.get('enabled') is True
+        boxes += int(box and enabled)
+        sources = {k: [_text(v) for v in layers] for k,layers in _object(row.get('sources', {})).items()
+                   if k in ('enabled', 'approximation') and isinstance(layers,list)}
+        shapes.append(dict(path=_text(path), kind=kind, approximation=approx, enabled=enabled,
+                           box=box, sources=sources, obstacle=path in audited, hit=path in observed))
+    checks = []
+    target = _object(_object(case.get('comparison') or {}).get('target') or {})
+    for visit in result.get('visits') or [result]:
+        docking = _object(_object(visit).get('docking') or {})
+        if not docking and 'station_map' not in target:
+            continue
+        check = _object(docking.get('interface') or {})
+        limits = _object(check.get('limits') or target.get('interface') or {})
+        worst = _object(check.get('worst') or {})
+        checks.append(dict(target=_text(visit.get('target') or target.get('id')), source=_text(limits.get('source')),
+                           status=_text(check.get('status')) or ('pending' if limits else 'unconfigured'),
+                           gap=_number(docking.get('gap_error_mm')), gap_limit=_number(docking.get('gap_limit_mm')),
+                           matched=docking.get('matched') is True, gap_passed=docking.get('within_tolerance') is True,
+                           measurements=[dict(key=k, value=_number(worst.get(k)), limit=_number(limits.get(k)))
+                                         for k in ('normal_mm','tangent_mm','yaw_deg')]))
+    installed = _object(_object(case.get('vehicle') or {}).get('design') or {}).get('mounted_navigation') is True
+    pair = _object(result.get('mounted_navigation') or {})
+    return dict(mounted=installed, scan_pairs=_number(pair.get('frames')), matched=pair.get('subscribers_matched') is True,
+                failure=failure, reason=_text(evidence.get('reason')), boxes=boxes, shapes=shapes,
+                probes=probes, missing=sorted(audited-observed), unexpected=sorted(observed-audited), checks=checks)
 
 
 def replay_member(root, member):

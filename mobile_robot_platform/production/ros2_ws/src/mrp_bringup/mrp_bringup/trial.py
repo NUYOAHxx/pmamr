@@ -119,6 +119,12 @@ class Trial:
                 require(time.monotonic() < deadline, f'{name} remained {state.current_state.label}')
                 retry_at = time.monotonic() + 0.15
                 self.wait(lambda: time.monotonic() >= retry_at, 0.5, f'{name} lifecycle check interrupted')
+        from mrp_bringup.nav_audit import readback
+        audit = self.evidence['navigation_readback'] = readback(bridge)
+        if audit['status'] == 'mismatch':
+            raise ValueError('Nav2 parameters differ from frozen settings: ' + ', '.join(audit['differences']))
+        if audit['status'] != 'matched':
+            bridge.get_logger().warning('Nav2 parameter readback incomplete; see ros_trial.json')
         self.evidence['map_data_sha256'] = bridge.map_signature()
         self.record('ros_preflight')
         self.clear_goals()
@@ -496,6 +502,8 @@ def run_one(run_dir, owner, series_mode, previous_stop=None):
             evidence['plan_observations'] = bridge.plan_observations
             evidence['timing'] = bridge.timing
             evidence['travel_changes'] = bridge.travel_changes
+            if bridge.mounted_evidence is not None:
+                evidence['mounted_navigation'] = bridge.mounted_evidence
         write_json(run_dir / 'ros_trial.json', evidence)
         if bridge and bridge.wire:
             bridge.wire.close()

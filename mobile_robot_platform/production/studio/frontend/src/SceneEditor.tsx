@@ -23,6 +23,90 @@ const replace = <T,>(items: T[], index: number, item: T) => items.map((v, i) => 
 type Fit = { transform: number[]; errors: number[]; ok: boolean }
 export type Survey = { prim: string; world: (number | null)[]; map_xy: number[] }
 
+function StationRule({ stop, save }: { stop: Stop; save: (value: Stop['interface']) => void }) {
+  const rule = stop.interface
+  const fields = {
+    offset_x_mm: '接口前向偏移 mm',
+    offset_y_mm: '接口左向偏移 mm',
+    normal_mm: '法向公差 mm',
+    tangent_mm: '切向公差 mm',
+    yaw_deg: '航向公差 °',
+    gap_error_mm: '净距误差上限 mm',
+  } as const
+  const [editing, change] = useState(false)
+  return (
+    <details className="tuning">
+      <summary>工位接口验收 · {rule ? '已配置' : '未标定'}</summary>
+      <p>
+        以目标车身中心为原点，前为 +X、左为
+        +Y。比较同一接口在目标与实测姿态下的偏差，取静止窗口最差值。净距另按到站测量核对。
+      </p>
+      <p>工艺要求只会加严平台基线，不替代原有位置、航向和 3 mm 净距检查。参数来源由填写人负责核实。</p>
+      {editing ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const data = new FormData(e.currentTarget)
+            const numbers = Object.fromEntries(
+              Object.keys(fields).map((k) => [k, Number(data.get(k))]),
+            ) as Record<keyof typeof fields, number>
+            save({ ...numbers, source: String(data.get('source')).trim() })
+            change(false)
+          }}
+        >
+          <label>
+            依据及版本
+            <input required pattern=".*\S.*" name="source" maxLength={160} defaultValue={rule?.source} />
+          </label>
+          {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+            <label key={k}>
+              {fields[k]}
+              <input
+                type="number"
+                required
+                name={k}
+                step="any"
+                min={k.startsWith('offset') ? -100000 : 0.000001}
+                max={k === 'yaw_deg' ? 180 : 100000}
+                defaultValue={rule?.[k]}
+              />
+            </label>
+          ))}
+          <button type="submit">应用工位要求</button>
+          <button type="button" onClick={() => change(false)}>
+            取消
+          </button>
+        </form>
+      ) : (
+        <>
+          {rule && (
+            <>
+              <p>依据：{rule.source}</p>
+              {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+                <div key={k}>
+                  {fields[k]}：{rule[k]}
+                </div>
+              ))}
+            </>
+          )}
+          <button type="button" onClick={() => change(true)}>
+            {rule ? '修改要求' : '填写工艺要求'}
+          </button>
+          {rule && (
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm('移除该工位的附加验收要求？')) save(null)
+              }}
+            >
+              移除要求
+            </button>
+          )}
+        </>
+      )}
+    </details>
+  )
+}
 export default function SceneEditor({
   draft: d,
   projects,
@@ -524,7 +608,10 @@ export default function SceneEditor({
                 {t.synthetic ? (
                   <label>
                     绑定机台面
-                    <select value={stop.face ?? ''} onChange={(e) => updateStop({ face: e.target.value })}>
+                    <select
+                      value={stop.face ?? ''}
+                      onChange={(e) => updateStop({ face: e.target.value, interface: null })}
+                    >
                       {s.faces.map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.id} · {v.machine_root.split('/').slice(-2).join('/')}
@@ -538,7 +625,7 @@ export default function SceneEditor({
                       已审核机台
                       <select
                         value={stop.machine_root ?? ''}
-                        onChange={(e) => updateStop({ machine_root: e.target.value })}
+                        onChange={(e) => updateStop({ machine_root: e.target.value, interface: null })}
                       >
                         {s.roots.map((r) => (
                           <option key={r}>{r}</option>
@@ -564,7 +651,10 @@ export default function SceneEditor({
                         value={stop.side}
                         onChange={(e) => {
                           const side = e.target.value
-                          edit({ stops: replace(stops, idx, { ...stop, side }), entry_mm: null })
+                          edit({
+                            stops: replace(stops, idx, { ...stop, side, interface: null }),
+                            entry_mm: null,
+                          })
                         }}
                       >
                         {Object.entries({ front: '前', rear: '后', left: '左', right: '右' }).map(
@@ -578,6 +668,7 @@ export default function SceneEditor({
                     </label>
                   </>
                 )}
+                <StationRule key={stop.id} stop={stop} save={(value) => updateStop({ interface: value })} />
                 <Numeric label="机台净距 mm" value={stop.gap_mm} set={(gap_mm) => updateStop({ gap_mm })} />
                 <label className="toggle">
                   <input

@@ -111,17 +111,74 @@ class Matrix(BaseModel):
     drafts: list[Draft] = Field(min_length=1, max_length=96)
     screen: bool = True
 
+    def sensor_labels(self):
+        from vehicle_core.experiments import SENSOR_FLAGS, comparison_grid
+
+        first = self.drafts[0]
+        plan = first.matrix_plan
+        if not plan or plan.sensor_layouts is None:
+            return {}
+        grid = comparison_grid(first.model, first.size, first.planner, first.controller, plan.model_dump())
+        labels = {}
+        seen = set()
+        reference = None
+        loaded_mass = None
+        for i, draft in enumerate(self.drafts):
+            course.require(draft.vehicle_source == 'design' and not draft.vendor, '传感器布局对比仅支持自研底盘')
+            values = dict(draft.structure.values if draft.structure else {})
+            flags = {k: values.pop(k, False) for k in SENSOR_FLAGS}
+            loaded = values.get('loaded', False)
+            if plan.loads:
+                values.pop('loaded', None)
+            label = next((row['sensor_label'] for row in grid['rows'] if row['sensor_values'] == flags
+                          and (not plan.loads or row['loaded'] == loaded)), None)
+            course.require(label, '传感器布局不在所选方案中')
+            course.require((label, loaded) not in seen, '传感器布局与载荷组合重复')
+            seen.add((label, loaded))
+            fixed = draft.model_dump(exclude={'structure'})
+            if plan.loads and fixed['design_physics'] is not None:
+                cargo = fixed['design_physics'].pop('cargo_kg', 0)
+                course.require(loaded or cargo == 0, '空载货物质量必须为零')
+                if loaded:
+                    course.require(loaded_mass in (None, cargo), '带载方案须使用相同的货物质量')
+                    loaded_mass = cargo
+            if reference is None:
+                reference = (fixed, values)
+            course.require((fixed, values) == reference, '传感器布局对比只能改变布局和所选载荷')
+            labels[f'V{i+1:03}'] = label + (' · 带载' if loaded else ' · 空载')
+        return labels
+
     def prepare(self, store):
         from vehicle_core import batch
 
         first = self.drafts[0]
-        shared = {"design_physics","vehicle_source", "robot_plan", "motion","model", "size", "structure", "vendor", "speed", "planner", "controller"}
+        sensor_labels = self.sensor_labels()
+        shared = {"design_physics","vehicle_source", "robot_plan", "motion","model", "size", "structure", "vendor", "speed", "planner", "controller", "nav_tuning"}
         common = first.model_dump(exclude=shared)
         variants = []
         for i, d in enumerate(self.drafts):
             course.require(d.model_dump(exclude=shared) == common, "对比试验必须共用场景与任务")
-            variants.append(dict(id=f"V{i+1:03}", vehicle=store.vehicle(d),
+            tuning({'nav_tuning': d.nav_tuning})
+            variants.append(dict(id=f"V{i+1:03}", vehicle=store.vehicle(d), nav_tuning=d.nav_tuning,
                                  navigation=dict(planner=d.planner, controller=d.controller)))
+        if first.matrix_plan and first.matrix_plan.sweep:
+            from vehicle_core.experiments import comparison_grid
+            keys = [axis.key for axis in (first.matrix_plan.sweep, first.matrix_plan.secondary) if axis]
+            base = first.model_dump(exclude={'nav_tuning'})
+            grid = comparison_grid(first.model, first.size, first.planner, first.controller,
+                                   first.matrix_plan.model_dump(), tuning_values=first.nav_tuning, slow=first.low_rtf)
+            permitted = [row['nav_tuning'] for row in grid['rows']]
+            seen = set()
+            for d in self.drafts:
+                course.require(d.model_dump(exclude={'nav_tuning'}) == base and d.nav_tuning in permitted,
+                               '只能修改已选择的扫描项')
+                value = tuple(d.nav_tuning[key] for key in keys)
+                course.require(value not in seen, '扫描参数组合重复')
+                seen.add(value)
+                if 'rpp_speed_mps' in keys:
+                    value = d.nav_tuning['rpp_speed_mps']
+                    actual = store.navigation_preview(d)['controllers']['FollowPath']['desired_linear_vel']
+                    course.require(actual == value, f'巡航上限 {value:g} 超过车辆可用上限 {actual:g} m/s，请降低扫描值')
         root = launcher.destination(store.runs)
         folder = store.runs / ".studio-scenes" / root.name
         path, raw, plan = store.settings(first, folder)
@@ -151,7 +208,21 @@ class Matrix(BaseModel):
         config = folder / "matrix.json"
         course.write_json(config, plan)
         rows = batch.prepare_batch(config, root, screen=self.screen)
-        course.write_json(root / "studio.json", self.model_dump(mode="json"))
+        metadata = self.model_dump(mode='json')
+        if sensor_labels:
+            metadata['sensor_layout_labels'] = sensor_labels
+            from vehicle_core.sensor_coverage import coverage as estimate
+            from vehicle_core.model import load_model as mounted_model
+            study = []
+            for item in variants:
+                model = mounted_model(item['vehicle'])
+                audit = estimate(model)
+                study.append(dict(variant=item['id'], label=sensor_labels[item['id']],
+                    height_mm=round(model.envelope_height*1000,2),
+                    roof_blocked_deg=audit['roof_blocked_deg'] if model.design.roof_lidar else None,
+                    directions=audit['directions']))
+            course.write_json(root/'sensor_layouts.json',study)
+        course.write_json(root / "studio.json", metadata)
         from vehicle_core.experiments import coverage
         return dict(id=root.name, total=len(rows), coverage=coverage(rows), eligible=[r["variant"] for r in rows if not r.get("rejected")],
                     rejected=[dict(variant=r["variant"], target=r["target"], reason=r["rejected"])

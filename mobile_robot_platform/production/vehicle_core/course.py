@@ -354,6 +354,9 @@ def load_case(path, settings=None, *, grids=None):
             grids[pair] = load_grid(*pair)
         grid = grids[pair]
     model = load_model(settings.get('vehicle'))
+    if model.design.mounted_navigation:
+        from vehicle_core.mounted_navigation import sources
+        sources(model,settings)
     for row in [settings, *settings.get('parked', [])]:
         if 'physics' in row['vehicle']:
             from vehicle_core.physics import parameters
@@ -369,9 +372,19 @@ def load_case(path, settings=None, *, grids=None):
                 require(isinstance(spec['body'],str) and spec['body'].isidentifier(), '需要底盘刚体名称')
                 require('shared_start' not in settings.get('fleet',{}),'原车需要独立起点，不能在运行时瞬移')
     require(settings.get('visual_detail','full') in ('full','compact'),'invalid visual_detail')
+    if model.design.record_rgb or model.design.record_depth:
+        native = settings.get('native_sensors', {})
+        require(isinstance(native, dict), 'native_sensors must be an object')
+        native = dict(native, rgb=True)
+        if model.design.record_depth:
+            native['depth'] = True
+        settings['native_sensors'] = native
     if 'native_sensors' in settings:
         from isaac_runtime.sensors import validate
         validate(settings['native_sensors'])
+        if model.design.front_camera and settings['native_sensors'].get('rgb'):
+            w,h = settings['native_sensors'].get('resolution',[640,360])
+            require(w*9 == h*16, '外置相机遮挡检查要求 16:9 画幅')
     if model.name == 'carter':
         from vehicle_core.carter import asset_files
         spec = settings['vehicle']['official_asset']

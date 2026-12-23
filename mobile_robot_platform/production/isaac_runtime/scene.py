@@ -83,7 +83,20 @@ def _render_property(prim, name):
             name.startswith(('omni:kit:', 'omni:render:', 'rtx:', 'outputs:')))
 
 
+def _viewport_product(prim):
+    # Kit may author orderedVars on an untyped viewport before RenderProduct is set.
+    path = prim.GetPath()
+    return (str(path.GetParentPath()) == '/Render/OmniverseKit/HydraTextures'
+            and path.name.startswith('omni_kit_widget_viewport_')
+            and prim.GetTypeName() in ('', 'Scope')
+            and not prim.GetPrimTypeInfo().GetAppliedAPISchemas()
+            and all(prop.GetName() == 'orderedVars' and isinstance(prop, Usd.Relationship)
+                    for prop in prim.GetAuthoredProperties()))
+
+
 def _render_prim(prim):
+    if _viewport_product(prim):
+        return True
     kind = prim.GetTypeName()
     if kind in ('', 'Scope') and str(prim.GetPath()) in _RENDER_SCOPES:
         return not prim.GetPrimTypeInfo().GetAppliedAPISchemas() and not prim.GetAuthoredProperties()
@@ -197,6 +210,7 @@ class Scene:
         self.staging = self.world_from_map.compose(self.model.base(getattr(case, 'staging', case.start)))
         self.goal = self.world_from_map.compose(self.model.base(case.goal))
         self.robot_path = f'/MRP_{case.robot}'
+        # A name collision alone never establishes ownership of an authored prim.
         require(not self.stage.GetPrimAtPath(self.robot_path), f'USD path already exists: {self.robot_path}')
         # Direct runtime writes are confined to the session layer. The vehicle is a
         # query-tested kinematic instance without a self-collider in the query scene.
@@ -246,6 +260,8 @@ class Scene:
     def _render_change(self, path, name):
         if path.IsPropertyPath():
             prim = self.stage.GetPrimAtPath(name)
+            if prim and path.name == 'orderedVars' and _viewport_product(prim):
+                return True
             return (prim and prim.GetTypeName() in _RENDER_TYPES and _render_prim(prim)
                     and _render_property(prim, path.name))
         if not path.IsPrimPath():
@@ -268,10 +284,26 @@ class Scene:
             if not any(under(name, vehicle.robot_path) for vehicle in self.vehicles.values()):
                 self.changed_environment = str(path)
 
+    @staticmethod
+    def collider_evidence(prim):
+        # Describe authored USD geometry, not the probe's query box or a claim
+        # about the shape ultimately cooked by PhysX.
+        enabled = UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr()
+        attrs = {'enabled': enabled}
+        result = {'type': str(prim.GetTypeName()), 'enabled': bool(enabled.Get())}
+        if prim.IsA(UsdGeom.Mesh):
+            approximation = UsdPhysics.MeshCollisionAPI(prim).GetApproximationAttr()
+            if approximation:
+                attrs['approximation'] = approximation
+            result['approximation'] = str(approximation.Get() or 'none') if approximation else 'unspecified'
+        result['sources'] = {k: [spec.layer.identifier for spec in attr.GetPropertyStack()]
+                             for k, attr in attrs.items()}
+        return result
+
     def audit_static_stage(self, physics):
         seen = {root: [] for root in self.obstacles}
         visible = {root: [] for root in self.obstacles}
-        floor_tops, scenes = {}, []
+        floor_tops, scenes, geometry_evidence = {}, [], {}
         decorative = self.coverage['nonblocking_visual_roots']
         bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
                                                           UsdGeom.Tokens.proxy, UsdGeom.Tokens.guide])
@@ -296,7 +328,10 @@ class Scene:
                     box = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
                     if not box.IsEmpty() and box.GetMax()[2] >= self.floor_z and box.GetMin()[2] <= self.floor_z + self.model.bottom_z + self.model.envelope_height:
                         visible[obstacle].append((name, box))
-            if not prim.HasAPI(UsdPhysics.CollisionAPI) or not UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr().Get():
+            if not prim.HasAPI(UsdPhysics.CollisionAPI):
+                continue
+            geometry_evidence[name] = self.collider_evidence(prim)
+            if not geometry_evidence[name]['enabled']:
                 continue
             if name in self.floors:
                 box = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
@@ -319,7 +354,7 @@ class Scene:
                 require(any(not collider.IsEmpty() and all(collider.GetMin()[i] - 0.002 <= lo[i] and
                             collider.GetMax()[i] + 0.002 >= hi[i] for i in range(3)) for collider in collider_boxes),
                         f'visible obstacle has no matching collider bounds in the chassis height band: {name}')
-        return {'floors': sorted(floor_tops), 'floor_tops_m': floor_tops, 'obstacles': seen}
+        return {'floors': sorted(floor_tops), 'floor_tops_m': floor_tops, 'obstacles': seen, 'geometry': geometry_evidence}
 
     def create_vehicle(self):
         root = UsdGeom.Xform.Define(self.stage, self.robot_path)
@@ -332,6 +367,20 @@ class Scene:
         if self.supplier:
             from isaac_runtime.supplier_visual import insert
             self.supplier_evidence = insert(self.stage, self.robot_path + '/Supplier', self.supplier, self.model)
+        if self.model.design.side_cameras or self.model.design.rear_camera:
+            from vehicle_core.sensor_mount import layout as mounts
+            for cam in mounts(self.model)['cameras']:
+                camera = UsdGeom.Camera.Define(self.stage,self.robot_path+'/MRP_'+cam['name']+'RGB')
+                camera.AddTranslateOp().Set(Gf.Vec3d(*cam['origin']))
+                yaw = Gf.Rotation(Gf.Vec3d(0,0,1),cam['yaw_deg']).GetQuat()
+                camera.AddOrientOp().Set(Gf.Quatf(yaw)*Gf.Quatf(.5,.5,-.5,-.5))
+                camera.CreateHorizontalApertureAttr(20.)
+                camera.CreateVerticalApertureAttr(11.25)
+                camera.CreateFocalLengthAttr(10.)
+                camera.CreateClippingRangeAttr(Gf.Vec2f(.02,200.))
+        if self.model.design.front_camera:
+            from isaac_runtime.sensors import install_camera
+            install_camera(self.stage, self.robot_path, self.model)
         for part in body_parts(self.model):
             self.add_visual(self.robot_path, part)
         self.caster_ops = []
@@ -501,27 +550,30 @@ class Scene:
     def verify_queries(self, obstacles):
         evidence = []
         witnessed = set()
+        self.probe_evidence = evidence
         for probe in self.coverage['overlap_probes']:
             x, y, z = probe['map_xyz']
             point = self.world_from_map.compose(Pose(x, y, 0.0))
             hits = self.overlap((point.x, point.y, z), probe['half_extents_m'], point.yaw)
             expected = probe['expected_obstacle_root']
+            evidence.append({'probe': 'overlap', 'world_xyz': [point.x, point.y, z], 'hits': hits,
+                             'half_extents_m': list(probe['half_extents_m']), 'expected_root': expected,
+                             'yaw_rad': point.yaw})
             if expected is None:
                 require(not hits, f'clear overlap probe hit {hits}')
             else:
                 require(any(under(hit, expected) for hit in hits), f'nonfunctional overlap at {expected}: {hits}')
             witnessed.update(hits)
-            evidence.append({'probe': 'overlap', 'world_xyz': [point.x, point.y, z], 'hits': hits})
         audited = {name for colliders in obstacles.values() for name in colliders}
         require(witnessed == audited, f'overlap probes missed colliders {sorted(audited - witnessed)} or saw unaudited hits '
                                      f'{sorted(witnessed - audited)}')
         ray = self.coverage['ray_probe']
         point = self.world_from_map.compose(Pose(*ray['map_xy'], ray['map_yaw']))
         distance, hit = self.ray(point.x, point.y, point.yaw, self.model.scan_height)
+        evidence.append({'probe': 'ray', 'distance_m': distance, 'hit': hit})
         lo, hi = ray['hit_distance_m']
         require(distance is not None and lo <= distance <= hi and under(hit, ray['expected_obstacle_root']),
                 f'calibrated scan ray did not see the expected collider: {distance}, {hit}')
-        evidence.append({'probe': 'ray', 'distance_m': distance, 'hit': hit})
         endpoints = [('start', self.start), ('goal', self.goal)]
         seen = {tuple(self.case.settings.get('goal_center_map', []))}
         for index, visit in enumerate(self.case.settings.get('fleet', {}).get('patrol', [])):

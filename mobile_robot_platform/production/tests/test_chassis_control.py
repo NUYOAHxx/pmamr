@@ -116,7 +116,9 @@ class DifferentialApproach(unittest.TestCase):
         controller = drive.PrecisionApproach(model, goal, gate=True)
         self.assertFalse(controller.command(near, STOP, finishing=True)[1])
         controller = drive.PrecisionApproach(model, goal, gate=False)
-        self.assertFalse(controller.command(Pose(0., .001, -.008), STOP)[1])
+        self.assertFalse(controller.command(Pose(0., .002, 0.), STOP)[1])
+        controller = drive.PrecisionApproach(model, goal, gate=False)
+        self.assertFalse(controller.command(Pose(0., .003, -.008), STOP)[1])
 
     def test_rear_obstruction_does_not_allow_a_reverse_step(self):
         model = MODELS['differential']

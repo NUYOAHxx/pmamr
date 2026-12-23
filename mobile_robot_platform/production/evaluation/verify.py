@@ -1,7 +1,7 @@
 """Recompute acceptance from the USD world samples and prepared case, without ROS or Isaac."""
 import argparse
 import json
-from math import atan2, cos, degrees, hypot, pi, remainder, sin
+from math import atan2, cos, degrees, hypot, isfinite, pi, remainder, sin
 from pathlib import Path
 
 from vehicle_core.course import CASE_NAME, COMMAND_TIMEOUT, SETTLED_SECONDS, digest, read_json, require, under, verify_run, write_json
@@ -400,12 +400,17 @@ def verify_stop(run, samples, case, trial, model, preflight, distance, turning, 
     docking = None
     target = case.get('comparison', {}).get('target', {})
     if 'station_map' in target:
-        from vehicle_core.workbench import docking_check
+        from vehicle_core.workbench import docking_check, interface_check
         require(arrival is not None, 'missing docking clearance')
         docking = docking_check(target, arrival)
+        audit = interface_check(target, case['goal_center_map'], centers)
+        docking['interface'] = audit
+        if audit['status'] == 'failed':
+            passed = False
+            reason = 'station interface outside tolerance: ' + ', '.join(audit['exceeded'])
         if not docking['within_tolerance']:
             passed = False
-            reason = 'docking gap outside 3 mm' if docking['matched'] else 'requested machine not confirmed'
+            reason = f"docking gap outside {docking['gap_limit_mm']:g} mm" if docking['matched'] else 'requested machine not confirmed'
     return passed, reason, final, xy, angle, max_xy, max_angle, arrival, docking, window, settle_ns, stop_seq
 
 
@@ -464,6 +469,75 @@ def verify_patrol(run, samples, case, trial, model, preflight, case_hash, patrol
                 collision_count=0)
 
 
+def check_native_sensors(run, case, model):
+    from isaac_runtime.sensors import DEPTH_ANNOTATOR, validate, validate_image
+    from vehicle_core.sensor_mount import layout
+    if 'native_sensors' not in case:
+        require(not (model.design.record_depth or model.design.record_rgb),
+                'missing native recording for frozen vehicle')
+        return
+    spec = case['native_sensors']
+    validate(spec)
+    require((not model.design.record_rgb or spec.get('rgb'))
+            and (not model.design.record_depth or spec.get('depth')),
+            'native recording differs from frozen vehicle')
+    native = run/'native'
+    frames = read_json(native/'frames.json')
+    mount = layout(model)
+    if mount:
+        recorded = read_json(native/'mount.json')
+        # Older roof-only captures predate the optional side cameras and corner scanners.
+        if isinstance(recorded,dict) and not mount['scanners'] and not mount['cameras']:
+            recorded = dict({'scanners': [], 'cameras': []}, **recorded)
+        require(recorded == mount, 'native sensor extrinsics differ from frozen vehicle')
+    expected = {k for k in ('rgb','depth','lidar') if spec.get(k)}
+    require(read_json(native/'spec.json')==spec and len(frames)>=2,'native sensor configuration or frames missing')
+    for index,frame in enumerate(frames):
+        path = native/f'{index:06d}.npz'
+        stamp = frame['read_sim_s']
+        require(frame['file']==path.name and digest(path)==frame['sha256'] and set(frame['shapes'])==expected
+                and type(stamp) in (int,float) and isfinite(stamp) and stamp >= 0
+                and (not index or stamp>frames[index-1]['read_sim_s']),
+                'native artifact changed or out of order')
+        if 'depth' in expected:
+            import numpy as np
+            require(frame.get('depth_source') == DEPTH_ANNOTATOR and frame.get('depth_unit') == 'm',
+                    'invalid native depth source or unit')
+            with np.load(path, allow_pickle=False) as data:
+                require(set(data.files) == expected, 'native channels differ from configuration')
+                for name in ('rgb','depth'):
+                    image = data[name]
+                    validate_image(name, image, spec.get('resolution',[640,360]))
+                    require(list(image.shape) == frame['shapes'][name], 'native image shape differs from manifest')
+
+
+def check_mounted_navigation(case, trial, samples):
+    from vehicle_core.mounted_navigation import TOPICS
+    from vehicle_core.perception import SCAN_PERIOD_STEPS
+    active = case['vehicle'].get('design', {}).get('mounted_navigation', False)
+    record = trial.get('mounted_navigation')
+    if not active:
+        require(record is None, 'unexpected installed scanner evidence')
+        return None
+    require(isinstance(record, dict) and record.get('names') == list(TOPICS)
+            and record.get('topics') == list(TOPICS.values()) and record.get('subscribers_matched') is True,
+            'missing installed scanner subscribers or topics')
+    first, last, count = (record.get(k) for k in ('first_stamp_ns','last_stamp_ns','frames'))
+    require(all(type(v) is int for v in (first,last,count)) and 0 < first < last and count >= 2,
+            'missing installed scan pairs')
+    # Kit can log idle ticks before the ROS socket connects. The first transmitted
+    # sample always has a scan, even if it is off the periodic schedule.
+    require(any(r['stamp_ns']==first for r in samples) and
+            all(r['phase']=='idle' and not r.get('reset') for r in samples if 0<r['stamp_ns']<first),
+            'installed scan stream started after release')
+    scheduled = [row['stamp_ns'] for row in samples if row['stamp_ns']>=first and
+                 (row['stamp_ns']==first or row['seq']%SCAN_PERIOD_STEPS==0 or row.get('reset'))]
+    require(scheduled and first==scheduled[0] and count<=len(scheduled) and scheduled[count-1]==last
+            and (count==len(scheduled) or all(r['phase']=='done' for r in samples if r['stamp_ns']>last)),
+            'installed scan timing differs from vehicle trace')
+    return record
+
+
 def recompute(run):
     manifest = verify_run(run, verify_assets=False)
     case_hash = manifest['case_sha256']
@@ -489,23 +563,14 @@ def recompute(run):
                 'wrong USD vehicle or missing sweep coverage')
     if 'supplier_asset' in case['vehicle']:
         verify_supplier_visual(case['vehicle']['supplier_asset'], preflight.get('supplier_visual'))
-    if 'native_sensors' in case:
-        native = run/'native'
-        frames = read_json(native/'frames.json')
-        spec = case['native_sensors']
-        expected = {k for k in ('rgb','lidar') if spec.get(k)}
-        require(read_json(native/'spec.json')==spec and len(frames)>=2,'native sensor configuration or frames missing')
-        for index,frame in enumerate(frames):
-            path = native/f'{index:06d}.npz'
-            require(frame['file']==path.name and digest(path)==frame['sha256'] and set(frame['shapes'])==expected
-                    and (not index or frame['read_sim_s']>frames[index-1]['read_sim_s']),
-                    'native artifact changed or out of order')
+    check_native_sensors(run, case, recorded_model(case))
     if case['vehicle']['model'] == 'carter':
         from vehicle_core.carter import verify_asset_evidence
         require('carter' in preflight, 'missing official Carter asset preflight evidence')
         verify_asset_evidence(preflight['carter'], case['vehicle']['official_asset'], manifest['inputs_sha256'])
     with (run / 'raw_gt.jsonl').open(encoding='utf-8') as stream:
         samples = [json.loads(line) for line in stream]
+    mounted_record = check_mounted_navigation(case,trial,samples)
     from vehicle_core.physics import physical as uses_physics, bindings
     physical = uses_physics(case['vehicle'])
     require(all(('physical' in row)==physical for row in samples),'物理反馈模式与试验配置不符')
@@ -583,11 +648,16 @@ def recompute(run):
     from vehicle_core.telemetry import diagnostics
     analysis = diagnostics(samples, case, center_in_map, preflight['colliders'])
     require(analysis or not preflight.get('sweep_telemetry'), 'missing sweep measurements')
+    from evaluation.reference_path import measure
+    reference = measure(samples, case, trial)
+    if reference is not None:
+        analysis['reference_path'] = reference
     if physical:
         from evaluation.motion import diagnostics as motion_diagnostics
         analysis['motion'] = motion_diagnostics(samples,model)
     return {'status': 'passed' if passed else 'failed', 'case_sha256': case_hash, 'vehicle': model.name,
             'diagnostics': analysis, 'bay':bay_result,
+            **({'mounted_navigation':mounted_record} if mounted_record else {}),
             'arrival': arrival,
             'reason': reason, 'docking': docking,
             'raw_sha256': digest(run / 'raw_gt.jsonl'), 'collision_count': isaac['collision_count'],

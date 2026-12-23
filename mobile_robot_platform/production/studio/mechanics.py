@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat
 
 from vehicle_core import design
+from vehicle_core.sensor_mount import layout as sensor_layout, lift_limit_mm
+from vehicle_core.sensor_coverage import coverage
 from vehicle_core.casters import layout
 from vehicle_core.course import require
 from vehicle_core.geometry import surface
@@ -58,6 +60,9 @@ def assembly_data(selection):
         )
     return {
         "parts": parts,
+        "sensors": sensor_layout(model),
+        "lift_limit_mm": lift_limit_mm(model),
+        "coverage": coverage(model),
         "meshes": meshes,
         "dimensions": dimensions(model),
         "center": [model.center_x, model.center_y],

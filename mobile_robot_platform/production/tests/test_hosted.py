@@ -38,6 +38,18 @@ class Hosted(Files):
         self.assertIsNone(self.run.fault)
         self.assertTrue((self.run_dir/'io.sock').exists())
 
+    def test_failed_probe_preserves_partial_evidence_without_success_file(self):
+        self.run.arm(self.run_dir)
+        self.run.scene.verify_physics.side_effect = ValueError('missed collider')
+        self.run.scene.probe_evidence = [{'hits': ['/Obstacle'] }]
+        for _ in range(3):
+            self.run.physics(DT)
+        evidence = read_json(self.run_dir/'isaac_preflight_failure.json')
+        self.assertIn('missed collider', evidence['reason'])
+        self.assertFalse(evidence['coverage_ok'])
+        self.assertEqual(evidence['probes'], self.run.scene.probe_evidence)
+        self.assertFalse((self.run_dir/'isaac_preflight.json').exists())
+
     def test_existing_stage_and_nonblocking_finish(self):
         self.warm()
         self.run.scene.verify_physics.assert_called_once()

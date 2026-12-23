@@ -1,6 +1,6 @@
 """Vehicle sizing and docking geometry shared by the Kit preview and comparison runs."""
 from copy import deepcopy
-from math import hypot, pi, radians, tan
+from math import cos, degrees, hypot, pi, radians, sin, tan
 
 from vehicle_core.course import finite, require, vector
 from vehicle_core.model import Pose, load_model, wrap
@@ -56,13 +56,50 @@ def resolve_station(model, target):
                 station_map=[contact.x,contact.y,apex.yaw],gap_mm=depth-1000*reach)
 
 
+def validate_interface(rule):
+    keys = {'offset_x_mm', 'offset_y_mm', 'normal_mm', 'tangent_mm', 'yaw_deg', 'gap_error_mm', 'source'}
+    require(isinstance(rule, dict) and set(rule) == keys, '工位接口验收字段不完整')
+    require(isinstance(rule['source'], str) and 0 < len(rule['source'].strip()) <= 160, '请填写工艺要求出处和版本')
+    for key in keys - {'source'}:
+        value = finite(rule[key], key)
+        if key.startswith('offset_'):
+            require(abs(value) <= 100000, '接口偏移超出范围')
+        else:
+            require(0 < value <= (180 if key == 'yaw_deg' else 100000), '工位公差必须为正且不超出范围')
+
+
+def interface_check(target, goal, centers):
+    """Worst planar interface errors over the same frozen stationary window as the baseline."""
+    rule = target.get('interface')
+    if rule is None:
+        return {'status': 'unconfigured'}
+    validate_interface(rule)
+    nx, ny = SIDES[target['side']]
+    x, y = rule['offset_x_mm'], rule['offset_y_mm']
+    gx, gy, yaw = goal
+    c, s = cos(yaw), sin(yaw)
+    worst = dict(normal_mm=0., tangent_mm=0., yaw_deg=0.)
+    require(bool(centers), 'missing interface pose evidence')
+    for px, py, heading in centers:
+        angle = wrap(heading - yaw)
+        dx = 1000 * (c*(px-gx) + s*(py-gy)) + (cos(angle)-1)*x - sin(angle)*y
+        dy = 1000 * (-s*(px-gx) + c*(py-gy)) + sin(angle)*x + (cos(angle)-1)*y
+        for key, value in [('normal_mm', nx*dx + ny*dy), ('tangent_mm', nx*dy - ny*dx),
+                           ('yaw_deg', degrees(angle))]:
+            worst[key] = max(worst[key], abs(value))
+    failed = [key for key, value in worst.items() if value > rule[key] + 1e-9]
+    return dict(status='failed' if failed else 'passed', limits=rule, worst=worst, exceeded=failed)
+
+
 def target_center(model, target):
     target = resolve_station(model,target)
     if 'goal_center_map' in target:
         require(set(target) == {'id', 'goal_center_map'}, 'use either a station or a center goal')
         return vector(target['goal_center_map'], 3, 'goal_center_map')
     require(target.get('turn_direction','auto') in ('auto','left','right'),'expected auto/left/right turn_direction')
-    require(set(target)-{'turn_direction'} == {'id', 'station_map', 'side', 'gap_mm', 'machine_root'},
+    if 'interface' in target:
+        validate_interface(target['interface'])
+    require(set(target)-{'turn_direction','interface'} == {'id', 'station_map', 'side', 'gap_mm', 'machine_root'},
             'station requires id, station_map, side, gap_mm, machine_root')
     x,y,yaw = vector(target['station_map'], 3, 'station_map')
     side = target['side']
@@ -80,8 +117,9 @@ def docking_check(target, arrival):
     face = arrival['faces'][target['side']]
     matched = face['machines'] == [target['machine_root']] and face['machine_gap_mm'] is not None
     error = face['machine_gap_mm'] - target['gap_mm'] if matched else None
-    return dict(machine=target['machine_root'], requested_gap_mm=target['gap_mm'],
-                gap_error_mm=error, matched=matched, within_tolerance=matched and abs(error) <= 3.)
+    limit = min(3., target.get('interface', {}).get('gap_error_mm', 3.))
+    return dict(gap_limit_mm=limit, machine=target['machine_root'], requested_gap_mm=target['gap_mm'],
+                gap_error_mm=error, matched=matched, within_tolerance=matched and abs(error) <= limit)
 
 
 def camera_views(model):

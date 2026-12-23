@@ -171,3 +171,28 @@
   padding-top: 0;
   border: 0;
 }
+
+.vehicleWorkspace .vehicleProperties .propertyCategories:has(button:nth-child(6)){grid-template-columns:repeat(4,minmax(0,1fr))}
+.vehicleWorkspace .vehicleProperties .propertyCategories:has(button:nth-child(6)) button:nth-child(5){grid-column:span 2}
+.vehicleWorkspace .sensorPanel .structureInputs{grid-template-columns:1fr;}
+.sensorPanel .navDerived dd{overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+
+.coverageAudit h4{margin:16px 0 8px;}
+.coverageAudit .shadowNote{padding:8px;color:#923e10;background:#fff2df;border-radius:8px;}
+.coverageBar{display:grid;grid-template-columns:60px 1fr 54px;align-items:center;gap:8px;line-height:2;font-size:12px;font-variant-numeric:tabular-nums;}
+.coverageBar meter{width:100%;}
+.coverageBar span:last-child{text-align:right;}
+
+.kitChoices {display:grid;gap:8px;margin:6px 0 15px;font-size:13px;}
+.kitChoices b{margin-top:6px;}
+.kitChoices [role=group]{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:#eeeff2;border-radius:10px;padding:3px;}
+.kitChoices [role=group] button{background:transparent;color:#4b4e56;border:none;font-size:12px;padding:7px 3px;}
+.kitChoices [role=group] button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #0002;color:var(--accent);}
+.kitChoices p{margin:1px 0 4px;line-height:1.6;}
+.vehicleEditor .sizeAudit {display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 15px;font-size:12px;font-variant-numeric:tabular-nums;border-top:1px solid var(--line);}
+.vehicleEditor .sizeAudit b{font-weight:550;color:var(--muted);margin-right:5px;}
+.vehicleEditor .sizeAudit .oversize{color:#97460e;}
+
+.heightStudy summary {cursor:pointer;font-weight:600;color:#175795;}
+.heightStudy :is(th,td){font-size:12px;white-space:nowrap;text-align:right;padding:6px;border-bottom:1px solid var(--line)}
+.heightStudy th:first-child{position:sticky;left:0;background:white;}

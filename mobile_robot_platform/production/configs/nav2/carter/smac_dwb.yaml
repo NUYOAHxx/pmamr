@@ -71,7 +71,6 @@ controller_server:
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
       debug_trajectory_details: false
-      stateful: true
       short_circuit_trajectory_evaluation: true
 local_costmap:
   local_costmap:
@@ -99,7 +98,7 @@ local_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true
@@ -142,7 +141,7 @@ global_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true
@@ -162,12 +161,13 @@ planner_server:
     expected_planner_frequency: 2.0
     planner_plugins: ["GridBased"]
     GridBased:
-      tolerance: 0.05
+      tolerance: 0.02
       allow_unknown: false
       plugin: "nav2_smac_planner::SmacPlannerHybrid"
-      max_planning_time: 4.0
+      max_planning_time: 5.0
+      reverse_penalty: 5.0
       angle_quantization_bins: 72
-      minimum_turning_radius: 0.4
+      minimum_turning_radius: 0.3
       motion_model_for_search: "REEDS_SHEPP"
 smoother_server:
   ros__parameters:

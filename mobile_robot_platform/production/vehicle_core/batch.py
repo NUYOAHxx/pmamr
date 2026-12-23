@@ -18,7 +18,7 @@ from vehicle_core.model import load_model, recorded_model
 from vehicle_core.workbench import dimensions, sized_vehicle, target_center, resolve_station
 from vehicle_core.experiments import choices
 from vehicle_core.screening import Corridor
-from vehicle_core.nav_config import navigation_selection
+from vehicle_core.nav_config import navigation_selection, tuning
 
 
 def entries(rows, *, stations=False):
@@ -61,7 +61,7 @@ def append_entry(config, key, entry):
 
 def new_directory(root, count):
     socket = root/f'r{count:05d}'/'io.sock'
-    require(len(str(socket).encode()) < 100, 'shorten batch directory path for Unix socket')
+    require(len(str(socket).encode()) < 100, f'批次 Unix socket 通信路径过长（{len(str(socket).encode())} 字节，须少于 100）。请用 --runs 指定更短的试验目录，并同步 Kit 与 Station。')
     root.mkdir(mode=0o700)
 
 
@@ -99,7 +99,7 @@ def prepare_batch(config, root, screen=False, progress=None):
     for variant in variants:
         if progress:
             progress(len(rows),total,variant['id'])
-        require(set(variant) <= {'id','vehicle','dimensions_mm','linked','navigation','_profile'}, 'unknown variant field')
+        require(set(variant) <= {'id','vehicle','dimensions_mm','linked','navigation','nav_tuning','_profile'}, 'unknown variant field')
         selection = variant['vehicle']
         try:
             if 'dimensions_mm' in variant:
@@ -115,6 +115,7 @@ def prepare_batch(config, root, screen=False, progress=None):
                                      load_profile=variant.get('_profile','empty'),
                                      **dict(zip(('body_length_mm','body_width_mm','height_mm'),variant['dimensions_mm']))))
             continue
+        overrides = tuning(variant if 'nav_tuning' in variant else common)
         nav = navigation_selection(variant if 'navigation' in variant else common, model)
         for spec in targets:
             target = resolve_station(model,spec)
@@ -127,9 +128,12 @@ def prepare_batch(config, root, screen=False, progress=None):
                 settings.update(vehicle=deepcopy(selection),
                                 comparison=dict(variant=variant['id'], target=target, repeat=repeat))
                 settings['navigation'] = nav
+                settings['nav_tuning'] = dict(overrides)
                 row = dict(run=folder.name, variant=variant['id'], model=model.name, target=target['id'],
                            load_profile=variant.get('_profile',str(model.payload) if model.payload else 'empty'),
                            repeat=repeat, loaded=bool(model.payload), **nav, **dimensions(model))
+                if overrides:
+                    row['nav_tuning'] = dict(overrides)
                 row['screen_mode'] = 'USD AABB' if 'height_profile' in common else '2D'
                 if 'apex_map' in spec:
                     from math import radians, sin
@@ -454,6 +458,8 @@ def _summarize(root, row, tracks):
     try:
         verify_run(folder,verify_assets=False)
         case = read_json(folder/'case.json')
+        if 'nav_tuning' in row:
+            require(row['nav_tuning'] == case.get('nav_tuning', {}), 'batch tuning differs from frozen case')
         comparison = case.get('comparison')
         if comparison:
             model = recorded_model(case)
@@ -535,6 +541,55 @@ def _summarize(root, row, tracks):
     return info
 
 
+def calc_note(rows):
+    """表头计数口径段：按实际行汇总，避免把不完整组合或不同高度误报为固定值。"""
+    from collections import Counter
+    if not rows:
+        return '<p>计数口径：暂无记录。</p>'
+    def distinct(key):
+        return sorted({escape(str(row[key])) for row in rows if row.get(key) not in (None, '')})
+    models, loads, targets = distinct('model'), distinct('load_profile'), distinct('target')
+    dims = sorted({
+        (float(row['body_length_mm']), float(row['body_width_mm']), float(row['height_mm']))
+        for row in rows
+        if all(row.get(key) is not None for key in ('body_length_mm', 'body_width_mm', 'height_mm'))
+    })
+    def span(values):
+        if not values:
+            return '未记录'
+        if len(values) == 1:
+            return f'{values[0]:.0f} 固定'
+        steps = {round(values[i + 1] - values[i], 3) for i in range(len(values) - 1)}
+        if len(steps) == 1:
+            return f'{values[0]:.0f}–{values[-1]:.0f} 步长 {steps.pop():.0f} 共 {len(values)} 档'
+        return f'{values[0]:.0f}–{values[-1]:.0f} 共 {len(values)} 档（非等步长）'
+    counts = Counter(str(row.get('model', '')) for row in rows)
+    per_model = sorted(set(counts.values()))
+    if len(per_model) == 1:
+        rows_per = f'每底盘 {per_model[0]} 行'
+    else:
+        rows_per = f'每底盘 {per_model[0]}–{per_model[-1]} 行（不完全等量）'
+    fields = []
+    if models:
+        fields.append(f'{len(models)} 底盘（{"、".join(models)}）')
+    if loads:
+        fields.append(f'{len(loads)} 载荷（{"、".join(loads)}）')
+    if dims:
+        lens = sorted({d[0] for d in dims})
+        wids = sorted({d[1] for d in dims})
+        hts = sorted({d[2] for d in dims})
+        fields.append(
+            f'尺寸 {len(lens)}×{len(wids)}×{len(hts)} 档'
+            f'（长 {span(lens)}；宽 {span(wids)}；高 {span(hts)}）'
+        )
+    if targets:
+        fields.append(f'{len(targets)} 工位（{"、".join(targets)}）')
+    return ('<p>计数口径：总行数 '
+            f'{len(rows)}；实际分组 {" × ".join(fields) if fields else "未记录"}；{rows_per}。'
+            '上列各状态数 = results.csv 中 status 列逐行归类计数（每行恰好归入一类，合计 = 总行数）。'
+            '预检拒绝 = 装配期静态预检未过（失败分布见表后），仅离线候选 = 通过二维预筛但未实车闭环。</p>')
+
+
 def report(root):
     from evaluation.comparison import comparison
     source = read_json(root/'screen.json') if (root/'screen.json').exists() else roster(root)
@@ -564,6 +619,7 @@ def report(root):
                 f'{label} {sum(r["status"] == key for r in rows)}' for key, label in
                 [('passed','通过'),('failed','失败'),('invalid','证据无效'),('rejected','预检拒绝'),
                  ('incomplete','未完成'),('pending','未开始'),('screened','仅离线候选')]) + '</p>',
+            calc_note(rows),
             comparison(root,rows,tracks),
             '<table><tr>'+''.join('<th>'+cell(k)+'</th>' for k in keys)+'</tr>']
     for row in rows:

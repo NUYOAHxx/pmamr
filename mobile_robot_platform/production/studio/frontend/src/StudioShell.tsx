@@ -37,7 +37,7 @@ export function Sidebar({
   toggle,
 }: Navigation & { compact: boolean; toggle: () => void }) {
   const current = isDesign(page) ? 6 : [4, 11].includes(page) ? 9 : page
-  const lastDesign = useRef(6)
+  const lastDesign = useRef(1)
   useEffect(() => {
     if (isDesign(page)) lastDesign.current = page
   }, [page])

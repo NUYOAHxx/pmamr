@@ -1,0 +1,189 @@
+.navStudio {
+  width: min(1320px, 96vw);
+  max-width: 96vw;
+  height: min(900px, 94dvh);
+  max-height: 94dvh;
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 20px;
+  margin: auto;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 25px 90px #17223838;
+  overflow: hidden;
+}
+.navStudio[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.navStudio::backdrop {
+  background: #1e2a404d;
+  backdrop-filter: blur(5px);
+}
+.navStudio > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.navStudio h2 {
+  font-size: 19px;
+  margin: 0 0 5px;
+  letter-spacing: -0.03em;
+}
+.navStudio h3 {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 16px 0 10px;
+}
+.navStudio h3 svg {
+  width: 17px;
+}
+.navStudio small,
+.navLayout nav p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.navLayout {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  grid-template-columns: 230px minmax(0, 1fr) minmax(275px, 27%);
+}
+.navLayout > nav,
+.navLayout > section,
+.navLayout > aside {
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  padding: 20px;
+  display: block;
+  text-align: left;
+}
+.navLayout > nav {
+  background: #f5f6f9;
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+}
+.navLayout > nav > button {
+  display: flex;
+  justify-content: space-between;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  width: 100%;
+  padding: 10px 12px;
+  margin: 3px 0;
+  box-shadow: none;
+  font-size: 14px;
+}
+.navLayout > nav > button:hover {
+  background: #ebedf1;
+}
+.navLayout > nav > button[aria-pressed='true'] {
+  background: #deeaff;
+  color: #074faa;
+  font-weight: 600;
+}
+.navLayout > nav > button span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.navLayout > nav h3 {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.navLayout > nav select,
+.navLayout input[type='search'] {
+  width: 100%;
+  min-width: 0;
+}
+.navLayout > nav .toggle {
+  margin-top: 14px;
+}
+.navLayout > aside {
+  border-left: 1px solid var(--line);
+  padding: 16px;
+}
+.navLayout > aside h3 {
+  margin-top: 4px;
+}
+.navLayout .navDerived dl {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.navLayout .navDerived summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent);
+}
+.navLayout .navEditor td :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+}
+.navLayout .navEditor td select + .navValue {
+  margin-top: 6px;
+}
+.navLayout .navEditor th small {
+  margin-top: 2px;
+}
+.navLayout .navEditor tr[data-edited='true'] th label {
+  color: #005bb8;
+  font-weight: 600;
+}
+@media (max-width: 960px) {
+  .navLayout {
+    grid-template-columns: 205px minmax(0, 1fr);
+    overflow: auto;
+    align-content: start;
+    grid-template-rows: max-content auto;
+  }
+  .navLayout > nav {
+    grid-row: 1/3;
+  }
+  .navLayout > aside {
+    grid-column: 2;
+    border-top: 1px solid var(--line);
+  }
+  .navLayout > section,
+  .navLayout > aside,
+  .navLayout > nav {
+    overflow: visible;
+  }
+}
+@media (max-width: 660px) {
+  .navLayout {
+    display: block;
+  }
+  .navLayout > nav > button {
+    display: inline-flex;
+    width: auto;
+    gap: 6px;
+  }
+  .navStudio > header {
+    padding: 12px;
+  }
+  .navStudio > header button {
+    flex-shrink: 0;
+    font-size: 12px;
+  }
+  .navLayout > nav,
+  .navLayout > section,
+  .navLayout > aside {
+    padding: 12px;
+  }
+}
+
+.navStudio .navHelp { margin-top: 6px; font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal; }
+.navStudio .navHelp summary { cursor: pointer; color: #155fa8; }
+.navStudio .navHelp code { overflow-wrap: anywhere; color: #34445a; }
+
+.navStudio .navBrake { margin: 12px 0; padding: 12px; border-radius: 12px; background: #f1f5fa; }
+.navStudio .navBrake[data-short='true'] { background: #fff6e5; color: #754205; }
+.navStudio .navBrake p[role='alert'] { color: #8b3805; font-weight: 600; }

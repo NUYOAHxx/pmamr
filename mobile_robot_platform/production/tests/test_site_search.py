@@ -68,7 +68,7 @@ class SiteSearch(Files):
         rows = prepare_batch(self.config,self.out/'s',screen=True)
         self.assertTrue(rows[0].get('screened'),rows)
         path = self.out/'s/finalists.json'
-        self.assertEqual(read_json(path)['only'],['differential_810x510x650'])
+        self.assertEqual(read_json(path)['only'],['differential_810x510x612'])
         prepare_batch(path,self.out/'runs')
         case = verify_run(self.out/'runs/r00001')
         self.assertEqual(case.model.forward,.46)

@@ -10,7 +10,18 @@ import uvicorn
 
 from .server import WEB, create_app
 
-DEFAULT_USD = Path(__file__).resolve().parents[1] / "assets/pm_demo_ze_v6_mrp.usd"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def default_usd():
+    # 产线布局 assets 内嵌项目根；本库 assets 在仓库根上一层，两处都认
+    for p in (ROOT / "assets/pm_demo_ze_v6_mrp.usd", ROOT.parent / "assets/pm_demo_ze_v6_mrp.usd"):
+        if p.is_file():
+            return p
+    return ROOT / "assets/pm_demo_ze_v6_mrp.usd"
+
+
+DEFAULT_USD = default_usd()
 DEFAULT_COURSE = Path(__file__).resolve().parents[1] / "configs/fab-site.course.json"
 
 
@@ -22,7 +33,7 @@ def scene_paths(values, default):
 def main():
     cli = argparse.ArgumentParser(description="MRP Studio · 移动机器人设计、仿真与选型平台")
     cli.add_argument("--home", type=Path, default=Path.home() / ".mrp/studio")
-    cli.add_argument("--runs", type=Path, help="试验数据目录，默认在 home 下")
+    cli.add_argument("--runs", type=Path, help="试验目录，依次使用 --runs、MRP_RUNS、项目 runs（源码部署）或 home/runs")
     cli.add_argument(
         "--course", type=Path, action="append", default=[], help="额外的受信单车配置，可重复"
     )
@@ -44,8 +55,14 @@ def main():
     if not args.dev and not (WEB / "index.html").is_file():
         cli.error("请先在 studio/frontend 执行 npm ci 和 npm run build，或安装已构建的离线前端。")
     home = args.home.expanduser().resolve()
+    if not args.runs and os.environ.get('MRP_RUNS'):
+        args.runs = Path(os.environ['MRP_RUNS'])
+    if not args.runs and ((ROOT / 'ros2_ws').is_dir() or (ROOT / 'runs').is_dir()):
+        args.runs = ROOT / 'runs'
+    runs = (args.runs or home / 'runs').expanduser().resolve()
+    print(f'Studio runs: {runs} · ROS_DOMAIN_ID={os.environ.get("ROS_DOMAIN_ID") or "98"}', flush=True)
     app = create_app(
-        home, (args.runs or home / "runs").expanduser(), args.course, args.history, args.usd, args.robot,
+        home, runs, args.course, args.history, args.usd, args.robot,
         launcher=args.isaac_sim,
     )
     if args.dev:

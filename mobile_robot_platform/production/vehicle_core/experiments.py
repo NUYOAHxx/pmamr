@@ -3,7 +3,7 @@ from copy import deepcopy
 from itertools import product
 from vehicle_core.course import require
 from vehicle_core.model import MODELS
-from vehicle_core.nav_config import CONTROLLER_PACKAGES, PLANNER_PACKAGES
+from vehicle_core.nav_config import CONTROLLER_PACKAGES, PLANNER_PACKAGES, tuning, sweep_keys
 
 
 def axis(values):
@@ -67,8 +67,62 @@ def choices(data, entries):
     return base
 
 
-def comparison_grid(model, size, planner, controller, plan, *, original=None, fixed=False, limit=96):
+SENSOR_MOUNTS = ('low_front', 'low_rear', 'roof_lidar', 'front_camera', 'rear_camera', 'side_cameras')
+SENSOR_FLAGS = SENSOR_MOUNTS + ('record_rgb', 'record_depth', 'scan_record')
+
+
+def sensor_layouts(current):
+    """Compare physical layouts once, even when only recording options differ."""
+    require(isinstance(current, dict) and current.keys() <= set(SENSOR_FLAGS)
+            and all(type(v) is bool for v in current.values()), '传感器布局需要有效的安装和记录开关')
+    baseline = dict.fromkeys(SENSOR_FLAGS, False)
+    pair = dict(baseline, low_front=True, low_rear=True)
+    layouts = [('基线 · 无建模传感器', baseline), ('前后低位双扫描器', pair)]
+    for i, (label, flags) in enumerate(layouts):
+        if all(flags[k] == current.get(k, False) for k in SENSOR_MOUNTS):
+            layouts[i] = (label + '（当前布局）', {**flags, **current})
+            break
+    else:
+        layouts.append(('当前草稿布局', {**baseline, **current}))
+    return layouts
+
+
+def comparison_grid(model, size, planner, controller, plan, *, original=None, fixed=False, limit=96, tuning_values=None, slow=False):
     """Generate bounded dimension and algorithm combinations independently of any UI."""
+    sweep = plan.get('sweep')
+    sensors = plan.get('sensor_layouts')
+    if sensors is not None:
+        require(model in MODELS and not fixed, '传感器布局对比仅支持自研底盘')
+        require(not plan['all'] and not plan['nav'] and not sweep and not plan.get('secondary')
+                and all(lo == hi == 0 for lo, hi, _ in plan['axes']), '传感器布局对比须固定底盘、尺寸与导航参数')
+    if sweep:
+        require(not plan['all'] and not plan['nav'] and not plan.get('loads') and
+                all(lo == hi == 0 for lo, hi, _ in plan['axes']), '单参数试验须固定车型、尺寸、载荷和算法')
+        axes = [sweep] + ([plan['secondary']] if plan.get('secondary') else [])
+        keys = {axis['key'] for axis in axes}
+        require(len(keys) == len(axes), '两个扫描参数必须不同')
+        adaptive = bool(keys & {'rpp_time_s','rpp_min_m','rpp_max_m'})
+        require(not adaptive or 'rpp_lookahead_m' not in keys, '固定距离与自适应前视不能同时扫描')
+        allowed = sweep_keys(planner, controller)
+        caps = {'vx_samples': 15, 'yaw_samples': 13, 'batch_size': 512} if slow else {}
+        for axis in axes:
+            key, values = axis['key'], axis['values']
+            require(key in allowed, '扫描参数与当前控制器不兼容')
+            require(2 <= len(values) <= 16 and len(set(values)) == len(values), '请提供 2–16 个不同的扫描值')
+            if key in caps:
+                require(max(values) <= caps[key], f'低实时率模式下 {key} 上限为 {caps[key]}')
+        rows = []
+        for pair in product(*(axis['values'] for axis in axes)):
+            if len(rows) >= limit:
+                return dict(count_exceeded=True, rows=[])
+            options = dict(tuning_values or {})
+            options.update({axis['key']: value for axis,value in zip(axes,pair)})
+            if adaptive:
+                options.pop('rpp_lookahead_m', None)
+            tuning({'nav_tuning': options})
+            rows.append(dict(model=model, planner=planner, controller=controller, size=size,
+                             loaded=None, nav_tuning=options))
+        return dict(count_exceeded=len(rows)>limit, rows=rows if len(rows)<=limit else [])
     dimensions = []
     for lo,hi,step in plan['axes']:
         require(0 <= hi-lo <= 5000 and step >= 1,'请核对上下限和步长')
@@ -95,6 +149,12 @@ def comparison_grid(model, size, planner, controller, plan, *, original=None, fi
                 continue
             rows.append(dict(model=name,**nav,loaded=loaded,size=[a+b for a,b in zip(size,(length,width,height))]))
     require(rows,'未找到兼容组合，全向底盘请选择 DWB 或 MPPI')
+    if sensors is not None:
+        layouts = sensor_layouts(sensors)
+        if len(rows) * len(layouts) > limit:
+            return dict(count_exceeded=True, rows=[])
+        rows = [dict(row, sensor_label=label, sensor_values=flags)
+                for row in rows for label, flags in layouts]
     return dict(count_exceeded=False,rows=rows)
 
 

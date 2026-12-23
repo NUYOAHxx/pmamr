@@ -27,7 +27,7 @@ class Floor(TestCase):
         result = chassis_probes(MODEL, Pose(0.,0.,pi/2), 1., .01, .02, overlap)
         self.assertEqual(result, ['/World/Bracket'])
         self.assertAlmostEqual(boxes[0][0], 1.01)
-        self.assertAlmostEqual(boxes[0][1], 1.65)
+        self.assertAlmostEqual(boxes[0][1], 1.612)
         self.assertAlmostEqual(boxes[1][0], 1.)
         self.assertAlmostEqual(boxes[1][1], 1.01)
 
@@ -38,10 +38,47 @@ class Floor(TestCase):
 
 
 class Workbench(TestCase):
+    def test_interface_rotation_side_and_worst_window(self):
+        from vehicle_core.workbench import interface_check, docking_check
+        from math import pi
+        rule = dict(source='test v1',offset_x_mm=420,offset_y_mm=0,normal_mm=2,tangent_mm=1,yaw_deg=1,gap_error_mm=.5)
+        target = dict(side='front', machine_root='/Machine', gap_mm=100, interface=rule)
+        evidence = interface_check(target, (0,0,pi), [(0,0,-pi+.005),(0,0,pi)])
+        self.assertEqual(evidence['exceeded'], ['tangent_mm'])
+        self.assertAlmostEqual(evidence['worst']['tangent_mm'],2.1,places=3)
+        target['side']='left'
+        self.assertEqual(interface_check(target,(0,0,pi/2),[(.0015,0,pi/2)])['status'],'passed')
+        self.assertFalse(docking_check(target,dict(faces=dict(left=dict(machines=['/Machine'],machine_gap_mm=101))))['within_tolerance'])
+        self.assertEqual(interface_check({},(0,0,0),[(0,0,0)])['status'],'unconfigured')
+        rule['source']=' '
+        with self.assertRaises(ValueError):
+            interface_check(target,(0,0,0),[(0,0,0)])
+
+    def test_station_interface_can_fail_an_otherwise_valid_stop(self):
+        from unittest.mock import patch
+        from evaluation.verify import verify_stop, SETTLED_SECONDS, NANO
+        from pathlib import Path
+        rule = dict(source='fixture',offset_x_mm=420,offset_y_mm=0,normal_mm=1,tangent_mm=.5,yaw_deg=.1,gap_error_mm=1)
+        target = dict(side='front',machine_root='/M',gap_mm=100,station_map=[0,0,0])
+        case = dict(comparison=dict(target=target),goal_center_map=[0,0,0],measurement_range_m=3)
+        sample = dict(phase='settle', phase_stamp_ns=0,drive_vxyw=[0,0,0],steer_rad_s=[0],wheel_rad_s=[0])
+        samples = [dict(sample,seq=1,stamp_ns=0),dict(sample,seq=2,stamp_ns=int(SETTLED_SECONDS*NANO)),
+                   dict(sample,seq=3,phase='done',arrival_sha256='fixture')]
+        trial = dict(settle_phase_ns=0,settled_seq=2,events=[dict(seq=1),dict(seq=3)])
+        args = (Path('.'),samples,case,trial,None,{'colliders':{'obstacles':{}}},0,False,'arrival.json')
+        arrival=dict(faces=dict(front=dict(machines=['/M'],machine_gap_mm=100)))
+        with patch('evaluation.verify.center_in_map',return_value=(0,.001,0)), patch('evaluation.verify.digest',return_value='fixture'), \
+             patch('evaluation.verify.read_json',return_value={}), patch('evaluation.verify.replay',return_value=arrival):
+            self.assertTrue(verify_stop(*args)[0])
+            target['interface']=rule
+            result=verify_stop(*args)
+            self.assertFalse(result[0])
+            self.assertEqual(result[8]['interface']['exceeded'],['tangent_mm'])
+
     def test_linkage_and_dimensions(self):
         for name, base in MODELS.items():
             selection = {'model':name}
-            model = load_model(sized_vehicle(selection, [972,612,780]))
+            model = load_model(sized_vehicle(selection, [1008,612,780]))
             self.assertAlmostEqual(model.center_x, base.center_x*1.2)
             self.assertAlmostEqual(model.wheels[0].y, base.wheels[0].y*1.2)
             self.assertEqual(model.wheels[0].radius, base.wheels[0].radius)

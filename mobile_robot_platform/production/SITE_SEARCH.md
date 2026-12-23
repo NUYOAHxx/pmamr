@@ -45,7 +45,7 @@ cp -n configs/site-scan.example.json "$INPUT/site-scan.json"
 
 ## 2　搜索与细筛
 
-修改 scan 的 length_mm、width_mm、height_mm，各为 [下限,上限,步长]。先固定车高，粗扫长宽。建议首次仅一个工位和小范围。内网模板默认长 810–950、宽 510–670、高 650 mm。若贵方车辆不同请先改范围。输入点越多耗时越长。为了对比可重复，程序不会根据结果自动缩小 100 mm 硬净距或移动工位。
+修改 scan 的 length_mm、width_mm、height_mm，各为 [下限,上限,步长]。先固定车高，粗扫长宽。建议首次仅一个工位和小范围。内网模板默认长 840–950、宽 510–670、高 612 mm。若贵方车辆不同请先改范围。输入点越多耗时越长。为了对比可重复，程序不会根据结果自动缩小 100 mm 硬净距或移动工位。
 
 ```bash
 python3 -B -m vehicle_core.batch screen --config "$INPUT/site-scan.json" --root "$RUNS/site01"

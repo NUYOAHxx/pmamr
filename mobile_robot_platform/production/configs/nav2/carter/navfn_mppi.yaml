@@ -84,7 +84,7 @@ local_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true
@@ -127,7 +127,7 @@ global_costmap:
         enabled: true
         combination_method: 1
         scan:
-          topic: "scan"
+          topic: "/robot01/scan"
           data_type: "LaserScan"
           marking: true
           clearing: true

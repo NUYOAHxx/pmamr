@@ -1458,3 +1458,8 @@
   .stageHead .stageActions { flex-wrap: wrap; }
   .stageHead .stageActions > button { flex: 1 1 120px; }
 }
+
+.sweepSetup {padding:14px 16px;border:1px solid var(--line);border-radius:12px;margin:10px 0 16px;}
+.sweepSetup label {display:block; margin:10px 0;}
+.sweepSetup p {font-size:13px;color:var(--muted);line-height:1.5;}
+.sweepSetup button + button {margin-left:8px;}

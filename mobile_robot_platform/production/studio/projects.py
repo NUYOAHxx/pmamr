@@ -12,12 +12,12 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, model_validator
 
 from vehicle_core import batch, course, design, fab, launcher, viewer
 from vehicle_core.model import MODELS, load_model
 from vehicle_core.physics import DEFAULTS
-from vehicle_core.nav_config import navigation_selection, vehicle_profile, tuning
+from vehicle_core.nav_config import navigation_selection, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS
 from vehicle_core.workbench import dimensions
 
 from . import mechanics, scenes
@@ -27,11 +27,26 @@ ROOT = Path(__file__).resolve().parents[1]
 FAB = ROOT / "scenes/FAB/course.json"
 
 
+class NavigationSweep(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    key: str
+    values: list[StrictFloat] = Field(min_length=2, max_length=16)
+
+
 class MatrixDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     all: bool
     nav: bool
     loads: bool = False
+    sensor_layouts: dict[str, StrictBool] | None = None
+    sweep: NavigationSweep | None = None
+    secondary: NavigationSweep | None = None
+
+    @model_validator(mode='after')
+    def require_primary(self):
+        if self.secondary and not self.sweep:
+            raise ValueError('第二个扫描轴需要主参数')
+        return self
     models: list[str] | None = Field(default=None,min_length=1,max_length=4)
     planners: list[str] | None = Field(default=None,min_length=1,max_length=2)
     controllers: list[str] | None = Field(default=None,min_length=1,max_length=3)
@@ -70,7 +85,7 @@ class VehicleProfile(BaseModel):
     planner: Literal["navfn", "smac"]
     controller: Literal["dwb", "mppi", "rpp"]
     motion: dict[Literal["reverse","lateral","yaw_rate","linear_accel","angular_accel","fine_speed"], float] = Field(default_factory=dict)
-    nav_tuning: dict[str,float] = Field(default_factory=dict,max_length=16)
+    nav_tuning: dict[str, StrictFloat] = Field(default_factory=dict,max_length=len(TUNING_LIMITS))
 
 
 class Route(BaseModel):
@@ -121,6 +136,14 @@ class Draft(VehicleProfile):
     entry_mm: int | None = Field(default=None, ge=80, le=600, multiple_of=10)
 
 
+class PresetSave(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    draft: Draft
+    name: str = Field(min_length=1, max_length=64)
+    note: str = Field(max_length=200, default='')
+    revision: int = Field(ge=0, strict=True)
+
+
 class Projects:
     def __init__(self, home, runs, sources):
         self.runs = runs.resolve()
@@ -139,6 +162,9 @@ class Projects:
                 "CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, revision INTEGER, draft TEXT)"
             )
 
+            db.execute("""CREATE TABLE IF NOT EXISTS navigation_presets (
+                model TEXT, name TEXT, revision INTEGER, note TEXT, policy TEXT, generated TEXT,
+                PRIMARY KEY(model,name,revision))""")
             db.execute("CREATE TABLE IF NOT EXISTS robot_files (key TEXT PRIMARY KEY, path TEXT)")
             for key,path in db.execute("SELECT key,path FROM robot_files"):
                 if sha256(path.encode()).hexdigest()==key:
@@ -215,6 +241,12 @@ class Projects:
 
     def template(self, key):
         path, raw = self.source(key)
+        try:
+            course.map_assets(raw, path.parent)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"场景地图不可用：{exc}") from exc
+        usd = (path.parent / raw["usd"]).resolve()
+        course.require(usd.is_file(), "场景文件缺失")
         v = load_model(raw["vehicle"])
         nav = navigation_selection(raw, v)
         is_fab = path == FAB
@@ -240,9 +272,10 @@ class Projects:
             "draft": draft,
             "original": v.name,
             "physics_defaults": DEFAULTS,
-            "usd": str((path.parent / raw["usd"]).resolve()),
+            "usd": str(usd),
             "synthetic": is_fab,
-            "profiles": {k: dict(vehicle_profile(m), **{key:getattr(m,key) for key in
+            "nav_limits": TUNING_LIMITS, "nav_fields": NAV_FIELDS,
+            "profiles": {k: dict(editor_profile(m), **{key:getattr(m,key) for key in
                 ("forward","reverse","lateral","yaw_rate","linear_accel","angular_accel","fine_speed")})
                 for k,m in {**MODELS, **({"carter":v} if v.name=="carter" else {})}.items()},
             "structures": {name: mechanics.controls(name) for name in MODELS},
@@ -322,6 +355,10 @@ class Projects:
         if not all(50 <= d <= 5000 for d in draft.size):
             raise ValueError("请检查单位：车身尺寸应在 50–5000 mm 之间。")
         spec = mechanics.selection(draft.model, draft.size, draft.speed, draft.structure)
+        if spec.get('design',{}).get('mounted_navigation'):
+            course.require(not (draft.mode=='fleet' or draft.vehicle_source=='supplier' or draft.design_physics is not None
+                               or draft.entry_mm or (draft.mode=='matrix' and draft.matrix_plan and draft.matrix_plan.sensor_layouts is not None)),
+                           '双扫描器闭环仅支持自研单车运动学仿真，不能使用车队、自动切入或传感器布局对照')
         if draft.motion:
             spec.setdefault("overrides", {}).update(draft.motion)
             load_model(spec)
@@ -382,11 +419,78 @@ class Projects:
                 plan.update(entry_distance_m=draft.entry_mm / 1000, adaptive_entry=True)
         return path, raw, plan
 
+    def presets(self, draft):
+        model = load_model(self.vehicle_inputs(draft)[0]).name
+        with closing(sqlite3.connect(self.db)) as db:
+            rows = db.execute('SELECT name,revision,note,policy FROM navigation_presets '
+                              'WHERE model=? ORDER BY name,revision DESC', (model,))
+            return [dict(name=name, revision=revision, note=note, policy=json.loads(policy))
+                    for name,revision,note,policy in rows]
+
+    def save_preset(self, request):
+        draft = request.draft
+        model = load_model(self.vehicle_inputs(draft)[0]).name
+        generated = self.navigation_preview(draft)
+        policy = draft.model_dump(include={'planner','controller','nav_tuning'})
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            current = db.execute('SELECT COALESCE(MAX(revision),0) FROM navigation_presets '
+                                 'WHERE model=? AND name=?',(model,request.name)).fetchone()[0]
+            course.require(request.revision == current, '策略已有新版本，请刷新预设库再保存')
+            db.execute('INSERT INTO navigation_presets VALUES (?,?,?,?,?,?)',
+                       (model,request.name,current+1,request.note,json.dumps(policy),json.dumps(generated)))
+        return dict(name=request.name,revision=current+1)
+
+    def compare_preset(self, draft, name, revision):
+        model = load_model(self.vehicle_inputs(draft)[0]).name
+        with closing(sqlite3.connect(self.db)) as db:
+            row = db.execute('SELECT policy,generated FROM navigation_presets WHERE model=? AND name=? AND revision=?',
+                             (model,name,revision)).fetchone()
+        course.require(row is not None, '当前车型没有该预设版本')
+        policy = json.loads(row[0])
+        updated = self.navigation_preview(draft.model_copy(update=policy))
+        def differences(before, after, prefix=''):
+            for key in sorted(before.keys() | after.keys()):
+                left, right = before.get(key), after.get(key)
+                if isinstance(left,dict) and isinstance(right,dict):
+                    yield from differences(left,right,prefix+key+'.')
+                elif left != right:
+                    yield dict(key=prefix+key,before=left,after=right)
+        return dict(policy=policy, changes=list(differences(self.navigation_preview(draft),updated)),
+                    drift=list(differences(json.loads(row[1]),updated)))
+
+    def navigation_preview(self, draft, *, safety_only=False, explain=False):
+        from types import SimpleNamespace
+        from vehicle_core.nav_config import nav_parameters
+        model = load_model(self.vehicle_inputs(draft)[0])
+        source = self.source(draft.source)[1]
+        settings = {k: source[k] for k in ('clearance_m', 'inflation_m', 'parked') if k in source}
+        settings.update(navigation=dict(planner=draft.planner, controller=draft.controller),
+                        nav_tuning=draft.nav_tuning, low_rtf=draft.low_rtf)
+        if safety_only:
+            from vehicle_core.nav_config import safety_configuration
+            return safety_configuration(model,settings,vehicle_profile(model,settings))
+        params = nav_parameters(SimpleNamespace(model=model, settings=settings, frame=lambda name: 'robot01/'+name))
+        server = params['controller_server']['ros__parameters']
+        preview = dict(forward=model.forward, planner=params['planner_server']['ros__parameters']['GridBased'],
+                    controllers={name: server[name] for name in server['controller_plugins']},
+                    progress=server['progress_checker'], goal=server['goal_checker'],
+                    costmaps={scope:params[scope+'_costmap'][scope+'_costmap']['ros__parameters']
+                              for scope in ('local','global')},
+                    monitor=params['collision_monitor']['ros__parameters'],
+                    smoother=params['velocity_smoother']['ros__parameters'])
+
+        if explain:
+            from .nav_review import review
+            preview['review'] = review(draft, model, preview)
+        return preview
+
     def check_vehicle(self, draft):
         spec, _ = self.vehicle_inputs(draft)
         model = load_model(spec)
         navigation_selection({"navigation": dict(planner=draft.planner, controller=draft.controller)}, model)
-        tuning({"nav_tuning": draft.nav_tuning})
+        safety = self.navigation_preview(draft, safety_only=True)
+        course.require(not safety["errors"], "；".join(safety["errors"]))
         return {"model": model.name}
 
     def dependencies(self, draft):
@@ -434,10 +538,19 @@ class Projects:
                     )
             else:
                 case = course.load_case(path, raw)
-        navigation_selection(case.settings, case.model)
+        from vehicle_core.sensor_coverage import coverage
+        from vehicle_core.nav_config import nav_parameters, safety_configuration
+        safety = safety_configuration(case.model,case.settings,vehicle_profile(case.model,case.settings))
+        path_controller = nav_parameters(case)['controller_server']['ros__parameters']['FollowPath']
+        speed = next(path_controller[k] for k in ('desired_linear_vel', 'vx_max', 'max_vel_x') if k in path_controller)
         v = case.model
         return dict(
             **dimensions(v),
+            controller_speed=speed,
+            sensor_coverage={k:coverage(v)[k] for k in ("roof_blocked_deg","directions")},
+            estimated_stop_m=safety['stopping_m'],
+            safety_warnings=safety['warnings'],
+            safety_limits=safety['effective'],
             stopping_m=v.forward**2 / (2 * v.linear_accel),
             model=v.name,
             speed=v.forward,
