@@ -20,6 +20,43 @@ def hint(text):
     ui.Label(text,word_wrap=True,height=44)
 
 
+def startup_only(stage):
+    """匿名层里全是 Kit 启动模板预置内容即视为干净舞台。实机取证（2026-12-23
+    Script Editor）：除根层裸 /World 外，session 层还有 Kit 预置的
+    OmniverseKit_* 相机与 Render/OmniverseKit——都算启动内容，不拦。"""
+    def children_of(p):
+        # Kit 的 pxr 里 PrimSpec 没有 .children（实锤 2026-12-23），新版叫
+        # nameChildren、旧版叫 nameChildrens。
+        children = getattr(p, 'nameChildren', None)
+        if children is None:
+            children = getattr(p, 'nameChildrens')
+        return children
+    def startup_prim(p, parent=''):
+        try:
+            kids = children_of(p)
+            if p.typeName not in ('', 'Scope', 'Xform', 'Camera', 'RenderProduct', 'RenderSettings', 'RenderVar'):
+                return False
+            if hasattr(p, 'ListInfoKeys') and set(p.ListInfoKeys()) - {'typeName', 'specifier', 'kind'}:
+                return False
+            if not parent and p.name == 'World' and p.typeName == 'Xform':
+                return not kids and not p.properties
+            if not parent and p.name == 'Render':
+                return not p.properties and all(startup_prim(c, 'Render') for c in kids)
+            if p.name.startswith('OmniverseKit_') and p.name.endswith(('Camera', '_Camera')):
+                return not kids and p.typeName in ('Camera', 'Xform')
+            if parent == 'Render' and p.name in ('OmniverseKit', 'OmniverseGlobalRenderSettings', 'Vars'):
+                return all(startup_prim(c, p.name) for c in kids)
+            if parent == 'OmniverseKit' and p.name == 'HydraTextures':
+                return all(startup_prim(c, p.name) for c in kids)
+            if parent == 'HydraTextures' and p.name.startswith('omni_kit_widget_viewport_'):
+                return not kids and p.typeName in ('', 'Scope', 'RenderProduct')
+            return parent == 'Vars' and p.typeName == 'RenderVar' and not kids
+        except AttributeError:
+            return False
+    return all(startup_prim(p) for layer in stage.GetUsedLayers() if not layer.realPath
+               for p in layer.rootPrims)
+
+
 def field(value=''):
     model = ui.StringField(height=24).model
     model.set_value(value)
@@ -298,9 +335,11 @@ class Panels:
         if self._run or self._preparing or not omni.timeline.get_timeline_interface().is_stopped():
             raise ValueError('Stop before opening USD')
         # Kit can dirty an empty startup layer; an untitled scene with authored
-        # prim specs is not an empty startup layer.
+        # prim specs is not an empty startup layer. 启动模板预置的 /World 空壳
+        # 不算已创作内容，否则全新 Kit 空舞台也会被拦（bundle 版实测误拦）。
         if stage is not None and (not root.anonymous or any(
-                layer.dirty and (layer.realPath or layer.rootPrims) for layer in stage.GetUsedLayers())):
+                layer.dirty and layer.realPath for layer in stage.GetUsedLayers())
+                or not startup_only(stage)):
             raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭')
         from studio.bridge import scene_timeout
         self._scene_pending = None

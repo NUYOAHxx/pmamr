@@ -141,6 +141,9 @@ class Bridge(Node):
         self.static_tf = StaticTransformBroadcaster(self)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=False)
+        self.terminal_tracking = None
+        if case.settings.get('nav_tuning', {}).get('terminal_range_m'):
+            self.create_subscription(PoseStamped, 'terminal_tracking_pose', self._terminal_pose, 10)
         self.action = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.cancel = self.create_client(CancelGoal, 'navigate_to_pose/_action/cancel_goal')
         self.lifecycle = {name: self.create_client(GetState, name + '/get_state') for name in (
@@ -255,7 +258,15 @@ class Bridge(Node):
         self.track.poses = []
         self.prepare_display()
 
+    def _terminal_pose(self, msg):
+        stamp = stamp_ns(msg.header.stamp)
+        if (self.sample and self.sample['phase'] == 'nav' and self.terminal_tracking is None
+                and msg.header.frame_id == self.case.frame('odom')
+                and getattr(self, 'plan_start_ns', stamp+1) <= stamp <= self.sample['stamp_ns']):
+            self.terminal_tracking = dict(start_ns=stamp, samples=0, overshoot_m=0., reverse_m=0.)
+
     def begin_route(self):
+        self.terminal_tracking = None
         self.plan_route = getattr(self, 'plan_route', 0) + 1
         self.plan_start_ns = self.sample['stamp_ns']
         self.preview = TravelSelector()
@@ -392,6 +403,15 @@ class Bridge(Node):
             msg.clock = stamp_at(stamp)
             self.clock.publish(msg)
         pose = self.case.map_from_world.compose(raw_pose(sample))
+        terminal = getattr(self, 'terminal_tracking', None)
+        if terminal is not None and sample['phase'] in ('nav', 'nav_stop'):
+            center = self.model.center(pose)
+            along = self.case.nav_goal.inverse().compose(center).x
+            terminal['overshoot_m'] = max(terminal['overshoot_m'], along)
+            dt = (stamp - terminal.get('last_ns', stamp)) / NANO
+            terminal['reverse_m'] += max(0., -sample['measured_vxyw'][0])*dt
+            terminal['samples'] += 1
+            terminal['last_ns'] = stamp
         tf = self._transform(self.case.frame('odom'), self.case.frame('base_link'), stamp, pose.x, pose.y, 0.0, pose.yaw)
         self.tf.sendTransform(tf)
         odom = Odometry()

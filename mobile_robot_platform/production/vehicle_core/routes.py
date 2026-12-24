@@ -9,7 +9,7 @@ from vehicle_core.traffic import overlap
 from vehicle_core.workbench import target_center
 
 
-def compile_visits(path, raw, plan, robots, routes, jobs, root, zones=None, auto=False, independent=False, supply=False, standby=None, *, folder=None, pullouts=None):
+def compile_visits(path, raw, plan, robots, routes, jobs, root, zones=None, auto=False, independent=False, supply=False, standby=None, *, folder=None, pullouts=None, visits_out=None):
     if root is not None:
         folder = folder or root.parent / ".courses" / root.name
         folder.mkdir(parents=True,exist_ok=True)
@@ -58,6 +58,8 @@ def compile_visits(path, raw, plan, robots, routes, jobs, root, zones=None, auto
                 tasks.append(dict(id=key, eligible=[name], resources=[], priority=job["priority"],
                                   after=[last] if last else [], goal_center_map=goal, comparison=comparison))
                 previous, last = goal, key
+    if visits_out is not None:
+        visits_out.extend(tasks)
     if len(robots) > 1:
         preview_rounds(robots, tasks, first.grid, first.settings["clearance_m"], independent)
     if independent:

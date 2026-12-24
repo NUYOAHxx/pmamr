@@ -189,8 +189,9 @@ class PrecisionTarget(unittest.TestCase):
         goal = Pose(0., 0., 0.)
         near = Pose(.002, 0., 0.)
         self.assertFalse(fine_command(MODEL, near, goal, STOP)[1])
-        self.assertEqual(fine_command(MODEL, near, goal, Twist(.001), finishing=True), (STOP, False))
-        self.assertEqual(fine_command(MODEL, near, goal, STOP, finishing=True), (STOP, True))
+        self.assertFalse(fine_command(MODEL, near, goal, Twist(.001), finishing=True)[1])
+        self.assertFalse(fine_command(MODEL, near, goal, STOP, finishing=True)[1])
+        self.assertEqual(fine_command(MODEL, goal, goal, STOP, finishing=True), (STOP, True))
         # Although the axle is at the target, this yaw moves the offset centre beyond 3 mm.
         self.assertFalse(fine_command(MODEL, Pose(0., 0., .04), goal, STOP, finishing=True)[1])
         rotated = MODEL.base(Pose(MODEL.center_x, MODEL.center_y, .06))

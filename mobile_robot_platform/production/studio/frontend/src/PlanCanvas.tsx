@@ -17,7 +17,7 @@ export type Mark = {
   bad?: boolean
   ghost?: boolean
 }
-export type PathLine = { points: number[][]; color: string }
+export type PathLine = { points: number[][]; color: string; trace?: boolean }
 type Props = {
   scene: Scene
   matrix?: number[]
@@ -368,9 +368,10 @@ export default function PlanCanvas(props: Props) {
           line(
             l.points.map((p) => [p[0], p[1]]),
             l.color,
-            true,
+            !l.trace,
           ),
         )
+        if (l.trace) continue
         for (let i = 1; i < l.points.length; i++) {
           const a = l.points[i - 1],
             b = l.points[i],
@@ -487,7 +488,7 @@ export default function PlanCanvas(props: Props) {
               edges.position.copy(box.position)
               g.add(edges)
             }
-            if (selected && !m.ghost) {
+            if (selected && !m.ghost && !m.locked) {
               const radius = Math.hypot(
                 Math.max(Math.abs(l), Math.abs(r)),
                 Math.max(Math.abs(b), Math.abs(t)),
@@ -566,6 +567,7 @@ export default function PlanCanvas(props: Props) {
       return p ? [p.x, p.y, 0] : null
     }
     function down(e: PointerEvent) {
+      if (current.current.tool === 'preview') return
       if (e.button !== 0 || !e.isPrimary) return
       const p = point(e)
       if (!p) return

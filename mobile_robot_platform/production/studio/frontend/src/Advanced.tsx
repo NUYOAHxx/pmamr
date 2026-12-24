@@ -1,9 +1,11 @@
+import {removeVehicle} from './sceneActions'
 import { Capacity } from './Capacity'
 import { driveLabel, mappingIssue } from './JointMapping'
 import { PhysicsFields, clean, defaults } from './PhysicalProfile'
 import RouteEditor, { countVisits } from './RouteEditor'
 import { Numeric } from './Workspace'
 import { useState } from 'react'
+import { Users, Pencil, Trash2, Route as RouteIcon } from 'lucide-react'
 import { api, message, models, type Draft, type VehicleProfile } from './api'
 function Prepare({
   url,
@@ -80,7 +82,7 @@ function Prepare({
         {result}
       </p>
       {failed ? (
-        <p>在场景设计核对位置，在任务设计核对路线，然后重新预检。</p>
+        <p>在「场景与任务」中核对位置与路线，然后重新预检。</p>
       ) : (
         <p>准备后前往「仿真运行」，确认后启动。</p>
       )}
@@ -222,7 +224,7 @@ export function Fleet({
       <div className="fleetSequenceRows">
         {jobs.map((job, i) => {
           const route = routes[i]
-          const names = route ? [...route.ids, ...(route.return_home ? ['回起点'] : [])] : [`临时终点 (${job[3].toFixed(2)}, ${job[4].toFixed(2)})`]
+          const names = route ? [...route.ids, ...(route.return_home ? ['回起点'] : [])] : plan.missing_goals?.includes(i)?['终点待放置']:[`临时终点 (${job[3].toFixed(2)}, ${job[4].toFixed(2)})`]
           return <button key={i} disabled={review} aria-pressed={!review && i === selected} onClick={() => select(i)}>
             <b>车 {i+1} · {route?.cycles ?? 1} 圈</b>
             {names.map((name,j) => <span key={j} title={name}>{j+1}　{name}</span>)}
@@ -243,19 +245,8 @@ export function Fleet({
               车 {i + 1} · {title(m)} · {m.planner} / {m.controller}
             </b>
             <small>
-              起点 (
-              {jobs[i]
-                .slice(0, 2)
-                .map((v) => v.toFixed(2))
-                .join(', ')}
-              ) m
-              {!routes[i] &&
-                ' → 目标 (' +
-                  jobs[i]
-                    .slice(3, 5)
-                    .map((v) => v.toFixed(2))
-                    .join(', ') +
-                  ') m'}
+              {plan.missing_starts?.includes(i)?'起点待放置':`起点 (${jobs[i].slice(0,2).map(v=>v.toFixed(2)).join(', ')}) m`}
+              {!routes[i]&&(plan.missing_goals?.includes(i)?' → 终点待放置':` → 目标 (${jobs[i].slice(3,5).map(v=>v.toFixed(2)).join(', ')}) m`)}
             </small>
             <p>
               {routes[i]
@@ -308,19 +299,31 @@ export function Fleet({
     )
   return (
     <section className="card padded fleetFlow">
-      <h3>车队任务 · {supply ? '双车补料' : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
-      <p>选择车号，分别设置目的地和圈数。</p>
+      <div className="fleetHead">
+        <div>
+          <h3>车队任务 · {supply ? '双车补料' : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
+          <p>选择车号，分别设置目的地和圈数。</p>
+        </div>
+        <span className="fleetBadge">
+          <Users />
+          {profiles.length} 车
+        </span>
+      </div>
       {itinerary}
       <div className="fleetList">
         {profiles.map((m, i) => (
           <button key={i} aria-pressed={selected === i} onClick={() => select(i)}>
-            <b>
-              车 {i + 1} · {title(m)}
-            </b>
-            <small>
-              {m.planner.toUpperCase()} / {m.controller.toUpperCase()} ·{' '}
-              {routes[i] ? countVisits(routes[i]!) + ' 段' : '单目标'}
-            </small>
+            <span className="fleetCarNo">{i + 1}</span>
+            <span className="fleetCarText">
+              <b>
+                <RouteIcon />
+                {title(m)}
+              </b>
+              <small>
+                {m.planner.toUpperCase()} / {m.controller.toUpperCase()} ·{' '}
+                {routes[i] ? countVisits(routes[i]!) + ' 段' : '单目标'}
+              </small>
+            </span>
           </button>
         ))}
       </div>
@@ -339,12 +342,26 @@ export function Fleet({
               <small>
                 {title(m)} · {m.size.join(' × ')} mm · {m.speed} m/s
               </small>
-              <button onClick={editVehicle}>编辑车 {i + 1} 的车型与导航</button>
+              <div className="memberActions">
+                <button onClick={editVehicle}>
+                  <Pencil />
+                  编辑车型
+                </button>
+                <button
+                  className="dangerAction"
+                  onClick={() => removeVehicle(draft, i, edit, select)}
+                >
+                  <Trash2 />
+                  删除车辆
+                </button>
+              </div>
             </div>
             {!supply && (
               <RouteEditor
                 arrange={arrange}
                 fleet
+                goal={jobs[i]?.slice(3, 6)}
+                missingGoal={plan.missing_goals?.includes(i)}
                 stops={draft.stops ?? []}
                 route={routes[i]}
                 change={(r) =>
@@ -479,7 +496,7 @@ export function Fleet({
             ))}
           </>
         ) : (
-          <p>尚未设置退让位。若需要车辆在会车受阻时主动驶离通道，请在「场景设计」放置退让位。</p>
+          <p>尚未设置退让位。若需要车辆在会车受阻时主动驶离通道，请在「场景与任务」中放置退让位。</p>
         )}
         <label className="toggle">
           <input

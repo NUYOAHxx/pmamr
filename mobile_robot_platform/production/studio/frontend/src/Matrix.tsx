@@ -376,7 +376,7 @@ export default function Matrix({
           的外观。尺寸和底盘变化用于等效对比，不能改变厂商模型。外观超出设定车体时无法挂载。
         </p>
       )}
-      <h3>2 · 选择比较项</h3>
+      <h3><span className="trialStepNo">2</span>选择比较项</h3>
       <p>未勾选的项目沿用当前车辆设置。首次尝试可只比较导航策略。</p>
       <fieldset disabled={busy || working}>
         {!sweep && !editingSweep && (
@@ -635,7 +635,7 @@ export default function Matrix({
             )}
           </>
         )}
-        <p>
+        <p className="matrixCount">
           {sensors && !supported
             ? '当前车辆不支持布局对比'
             : count > 96
@@ -647,7 +647,7 @@ export default function Matrix({
         </p>
       </fieldset>
       {count > 0 && count <= 96 && (
-        <p className="flowNote">
+        <p className="flowNote matrixPlan">
           计划上限 · {count} 组 × {d.stops?.length || 1} 个目标 ×{' '}
           {d.stops?.length ? (d.station_repeats ?? 1) : 1} 次，共{' '}
           {count * (d.stops?.length || 1) * (d.stops?.length ? (d.station_repeats ?? 1) : 1)}{' '}
@@ -656,19 +656,25 @@ export default function Matrix({
       )}
       {!editingSweep && (
         <>
-          <h3>3 · 筛选并准备</h3>
+          <h3><span className="trialStepNo">3</span>筛选并准备</h3>
           <p>自动筛选会检查车辆和地图，只勾选全部目标通过的组合。确认入围方案后再准备正式批次。</p>
-          <button
-            disabled={working || !count || count > 96}
-            onClick={() => (busy ? task.current?.abort() : scan())}
-          >
-            {busy ? '停止筛选' : '生成并预检'}
-          </button>
-          {!busy && (
-            <button disabled={working || !count || count > 96} onClick={() => scan(true)}>
-              自动预检并筛选
+          <div className="matrixActions">
+            <button
+              disabled={working || !count || count > 96}
+              onClick={() => (busy ? task.current?.abort() : scan())}
+            >
+              {busy ? '停止筛选' : '生成并预检'}
             </button>
-          )}
+            {!busy && (
+              <button
+                className="primary"
+                disabled={working || !count || count > 96}
+                onClick={() => scan(true)}
+              >
+                自动预检并筛选
+              </button>
+            )}
+          </div>
           {!rows.length && note && <p className="alert">{note}</p>}
           {!!rows.length && (
             <>
@@ -692,25 +698,27 @@ export default function Matrix({
                 已检查 {rows.length} / {count} 组 · {rows.filter((r) => r.ok).length} 组输入通过 · 已选{' '}
                 {selected.length} 组
               </p>
-              <button onClick={() => download(new Blob([JSON.stringify(rows, null, 2)]), 'matrix.json')}>
-                导出 {rows.length} 项
-              </button>
-              <button disabled={busy || working || !rows.some((r) => r.ok)} onClick={() => prepare(true)}>
-                地图几何预筛
-              </button>
-              <button
-                className={created ? '' : 'primary'}
-                disabled={busy || working || !selected.length}
-                onClick={() => prepare(false)}
-              >
-                准备入围批次 · {selected.length} 方案
-              </button>
-              <p>{working ? '正在生成试验目录，请勿切换或修改项目…' : note}</p>
-              {created && (
-                <button className="primary" onClick={() => runPrepared(created)}>
-                  前往仿真运行 · {created}
+              <div className="matrixActions matrixResultActions">
+                <button onClick={() => download(new Blob([JSON.stringify(rows, null, 2)]), 'matrix.json')}>
+                  导出 {rows.length} 项
                 </button>
-              )}
+                <button disabled={busy || working || !rows.some((r) => r.ok)} onClick={() => prepare(true)}>
+                  地图几何预筛
+                </button>
+                <button
+                  className={created ? '' : 'primary'}
+                  disabled={busy || working || !selected.length}
+                  onClick={() => prepare(false)}
+                >
+                  准备入围批次 · {selected.length} 方案
+                </button>
+                {created && (
+                  <button className="primary" onClick={() => runPrepared(created)}>
+                    前往仿真运行 · {created}
+                  </button>
+                )}
+              </div>
+              <p>{working ? '正在生成试验目录，请勿切换或修改项目…' : note}</p>
               <div className="matrixCandidates">
                 {rows.map(({ draft: a, result, ok, sensorLabel, geometry }, i) => (
                   <p key={i}>

@@ -10,9 +10,11 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from tools.planar_field import FIELDS
+from .projects import Draft
+from .rehearsal import compile_project
+from tools.planar_field import FIELDS, trial_model, MOTION_FIELDS
 from tools.planar_matrix import candidate, result
-from vehicle_core.nav_config import tuning
+from vehicle_core.nav_config import NAV_XY_M, tuning
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,23 +26,41 @@ class Trial(BaseModel):
     controller: Literal['dwb','mppi','rpp']
     scene: Literal['straight','corridor','detour','corner','all']
     repeat: int = Field(default=1, ge=1, le=10)
-    precision: bool = True
+    precision: bool = False
     use_candidate: bool = False
     low_rtf: bool = False
+    motion: dict[str, float] = Field(default_factory=dict, max_length=7)
     overrides: dict[str, int | float] = Field(default_factory=dict, max_length=100)
-    tolerance_mm: Literal[10,20,30,50,75,100] = 50
+    tolerance_mm: Literal[10,20,30,50,75,100] | None = None
 
     def options(self):
         if self.controller == 'rpp' and self.model not in ('differential','carter'):
             raise ValueError('全向底盘不支持 RPP')
+        if self.use_candidate and (self.motion or self.overrides or self.low_rtf):
+            raise ValueError('矩阵候选不能混用草稿运动或导航参数')
+        trial_model(self.model, self.motion)
         if self.use_candidate:
-            return candidate(self.planner,self.controller,self.model,self.tolerance_mm/1000)
+            return candidate(self.planner,self.controller,self.model,(self.tolerance_mm or 50)/1000)
+        if self.tolerance_mm is None:
+            return tuning({'nav_tuning':self.overrides})
         return tuning({'nav_tuning':dict(self.overrides, goal_xy_m=self.tolerance_mm/1000, goal_stopped=1)})
 
 
+class ProjectTrial(BaseModel):
+    stress: bool = False
+    draft: Draft
+    key: str = Field(pattern='^[0-9a-f]{64}$')
+
+
 def command(spec, scene):
+    # Only explicit fixture overrides may replace arrival settings. Projects use the compiled draft.
+    options = spec.overrides if scene == 'project' else spec.options()
     args = ['-m','tools.planar_worker','--scene',scene,'--planner',spec.planner,'--controller',spec.controller,
-            '--model',spec.model,'--hold','.5','--tuning',json.dumps(spec.options())]
+            '--model',spec.model,'--hold','.5','--tuning',json.dumps(options)]
+    if scene == 'project':
+        args.append('--project-stdin')
+    if spec.motion:
+        args.extend(['--motion',json.dumps(spec.motion)])
     if spec.precision:
         args.append('--precision')
     if spec.low_rtf and not spec.use_candidate:
@@ -48,8 +68,82 @@ def command(spec, scene):
     container = os.getenv('MRP_PLANAR_CONTAINER')
     if container:
         return ['docker','exec','-i','-w',os.getenv('MRP_PLANAR_ROOT','/check'),'-e','ROS_DOMAIN_ID=87',container,
-                'bash','-c','source /opt/ros/jazzy/setup.bash && exec python3 "$@"','planar',*args]
+                'bash','-c','source /opt/ros/jazzy/setup.bash && { [ ! -f ros2_ws/install/setup.bash ] || source ros2_ws/install/setup.bash; } && exec python3 "$@"','planar',*args]
     return [os.environ.get('MRP_PLANAR_PYTHON','/usr/bin/python3'), *args]
+
+
+def verify_fleet_ticks(members):
+    # Earlier arrivals finish recording first, but their clocks must be exact prefixes.
+    timelines = [[sample[0] for sample in m['samples']] for m in members]
+    longest = max(timelines, key=len)
+    if (any(not t or t != longest[:len(t)] for t in timelines)
+            or any(not a < b for a,b in zip(longest, longest[1:]))):
+        raise ValueError('车队轨迹缺失或未按同一仿真时钟采样')
+
+
+def verify_reservations(traces, plan):
+    """Recheck hand-offs on the common clock, including partially failed batches."""
+    from math import isfinite
+    releases = {}
+    for trace in traces:
+        name = trace['robot']
+        rule = plan[name]
+        expected = (['clear'] if rule['bay'] else []) + ['start', 'arrived']
+        events = trace['traffic']
+        kinds = [e['event'] for e in events]
+        if (trace['reservation'] != rule or kinds != expected[:len(kinds)] or
+                (trace['navigation_passed'] and kinds != expected)):
+            raise ValueError(f'{name}: reservation sequence mismatch')
+        last = 0.
+        for event in events:
+            stamp = event['seconds']
+            if not isfinite(stamp) or stamp < last:
+                raise ValueError(f'{name}: invalid reservation time')
+            last = releases[name+':'+event['event']] = stamp
+    for name, rule in plan.items():
+        start = releases.get(name+':start')
+        if start is not None and any(token not in releases or releases[token] > start for token in rule['after']):
+            raise ValueError(f'{name}: started without corridor release')
+
+
+def fleet_rows(path, code, payload, key):
+    from vehicle_core.model import Pose, load_model
+    packet = json.loads(path.read_text())
+    if (packet.get('project_key') != key or not packet.get('clock_topic') or
+            packet.get('vehicle_margin_m') != payload['settings']['clearance_m']['vehicle'] or
+            len(packet.get('members', [])) != len(payload['members'])):
+        raise ValueError('Fleet snapshot mismatch')
+    verify_fleet_ticks(packet['members'])
+    if 'reservations' in payload:
+        verify_reservations(packet['members'], payload['reservations'])
+    rows, namespaces = [], set()
+    for i, (member, trace) in enumerate(zip(payload['members'],packet['members'], strict=True)):
+        name = f'robot{i+1:02}'
+        model = load_model(member['vehicle'])
+        config = member['settings']
+        namespace = trace.get('namespace')
+        origin = model.base(Pose(*member['start']))
+        if (not namespace or namespace in namespaces or trace.get('robot') != name
+                or trace.get('start_base') != [origin.x, origin.y, origin.yaw]
+                or trace.get('station') is not False or trace.get('entry') is not None
+                or trace.get('project_key') != key or trace.get('destination') != member['target']
+                or trace.get('navigation_readback',{}).get('status') != 'matched'
+                or trace.get('motion') != {k:getattr(model,k) for k in MOTION_FIELDS}
+                or trace.get('low_rtf') != config['low_rtf'] or 'precision' in trace
+                or trace.get('disturbance') != payload['disturbance']
+                or trace.get('static_clearance_m') != config['clearance_m']['static']):
+            raise ValueError(f'{name}: fleet member mismatch')
+        namespaces.add(namespace)
+        dest = path.parent/f'{i+1}-project.json'
+        with dest.open('x') as out:
+            json.dump(trace, out, allow_nan=False)
+        row = result(dest, 0, 'project', **config['navigation'], tuning=config['nav_tuning'], model=model.name)
+        row.update(robot=name, station=f'车 {i+1}', scan_stats=trace.get('scan_stats'), peer_beams=trace['peer_beams'],
+                   traffic=trace.get('traffic', []))
+        rows.append(row)
+    if (code and not packet['failures']) or (packet['failures'] and all(r['passed'] for r in rows)):
+        raise ValueError('Fleet execution did not complete')
+    return rows
 
 
 class Lab:
@@ -64,17 +158,31 @@ class Lab:
         with self.lock:
             return dict(self.status)
 
-    def start(self, spec):
-        spec.options()
+    def start(self, spec, compiled=None):
+        if compiled:
+            summary, payload, model = compiled
+            options = payload['settings']['nav_tuning']
+        else:
+            summary = payload = None
+            options = spec.options()
+            model = trial_model(spec.model, spec.motion)
+        motion = {k: getattr(model, k) for k in MOTION_FIELDS}
         with self.lock:
             if self.thread and self.thread.is_alive():
                 raise HTTPException(409,'已有二维试验在运行')
             folder = self.root/uuid4().hex
             folder.mkdir(parents=True, mode=0o700)
             scenes = (list(FIELDS) if spec.scene=='all' else [spec.scene])*spec.repeat
-            self.status = dict(state='running', id=folder.name, spec=spec.model_dump(), planned=len(scenes), rows=[])
+            if compiled:
+                scenes = ['project']*(1 if payload.get('members') else len(summary['stops']))
+                (folder/'project.json').write_text(json.dumps(payload,allow_nan=False))
+            snapshot = spec.model_dump()
+            snapshot['tolerance_mm'] = options.get('goal_xy_m', NAV_XY_M) * 1000
+            if compiled:
+                snapshot.update(scene='project', tolerance_mm=summary['goal_mm'])
+            self.status = dict(state='running', project=summary, id=folder.name, spec=snapshot, motion=motion, tuning=options, planned=len(payload['members']) if payload and 'members' in payload else len(scenes), rows=[])
             self.cancel.clear()
-            self.thread = threading.Thread(target=self.run, args=(spec, scenes, folder),daemon=True)
+            self.thread = threading.Thread(target=self.run, args=(spec, scenes, folder, payload),daemon=True)
             self.thread.start()
             return self.get()
 
@@ -97,10 +205,10 @@ class Lab:
         tmp.write_text(json.dumps({k:v for k,v in self.get().items() if k!='live'},allow_nan=False))
         tmp.replace(folder/'summary.json')
 
-    def run(self, spec, scenes, folder):
+    def run(self, spec, scenes, folder, payload):
         try:
             for i, scene in enumerate(scenes):
-                path = folder/f'{i+1}-{scene}.json'
+                path = folder/('fleet.json' if payload and 'members' in payload else f'{i+1}-{scene}.json')
                 with path.with_suffix('.log').open('x') as log:
                     with self.lock:
                         if self.cancel.is_set():
@@ -109,6 +217,13 @@ class Lab:
                         self.proc = proc = subprocess.Popen(command(spec,scene),cwd=ROOT,text=True,
                             env=dict(os.environ, ROS_DOMAIN_ID='87'),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log)
                     try:
+                        if payload:
+                            packet = dict(payload, key=self.status['project']['key'], target=payload['stops'][i][1],
+                                          station=payload['station_flags'][i])
+                            if payload['entries']:
+                                packet['entry'] = payload['entries'][i]
+                            proc.stdin.write(json.dumps(packet,allow_nan=False)+'\n')
+                            proc.stdin.flush()
                         for line in proc.stdout:
                             if line.startswith('LIVE '):
                                 with self.lock:
@@ -126,12 +241,36 @@ class Lab:
                     break
                 if not path.exists():
                     raise ValueError('未取得轨迹，请检查 Jazzy、ROS 环境与试验目录：'+path.with_suffix('.log').read_text()[-360:])
-                row = result(path,code,scene,spec.planner,spec.controller,spec.options(), model=spec.model, precision=spec.precision)
+                if payload and 'members' in payload:
+                    rows = fleet_rows(path, code, payload, self.status['project']['key'])
+                    with self.lock:
+                        self.status['rows'] = rows
+                    break
+                row = result(path,code,scene,spec.planner,spec.controller,self.status['tuning'], model=spec.model, precision=spec.precision)
+                trace = json.loads(path.read_text())
+                if payload:
+                    if trace.get('project_key') != self.status['project']['key']:
+                        raise ValueError('Project snapshot mismatch')
+                    if (trace.get('station') != packet['station'] or trace.get('entry') != packet.get('entry')
+                            or trace.get('destination') != packet['target']):
+                        raise ValueError('预演接管点或工位与当前任务不符，请同步二维工具')
+                    if trace.get('static_clearance_m') != payload['settings']['clearance_m']['static']:
+                        raise ValueError('预演未按项目静态净距检查，请同步二维工具')
+                    if trace.get('disturbance') != payload['disturbance']:
+                        raise ValueError('雷达压力测试设置与运行记录不一致')
+                    row['scan_stats'] = trace.get('scan_stats')
+                    row['station'] = payload['stops'][i][0]
+                    if payload['continuous'] and row['passed']:
+                        payload['base'] = (trace['precision']['final_base'] if spec.precision else trace['samples'][-1][1:4])
+                if trace.get('motion') != self.status['motion']:
+                    raise ValueError('实际底盘运动参数与批次不一致，请同步二维工具版本')
                 if row.get('model') != spec.model or (spec.precision and row['passed'] and not row['precision'].get('passed')):
                     raise ValueError('底盘或精停证据不符，请同步二维工具版本')
                 with self.lock:
                     self.status['rows']=[*self.status['rows'],row]
                 self.save(folder)
+                if payload and payload['continuous'] and not row['passed']:
+                    break
             with self.lock:
                 self.status['state']='cancelled' if self.cancel.is_set() else 'finished'
         except Exception as exc:
@@ -148,19 +287,47 @@ class Lab:
         if folder.is_symlink() or summary.is_symlink() or not summary.is_file():
             raise ValueError('试验记录不存在')
         rows=json.loads(summary.read_text())['rows']
-        if index>=len(rows) or rows[index]['scene'] not in FIELDS:
+        if index>=len(rows) or rows[index]['scene'] not in (*FIELDS,'project'):
             raise ValueError('尚无轨迹')
         path=folder/f"{index+1}-{rows[index]['scene']}.json"
         if path.is_symlink() or not path.is_file():
             raise ValueError('轨迹不可用')
-        return json.loads(path.read_text())
+        trace = json.loads(path.read_text())
+        if rows[index].get('robot'):
+            if not 2 <= len(rows) <= 4:
+                raise ValueError('Invalid fleet trace count')
+            members = []
+            for i in range(len(rows)):
+                peer = folder/f'{i+1}-project.json'
+                if peer.is_symlink() or not peer.is_file():
+                    raise ValueError('Fleet trajectory unavailable')
+                members.append(json.loads(peer.read_text()))
+            trace['members'] = members
+        return trace
 
     def history(self):
         files=sorted(self.root.glob('*/summary.json'),key=lambda p:p.stat().st_mtime,reverse=True)
         return [json.loads(f.read_text()) for f in files[:10] if not f.is_symlink() and not f.parent.is_symlink()]
 
 
-def mount(app, lab):
+def mount(app, lab, store):
+    @app.post('/api/planar/preview')
+    def preview(draft: Draft, stress: bool = False):
+        return compile_project(store, draft, stress=stress)[0]
+
+    @app.post('/api/planar/project')
+    def start_project(request: ProjectTrial):
+        draft = request.draft
+        compiled = compile_project(store, draft, stress=request.stress)
+        if compiled[0]['key'] != request.key:
+            raise HTTPException(409, '项目输入已变化，请刷新预演')
+        data = compiled[1]
+        config = data['settings']
+        spec = Trial(model=compiled[2].name, **config['navigation'], scene='straight',
+                     overrides=config['nav_tuning'], low_rtf=draft.low_rtf,
+                     precision=bool(data['entries'] or any(data['station_flags'])))
+        return lab.start(spec, compiled)
+
     app.get('/api/planar')(lab.get)
     app.get('/api/planar/trace/{job}/{index}')(lab.trace)
     app.get('/api/planar/history')(lab.history)

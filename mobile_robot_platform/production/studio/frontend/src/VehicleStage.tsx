@@ -54,6 +54,8 @@ export function category(name: string): StructureGroup {
 
 export default function VehicleStage({
   data,
+  wheel = '',
+  yaw = 0,
   section,
   view,
   pick,
@@ -63,6 +65,8 @@ export default function VehicleStage({
   envelope,
 }: {
   data: AssemblyData
+  wheel?: string
+  yaw?: number
   section: Section
   view: { name: View }
   pick: (part: Part) => void
@@ -85,6 +89,8 @@ export default function VehicleStage({
           envelope: boolean,
           part?: Part,
           showSensors?: boolean,
+          wheel?: string,
+          yaw?: number,
         ) => void
       }
     | undefined
@@ -93,7 +99,7 @@ export default function VehicleStage({
     const el = holder.current!
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     } catch {
       setUnavailable(true)
       return
@@ -101,7 +107,7 @@ export default function VehicleStage({
     const canvas = renderer.domElement
     canvas.setAttribute('aria-label', '三维装配，点选零件切换参数')
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
-    renderer.setClearColor(0xf5f5f7)
+    renderer.setClearColor(0x000000, 0)
     el.appendChild(canvas)
     const scene = new THREE.Scene(),
       camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.001, 100)
@@ -267,30 +273,55 @@ export default function VehicleStage({
       spread: number,
       envelope: boolean,
       part?: Part,
-      showSensors?: boolean,
+      showSensors = false,
+      wheel = '',
+      yaw = 0,
     ) => {
-      sight.visible = !!showSensors && !spread && section === '整车'
-      edges.visible = envelope
-      grid.visible = section !== '底盘'
+      const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (yaw * Math.PI) / 180)
+      const axes = new Map(meshes.map((m) => [m.userData.part.name, m.userData.part.position]))
+      const bounds = new THREE.Box3()
+      sight.visible = !wheel && !!showSensors && !spread && section === '整车'
+      edges.visible = !wheel && envelope
+      grid.visible = !wheel && section !== '底盘'
       for (const m of meshes) {
         const p = m.userData.part as Part,
           group = category(p.name)
-        m.visible =
-          section === '整车' ||
-          (section === '底盘'
-            ? group === 'drive' ||
-              group === 'caster' ||
-              p.name === 'Chassis' ||
-              p.name.startsWith('Crossmember')
-            : !/(Cabinet|Door|Seal|Vent|Fascia|Gasket|Front$|Deck|Payload|^Grip|Hinge|Latch)/.test(p.name))
+        m.visible = wheel
+          ? p.name.startsWith(wheel + '/')
+          : section === '整车' ||
+            (section === '底盘'
+              ? group === 'drive' ||
+                group === 'caster' ||
+                p.name === 'Chassis' ||
+                p.name.startsWith('Crossmember')
+              : !/(Cabinet|Door|Seal|Vent|Fascia|Gasket|Front$|Deck|Payload|^Grip|Hinge|Latch)/.test(p.name))
         m.material.emissive.set(p.name === part?.name ? 0x0071e3 : 0x000000)
         m.position.fromArray(p.position).sub(center)
-        if (spread) {
+        m.quaternion.fromArray(p.rotation)
+        if (yaw && group === 'caster' && !/\/(Plate|Bolt|RaceOuter)/.test(p.name)) {
+          const axis = axes.get(p.name.split('/')[0] + '/Plate')
+          if (axis) {
+            const pivot = new THREE.Vector3().fromArray(axis).sub(center)
+            m.position.sub(pivot).applyQuaternion(turn).add(pivot)
+            m.quaternion.premultiply(turn)
+          }
+        }
+        if (wheel && m.visible) bounds.expandByObject(m)
+        if (!wheel && spread) {
           const k = spread / 100
           m.position.x *= 1 + k * 0.33
           m.position.y *= 1 + k * 0.75
           m.position.z *= 1 + k * 1.2
         }
+      }
+      if (wheel && !bounds.isEmpty()) {
+        const target = bounds.getCenter(new THREE.Vector3())
+        camera.position.sub(controls.target).add(target)
+        controls.target.copy(target)
+        camera.zoom =
+          (Math.min(camera.top, camera.right) * 1.6) / bounds.getSize(new THREE.Vector3()).length()
+        camera.updateProjectionMatrix()
+        controls.update()
       }
       render()
     }
@@ -337,14 +368,14 @@ export default function VehicleStage({
     }
   }, [])
   useEffect(() => stage.current?.setModel(data), [data])
-  useEffect(() => stage.current?.reset(view.name), [view])
+  useEffect(() => stage.current?.reset(view.name), [view, wheel])
   useEffect(
-    () => stage.current?.draw(section, spread, envelope, part, showSensors),
-    [section, spread, envelope, part, data, showSensors],
+    () => stage.current?.draw(section, spread, envelope, part, showSensors, wheel, yaw),
+    [section, spread, envelope, part, data, showSensors, wheel, yaw, view],
   )
   return (
     <div className="vehicleStage" ref={holder}>
-      {unavailable && <p>浏览器未启用 WebGL 2。仍可调整参数、导出 GLB，或打开下方离线评审。</p>}
+      {unavailable && <p>浏览器未启用 WebGL 2。仍可调整参数、导出 GLB，或使用导出包查看装配。</p>}
     </div>
   )
 }

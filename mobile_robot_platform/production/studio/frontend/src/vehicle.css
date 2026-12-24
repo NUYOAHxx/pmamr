@@ -1,75 +1,644 @@
-.vehicleEditor .assemblyToolbar,
-.vehicleEditor .assemblyToolbar > div,
+/* ── 参数化装配：舞台式编辑舱 ─────────────────────────── */
+.vehicleEditor {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
 .vehicleEditor .bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--action-gap);
 }
-.vehicleEditor .assemblyToolbar,
-.vehicleEditor .bar {
-  justify-content: space-between;
-  gap: var(--action-gap);
+.vehicleEditor .modelActions button {
+  padding: 8px 12px;
+  font-size: 12.5px;
+  border-radius: 9px;
 }
-.vehicleEditor .assemblyToolbar {
-  padding: 9px 18px;
-  background: #f5f5f7;
-  border-block: 1px solid var(--line);
+.vehicleEditor .modelActions .exportPrimary {
+  border-color: transparent;
+  background: linear-gradient(180deg, #2b8fff, #0a6fe0);
+  color: #fff;
+  box-shadow: 0 6px 16px -8px #0a6fe0cc, inset 0 1px 0 #ffffff40;
 }
-.vehicleEditor .assemblyToolbar label,
-.vehicleProperties .structureInputs label {
-  margin: 0;
+.vehicleEditor .modelActions .exportPrimary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #3d99ff, #0d79ef);
+  border-color: transparent;
 }
-.vehicleEditor .assemblyToolbar input[type='range'] {
-  padding: 0;
-  margin: 0;
-  max-width: 100px;
-  accent-color: var(--accent);
+.vehicleEditor .modelActions .exportPrimary:disabled {
+  background: #d7dbe2;
+  color: #f7f8fa;
+  box-shadow: none;
+  opacity: 1;
 }
-.vehicleEditor .assemblyToolbar > button,
-.vehicleProperties .structureForm .bar button {
-  padding: 6px 9px;
-  font-size: 12px;
-}
-.vehicleEditor .vehicleFrame {
+
+/* 舞台 */
+.editorStage {
   position: relative;
-  background: #f5f5f7;
-  min-height: 64px;
+  container-type: size;
+  height: clamp(320px, calc(100dvh - 610px), 620px);
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(85% 70% at 50% 18%, #fbfcfd 0%, #f1f3f7 48%, #e5eaf1 100%);
+  box-shadow: inset 0 1px 0 #ffffff;
 }
-.vehicleStage {
-  height: auto;
-  aspect-ratio: 16 / 10;
-  min-height: 280px;
-  max-height: 560px;
+.editorStage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 100% at 50% 50%, #00000000 60%, #16233a12 100%);
+  z-index: 1;
+}
+.editorStage[data-pending] .vehicleStage {
+  opacity: 0.55;
+  transition: opacity 200ms;
+}
+.vehicleEditor .vehicleStage {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  aspect-ratio: auto;
+  min-height: 0;
+  max-height: none;
   cursor: grab;
 }
-.vehicleStage:active {
+.vehicleEditor .vehicleStage:active {
   cursor: grabbing;
 }
-.vehicleStage canvas {
+.vehicleEditor .vehicleStage canvas {
   display: block;
   touch-action: none;
+  width: 100% !important;
+  height: 100% !important;
 }
-.vehicleFrame > small,
-.vehicleFrame > .partTag {
+.vehicleEditor .vehicleStage > p {
   position: absolute;
-  pointer-events: none;
-  left: 14px;
-  top: 12px;
-  background: #ffffffdb;
-  padding: 5px 9px;
-  border-radius: 5px;
+  inset: auto 16px 16px;
+  z-index: 2;
+  color: #6d7480;
   font-size: 12px;
-  max-width: calc(100% - 28px);
+}
+.stagePlaceholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: #8b93a1;
+  font-size: 12.5px;
+  z-index: 1;
+}
+.stagePlaceholder svg {
+  width: 28px;
+  height: 28px;
+  opacity: 0.7;
+}
+
+/* 装配工具条（位于画布上方，不再悬浮） */
+.vehicleEditor > .supplier .bar {
+  row-gap: 8px;
+}
+.vehicleEditor > .supplier .bar h3 {
+  margin-right: 4px;
+}
+.editorToolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 7px 12px;
+  background: linear-gradient(180deg, #fbfcfd, #f6f8fb);
+  border-top: 1px solid #eef0f4;
+  border-bottom: 1px solid var(--line);
+}
+.vehicleEditor .editorToolbar > .hudGroup {
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: 10px;
+  background: #eef1f6b3;
+  border: 1px solid #e4e8ef;
+}
+.hudGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+.hudDivider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: linear-gradient(180deg, #1d304f00, #1d304f2e, #1d304f00);
+}
+.hudButton {
+  margin: 0;
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  font-weight: 550;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #565e6b;
+  transition:
+    transform 130ms ease,
+    background-color 140ms,
+    color 140ms,
+    box-shadow 140ms;
+}
+.hudButton:hover:not(:disabled) {
+  background: #ffffffe6;
+  border-color: #ffffff;
+  color: #1d1d1f;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 4px 10px -6px #1d304f4d;
+  transform: translateY(-1px);
+}
+.hudButton:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow: inset 0 1px 3px #1d304f1f;
+}
+.hudButton.selected,
+.hudButton.selected:hover:not(:disabled) {
+  position: relative;
+  color: var(--ink);
+  font-weight: 650;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%);
+  border-color: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f14,
+    0 8px 16px -8px #1d304f80,
+    0 2px 5px -2px #1d304f2e;
+  transform: translateY(-1.5px);
+}
+.hudButton::after,
+.hudButton.selected::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.3);
+  transition:
+    transform 170ms cubic-bezier(0.2, 0.7, 0.3, 1.2),
+    opacity 150ms;
+  pointer-events: none;
+}
+.hudButton.selected::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+.hudGroup button:not(.selected) {
+  color: #6b7280;
+}
+.hudGroup button:not(.selected):hover:not(:disabled) {
+  color: #3a4351;
+}
+
+.editorStage .partTag,
+.editorDock .partTag {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background:
+    radial-gradient(120% 80% at 18% -26%, #ffffffb3 0%, #ffffff00 62%),
+    linear-gradient(168deg, #f4f9ffd9 0%, #dcebffc4 100%);
+  border: 1px solid #ffffffe6;
+  color: #0a5fc2;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 8px 20px -10px #1d304f59;
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
 }
-.vehicleFrame > .partTag {
-  top: auto;
-  bottom: 12px;
-  color: #fff;
-  background: #0058b0ef;
+
+/* 轮组控制（顶部工具条右侧） */
+.wheelControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  max-width: 100%;
 }
+.wheelSelect {
+  width: auto;
+  min-width: 74px;
+  max-width: 108px;
+  flex: 0 0 auto;
+  margin: 0;
+  min-height: 28px;
+  padding: 3px 4px;
+  font-size: 11.5px;
+  border-radius: 8px;
+  border: 1px solid #dfe3ea;
+  background: #fffffff0;
+  color: #1d1d1f;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.wheelControls .swivel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 3px 2px 8px;
+  border-radius: 8px;
+  background: #eef1f6b3;
+  border: 1px solid #e4e8ef;
+  font-size: 11.5px;
+  color: #565e6b;
+}
+.wheelControls .swivel span {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.wheelControls .swivel input[type='range'] {
+  flex: 1;
+  width: auto;
+  min-width: 44px;
+  margin: 0;
+  padding: 0;
+  accent-color: #0071e3;
+}
+.wheelControls .swivel output {
+  width: 26px;
+  text-align: right;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+.wheelControls .swivel button {
+  margin: 0;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  border-radius: 6px;
+  color: #0a5fc2;
+}
+.wheelControls .swivel svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 车辆参数面板 */
+.chassisPanel,
+.chassisForm {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+.chassisForm h3 {
+  margin: 0;
+}
+.chassisChoices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.chassisChoices button {
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  border-radius: 12px;
+  white-space: normal;
+}
+.chassisChoices button[aria-pressed='true'] {
+  transform: translateY(-1px);
+}
+.chassisPanel .fields.chassisDims {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.chassisPanel .fields.chassisDims label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+  padding: 8px 10px 9px;
+  border-radius: 12px;
+  background: #f5f6f9;
+  border: 1px solid #e7eaf0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #6b7280;
+}
+.chassisPanel .fields.chassisDims input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 17px;
+  font-weight: 640;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+}
+.chassisPanel .fields.chassisDims input:focus {
+  outline: none;
+}
+.chassisPanel .fields.chassisDims label:focus-within {
+  background: #fff;
+  border-color: #9dc3f0;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.chassisMeta {
+  display: grid;
+  gap: 9px;
+  justify-items: stretch;
+}
+.chassisStatusRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.loadToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 5px 11px 5px 8px;
+  border-radius: 999px;
+  background: #f2f4f8;
+  border: 1px solid #e6e9ef;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: #3a4351;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms,
+    transform 150ms;
+}
+.loadToggle:hover {
+  background: #fff;
+  border-color: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -8px #1d304f66;
+  transform: translateY(-1px);
+}
+.loadToggle input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  border-radius: 999px;
+  border: 0;
+  background: #c4cbd6;
+  box-shadow: inset 0 1px 2px #1d304f33;
+  cursor: pointer;
+  transition: background-color 160ms;
+}
+.loadToggle input::before {
+  content: '';
+  position: absolute;
+  top: 1.5px;
+  left: 1.5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f4d;
+  transition: transform 170ms cubic-bezier(0.2, 0.7, 0.3, 1.2);
+}
+.loadToggle input:checked {
+  background: var(--accent);
+}
+.loadToggle input:checked::before {
+  transform: translateX(11px);
+}
+.loadToggle:has(input:checked) {
+  background: #fff;
+  border-color: #fff;
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -8px #1d304f66;
+}
+.loadToggle:has(input:focus-visible) {
+  outline: 2px solid #0071e366;
+  outline-offset: 2px;
+}
+.chassisMeta > button {
+  width: 100%;
+  justify-content: center;
+  min-height: 36px;
+  border-radius: 11px;
+  font-size: 12.5px;
+}
+.chassisNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+.chassisStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #f2f4f8;
+  border: 1px solid #e6e9ef;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: #565e6b;
+}
+.chassisStatus i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34c759;
+  box-shadow: 0 0 0 3px #34c75926;
+}
+
+
+/* 底部操作坞 */
+.editorDock {
+  display: grid;
+  gap: 10px;
+  padding: 13px 16px 14px;
+  background: linear-gradient(180deg, #fbfbfd, #f6f7f9);
+  border-top: 1px solid var(--line);
+}
+.editorDock .alert {
+  margin: 0;
+}
+.metricRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.metric {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: #fff;
+  border: 1px solid #e8eaef;
+  box-shadow: 0 1px 2px #10182808;
+}
+.metric b {
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.metric span {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 15.5px;
+  font-weight: 640;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.metric span small {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.metricWarn {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #fff4e8;
+  border: 1px solid #ffe0c2;
+  color: #9a4a0c;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.dockBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.dockToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1px solid #e2e5eb;
+  font-size: 12px;
+  color: #2a2f37;
+  cursor: pointer;
+  transition: background-color 140ms, border-color 140ms;
+}
+.dockToggle input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.dockToggle:has(input:checked) {
+  background: #e9f3ff;
+  border-color: #9bc5f8;
+  color: #0a5fc2;
+}
+.dockRange {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: #2a2f37;
+}
+.dockRange input[type='range'] {
+  flex: 1;
+  width: auto;
+  min-width: 60px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dockRange output {
+  width: 38px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dockReset {
+  margin-left: auto;
+  padding: 7px 11px;
+  font-size: 12px;
+  border-radius: 9px;
+}
+.editorNote {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #83878f;
+}
+
+@media (max-width: 560px) {
+  .vehicleEditor .modelActions {
+    width: 100%;
+  }
+  .vehicleEditor .modelActions button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .hudButton {
+    padding: 4px 8px;
+  }
+  .editorToolbar {
+    flex-wrap: wrap;
+  }
+  .wheelControls {
+    flex-wrap: wrap;
+  }
+}
+
 .structureForm {
   padding: 16px 18px 0;
 }
@@ -189,10 +758,594 @@
 .kitChoices [role=group] button{background:transparent;color:#4b4e56;border:none;font-size:12px;padding:7px 3px;}
 .kitChoices [role=group] button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #0002;color:var(--accent);}
 .kitChoices p{margin:1px 0 4px;line-height:1.6;}
-.vehicleEditor .sizeAudit {display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 15px;font-size:12px;font-variant-numeric:tabular-nums;border-top:1px solid var(--line);}
-.vehicleEditor .sizeAudit b{font-weight:550;color:var(--muted);margin-right:5px;}
-.vehicleEditor .sizeAudit .oversize{color:#97460e;}
 
 .heightStudy summary {cursor:pointer;font-weight:600;color:#175795;}
 .heightStudy :is(th,td){font-size:12px;white-space:nowrap;text-align:right;padding:6px;border-bottom:1px solid var(--line)}
 .heightStudy th:first-child{position:sticky;left:0;background:white;}
+
+.editorNote b {
+  font-weight: 600;
+  color: #4a515d;
+}
+
+/* ── 全站按钮：统一液态玻璃 ─────────────────────────── */
+.studioShell main button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton)) {
+  background:
+    radial-gradient(130% 90% at 16% -30%, #ffffffd9 0%, #ffffff00 58%),
+    linear-gradient(168deg, #ffffff9c 0%, #ffffff59 42%, #e6eaf28f 78%, #d5dce7ab 100%) !important;
+  border: 1px solid #ffffffd9 !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f0f,
+    0 8px 18px -12px #1d304f4d,
+    0 1px 3px #1d304f14 !important;
+  backdrop-filter: blur(22px) saturate(190%) brightness(1.05) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) brightness(1.05) !important;
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.7, 0.3, 1.2),
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms,
+    color 150ms !important;
+}
+.studioShell
+  main
+  button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton)):hover:not(:disabled) {
+  background:
+    radial-gradient(130% 90% at 16% -30%, #fffffff5 0%, #ffffff00 58%),
+    linear-gradient(168deg, #ffffffe6 0%, #ffffff99 42%, #eef2f8d1 78%, #dde4efd1 100%) !important;
+  border-color: #fff !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f0f,
+    0 12px 24px -12px #1d304f73,
+    0 3px 8px -3px #1d304f2e,
+    0 0 0 1px #ffffffe6 !important;
+  transform: translateY(-1.5px) !important;
+}
+.studioShell
+  main
+  button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton)):active:not(:disabled) {
+  transform: translateY(0) scale(0.97) !important;
+  box-shadow:
+    inset 0 2px 4px #1d304f24,
+    0 2px 6px -4px #1d304f40 !important;
+}
+.studioShell
+  main
+  button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton))::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.3);
+  transition:
+    transform 170ms cubic-bezier(0.2, 0.7, 0.3, 1.2),
+    opacity 150ms;
+  pointer-events: none;
+}
+.studioShell
+  main
+  button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton)) {
+  position: relative;
+}
+.studioShell
+  main
+  button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton)):is(
+    [aria-pressed='true'],
+    [aria-current],
+    .selected,
+    .active
+  ) {
+  color: var(--ink) !important;
+  font-weight: 650;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%) !important;
+  border-color: #fff !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f14,
+    0 12px 24px -12px #1d304f80,
+    0 4px 10px -5px #1d304f2e !important;
+  transform: translateY(-2px) !important;
+}
+.studioShell
+  main
+  button:where(:not(.primary, .ghost, .danger, .dangerAction, .hudButton)):is(
+    [aria-pressed='true'],
+    [aria-current],
+    .selected,
+    .active
+  )::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+/* 未选中的分段/分类按钮降低对比度 */
+.propertyCategories button:not([aria-pressed='true']),
+.chassisChoices button:not([aria-pressed='true']) {
+  color: #626b7a !important;
+  font-weight: 520;
+}
+.vehicleProperties .propertyCategories button[aria-pressed='true'] small,
+.vehicleOrigin .flowChoices button[aria-pressed='true'] small,
+.vehicleOrigin .flowChoices button[aria-pressed='true'] strong {
+  color: #42506a !important;
+}
+.studioShell main .vehicleEditor .dockToggle:has(input:checked) {
+  color: var(--ink) !important;
+  font-weight: 620;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%) !important;
+  border-color: #fff !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 4px 12px -8px #1d304f59,
+    0 0 0 1.5px #0071e37a !important;
+}
+
+/* 导出等效模型包：无底色，纯玻璃 */
+.studioShell main .vehicleEditor .modelActions .exportPrimary,
+.studioShell main .vehicleEditor .modelActions .exportPrimary:hover:not(:disabled) {
+  color: #1d1d1f !important;
+  font-weight: 600;
+  background:
+    radial-gradient(130% 90% at 16% -30%, #ffffffe6 0%, #ffffff00 58%),
+    linear-gradient(168deg, #ffffffc4 0%, #ffffff7a 42%, #e7ecf4b3 78%, #d6dee9c4 100%) !important;
+  border: 1px solid #ffffffe6 !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 5px #1d1d1f12,
+    0 10px 22px -14px #1d304f80,
+    0 1px 3px #1d304f1f !important;
+}
+.studioShell main .vehicleEditor .modelActions .exportPrimary:hover:not(:disabled) {
+  background:
+    radial-gradient(130% 90% at 16% -30%, #fff 0%, #ffffff00 58%),
+    linear-gradient(168deg, #ffffffe6 0%, #ffffffa6 42%, #eef2f8d1 78%, #e2e8f0d1 100%) !important;
+  border-color: #fff !important;
+}
+.studioShell main .vehicleEditor .modelActions .exportPrimary:disabled {
+  opacity: 0.5;
+  box-shadow: none !important;
+}
+
+/* 零件树：保持轻量列表，仅选中态为玻璃 */
+.studioShell main .partsTree button {
+  position: relative;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #4a5260;
+}
+.studioShell main .partsTree button::after {
+  left: 2px;
+  top: 50%;
+  bottom: auto;
+  width: 2.5px;
+  height: 58%;
+  transform: translateY(-50%) scaleY(0.3);
+}
+.studioShell main .partsTree button:is([aria-pressed='true']) {
+  color: var(--ink) !important;
+  font-weight: 650;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%) !important;
+  border-color: #fff !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -8px #1d304f59 !important;
+  transform: translateY(-1px) !important;
+}
+.studioShell main .partsTree button:is([aria-pressed='true'])::after {
+  opacity: 1;
+  transform: translateY(-50%) scaleY(1);
+}
+
+/* 主按钮的悬停响应 */
+.studioShell main button.primary {
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.7, 0.3, 1.2),
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms !important;
+}
+.studioShell main button.primary:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+}
+.studioShell main button.primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+/* 中等宽度下工具条换行，避免控件互相挤压 */
+@media (max-width: 1360px) {
+  .editorToolbar,
+  .wheelControls {
+    flex-wrap: wrap;
+  }
+  .wheelSelect {
+    max-width: 140px;
+  }
+}
+
+/* ── 结构参数面板 ───────────────────────────────────── */
+.vehicleProperties .structureForm {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+}
+.vehicleProperties .structureForm .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vehicleProperties .structureForm .segment {
+  flex: 1 1 200px;
+  width: auto;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 11px;
+  background: #eef1f6b3;
+  border: 1px solid #e4e8ef;
+}
+.vehicleProperties .structureForm .segment button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 4px;
+  font-size: 11.5px;
+  border: 0 !important;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.vehicleProperties .structureForm .bar > button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  border-radius: 9px;
+  color: #4a5260;
+}
+.vehicleProperties .structureForm .bar > button svg {
+  width: 13px;
+  height: 13px;
+}
+.structureForm .structureInputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.structureForm .structureInputs > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 10px 8px;
+  border-radius: 12px;
+  background: #f5f6f9;
+  border: 1px solid #e7eaf0;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.structureForm .structureInputs > div:focus-within {
+  background: #fff;
+  border-color: #9dc3f0;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.structureForm .structureInputs > div > label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #6b7280;
+}
+.structureForm .structureInputs > div input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 15.5px;
+  font-weight: 640;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+}
+.structureForm .structureInputs > div input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.structureForm .structureInputs > div > small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  min-height: 14px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #8a93a3;
+}
+.structureForm .structureInputs > div.tuned {
+  background: linear-gradient(180deg, #f7fbff, #eef6ff);
+  border-color: #b9d8f8;
+}
+.structureForm .structureInputs > div.tuned input {
+  color: #0a5fc2;
+}
+.structureForm .structureInputs .tuned small button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transform: none !important;
+  color: #0a5fc2 !important;
+  font-size: 10.5px;
+  font-weight: 620;
+}
+.structureForm .structureInputs .tuned small button::after {
+  display: none;
+}
+.structureForm .structureInputs .tuned small svg {
+  width: 11px;
+  height: 11px;
+}
+/* 布尔开关卡片 */
+.structureForm .structureInputs > .toggle {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: #f5f6f9;
+  border: 1px solid #e7eaf0;
+  font-size: 12px;
+  font-weight: 560;
+  color: #3a4351;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms,
+    transform 150ms;
+}
+.structureForm .structureInputs > .toggle:hover {
+  background: #fff;
+  border-color: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -8px #1d304f66;
+  transform: translateY(-1px);
+}
+.structureForm .structureInputs > .toggle input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: #c4cbd6;
+  box-shadow: inset 0 1px 2px #1d304f33;
+  cursor: pointer;
+  transition: background-color 160ms;
+}
+.structureForm .structureInputs > .toggle input::before {
+  content: '';
+  position: absolute;
+  top: 1.5px;
+  left: 1.5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f4d;
+  transition: transform 170ms cubic-bezier(0.2, 0.7, 0.3, 1.2);
+}
+.structureForm .structureInputs > .toggle input:checked {
+  background: var(--accent);
+}
+.structureForm .structureInputs > .toggle input:checked::before {
+  transform: translateX(11px);
+}
+.structureForm .structureInputs > .toggle input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.structureForm .structureInputs > .toggle:has(input:checked) {
+  background: #fff;
+  border-color: #fff;
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -8px #1d304f66;
+}
+.vehicleProperties .structureForm > p {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #f7f8fa;
+  border: 1px solid #eceff3;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+.vehicleProperties .structureForm > button {
+  justify-self: start;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+/* 传感器方案选择 */
+.kitChoices {
+  display: grid;
+  gap: 10px;
+  margin: 2px 0;
+  font-size: 12px;
+}
+.kitChoices b {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #6b7280;
+}
+.kitChoices [role='group'] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: #eef1f6b3;
+  border: 1px solid #e4e8ef;
+}
+.kitChoices [role='group'] button {
+  min-height: 32px;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.kitChoices p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+.kitChoices > button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+/* 统一所有激活态按钮：文字、图标与子标签均为蓝色 */
+.studioShell
+  main
+  button:is([aria-pressed='true'], [aria-current], .selected, .active, .on):not(.primary):not(
+    .ghost
+  ):not(.danger):not(.dangerAction),
+.studioShell
+  main
+  button:is([aria-pressed='true'], [aria-current], .selected, .active, .on):not(.primary):not(
+    .ghost
+  ):not(.danger):not(.dangerAction)
+  :is(small, b, span, strong, svg) {
+  color: #0a5fc2 !important;
+}
+
+/* 全站收口：圆角、焦点可见、减少动效 */
+.studioShell main :is(.card, .homeCreate) {
+  border-radius: 16px !important;
+}
+.studioShell .hudButton {
+  min-height: 28px;
+  font-size: 11.5px;
+}
+.studioShell main :is(button, summary, input, select, textarea, a):focus-visible {
+  outline: 2px solid #0a5fc2 !important;
+  outline-offset: 2px !important;
+}
+.studioShell main button,
+.studioShell main summary,
+.studioShell main a {
+  -webkit-tap-highlight-color: transparent;
+}
+.studioShell .guideToc {
+  position: sticky;
+  top: 68px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  margin: 0 0 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #ffffffe0;
+  box-shadow: 0 1px 2px #1d304f0a, 0 14px 30px -28px #1d304f66;
+  backdrop-filter: blur(18px) saturate(170%);
+}
+.studioShell .guideToc > span {
+  padding: 0 4px;
+  color: #8a93a3;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.03em;
+}
+.studioShell .guideToc a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid #e6eaf0;
+  border-radius: 8px;
+  background: #f6f8fb;
+  color: #4b5565;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s, color .15s;
+}
+.studioShell .guideToc a:hover {
+  border-color: #c9dff8;
+  background: #f4f9ff;
+  color: #0a5fc2;
+}
+.studioShell .guideToc button {
+  margin-left: auto;
+  min-height: 28px !important;
+  padding: 3px 10px !important;
+  border-radius: 8px !important;
+  font-size: 11px !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studioShell *,
+  .studioShell *::before,
+  .studioShell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -2,7 +2,7 @@ import { CostmapInspector } from './CostmapInspector'
 import { runnable, type Queue } from './TrialQueue'
 import './monitor.css'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
-import { Activity, MonitorPlay, Pause, Play, RefreshCw, Square } from 'lucide-react'
+import { Activity, CarFront, ListOrdered, MonitorPlay, Pause, Play, RefreshCw, Square } from 'lucide-react'
 import {
   request,
   api,
@@ -241,12 +241,18 @@ function SessionLog({ values }: { values: Record<string, string | undefined> }) 
   return (
     <section className="card padded livePanel monitorLog">
       <div className="bar">
-        <h3>会话事件日志</h3>
+        <h3>
+          <ListOrdered />
+          会话事件日志
+        </h3>
         <small>本页接收时间 · 最新在前</small>
       </div>
       <ol aria-label="会话事件" tabIndex={0}>
+        {!entries.length && (
+          <li className="logEmpty">暂无会话事件。连接仿真引擎并挂载试验后，这里会记录阶段与消息变化。</li>
+        )}
         {entries.map(({ time, label, text }, i) => (
-          <li key={entries.length - i} data-error={label === '异常'}>
+          <li key={entries.length - i} data-error={label === '异常'} data-label={label}>
             <time>{time}</time>
             <strong>{label}</strong>
             <span>{text}</span>
@@ -543,42 +549,6 @@ export default function Simulation({
               : blocker || '可直接挂载。同一场景会自动复用，切换场景前请先保存并关闭原场景。')
   return (
     <div className="simulationMonitor">
-      <div className="queueStrip card">
-        <strong>执行队列 · {ids.length}</strong>
-        {ids.length > 0 && <span>首项 {ids[0]}</span>}
-        {queueProblem && <small role="alert">{queueProblem}</small>}
-        {running && (
-          <button disabled={saving} onClick={() => setIds(null)}>
-            停止后台接续
-          </button>
-        )}
-        {!running && ids.length > 1 && (
-          <label>
-            <input
-              type="checkbox"
-              checked={chain}
-              disabled={!chain && (ids[0] !== name || busy || !!kit?.started || !!held)}
-              onChange={(e) => setChain(e.target.checked)}
-            />
-            通过后后台挂载下一项（关页后继续）
-          </label>
-        )}
-        {queueNote && <small role="status">{queueNote}</small>}
-        {ids.length > 0 && ids[0] !== name && !held && !owned && !pending && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              select(ids[0])
-              warn('')
-            }}
-          >
-            选择首项
-          </button>
-        )}
-        <button className="small" disabled={busy} onClick={manageQueue}>
-          管理队列
-        </button>
-      </div>
       <div className="workspace runWorkspace monitorGrid">
         <Viewport
           online={!!kit?.online}
@@ -627,6 +597,55 @@ export default function Simulation({
           }
         />
         <section className="card inspector runSteps">
+          <header className="runInspectorHead">
+            <span className="runInspectorIcon"><Activity /></span>
+            <div>
+              <h3>实时控制</h3>
+              <small>选择试验并挂载场景</small>
+            </div>
+          </header>
+          <div className="runQueue" data-active={ids.length > 0 || running || undefined}>
+            <header className="runQueueHead">
+              <span className="runQueueIcon"><ListOrdered /></span>
+              <div className="runQueueText">
+                <strong>执行队列 <em>{ids.length}</em></strong>
+                <small>{ids.length > 0 ? `首项 ${ids[0]}` : '暂无待接续试验'}</small>
+              </div>
+              <button className="small runQueueManage" disabled={busy} onClick={manageQueue}>
+                管理队列
+              </button>
+            </header>
+            {queueProblem && <p role="alert" className="runQueueAlert">{queueProblem}</p>}
+            {running && (
+              <button className="runQueueAction" disabled={saving} onClick={() => setIds(null)}>
+                停止后台接续
+              </button>
+            )}
+            {!running && ids.length > 1 && (
+              <label className="runQueueChain">
+                <input
+                  type="checkbox"
+                  checked={chain}
+                  disabled={!chain && (ids[0] !== name || busy || !!kit?.started || !!held)}
+                  onChange={(e) => setChain(e.target.checked)}
+                />
+                通过后后台挂载下一项（关页后继续）
+              </label>
+            )}
+            {queueNote && <small role="status" className="runQueueNote">{queueNote}</small>}
+            {ids.length > 0 && ids[0] !== name && !held && !owned && !pending && (
+              <button
+                className="runQueueAction"
+                disabled={busy}
+                onClick={() => {
+                  select(ids[0])
+                  warn('')
+                }}
+              >
+                选择首项
+              </button>
+            )}
+          </div>
           <div className="runStep" data-step="1">
             <header className="stepHead">
               <span className="stepNo">1</span>
@@ -1066,7 +1085,10 @@ export default function Simulation({
           </section>
           <section className="card padded livePanel monitorVehicles">
             <div className="bar">
-              <h3>车辆状态</h3>
+              <h3>
+                <CarFront />
+                车辆状态
+              </h3>
             </div>
             <CostmapInspector
               run={name}
@@ -1075,7 +1097,24 @@ export default function Simulation({
               unsupported={!!bench || !!(owned && kit?.supplier)}
             />
             {(!owned || !kit?.online || (!kit.supplier && !kit.vehicles.length)) && (
-              <p>{owned ? '等待车辆反馈。' : '挂载试验后显示车辆反馈。'}</p>
+              <div className="vehicleEmpty">
+                <span>
+                  <CarFront />
+                </span>
+                <strong>{owned ? '等待车辆遥测' : '尚未挂载试验'}</strong>
+                <p>
+                  {owned
+                    ? '场景已挂载，正在等待车辆反馈位置、速度与阶段误差。'
+                    : '挂载试验并连接仿真引擎后，这里会显示车辆位置、速度、阶段误差与实时率。'}
+                </p>
+                {!owned && (
+                  <ol>
+                    <li>选择并准备试验</li>
+                    <li>连接仿真引擎</li>
+                    <li>打开场景并挂载</li>
+                  </ol>
+                )}
+              </div>
             )}
             {owned && kit?.supplier && (
               <section className="telemetry">
@@ -1541,6 +1580,7 @@ function Viewport({
           {status.message}
         </p>
       )}
+      <div className="stageBody">
       <div className="monitorViews">
         <div className="segment" role="group" aria-label="画面数量">
           {[1, 2, 4].map((n) => (
@@ -1574,7 +1614,7 @@ function Viewport({
           </button>
         )}
       </div>
-      <div className="stageFrame" data-count={count}>
+        <div className="stageFrame" data-count={count}>
         <div className="mainFeed">
           <img ref={image} hidden={!native} alt="仿真视口当前帧" />
           <video hidden={!active} ref={video} muted playsInline autoPlay controls />
@@ -1599,6 +1639,7 @@ function Viewport({
         {Array.from({ length: count - 1 }, (_, i) => (
           <ExtraWindow key={i} slot={i + 2} cameras={cameras} />
         ))}
+      </div>
       </div>
       <p className="stageNote">
         {note ||

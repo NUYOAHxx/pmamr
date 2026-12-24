@@ -17,7 +17,7 @@ import {
 import { api, type Station } from './api'
 import './shell.css'
 
-export const isDesign = (page: number) => [1, 6, 0].includes(page)
+export const isDesign = (page: number) => [1, 6, 0, 12].includes(page)
 const spaces = [
   [8, '工作首页', House],
   [6, '设计工作台', Layers3],

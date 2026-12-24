@@ -1,4 +1,5 @@
 """Explain the gap between draft overrides and the generated vehicle configuration."""
+from math import log
 from vehicle_core.nav_fields import EXTRA
 from vehicle_core.nav_config import RPP_SPEED, MPPI_BATCH, CONTROL_FIELDS, SAFETY_FIELDS, vehicle_profile, NAV_FIELDS
 
@@ -7,14 +8,21 @@ def generated_values(key, preview):
     """Resolve actual draft writes, including dotted DWB and nested MPPI critics."""
     field = NAV_FIELDS[key]
     path = field['binding']
+    if key == 'rpp_control_hz':
+        return {path: preview['control_hz']}
+    if key == 'rpp_center_budget':
+        return {'controller_server.goal_checker.'+k: preview['goal'][k] for k in ('xy_goal_tolerance','yaw_goal_tolerance')}
     if key == 'hybrid_forward':
         main = preview['controllers']['FollowPath']
         return {path: preview['planner']['motion_model_for_search'], **{
             'controller_server.FollowPath.'+k: main[k] for k in ('allow_reversing', 'use_rotate_to_heading') if k in main}}
-    if key == 'goal_xy_m':
-        return {path: preview['goal']['xy_goal_tolerance'], **{
-            f'controller_server.{name}.xy_goal_tolerance': data['xy_goal_tolerance']
-            for name, data in preview['controllers'].items() if 'xy_goal_tolerance' in data}}
+    if key in ('goal_xy_m', 'goal_linear_mps'):
+        prop = path.rsplit('.', 1)[1]
+        return {path: preview['goal'][prop], **{
+            f'controller_server.{name}.{prop}': data[prop]
+            for name, data in preview['controllers'].items() if prop in data}}
+    if key == 'terminal_range_m' and 'terminal_range' not in preview['controllers']['FollowPath']:
+        return {'controller_server.FollowPath.plugin': preview['controllers']['FollowPath']['plugin']}
     if key == 'travel_mode':
         return {'controller_server.controller_plugins': list(preview['controllers'])}
     if key == 'smac_cost':
@@ -63,6 +71,8 @@ def review(draft, model, preview):
             inactive[key] = 'Dubins 路径没有倒车段'
         elif owner and owner not in ('hybrid', draft.planner, draft.controller):
             inactive[key] = '仅用于 ' + owner.upper()
+        elif key in ('terminal_position_gain', 'terminal_heading_gain') and 'terminal_range' not in main:
+            inactive[key] = '未启用末段跟踪，原生控制器不读取此增益'
         elif key in ('goal_linear_mps', 'goal_angular_rps') and not options.get('goal_stopped'):
             inactive[key] = '仅在到达判据选择位置、朝向与速度时启用'
         elif key == 'travel_mode' and not model.holonomic:
@@ -74,6 +84,16 @@ def review(draft, model, preview):
 
     changes = []
     braking = None
+    convergence = None
+    if 'terminal_range' in main:
+        # For straight motion at v=k*d, d(t) decays exponentially. This is
+        # not a prediction of the progress checker's last reset point.
+        progress = preview['progress']
+        start = min(progress['required_movement_radius'], main['terminal_range'])
+        band = main['terminal_band']
+        if start > band:
+            seconds = log(start / band) / main['terminal_position_gain']
+            convergence = dict(start=start, seconds=seconds, timeout=progress['movement_time_allowance'])
 
     def compare(key, label, default, actual, reason):
         requested = options.get(key, default)
@@ -109,4 +129,4 @@ def review(draft, model, preview):
                 preview['costmaps'][scope]['publish_frequency'], '低实时率模式')
     writes = [dict(key=key, label=NAV_FIELDS[key]['label'], requested=options[key],
                    generated=generated_values(key, preview)) for key in sorted(options) if key not in inactive]
-    return dict(inactive=inactive, changes=changes, writes=writes, braking=braking)
+    return dict(inactive=inactive, changes=changes, writes=writes, braking=braking, convergence=convergence)

@@ -211,7 +211,10 @@ class Startup(TestCase):
             self.assertEqual(launcher.preferences()['usd'],str(scene))
             root.realPath = ''
             root.dirty = True
-            root.rootPrims = ['Unsaved']
+            # 守卫 startup_only 会读 prim 形状（name/typeName/children/properties），
+            # mock 须按真实 UsdPrim 形状给——非 /World 空壳即用户内容
+            root.rootPrims = [SimpleNamespace(name='Unsaved', typeName='Xform',
+                                              children=[SimpleNamespace()], properties=['xformOp:translate'])]
             stage.GetUsedLayers.return_value = [root]
             self.panel._scene_pending = scene
             self.panel._dock()

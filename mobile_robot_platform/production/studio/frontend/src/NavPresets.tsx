@@ -9,17 +9,20 @@ type Difference = { key: string; before: unknown; after: unknown }
 type Comparison = { policy: Policy; changes: Difference[]; drift: Difference[] }
 function Diff({ title, rows }: { title: string; rows: Difference[] }) {
   return (
-    <details>
+    <details className="navPresetDiff">
       <summary>
         {title} · {rows.length} 项
       </summary>
-      {rows.map((r) => (
-        <p key={r.key}>
-          <b>{r.key}</b>
-          <br />
-          {JSON.stringify(r.before ?? '未设置')} → {JSON.stringify(r.after ?? '未设置')}
-        </p>
-      ))}
+      <div className="navPresetRows">
+        {rows.map((r) => (
+          <p key={r.key}>
+            <b>{r.key}</b>
+            <span>{JSON.stringify(r.before ?? '未设置')}</span>
+            <i>→</i>
+            <span>{JSON.stringify(r.after ?? '未设置')}</span>
+          </p>
+        ))}
+      </div>
     </details>
   )
 }
@@ -90,8 +93,11 @@ export default function NavPresets({ draft, edit }: Pick<Props, 'draft' | 'edit'
     }
   }
   return (
-    <details open className="navPresets" onToggle={(e) => expand(e.currentTarget.open)}>
-      <summary>策略预设库 · 保存与版本对比</summary>
+    <details open className="navParams navPresets" onToggle={(e) => expand(e.currentTarget.open)}>
+      <summary>
+        <span>策略预设库</span>
+        <em>{items.length ? `${items.length} 个版本` : '保存与对比'}</em>
+      </summary>
       <p>同车型共享。只保存规划器、控制器和参数覆盖，不替换车辆、场景、任务或低实时率设置。</p>
       <label>
         历史版本
@@ -119,6 +125,7 @@ export default function NavPresets({ draft, edit }: Pick<Props, 'draft' | 'edit'
           )}
           <button
             type="button"
+            className="navPresetApply"
             onClick={async () => {
               if (
                 await confirmAction(
@@ -147,12 +154,14 @@ export default function NavPresets({ draft, edit }: Pick<Props, 'draft' | 'edit'
         适用条件与依据
         <input value={note} maxLength={200} onChange={(e) => describe(e.target.value)} />
       </label>
-      <button type="button" disabled={!name.trim() || saving} onClick={save}>
-        {current ? `追加版本 v${current.revision + 1}` : '保存新策略'}
-      </button>
-      <button type="button" onClick={() => refresh((n) => n + 1)}>
-        刷新
-      </button>
+      <div className="navPresetActions">
+        <button type="button" className="navPresetSave" disabled={!name.trim() || saving} onClick={save}>
+          {current ? `追加版本 v${current.revision + 1}` : '保存新策略'}
+        </button>
+        <button type="button" className="navPresetRefresh" onClick={() => refresh((n) => n + 1)}>
+          刷新
+        </button>
+      </div>
       {status && <p role="status">{status}</p>}
       {error && <p role="alert">{error}</p>}
     </details>

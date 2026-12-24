@@ -1,7 +1,8 @@
 import FleetTimeline from './FleetTimeline'
 import { Signals, type FocusPoint } from './Diagnosis'
 import { report } from './report'
-import { lazy, Suspense, useEffect, useState, useRef } from 'react'
+import { lazy, Suspense, useEffect, useState, useRef, type CSSProperties } from 'react'
+import { AlertTriangle, Download, Pin, Printer } from 'lucide-react'
 import { api, message, type RecordData } from './api'
 const Track = lazy(() => import('./Track'))
 export type Frame = {
@@ -136,38 +137,57 @@ export default function Replay({
     r = span / 85
   return (
     <section className="analysis">
-      <div className="bar">
-        <button onClick={() => pin(base ? undefined : data)}>{base ? '取消对照' : '固定为对照组'}</button>
-        <button onClick={() => report(data, base, frames, member)}>下载工程报告</button>
-        <button onClick={() => window.print()}>打印报告 / PDF</button>
+      <div className="reportToolbar">
+        <div className="reportActions">
+          <button className={base ? 'reportPinned' : ''} onClick={() => pin(base ? undefined : data)}>
+            <Pin />
+            {base ? '取消对照组' : '固定为对照组'}
+          </button>
+          <button onClick={() => report(data, base, frames, member)}>
+            <Download />
+            下载工程报告
+          </button>
+          <button onClick={() => window.print()}>
+            <Printer />
+            打印报告 / PDF
+          </button>
+        </div>
       </div>
       {base && (
         <>
-          <p>对照组 · {base.id}</p>
-          <table>
-            <thead>
-              <tr>
-                <th>指标</th>
-                <th>对照</th>
-                <th>当前</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(base.metrics).map(([k, v]) => (
-                <tr key={k}>
-                  <td>{k}</td>
-                  <td>{v}</td>
-                  <td>{data.metrics[k] ?? '—'}</td>
+          <div className="reportBaseHead">
+            <span>对照组</span>
+            <b>{base.id}</b>
+          </div>
+          <div className="reportTable reportBaseTable">
+            <table>
+              <thead>
+                <tr>
+                  <th>指标</th>
+                  <th>对照</th>
+                  <th>当前</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {Object.entries(base.metrics).map(([k, v]) => (
+                  <tr key={k}>
+                    <td>{k}</td>
+                    <td>{v}</td>
+                    <td>{data.metrics[k] ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
       {groups.size > 1 && (
-        <details open>
-          <summary>方案对比 · 当前可读取的 {data.rows.length} 条明细</summary>
-          <div className="table">
+        <details open className="reportGroups">
+          <summary>
+            <span>方案对比</span>
+            <em>{groups.size} 组方案 · {data.rows.length} 条明细</em>
+          </summary>
+          <div className="reportTable reportGroupsTable">
             <table>
               <thead>
                 <tr>
@@ -176,34 +196,50 @@ export default function Replay({
                   <th>通过</th>
                   <th>失败</th>
                   <th>拒绝</th>
+                  <th>通过率</th>
                 </tr>
               </thead>
               <tbody>
-                {[...groups].map(([k, g]) => (
-                  <tr key={k}>
-                    <td>{k}</td>
-                    <td>{g.total}</td>
-                    <td>{g.passed}</td>
-                    <td>{g.failed}</td>
-                    <td>{g.rejected}</td>
-                  </tr>
-                ))}
+                {[...groups].map(([k, g]) => {
+                  const rate = Math.round((g.passed / Math.max(1, g.total)) * 100)
+                  return (
+                    <tr key={k}>
+                      <td><b>{k}</b></td>
+                      <td><span className="reportNum">{g.total}</span></td>
+                      <td><span className="reportNum ok">{g.passed}</span></td>
+                      <td><span className="reportNum bad">{g.failed}</span></td>
+                      <td><span className="reportNum mute">{g.rejected}</span></td>
+                      <td>
+                        <span className="reportRate" data-zero={!rate || undefined} style={{ '--rate': rate + '%' } as CSSProperties}>
+                          {rate}%
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         </details>
       )}
       {!!issues.size && (
-        <details open>
-          <summary>常见原因 · 前五项</summary>
-          {[...issues]
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([reason, n]) => (
-              <p key={reason}>
-                {n} 次 · {reason}
-              </p>
-            ))}
+        <details open className="reportIssues">
+          <summary>
+            <AlertTriangle />
+            <span>常见原因</span>
+            <em>前五项</em>
+          </summary>
+          <div className="reportIssueList">
+            {[...issues]
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 5)
+              .map(([reason, n]) => (
+                <div className="reportIssue" key={reason}>
+                  <span className="reportIssueCount">{n} 次</span>
+                  <code>{reason}</code>
+                </div>
+              ))}
+          </div>
         </details>
       )}
       {data.status !== 'prepared' && ['batch', 'fleet'].includes(data.kind) && (

@@ -175,6 +175,8 @@ def assignment(starts, tasks):
 def segments_close(start, goal, other_start, other_goal, width):
     def distance(point, first, last):
         dx, dy = last.x - first.x, last.y - first.y
+        if not dx and not dy:
+            return hypot(point.x-first.x, point.y-first.y)
         along = ((point.x - first.x)*dx + (point.y - first.y)*dy) / (dx*dx + dy*dy)
         along = min(1., max(0., along))
         return hypot(point.x - first.x - dx*along, point.y - first.y - dy*along)

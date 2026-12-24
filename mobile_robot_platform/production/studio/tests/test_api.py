@@ -797,6 +797,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         writes = {r['key']:r['generated'] for r in data['review']['writes']}
         self.assertEqual(set(writes['goal_xy_m'].values()),{.06})
         self.assertEqual(len(writes['goal_xy_m']),3)
+        self.assertEqual(list(writes['goal_linear_mps'].values()), [.02]*3)
         options['goal_stopped'] = 0
         data = (await self.client.post(url,json=draft)).raise_for_status().json()
         self.assertNotIn('trans_stopped_velocity',data['goal'])
@@ -834,15 +835,165 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields['angle_quantization_bins']['step'], 2)
         self.assertFalse(fields['vy_samples']['sweep'])
 
+    async def test_terminal_preset_matches_generated_plugin(self):
+        options = self.setup['templates'][0]['direct_approach']['mppi']
+        draft = dict(self.draft, model='differential', planner='navfn', controller='mppi', nav_tuning=options)
+        response = await self.client.post('/api/navigation-preview',json=draft)
+        self.assertEqual(response.status_code,200,response.text[:300])
+        preview = response.json()
+        self.assertEqual(preview['controllers']['FollowPath']['terminal_range'],options['terminal_range_m'])
+        self.assertEqual(preview['goal']['xy_goal_tolerance'],options['goal_xy_m'])
+        self.assertEqual(preview['goal']['yaw_goal_tolerance'],options['goal_yaw_rad'])
+        opts = dict(options, terminal_position_gain=.6, terminal_heading_gain=3.5,
+                    progress_radius_m=.12, progress_timeout_s=12.)
+        async def check(overrides):
+            res = await self.client.post('/api/navigation-preview', json=dict(draft,nav_tuning=overrides))
+            return res.raise_for_status().json()
+        slow = await check(opts)
+        controller = slow['controllers']['FollowPath']
+        self.assertEqual(controller['terminal_position_gain'], .6)
+        self.assertEqual(controller['terminal_heading_gain'], 3.5)
+        self.assertGreater(slow['review']['convergence']['seconds'], 12.)
+        self.assertLess((await check(dict(opts,progress_radius_m=.02)))['review']['convergence']['seconds'], 12.)
+        native = await check(dict(opts,terminal_range_m=0))
+        self.assertIn('terminal_position_gain', native['review']['inactive'])
+        self.assertNotIn('terminal_heading_gain',native['controllers']['FollowPath'])
+        self.assertIsNone(native['review']['convergence'])
+        draft['model'] = 'mecanum'
+        self.assertEqual((await self.client.post('/api/navigation-preview',json=draft)).status_code,422)
+
+    def test_fleet_replay_requires_common_ticks_even_if_one_robot_finishes_first(self):
+        from studio.planar import verify_fleet_ticks
+        def trace(*times):
+            return dict(samples=[[t] for t in times])
+        verify_fleet_ticks([trace(.02, .04), trace(.02, .04, .06)])
+        for peer in (trace(), trace(.02,.05), trace(.04,.06), trace(.02,.04,.04)):
+            with self.assertRaises(ValueError):
+                verify_fleet_ticks([trace(.02,.04), peer])
+
+    async def test_fleet_rehearsal_freezes_each_profile_and_requires_supported_jobs(self):
+        jobs = [[3,1.6,0,5,1.6,0,2], [9,1.6,0,11,1.6,0,1]]
+        first = dict(model='differential', size=[840,510,612], speed=.6, planner='navfn', controller='mppi')
+        second = dict(first, controller='rpp', nav_tuning=self.setup['templates'][0]['native_rpp_straight'])
+        plan = dict(jobs=jobs, profiles=[first,second], auto=False, zones=[])
+        draft = dict(self.draft, mode='fleet', fleet_plan=plan)
+        async def preview(**changes):
+            return await self.client.post('/api/planar/preview', json=dict(draft, fleet_plan=dict(plan, **changes)))
+        data = (await preview()).raise_for_status().json()
+        self.assertEqual([m['controller'] for m in data['members']], ['mppi','rpp'])
+        self.assertEqual(data['members'][1]['goal_mm'], .01)
+        self.assertAlmostEqual(data['members'][0]['box'][2], .84)
+        self.assertAlmostEqual(data['members'][0]['box'][3], .51)
+        second['speed'] = .55
+        self.assertNotEqual((await preview()).json()['key'], data['key'])
+        rejected = await self.client.post('/api/planar/project', json=dict(draft=draft, key=data['key']))
+        self.assertEqual(rejected.status_code, 409)
+        for invalid in (dict(auto=True), dict(missing_goals=[1]), dict(jobs=[jobs[0]]*2),
+                        dict(routes=[dict(ids=['S1']),None]), dict(zones=[{'kind':'lane_x'}])):
+            self.assertEqual((await preview(**invalid)).status_code, 422)
+
+    async def test_reserved_exchange_and_crossing(self):
+        from math import pi
+        from studio.planar import verify_reservations
+        first = dict(model='differential', size=[840,510,612], speed=.6, planner='navfn', controller='mppi')
+        async def preview(jobs,bays=()):
+            plan = dict(jobs=jobs, profiles=[first,first], auto=False, zones=[],bays=bays)
+            draft = dict(self.draft,mode='fleet',fleet_plan=plan)
+            return await self.client.post('/api/planar/preview', json=draft)
+        exchange = [[3,1.6,0,7,1.6,0,2],[7,1.6,pi,3,1.6,pi,1]]
+        for invalid in ([], [[5,1.6,pi]], [[5,4,pi]]):
+            self.assertEqual((await preview(exchange, invalid)).status_code,422)
+        data = (await preview(exchange, [[5,2.85,pi]])).raise_for_status().json()
+        plan = data['reservations']
+        self.assertEqual(plan['robot01']['after'], ['robot02:clear'])
+        self.assertEqual(plan['robot02']['after'], ['robot01:arrived'])
+        self.assertEqual(plan['robot02']['bay'], [5,2.85,pi])
+        traces = [dict(robot=k,reservation=plan[k],navigation_passed=True,
+                       traffic=[dict(event=e,seconds=t) for e,t in events]) for k,events in
+                  [('robot01',[('start',2),('arrived',3)]),('robot02',[('clear',1),('start',4),('arrived',5)])]]
+        verify_reservations(traces,plan)
+        traces[0]['traffic'][0]['seconds'] = .5
+        with self.assertRaisesRegex(ValueError,'corridor release'):
+            verify_reservations(traces,plan)
+        cross = [[3,2.15,0,7,2.15,0,1],[5,1.05,pi/2,5,3.25,pi/2,2]]
+        flow = (await preview(cross)).raise_for_status().json()['reservations']
+        self.assertEqual(flow['robot01']['after'],['robot02:arrived'])
+        self.assertEqual(flow['robot02']['after'],[])
+
+    async def test_rpp_native_turn_budget(self):
+        template = self.setup['templates'][0]
+        opts = template['native_rpp_turn']
+        async def preview(**changes):
+            return await self.client.post('/api/navigation-preview',json=dict(self.draft, model='differential',
+                planner='navfn',controller='rpp',nav_tuning=dict(opts,**changes)))
+        data = (await preview()).raise_for_status().json()
+        self.assertEqual(data['goal']['xy_goal_tolerance'], .000005)
+        self.assertLessEqual(data['goal']['yaw_goal_tolerance']*.12 + .000005,.00001)
+        self.assertEqual(data['control_hz'],100.)
+        self.assertEqual(data['controllers']['FollowPath']['max_angular_accel'], .32)
+        self.assertTrue(all(w['generated'] for w in data['review']['writes']))
+        for patch in (dict(goal_stopped=0),dict(smoothing_hz=30),dict(terminal_range_m=.5)):
+            self.assertEqual((await preview(**patch)).status_code,422)
+        self.assertEqual((await preview(rpp_center_budget=0)).json()['goal']['xy_goal_tolerance'],.00001)
+
+    async def test_project_planar_snapshot(self):
+        draft = dict(self.draft, mode='single', single_goal=True, size=[800,500,600],
+                     start=[7.485,1.6,0], goal=[9.4,1.6,0], speed=.6, model='differential',
+                     nav_tuning={'goal_xy_m':.05,'goal_stopped':1})
+        async def preview(**changes):
+            response = await self.client.post('/api/planar/preview', json={**draft,**changes})
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            return response.json()
+        data = await preview()
+        changed = dict(draft, nav_tuning=dict(draft['nav_tuning'],goal_xy_m=.023))
+        self.assertNotEqual((await preview(**changed))['key'], data['key'])
+        stale = await self.client.post('/api/planar/project',json={'draft':changed,'key':data['key']})
+        self.assertEqual(stale.status_code,409)
+        stress = await self.client.post('/api/planar/preview?stress=true',json=draft)
+        self.assertNotEqual(data['key'],stress.json()['key'])
+        self.assertIsNone(data['disturbance'])
+        self.assertEqual(stress.json()['disturbance']['delay_ms'],100)
+        dock = await preview(single_goal=False,entry_mm=400,size=[840,510,612],
+                             stops=[dict(id='A',face='P01A',gap_mm=120)])
+        self.assertEqual(dock['entries'][0]['preferred_mm'],400)
+        self.assertAlmostEqual(dock['entries'][0]['back_m'],.16)
+        self.assertNotEqual(dock['entries'][0]['gate'],dock['stops'][0][1])
+        self.assertNotIn('spin_clear',dock)
+        for key in ('missing_start','missing_goal'):
+            for endpoint in ('planar/preview','check'):
+                res=await self.client.post('/api/'+endpoint,json={**draft,key:True})
+                self.assertEqual(res.status_code,422)
+        await preview(missing_goal=True,single_goal=False,stops=[dict(id='A',face='P01A',gap_mm=120)])
+        self.assertEqual(data['goal_mm'],50)
+        self.assertEqual(data['start'],draft['start'])
+        self.assertEqual(data['stops'][0][1],draft['goal'])
+        self.assertAlmostEqual(data['footprint'][1][0]-data['footprint'][0][0],.8)
+        self.assertTrue(data['image'].startswith('data:image/png;base64,'))
+        self.assertNotEqual(data['key'],(await preview(speed=.4))['key'])
+        stale = await self.client.post('/api/planar/project',json={'draft':dict(draft,speed=.4),'key':data['key']})
+        self.assertEqual(stale.status_code,409)
+        patrol = await preview(single_goal=False,stops=[{'id':'A','gap_mm':150,'goal_center_map':draft['goal']}],
+                               route={'ids':['A'],'cycles':2,'return_home':True})
+        self.assertTrue(patrol['continuous'])
+        self.assertEqual(len(patrol['stops']),4)
+        self.assertEqual(patrol['stops'][-1][1],draft['start'])
+
     async def test_planar_api_guards(self):
-        from studio.planar import Trial
+        from studio.planar import Trial, command
+        import json
         data = dict(scene='corner',model='mecanum',planner='smac',controller='dwb')
         spec = Trial(**data,use_candidate=True)
         self.assertEqual(spec.options()['goal_xy_m'],.05)
         self.assertEqual(spec.options()['travel_mode'],1)
+        for overrides in ({}, {'goal_xy_m':.023,'goal_stopped':0}):
+            self.assertEqual(Trial(**data, overrides=overrides).options(), overrides)
+            forced = Trial(**data, overrides=overrides, tolerance_mm=30).options()
+            self.assertEqual(forced, {'goal_xy_m':.03,'goal_stopped':1})
+            args = command(Trial(**data, overrides=overrides), 'project')
+            self.assertEqual(json.loads(args[args.index('--tuning')+1]), overrides)
         self.assertEqual((await self.client.get('/api/planar')).json()['state'],'idle')
         self.assertEqual((await self.client.get('/api/planar/history')).json(),[])
-        for patch in [dict(controller='rpp'),dict(repeat=20),dict(scene='..'),dict(overrides={'unknown':1}),dict(path='/tmp')]:
+        for patch in [dict(motion={'length':1}),dict(motion={'fine_speed':.06}),dict(use_candidate=True,motion={'forward':.4}),dict(controller='rpp'),dict(repeat=20),dict(scene='..'),dict(overrides={'unknown':1}),dict(path='/tmp')]:
             res = await self.client.post('/api/planar',json={**data,**patch})
             self.assertEqual(res.status_code,422,res.text)
         self.assertEqual((await self.client.get('/api/planar/trace/invalid/0')).status_code,422)
@@ -884,6 +1035,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             opts.update(safety['defaults'])
             if model == 'differential':
                 opts.pop('vy_samples', None)
+                opts['terminal_range_m'] = .85
             if not fixed:
                 opts.pop('rpp_lookahead_m', None)
             draft = dict(self.draft, model=model, planner=planner, controller=controller, nav_tuning=opts)

@@ -40,7 +40,7 @@ export function Versions({
             </p>
           ))
         ) : (
-          <p className="versionNote">已检查场景、地图与当前车辆来源。外部场景引用请在场景设计中核对。</p>
+          <p className="versionNote">已检查场景、地图与当前车辆来源。外部场景引用请在场景与任务中核对。</p>
         ))}
       <details
         className="versionDetails"
@@ -102,7 +102,10 @@ export default function Resources({
     <section className="card resPanel">
       <div className="resHead">
         <div>
-          <h3>资源库</h3>
+          <h3>
+            <PackageOpen />
+            资源库
+          </h3>
           <small>{tabs[tab].hint}</small>
         </div>
       </div>

@@ -3,10 +3,15 @@ from dataclasses import dataclass
 from math import cos, sin, pi, inf, hypot, atan2
 
 
+STANDARD_CLEARANCE_M = .1
+
+
 @dataclass(frozen=True)
 class Field:
     goal: tuple
     boxes: tuple = ()  # axis-aligned rectangles: left, bottom, right, top
+
+    margin: float = 0.
 
     def grid(self):
         cells = [0] * 40000
@@ -42,9 +47,12 @@ class Field:
         # Oriented rectangular footprint versus each static box, including contact.
         c, s = cos(yaw), sin(yaw)
         points = [(x+c*u-s*v, y+s*u+c*v) for u,v in footprint]
-        if any(max(abs(u), abs(v)) >= 5 for u,v in points):
+        if any(max(abs(u), abs(v)) >= 5-self.margin for u,v in points):
             return True
         for x0,y0,x1,y1 in self.boxes:
+            # Conservative square expansion for the safety check only. The map
+            # and laser still describe the actual unexpanded obstacles.
+            x0, y0, x1, y1 = x0-self.margin, y0-self.margin, x1+self.margin, y1+self.margin
             for a,b in ((1,0), (0,1), (c,s), (-s,c)):
                 body = [a*u+b*v for u,v in points]
                 wall = [a*u+b*v for u in (x0,x1) for v in (y0,y1)]
@@ -67,32 +75,104 @@ FIELDS = {
 }
 
 
-def precision_trial(field, model, pose, *, allow_side=True, hold=.5):
+def navigation_outcome(model, goal, trace, tracking_since=None):
+    """Measured centre after FollowPath, before any independent correction."""
+    from vehicle_core.model import Pose, wrap
+    target = model.center(goal)
+    end = model.center(Pose(*trace[-1][1:4]))
+    result = dict(center_error_m=hypot(end.x-target.x, end.y-target.y),
+                  yaw_error_rad=wrap(end.yaw-target.yaw), terminal_active=False)
+    # Whole-run reverse travel, not the optional terminal controller's window.
+    result['reverse_total_m'] = sum(max(0., -b[4])*(b[0]-a[0]) for a,b in zip(trace,trace[1:]))
+    if tracking_since is not None:
+        active = [r for r in trace if r[0] >= tracking_since]
+        if active:
+            inverse = target.inverse()
+            along = [inverse.compose(model.center(Pose(*r[1:4]))).x for r in active]
+            result.update(terminal_active=True, terminal_samples=len(active),
+                          overshoot_m=max(0., max(along)),
+                          reverse_m=sum(max(0.,-b[4])*(b[0]-a[0]) for a,b in zip(active,active[1:])))
+    return result
+
+
+def precision_trial(field, model, pose, *, allow_side=True, hold=.5, initial=None):
     """Independent 50 Hz post-navigation rehearsal with ideal pose feedback."""
     from vehicle_core.drive import Actuation, PrecisionApproach, motion_step
     from vehicle_core.model import Pose, STOP, wrap
     goal = Pose(*field.goal)
-    controller = PrecisionApproach(model, goal, gate=False, station=True, allow_side=allow_side)
-    state = Actuation.stopped(model)
+    entry = getattr(field, 'entry', None)
+    controller = PrecisionApproach(model, goal, gate=bool(entry), station=getattr(field, 'station', True), allow_side=allow_side)
+    state = initial if initial is not None else Actuation.stopped(model)
     samples = []
     quiet = 0
+    corrected = False
     failure = 'precision timeout'
-    for i in range(3000):
-        cmd, done = controller.command(pose, state.twist)
+    # Match the formal 40 s fine phase. The stationary evidence window is separate.
+    for i in range(2000 + int(hold*50) + 1):
+        if i >= 2000 and not quiet:
+            break
+        cmd, done = controller.command(pose, state.twist, finishing=not entry and i >= 1950)
         pose, state, _ = motion_step(model, pose, state, cmd, .02)
+        corrected |= state.twist != STOP
         if i % 5 == 0:
             samples.append([pose.x, pose.y, pose.yaw, controller.leg])
         if field.collision(model.footprint, pose.x, pose.y, pose.yaw):
-            failure = 'precision footprint contact'
+            failure = 'precision static clearance' if getattr(field, 'clearance_failure', None) else 'precision footprint contact'
             break
         quiet = quiet+1 if done and cmd == STOP and state.twist == STOP else 0
         if quiet*.02 >= hold:
             failure = None
             break
+    elapsed = (i+1)*.02
     center, target = model.center(pose), model.center(goal)
+    gate_error = None
+    if entry:
+        from vehicle_core.slot import straight
+        gate_error = hypot(center.x-target.x,center.y-target.y)
+        target = field.destination
+        if not failure:
+            slope = -entry['lateral_m']/entry['back_m']
+            limit = hypot(entry['back_m'],entry['lateral_m']) / min(
+                model.fine_speed,model.reverse,model.lateral if slope else model.forward) + 15
+            failure = 'insert timeout'
+            quiet = 0
+            for step in range(int(limit*50)):
+                try:
+                    cmd = straight(model, model.center(pose), target, 'insert', slope)
+                except ValueError as exc:
+                    failure = 'insert: '+str(exc)
+                    break
+                pose, state, _ = motion_step(model, pose, state, cmd, .02)
+                elapsed += .02
+                if step % 5 == 0:
+                    samples.append([pose.x, pose.y, pose.yaw, 'insert'])
+                if field.collision(model.footprint, pose.x, pose.y, pose.yaw):
+                    failure = 'insert static clearance' if getattr(field, 'clearance_failure', None) else 'insert footprint contact'
+                    break
+                quiet = quiet+1 if cmd == STOP and state.twist == STOP else 0
+                if quiet*.02 >= hold:
+                    failure = None
+                    break
+            center = model.center(pose)
     error = hypot(center.x-target.x, center.y-target.y)
     yaw = wrap(center.yaw-target.yaw)
     if not failure and (error > .003 or abs(yaw) > pi/60):
         failure = 'precision outside center band'
     return dict(passed=not failure, failure=failure, center_error_m=error, yaw_error_rad=yaw,
-                elapsed_s=(i+1)*.02, hold_s=quiet*.02, samples=samples)
+                elapsed_s=elapsed, corrected=corrected, gate_error_m=gate_error, hold_s=quiet*.02, final_base=[pose.x, pose.y, pose.yaw], samples=samples)
+
+
+MOTION_FIELDS = ('forward', 'reverse', 'lateral', 'yaw_rate', 'linear_accel', 'angular_accel', 'fine_speed')
+
+
+def trial_model(name, motion):
+    """Apply motion limits only; reference geometry and wheel construction stay fixed."""
+    from vehicle_core.model import load_model
+    if not isinstance(motion, dict) or motion.keys() - set(MOTION_FIELDS):
+        raise ValueError('二维试验只允许覆盖运动参数')
+    if name == 'carter':
+        from vehicle_core.carter import navigation_model
+        if motion:
+            raise ValueError('Carter 原车标定只读')
+        return navigation_model()
+    return load_model({'model': name, 'overrides': motion})

@@ -7,7 +7,6 @@ from vehicle_core.model import Pose, STOP, Twist, clamp, wrap
 # Numerical stop bands about zero error at the control origin. Acceptance
 # is independently recomputed at the geometric centre in evaluation/verify.py.
 FINE_XY_M = 0.00005
-CENTER_HOLD_M = 0.0015  # Legacy early hold, not a demonstrated positioning accuracy.
 FINE_YAW_RAD = pi / 18000
 
 
@@ -233,25 +232,18 @@ class PrecisionApproach:
         # diagonal leg, then finish parallel to X. The normal sweeps and stop
         # prediction still apply to every leg, including reverse motion.
         rel = self.goal.inverse().compose(pose)
-        if finishing and not self.gate:
-            center = self.model.center(pose)
-            target = self.model.center(self.goal)
-            if hypot(center.x-target.x, center.y-target.y) <= .003 and abs(rel.yaw) <= pi/60:
-                return STOP, actual == STOP
-        if self.leg in ('start', 'center_hold'):
+        if self.leg == 'start':
+            # If navigation itself converged, hold without initiating a new leg.
+            # Require both reference points inside the existing numerical band.
+            if (actual == STOP and hypot(rel.x,rel.y) <= FINE_XY_M and abs(rel.yaw) <= FINE_YAW_RAD):
+                current, target = self.model.center(pose), self.model.center(self.goal)
+                if hypot(current.x-target.x,current.y-target.y) <= FINE_XY_M:
+                    return STOP, True
             if actual != STOP:
                 return STOP, False
             if abs(rel.y) <= FINE_XY_M / 2:
                 self.leg = 'straight'
             else:
-                # A plain centre goal already well inside the acceptance band
-                # need not reverse for sub-mm lateral error. Never do this for
-                # a station or a gate feeding the stricter insertion corridor.
-                center, target = self.model.center(pose), self.model.center(self.goal)
-                if (not self.gate and not self.station and abs(rel.yaw) <= pi/360 and
-                        hypot(center.x-target.x, center.y-target.y) <= CENTER_HOLD_M):
-                    self.leg = 'center_hold'
-                    return STOP, True
                 # Reserve room to straighten the front corner before the last
                 # leg. Use the actual axle-relative envelope, including cargo.
                 span = clamp(14 * abs(rel.y), .03, .13)
@@ -261,7 +253,14 @@ class PrecisionApproach:
                 swing = width*sin(angle) + front*(cos(angle)-1)
                 self.run_in = clamp(swing + .005, .04, .12)
                 self.back = self.run_in + span
-                self.leg = 'back' if rel.x > -self.back else 'diagonal'
+                # Shorten the diagonal only if its actual corner sweep still
+                # fits behind the reserved straight-in distance. Do not pivot
+                # at the target to compensate for an oblique approach.
+                available = -rel.x - self.run_in
+                turn = atan2(abs(rel.y), available)
+                fits = (turn <= atan2(width, front) and
+                        width*sin(turn) + front*(cos(turn)-1) + .005 <= self.run_in)
+                self.leg = 'diagonal' if -rel.x >= self.back or fits else 'back'
         if self.leg == 'back':
             if rel.x > -self.back + .00001:
                 return self._line(rel, actual, 0., -self.back-rel.x), False
@@ -302,14 +301,6 @@ class PrecisionApproach:
 
 def fine_command(model, pose, goal, actual, *, finishing=False):
     """Convert fresh raw-GT error to executable commands, without teleporting the body."""
-    if finishing:
-        # Reserve the end of the existing timeout for braking. Recheck the
-        # measured centre after braking, since it may move during rotation.
-        center, target = model.center(pose), model.center(goal)
-        inside = (hypot(center.x-target.x, center.y-target.y) <= .003
-                  and abs(wrap(center.yaw-target.yaw)) <= pi/60)
-        if inside:
-            return STOP, actual == STOP
     dx, dy = goal.x - pose.x, goal.y - pose.y
     distance = hypot(dx, dy)
     if distance <= FINE_XY_M:

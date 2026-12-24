@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react'
+import { ArrowDown, ArrowUp, MapPin, X } from 'lucide-react'
 import type { Route, Stop } from './api'
 
 export function countVisits(route: Route) {
@@ -10,6 +10,8 @@ export default function RouteEditor({
   route,
   change,
   fleet = false,
+  missingGoal=false,
+  goal,
   singleGoal = false,
   selectGoal,
   arrange,
@@ -18,6 +20,8 @@ export default function RouteEditor({
   route?: Route | null
   change: (r: Route | null) => void
   fleet?: boolean
+  missingGoal?:boolean
+  goal?: number[]
   singleGoal?: boolean
   arrange: (tool: string) => void
   selectGoal?: () => void
@@ -45,11 +49,20 @@ export default function RouteEditor({
         {reset
           ? '逐站复位 · 每趟从起点重新出发，分别测试全部 ' + ids.length + ' 个工位。'
           : !route
-            ? '当前使用场景中的临时终点。'
+            ? missingGoal
+              ? '临时终点尚未放置，请先在场景中点击放置，或改选工位。'
+              : goal && goal.length >= 2
+                ? `临时终点位于 (${goal[0].toFixed(2)}, ${goal[1].toFixed(2)}) m` +
+                  (goal.length >= 3 ? ` · 朝向 ${Math.round((goal[2] * 180) / Math.PI)}°` : '')
+                : '当前使用场景中的临时终点。'
             : (route.ids.length === 1 ? '指定工位' : '按序巡回') + ' · 已选 ' + route.ids.length + ' 站'}
       </p>
       <div className="actions">
-        {!route && !reset && <button onClick={() => arrange('goal')}>去场景调整终点</button>}
+        {!route && !reset && (
+          <button onClick={() => arrange('goal')}>
+            {missingGoal ? '去场景放置终点' : '在场景中定位临时终点'}
+          </button>
+        )}
         {(route || reset) && (
           <button onClick={() => (selectGoal ? selectGoal() : change(null))}>改用临时终点</button>
         )}
@@ -77,6 +90,7 @@ export default function RouteEditor({
               {ids.map((id) => (
                 <button
                   key={id}
+                  className={route?.ids.includes(id) ? 'picked' : ''}
                   disabled={route?.ids.at(-1) === id || (route?.ids.length ?? 0) >= 24}
                   onClick={() => append(id)}
                 >
@@ -113,40 +127,54 @@ export default function RouteEditor({
           </p>
           {route.ids.map((id, i) => (
             <div className="routeRow" key={i}>
-              <span>{i + 1}</span>
-              <select
-                aria-label={'第 ' + (i + 1) + ' 站'}
-                value={id}
-                onChange={(e) =>
-                  change({ ...route, ids: route.ids.map((v, k) => (i === k ? e.target.value : v)) })
-                }
-              >
-                {!ids.includes(id) && <option value={id}>已失效 · {id}</option>}
-                {stops.map((s, j) => (
-                  <option key={j} value={s.id}>
-                    {s.id} · {s.face || s.machine_root || '自由点'}
-                  </option>
-                ))}
-              </select>
-              <button
-                disabled={!ids.includes(id)}
-                aria-label={'在场景中查看 ' + id}
-                title={'在场景中查看 ' + id}
-                onClick={() => arrange('stop' + ids.indexOf(id))}
-              >
-                <MapPin size={15} />
-              </button>
-              {route.ids.length > 1 && (
-                <>
-                  <button aria-label="上移" disabled={!i} onClick={() => move(i, -1)}>
-                    ↑
+              <span className="routeIndex">{i + 1}</span>
+              <div className="routeMain">
+                <select
+                  aria-label={'第 ' + (i + 1) + ' 站'}
+                  value={id}
+                  onChange={(e) =>
+                    change({ ...route, ids: route.ids.map((v, k) => (i === k ? e.target.value : v)) })
+                  }
+                >
+                  {!ids.includes(id) && <option value={id}>已失效 · {id}</option>}
+                  {stops.map((s, j) => (
+                    <option key={j} value={s.id}>
+                      {s.id} · {s.face || s.machine_root || '自由点'}
+                    </option>
+                  ))}
+                </select>
+                <div className="routeTools">
+                  <button
+                    disabled={!ids.includes(id)}
+                    aria-label={'在场景中查看 ' + id}
+                    title={'在场景中查看 ' + id}
+                    onClick={() => arrange('stop' + ids.indexOf(id))}
+                  >
+                    <MapPin size={15} />
                   </button>
-                  <button aria-label="下移" disabled={i === route.ids.length - 1} onClick={() => move(i, 1)}>
-                    ↓
-                  </button>
-                  <button onClick={() => setOrder(route.ids.filter((_, k) => k !== i))}>移除</button>
-                </>
-              )}
+                  {route.ids.length > 1 && (
+                    <>
+                      <button aria-label="上移" disabled={!i} onClick={() => move(i, -1)}>
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        aria-label="下移"
+                        disabled={i === route.ids.length - 1}
+                        onClick={() => move(i, 1)}
+                      >
+                        <ArrowDown size={14} />
+                      </button>
+                      <button
+                        className="routeRemove"
+                        onClick={() => setOrder(route.ids.filter((_, k) => k !== i))}
+                      >
+                        <X size={13} />
+                        移除
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
           ))}
           <label>

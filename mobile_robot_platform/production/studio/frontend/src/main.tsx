@@ -3,14 +3,14 @@ import './style.css'
 import './designFlow.css'
 import './workflow.css'
 import './studioLayout.css'
+import './acceptance.css'
 import { mappingIssue, driveLabel } from './JointMapping'
 import RobotTrial from './RobotTrial'
-import Validation from './Validation'
 import Guide from './Guide'
 import Projects from './Projects'
 import { Fleet, snapshot } from './Advanced'
 import Matrix from './Matrix'
-import { memo, type ReactElement, useEffect, useState, useMemo } from 'react'
+import { lazy, Suspense, memo, type ReactElement, useEffect, useState, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Undo2,
@@ -18,7 +18,6 @@ import {
   House,
   ListChecks,
   ListOrdered,
-  ChevronDown,
   BookOpen,
   Activity,
   ArrowLeft,
@@ -38,6 +37,9 @@ import {
   ShieldCheck,
   TriangleAlert,
   X,
+  FlaskConical,
+  UsersRound,
+  GitCompareArrows,
 } from 'lucide-react'
 import {
   api,
@@ -51,7 +53,7 @@ import {
   type Project,
   type Check,
 } from './api'
-import { Assembly, RoutePreview } from './Workspace'
+import { Assembly } from './Workspace'
 import RouteEditor, { countVisits } from './RouteEditor'
 import History from './History'
 import SceneEditor, { type Survey } from './SceneEditor'
@@ -59,19 +61,22 @@ import Simulation from './Simulation'
 import TrialQueue, { useTrialQueue } from './TrialQueue'
 
 import { Sidebar, SystemStatus, useEngine, isDesign, type EngineStatus } from './StudioShell'
+const RehearsalStatus = lazy(() => import('./PlanarLab').then(m => ({default:m.RehearsalStatus})))
+const NavigationWorkbench = lazy(()=>import('./NavigationWorkbench'))
 const pages = [
-  ['任务设计', Map],
+  ['场景与任务 · 任务面板', Map],
   ['车辆设计', Box],
   ['项目与资源', FolderOpen],
   ['结果分析', Clock],
   ['联合验收', ShieldCheck],
   ['仿真运行', Monitor],
-  ['场景设计', Factory],
+  ['场景与任务', Factory],
   ['使用指南', BookOpen],
   ['工作首页', House],
   ['试验与选型', ListChecks],
   ['系统设置', Activity],
   ['执行队列', ListOrdered],
+  ['导航预演', Activity],
 ] as const
 
 function WorkspaceSwitcher({ items, page, nav, numbered }: {
@@ -102,7 +107,7 @@ const tips = [
   '按实际轮组生成装配，设计参数与单车试验共用。',
   '复用车辆与场景，管理项目版本和回收站。',
   '选择一条记录，先看验收状态和关键指标，再查看明细、回放或准备重测。',
-  '准备标准试验并复核联合仿真证据。',
+  '使用当前车辆、场景和任务准备试验。',
   '选好试验并挂载场景后，仍需确认启动。关闭页面不会停止正在运行的试验。',
   '在画布上布置车辆和工位，划定通行区域。切换二维和三维时保留同一套坐标。',
   '从创建项目到验收结果，了解每一步要做什么。',
@@ -169,129 +174,179 @@ function DirRow({ label, value, note }: { label: string; value: string; note?: s
 }
 function Environment({ station: s, paths, engine }: { station?: Station; paths?: Setup['paths']; engine?: EngineStatus }) {
   const [copied, setCopied] = useState('复制启动命令')
+  const engineLabel = !engine ? '正在连接' : engine.online ? '已连接' : engine.starting ? '启动中' : engine.operation || engine.waiting ? '等待回执' : '未连接'
+  const timelineLabel = !engine?.online
+    ? '待连接'
+    : engine.busy
+      ? '已占用'
+      : engine.timeline === 'stopped'
+        ? '已停止'
+        : engine.timeline === 'playing'
+          ? '播放中'
+          : '请核对'
+  const engineOk = !!engine?.online
+  const timelineOk = engineOk && engine?.timeline === 'playing' && !engine?.busy
   return (
     <section className="card padded env">
-      <div className="auditStats">
-        <div>
-          <span>Isaac Sim</span>
-          <b>{!engine ? '正在连接' : engine.online ? '已连接' : engine.starting ? '启动中' : engine.operation || engine.waiting ? '等待回执' : '未连接'}</b>
+      <header className="envHead">
+        <span className="envHeadIcon"><Activity /></span>
+        <div className="envHeadText">
+          <h3>连接与运行环境</h3>
+          <small>检查仿真引擎、导航服务心跳，以及 Studio 启动时授权的目录。</small>
         </div>
-        <div>
-          <span>时间线</span>
-          <b>
-            {!engine?.online
-              ? '待连接'
-              : engine.busy
-                ? '已占用'
-                : engine.timeline === 'stopped'
-                  ? '已停止'
-                  : engine.timeline === 'playing'
-                    ? '播放中'
-                    : '请核对'}
-          </b>
+        <span className="envOverall" data-ok={engineOk && !!s?.online || undefined}>
+          <i />
+          {engineOk && s?.online ? '服务已就绪' : engineOk || s?.online ? '部分已连接' : '等待连接'}
+        </span>
+      </header>
+      <div className="auditStats envStats">
+        <div data-tone={engineOk ? 'ok' : 'off'}>
+          <span><i />Isaac Sim</span>
+          <b>{engineLabel}</b>
+          <small>仿真引擎服务状态</small>
         </div>
-        <div>
-          <span>ROS 2 · 导航服务</span>
+        <div data-tone={timelineOk ? 'ok' : engineOk ? 'warn' : 'off'}>
+          <span><i />时间线</span>
+          <b>{timelineLabel}</b>
+          <small>共享时间线占用与播放状态</small>
+        </div>
+        <div data-tone={s?.online ? 'ok' : 'off'}>
+          <span><i />ROS 2 · 导航服务</span>
           <b>{s?.online ? '在线' : '未连接'}</b>
+          <small>{s?.online ? '已收到导航服务心跳' : '等待站点写入心跳'}</small>
         </div>
-        <div>
-          <span>通信目录</span>
+        <div data-tone={!s ? 'off' : s.socket_ok ? 'info' : 'warn'}>
+          <span><i />通信目录</span>
           <b>{!s ? '待检查' : s.socket_ok ? '路径可用' : '路径过长'}</b>
+          <small>{s?.socket_ok ? '导航通信目录校验通过' : '目录或通信配置需检查'}</small>
         </div>
       </div>
-      <details>
-        <summary>服务详情与试验目录</summary>
-        <p>
-          {engine?.online ? engine.run : engine?.message}　{s?.reason}
-        </p>
-        {s?.online && (
-          <p>
-            RViz2 自动启动 · {s.rviz ? '启用' : '未启用'}　显示环境 · {s.display ? '已配置' : '未配置'}
-            <br />
-            {s.packages.join(' · ') || '未报告已安装的插件'}
-          </p>
-        )}
-        {s && <PathText value={s.path} />}
-        <p>连接中断时仍可准备试验。挂载和启动导航试验前会复查服务与依赖。</p>
-      </details>
-      <details className="dirBlock">
-        <summary className="dirHead">
-          <h3>
-            <FolderOpen />
-            目录与配置
-          </h3>
-          <small>由 Studio 启动参数决定，页面内不可修改；调整后重启 Studio 生效。</small>
-        </summary>
-        {paths ? (
-          <div className="dirList">
-            {paths.launcher && <DirRow label="引擎启动脚本" value={paths.launcher} note="从仿真运行页手动启动" />}
-            <DirRow label="数据目录" value={paths.home} note="项目数据库与回收目录" />
-            <DirRow label="试验目录" value={paths.runs} note="新车试验写入此处，Kit 需指向同一目录" />
-            {paths.courses.map((p) => (
-              <DirRow key={p} label="受信单车配置" value={p} />
-            ))}
-            {paths.history.map((p) => (
-              <DirRow key={p} label="历史目录" value={p} note="只读，可在结果分析中查看" />
-            ))}
-            {paths.usd.map((p) => (
-              <DirRow key={p} label="USD 根文件" value={p} />
-            ))}
-            {paths.robots.map((p) => (
-              <DirRow key={p} label="原车模型" value={p} />
-            ))}
+      <div className="envBody">
+        <details className="envPanel envService" open>
+          <summary>
+            <span className="envPanelIcon"><Activity /></span>
+            <span className="envPanelTitle">
+              <strong>服务详情</strong>
+              <small>连接状态、导航心跳与插件依赖</small>
+            </span>
+            <span className="envPanelChevron" aria-hidden="true" />
+          </summary>
+          <div className="envPanelBody">
+            <div className="envKv">
+              <div>
+                <span>仿真引擎</span>
+                <b>{engine?.online ? engine.run : engine?.message || '尚未获取仿真服务状态'}</b>
+              </div>
+              <div>
+                <span>导航心跳</span>
+                <b>{s?.reason || '尚未获取导航服务状态'}</b>
+              </div>
+            </div>
+            {s?.online && (
+              <>
+                <div className="envChips">
+                  <span>RViz2 自动启动 · {s.rviz ? '启用' : '未启用'}</span>
+                  <span>显示环境 · {s.display ? '已配置' : '未配置'}</span>
+                </div>
+                <div className="envPackages">
+                  {s.packages.length ? s.packages.map((name) => <span key={name}>{name}</span>) : <em>未报告已安装的插件</em>}
+                </div>
+              </>
+            )}
+            {s && (
+              <div className="envPath">
+                <span>导航通信路径</span>
+                <PathText value={s.path} />
+              </div>
+            )}
+            <p className="envNote">连接中断时仍可准备试验。挂载和启动导航试验前会复查服务与依赖。</p>
           </div>
-        ) : (
-          <p className="dirHint">正在读取启动参数…</p>
-        )}
-        {paths && (
-          <div className="dirCmd">
-            <code>{launchCommand(paths)}</code>
-            <button
-              className="ghost small"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(launchCommand(paths, false))
-                  setCopied('已复制')
-                } catch {
-                  window.prompt('请复制启动命令', launchCommand(paths, false))
-                }
-              }}
-            >
-              <Copy />
-              {copied}
-            </button>
+        </details>
+        <details className="envPanel dirBlock">
+          <summary className="dirHead">
+            <span className="envPanelIcon"><FolderOpen /></span>
+            <span className="envPanelTitle">
+              <strong>目录与配置</strong>
+              <small>由 Studio 启动参数决定，页面内不可修改；调整后重启 Studio 生效。</small>
+            </span>
+            <span className="envPanelChevron" aria-hidden="true" />
+          </summary>
+          <div className="envPanelBody">
+            {paths ? (
+              <div className="dirList">
+                {paths.launcher && <DirRow label="引擎启动脚本" value={paths.launcher} note="从仿真运行页手动启动" />}
+                <DirRow label="数据目录" value={paths.home} note="项目数据库与回收目录" />
+                <DirRow label="试验目录" value={paths.runs} note="新车试验写入此处，Kit 需指向同一目录" />
+                {paths.courses.map((p) => (
+                  <DirRow key={p} label="受信单车配置" value={p} />
+                ))}
+                {paths.history.map((p) => (
+                  <DirRow key={p} label="历史目录" value={p} note="只读，可在结果分析中查看" />
+                ))}
+                {paths.usd.map((p) => (
+                  <DirRow key={p} label="USD 根文件" value={p} />
+                ))}
+                {paths.robots.map((p) => (
+                  <DirRow key={p} label="原车模型" value={p} />
+                ))}
+              </div>
+            ) : (
+              <p className="dirHint">正在读取启动参数…</p>
+            )}
+            {paths && (
+              <div className="dirCmd">
+                <div className="dirCmdHead">
+                  <span>启动命令</span>
+                  <button
+                    className="ghost small"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(launchCommand(paths, false))
+                        setCopied('已复制')
+                      } catch {
+                        window.prompt('请复制启动命令', launchCommand(paths, false))
+                      }
+                    }}
+                  >
+                    <Copy />
+                    {copied}
+                  </button>
+                </div>
+                <code>{launchCommand(paths)}</code>
+              </div>
+            )}
+            <ul className="dirNote">
+              <li>
+                <strong>为什么页面内不能改</strong>
+                <span>目录就是信任边界：Studio 只读写启动时授权的路径，避免页面误改后指向错误目录。</span>
+              </li>
+              <li>
+                <strong>内网机换目录</strong>
+                <span>
+                  在上面这条命令里改成内网路径后重新启动即可，例如把 <code>--runs</code> 指到
+                  <code>/mnt/intranet/mrp/runs</code>、把 <code>--course</code> 指到内网共享的
+                  <code>course.json</code>。用 <code>Start Studio.command</code> 启动时参数会原样透传。
+                </span>
+              </li>
+              <li>
+                <strong>仿真端指向同一目录</strong>
+                <span>
+                  Kit 启动前设置 <code>MRP_STUDIO=1</code> 与 <code>MRP_RUNS=…</code>，必须和
+                  <code>--runs</code> 完全一致，否则挂载会失败。
+                </span>
+              </li>
+              <li>
+                <strong>其他电脑怎么打开</strong>
+                <span>
+                  服务只监听 <code>127.0.0.1</code>。在运行 Studio 的内网机上直接打开
+                  <code>http://127.0.0.1:8765/</code>；需要从别的机器访问时用 SSH 隧道
+                  <code>ssh -L 8765:127.0.0.1:8765 用户@内网主机</code>。
+                </span>
+              </li>
+            </ul>
           </div>
-        )}
-        <ul className="dirNote">
-          <li>
-            <strong>为什么页面内不能改</strong>
-            <span>目录就是信任边界：Studio 只读写启动时授权的路径，避免页面误改后指向错误目录。</span>
-          </li>
-          <li>
-            <strong>内网机换目录</strong>
-            <span>
-              在上面这条命令里改成内网路径后重新启动即可，例如把 <code>--runs</code> 指到
-              <code>/mnt/intranet/mrp/runs</code>、把 <code>--course</code> 指到内网共享的
-              <code>course.json</code>。用 <code>Start Studio.command</code> 启动时参数会原样透传。
-            </span>
-          </li>
-          <li>
-            <strong>仿真端指向同一目录</strong>
-            <span>
-              Kit 启动前设置 <code>MRP_STUDIO=1</code> 与 <code>MRP_RUNS=…</code>，必须和
-              <code>--runs</code> 完全一致，否则挂载会失败。
-            </span>
-          </li>
-          <li>
-            <strong>其他电脑怎么打开</strong>
-            <span>
-              服务只监听 <code>127.0.0.1</code>。在运行 Studio 的内网机上直接打开
-              <code>http://127.0.0.1:8765/</code>；需要从别的机器访问时用 SSH 隧道
-              <code>ssh -L 8765:127.0.0.1:8765 用户@内网主机</code>。
-            </span>
-          </li>
-        </ul>
-      </details>
+        </details>
+      </div>
     </section>
   )
 }
@@ -302,15 +357,18 @@ const SceneContents = memo(function SceneContents({ children }: { children: Reac
 }, (_, next) => !next.visible)
 
 function App() {
+  const [keepPreview, retainPreview] = useState(false)
   const [keepScene, retainScene] = useState(false)
   const [sceneReady, reportScene] = useState(false)
   const [baseMode, editBase] = useState(false)
   const [vehicleReturn, setVehicleReturn] = useState<number | null>(null)
   const [carIndex, selectCar] = useState(0)
   const [sceneTool, setSceneTool] = useState('')
+  const [scenePanel, setScenePanel] = useState<'scene' | 'task'>('scene')
   const [flat, toggleFlat] = useState(false)
   function arrange(tool: string) {
     nav(6)
+    setScenePanel('scene')
     setSceneTool(tool)
   }
 
@@ -333,9 +391,15 @@ function App() {
     [project, link] = useState<Project>()
   const [viewingUsd, viewUsd] = useState(false)
   const nav = (n: number) => {
+    if (n === 4) n = 9
+    if (n === 0) {
+      setScenePanel('task')
+      n = 6
+    } else if (n === 6) setScenePanel('scene')
     if (n === 6 && !keepScene) reportScene(false)
+    retainPreview(n === 12 || (isDesign(n) && keepPreview && !viewingUsd))
     retainScene(n === 6 || (isDesign(n) && keepScene && !viewingUsd))
-    if (n === 1) editBase(false)
+    if (n === 1 || n === 12) editBase(false)
     setVehicleReturn(null)
     if (!isDesign(n)) setSceneTool('')
     viewUsd(false)
@@ -375,12 +439,14 @@ function App() {
     const timer = setInterval(poll, 3000)
     return () => clearInterval(timer)
   }, [])
+  // A comparison is an experiment, not a third kind of vehicle mission.
+  const designDraft=useMemo(()=>draft?.mode==='matrix'&&isDesign(page)?{...draft,mode:'single' as const}:draft,[draft,isDesign(page)])
   const memberIndex =
-    page === 1 && !baseMode && draft?.mode === 'fleet'
+    [1,12].includes(page) && !baseMode && draft?.mode === 'fleet'
       ? Math.min(carIndex, (draft.fleet_plan?.jobs.length ?? 0) - 1)
       : -1
   const editing = useMemo(() => {
-    if (!draft || memberIndex < 0) return draft
+    if (!draft || memberIndex < 0) return designDraft
     const plan = draft.fleet_plan!
     const row = plan.jobs[memberIndex]
     const member = plan.profiles?.[memberIndex] ?? snapshot(draft)
@@ -393,7 +459,7 @@ function App() {
       start: row.slice(0, 3),
       goal: row.slice(3, 6),
     }
-  }, [draft, memberIndex])
+  }, [draft, designDraft, memberIndex])
   const [vehicleStatus, vehicleChecked] = useState<{ input: Draft; error: string }>()
   useEffect(() => {
     if (page !== 1 || !editing || (editing.vehicle_source === 'supplier' && !editing.robot_plan?.key)) return
@@ -419,7 +485,7 @@ function App() {
     const ctrl = new AbortController()
     const id = setTimeout(
       () =>
-        api<Check>('check', draft, ctrl.signal)
+        api<Check>('check', designDraft, ctrl.signal)
           .then((check) => validated({ draft, check }))
           .catch((e) => {
             if (!ctrl.signal.aborted) validated({ draft, issue: message(e) })
@@ -464,7 +530,7 @@ function App() {
     choose('')
     warn('')
   }
-  const props = { draft, edit, template: t }
+  const props = { draft:designDraft!, edit, template: t }
   const runPrepared = (id: string) => {
     choose(id)
     nav(5)
@@ -491,7 +557,7 @@ function App() {
       working('')
     }
   }
-  const singleGoal = draft.single_goal && !draft.route && draft.mode === 'single'
+  const singleGoal = draft.single_goal && !draft.route && designDraft?.mode === 'single'
   const current = validation?.draft === draft ? validation : undefined,
     check = current?.check
   const supplier = draft.vehicle_source === 'supplier'
@@ -510,9 +576,10 @@ function App() {
   const vehicleProps = { draft: activeVehicle, edit: updateVehicle, template: t }
   const vehicleKey = [project?.id, memberIndex, activeVehicle.source, isVendor].join(':')
 
-  const mode = draft.mode ?? 'single'
+  const mode = designDraft!.mode ?? 'single'
   const stops = draft.stops ?? []
   const jobs = draft.fleet_plan?.jobs ?? []
+  const needsPoint=mode==='fleet'?!!plan?.missing_starts?.length||plan?.missing_goals?.some(i=>!plan.routes?.[i]):draft.missing_start||(draft.missing_goal&&(singleGoal||!stops.length))
   const fleetMissing = mode === 'fleet' ? Math.max(0, 2 - jobs.length) : 0
   const selection = { carIndex: Math.min(carIndex, Math.max(0, jobs.length - 1)), selectCar }
   const vehicle = supplier
@@ -543,19 +610,18 @@ function App() {
           ? mode === 'matrix'
             ? '全部 ' + stops.length + ' 个工位 × 每站 ' + (draft.station_repeats ?? 1) + ' 趟'
             : stops.length + ' 站 × ' + (draft.station_repeats ?? 1) + ' 趟 · 逐站复位'
-          : '临时终点'
+          : draft.missing_goal?'终点待放置':'临时终点'
   const inDesign = isDesign(page) && !viewingUsd
   const designItems = [
     { id: 1, detail: mode === 'fleet' ? `${jobs.length} 辆车` : vehicle },
     { id: 6, detail: `${survey ? '配准待确认' : t.name} · ${stops.length} 个工位` },
-    { id: 0, detail: taskSummary },
+    { id: 12, detail: `${activeVehicle.planner.toUpperCase()} / ${activeVehicle.controller.toUpperCase()}` },
   ]
   const queueSummary = trialQueue.problem ? '队列更新异常' : trialQueue.revision < 0 ? '正在同步'
     : `${trialQueue.ids.length} 项 · ${trialQueue.running ? '执行中' : '安排顺序'}`
   const trialItems = [
     { id: 9, detail: taskSummary },
     { id: 11, detail: queueSummary },
-    { id: 4, detail: '按需核验仿真证据' },
   ]
   const inTrials = trialItems.some(item => item.id === page)
   const compatible = setup.api_version === 31
@@ -699,35 +765,39 @@ function App() {
             : '校验输入中…'}
       </h3>
       {current?.issue && <div className="alert">{current.issue}</div>}
-      {check && (
-        <div className="blocks">
-          {[
-            ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
-            ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
-            ['理想前进制动距离', check.stopping_m.toFixed(2) + ' m'],
-            ['含扫描与更新延迟估算', check.estimated_stop_m?.toFixed(2) + ' m'],
-            ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
-          ].map(([label, val]) => (
-            <div key={label}>
-              <small>{label}</small>
-              <strong>{val}</strong>
-            </div>
-          ))}
-        </div>
-      )}
       {check?.safety_warnings?.map(text=><p key={text} className="safetyWarning">{text}</p>)}
-      {page === 0 ? (
-        <>
-          <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
-          {check && (
-            <p>
-              静态净距是现场属性，由场景 course.json 的 <code>clearance_m.static</code>{' '}
-              决定，按包络每侧外扩，用于预检、导航代价地图、停靠换算和验收。项目内不单独调整；修改场景配置后需重启 Studio，重新准备试验后生效。
-            </p>
+      {check && (
+        <details className="preflightMore">
+          <summary>
+            <span>查看预检指标与说明</span>
+            <em>包络 {check.envelope_width_mm.toFixed(0)} mm · 旋转 {check.spin_diameter_mm.toFixed(0)} mm</em>
+          </summary>
+          <div className="blocks">
+            {[
+              ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
+              ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
+              ['理想前进制动距离', check.stopping_m.toFixed(2) + ' m'],
+              ['含扫描与更新延迟估算', check.estimated_stop_m?.toFixed(2) + ' m'],
+              ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
+            ].map(([label, val]) => (
+              <div key={label}>
+                <small>{label}</small>
+                <strong>{val}</strong>
+              </div>
+            ))}
+          </div>
+          {page === 0 ? (
+            <>
+              <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
+              <p>
+                静态净距是现场属性，由场景 course.json 的 <code>clearance_m.static</code>{' '}
+                决定，按包络每侧外扩，用于预检、导航代价地图、停靠换算和验收。项目内不单独调整；修改场景配置后需重启 Studio，重新准备试验后生效。
+              </p>
+            </>
+          ) : (
+            <p>净距取自场景配置，完整说明见面板中的任务设置。路径可达性、碰撞与精停结果仍需由实际仿真验证。</p>
           )}
-        </>
-      ) : (
-        <p>净距取自场景配置，完整说明见任务设计。路径可达性、碰撞与精停结果仍需由实际仿真验证。</p>
+        </details>
       )}
     </div>
   )
@@ -740,7 +810,7 @@ function App() {
         }} />
         <main>
           <header className="studioTop">
-            {((page !== 8 || dirty) && [0, 1, 2, 6, 8, 9].includes(page)) ? (
+            {((page !== 8 || dirty) && [0, 1, 2, 6, 8, 9, 12].includes(page)) ? (
               <>
               <div>
                 <span>项目</span>
@@ -809,58 +879,55 @@ function App() {
               <div>
                 <h1>{inDesign ? '设计工作台' : viewingUsd ? 'USD 查看器' : inTrials ? '试验中心' : pages[page][0]}</h1>
                 {!inDesign && !viewingUsd && !inTrials && page !== 5 && <p>{tips[page]}</p>}
-                {inTrials && (
-                  <>
-                    <button className="summaryTrigger" popoverTarget="designSummary">设计摘要 <ChevronDown /></button>
-                    <div id="designSummary" popover="auto">
-                      <h3>当前设计</h3>
-                      {designItems.map(({ id, detail }) => (
-                        <button key={id} onClick={() => nav(id)}>
-                          <b>{pages[id][0]}</b><span>{detail}</span><ArrowRight />
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
+
               </div>
               {(inDesign || inTrials) && (
                 <WorkspaceSwitcher items={inDesign ? designItems : trialItems} page={page} nav={nav} numbered={inDesign} />
               )}
-              {page === 10 && <button onClick={() => nav(4)}>联合验收 <ArrowRight /></button>}
-              {page === 4 && <button onClick={() => nav(10)}>检查服务连接</button>}
               {viewingUsd && <button onClick={() => nav(8)}>返回工作首页</button>}
               {page === 6 && !viewingUsd && (
                 <button
                   className="primary"
-                  disabled={!sceneReady || !!survey || fleetMissing > 0}
+                  disabled={!sceneReady || !!survey || fleetMissing > 0 || !!needsPoint}
                   title={
                     survey
                       ? '配准试算尚未计入项目，请在「地图配准」应用或放弃试算'
                       : fleetMissing
                         ? `当前车队至少需要两辆车，请先再添加 ${fleetMissing} 辆车`
-                        : !sceneReady
-                          ? '正在读取场景…'
-                          : undefined
+                        : needsPoint
+                          ? '请先在画布或任务面板补齐起点与临时终点'
+                          : !sceneReady
+                            ? '正在读取场景…'
+                            : undefined
                   }
-                  onClick={() => nav(0)}
+                  onClick={() => nav(12)}
                 >
-                  {fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 任务设计'} <ArrowRight />
+                  {needsPoint
+                    ? '请补齐起点或目标'
+                    : fleetMissing
+                      ? `还需添加 ${fleetMissing} 辆车`
+                      : '下一步 · 导航预演'}{' '}
+                  <ArrowRight />
                 </button>
               )}
               {page === 0 && (
-                <button className="primary" disabled={!!survey || fleetMissing > 0} onClick={() => nav(9)}>
-                  {fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 试验与选型'} <ArrowRight />
+                <button className="primary" disabled={!!survey || fleetMissing > 0 || !!needsPoint} onClick={() => nav(12)}>
+                  {needsPoint?'请补齐起点或目标':fleetMissing ? `还需添加 ${fleetMissing} 辆车` : '下一步 · 导航预演'} <ArrowRight />
                 </button>
               )}
+              {page === 12 && <button className="primary" disabled={!!survey || fleetMissing>0||!!needsPoint} onClick={()=>nav(9)}>下一步 · Isaac Sim 验证 <ArrowRight/></button>}
               {page === 9 && (
-                <button
-                  className="primary"
-                  disabled={!chosen}
-                  title={!chosen ? '请先在下方准备当前试验' : undefined}
-                  onClick={() => nav(5)}
-                >
-                  {chosen ? '查看仿真运行' : '准备后进入仿真运行'} <ArrowRight />
-                </button>
+                <div className="headingActions">
+                  <button className="trialBackBtn" onClick={() => nav(12)}><ArrowLeft />返回导航预演</button>
+                  <button
+                    className="primary"
+                    disabled={!chosen}
+                    title={!chosen ? '请先在下方准备当前试验' : undefined}
+                    onClick={() => nav(5)}
+                  >
+                    {chosen ? '查看仿真运行' : '准备后进入仿真运行'} <ArrowRight />
+                  </button>
+                </div>
               )}
               {page === 5 && (
                 <button className="primary" onClick={() => nav(3)}>
@@ -869,7 +936,6 @@ function App() {
               )}
               {page === 3 && (
                 <div className="headingActions">
-                  <button onClick={() => nav(4)}>联合验收</button>
                   <button onClick={() => nav(9)}>返回试验与选型</button>
                 </div>
               )}
@@ -883,16 +949,26 @@ function App() {
                   {vehicleReturn === 0 ? (
                     <button className="primary" onClick={() => nav(0)}>
                       <ArrowLeft />
-                      返回任务设计
+                      返回任务面板
                     </button>
                   ) : (
                     <button disabled={!!missing} title={missing} className="primary" onClick={() => nav(6)}>
-                      下一步 · 场景设计 <ArrowRight />
+                      下一步 · 场景与任务 <ArrowRight />
                     </button>
                   )}
                 </>
               )}
             </div>
+            {inTrials && (
+              <nav className="designSummaryBar" aria-label="当前设计">
+                <span className="designSummaryLabel">当前设计</span>
+                {designItems.map(({ id, detail }) => (
+                  <button key={id} type="button" onClick={() => nav(id)}>
+                    <b>{pages[id][0]}</b><span>{detail}</span><ArrowRight />
+                  </button>
+                ))}
+              </nav>
+            )}
             {error && <div className="alert">{error}</div>}
             {page === 8 && chosen && (
               <div className="card padded resumeRun">
@@ -901,37 +977,62 @@ function App() {
                 <button onClick={() => nav(3)}>查看对应结果</button>
               </div>
             )}
+            {(page===12 || (keepPreview && inDesign)) && !survey && (
+              <div style={{display: page===12 ? 'contents' : 'none'}}>
+              <Suspense fallback={<p>正在载入导航预演…</p>}>
+              {mode==='fleet' && <label>配置车辆<select value={memberIndex} onChange={e=>selectCar(Number(e.target.value))}>{jobs.map((_,i)=><option key={i} value={i}>车辆 {i+1}</option>)}</select></label>}
+              <NavigationWorkbench projectDraft={designDraft!} visible={page===12} flat={flat} toggleFlat={toggleFlat} key={vehicleKey} {...vehicleProps} member={memberIndex>=0} task={taskSummary} />
+              </Suspense>
+              </div>
+            )}
             {page === 11 && <TrialQueue queue={trialQueue} run={runPrepared} history={id => { choose(id); nav(3) }} />}
             {page === 10 && <Environment station={station} paths={setup.paths} engine={engine} />}
-            {page === 4 && (
-              <>
-                {compatible ? (
-                  <Validation
-                    station={station}
-                    open={runPrepared}
-                    history={(id) => {
-                      choose(id)
-                      nav(3)
-                    }}
-                  />
-                ) : (
-                  <section className="card padded">
-                    <p>后端版本与页面不一致，暂时无法读取验收状态。重启 Studio 后刷新页面即可恢复。</p>
-                  </section>
-                )}
-              </>
-            )}
-
             {survey && page !== 6 && (
               <div className="alert">
-                配准试算尚未计入项目。准备试验前，请在「场景设计 → 地图配准」应用或放弃试算。
+                配准试算尚未计入项目。准备试验前，请在「场景与任务 → 地图配准」应用或放弃试算。
                 {page !== 6 && <button onClick={() => nav(6)}>返回配准</button>}
               </div>
             )}
             {keepScene && isDesign(page) && (
-              <div hidden={page !== 6}>
-                <SceneContents visible={page === 6}>
+              <div hidden={page !== 6 && page!==0}>
+                <SceneContents visible={page === 6||page===0}>
               <SceneEditor
+                showTask={scenePanel === 'task'}
+                onShowTask={(v) => setScenePanel(v ? 'task' : 'scene')}
+                taskPanel={<div className="taskInspector">
+                  <h3>安排任务</h3>
+                  <div className="segment">{(['single','fleet'] as const).map(k=><button key={k} aria-pressed={mode===k} onClick={()=>{if(mode!==k){selectCar(0);edit({mode:k})}}}>{k==='single'?'单车':'多车'}</button>)}</div>
+                  {mode==='single'?<>
+                        <RouteEditor
+                          arrange={arrange}
+                          stops={draft.stops ?? []}
+                          route={draft.route}
+                          goal={draft.goal}
+                          missingGoal={draft.missing_goal}
+                          singleGoal={!!singleGoal}
+                          selectGoal={() => edit({ single_goal: true, route: null })}
+                          change={(route) => edit({ route, single_goal: false })}
+                        />
+                      {!singleGoal && !draft.route && !!draft.stops?.length && (
+                        <label>
+                          每站独立重复次数
+                          <select
+                            value={draft.station_repeats ?? 1}
+                            onChange={(e) => edit({ station_repeats: +e.target.value })}
+                          >
+                            {Array.from({ length: 10 }, (_, i) => (
+                              <option key={i} value={i + 1}>
+                                {i + 1} 次
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                  {draft.missing_start&&<button onClick={()=>arrange('start')}>重新放置起点</button>}
+                  {current?.issue&&<p role="alert">{current.issue}</p>}
+                  </>:<Fleet {...selection} arrange={arrange} runPrepared={runPrepared} review={false} {...props} editVehicle={editVehicleFromTask} prepareFleet={prepareFleet}/>}
+                  <button onClick={() => setScenePanel('scene')}>编辑场景对象</button>
+                </div>}
                 {...selection}
                 flat={flat}
                 toggleFlat={toggleFlat}
@@ -950,60 +1051,28 @@ function App() {
                 </SceneContents>
               </div>
             )}
-            {(page === 0 || page === 9) && (
+            {page===9 && (
               <section className="flowHead card">
-                <div className="flowChoices">
-                  {(['single', 'fleet', 'matrix'] as const)
-                    .map((k) => (
-                      <button
-                        key={k}
-                        aria-pressed={mode === k}
-                        onClick={() => {
-                          if (mode !== k) edit({ mode: k })
-                        }}
-                      >
-                        <strong>
-                          {k === 'single'
-                            ? page === 0
-                              ? '单车任务'
-                              : '单车试验'
-                            : k === 'fleet'
-                              ? page === 0
-                                ? '多车任务'
-                                : '车队试验'
-                              : page === 0
-                                ? '选型目标'
-                                : '对比选型'}
-                        </strong>
-                        <small>
-                          {k === 'single'
-                            ? '单点、逐站或巡回'
-                            : k === 'fleet'
-                              ? '多台车各自执行任务'
-                              : page === 0
-                                ? '共用起点与测试目标'
-                                : '比较车型、尺寸和导航'}
-                        </small>
-                      </button>
-                    ))}
+                <div className="trialTypeRow">
+                  <div className="flowChoices">
+                    {(['single','fleet','matrix'] as const).map(k=><button key={k} aria-pressed={mode===k} onClick={()=>{if(mode!==k)edit({mode:k})}}>
+                      <span className="trialModeIcon">{k === 'single' ? <FlaskConical /> : k === 'fleet' ? <UsersRound /> : <GitCompareArrows />}</span>
+                      <span className="trialModeText">
+                        <strong>{{single:'单车试验',fleet:'车队试验',matrix:'对比选型'}[k]}</strong>
+                        <small>{{single:'单点、逐站或巡回',fleet:'多台车各自执行任务',matrix:'相同场景与目标，比较车型、尺寸和导航'}[k]}</small>
+                      </span>
+                    </button>)}
+                  </div>
                 </div>
-                {page === 9 && <button onClick={() => nav(0)}>返回任务设计</button>}
+                {page === 9 && mode === 'single' && !survey && (
+                  <Suspense fallback={null}><RehearsalStatus draft={draft} /></Suspense>
+                )}
                 {page === 9 && !chosen && (
                   <p className="flowHint flowHintWide">
                     尚未选中试验。修改设计或切换试验类型后需要重新准备；准备完成后会自动选中该试验，可点右上角「查看仿真运行」。
                   </p>
                 )}
               </section>
-            )}
-            {page === 0 && (
-              <div className="flowContext">
-                <strong>{taskSummary}</strong>
-                <span>
-                  {mode === 'fleet' ? '车队独立配置' : vehicle}　·　工位库 {stops.length} 个
-                </span>
-                {mode !== 'fleet' && <button onClick={() => nav(1)}>修改车辆</button>}
-                <button onClick={() => nav(6)}>返回场景设计 · 编辑位置与车辆</button>
-              </div>
             )}
             {(page < 2 || page === 6 || page === 9) && station?.socket_ok === false && (
               <div className="alert">目录太长，无法创建通信接口。请联系管理员缩短试验目录路径。</div>
@@ -1132,12 +1201,11 @@ function App() {
                 )}
               </>
             )}
-            {(page === 0 || page === 9) && (
-              <div className={page === 9 ? 'trialReview' : page === 0 ? 'workspace trials' : 'workspace'}>
+            {page===9 && (
+              <div className="trialReview">
                 <div>
-                  {page === 9 ? (
                     <section className="card padded reviewBrief">
-                      <h3>1 · 核对{mode === 'matrix' ? '选型基准' : '任务'}</h3>
+                      <h3><span className="trialStepNo">1</span>核对{mode === 'matrix' ? '选型基准' : '任务'}</h3>
                       <strong>{taskSummary}</strong>
                       <dl>
                         <dt>项目</dt>
@@ -1170,14 +1238,14 @@ function App() {
                               m/s
                             </dd>
                             <dt>起点</dt>
-                            <dd>{xy(draft.start)}</dd>
+                            <dd>{draft.missing_start?'待放置':xy(draft.start)}</dd>
                             <dt>目标</dt>
                             <dd>
                               {mode === 'single' && draft.route
                                 ? draft.route.ids.join(' → ') + (draft.route.return_home ? ' → 起点' : '')
                                 : stops.length && !singleGoal
                                   ? stops.map((s) => s.id).join('、')
-                                  : xy(draft.goal)}
+                                  : draft.missing_goal?'待放置':xy(draft.goal)}
                             </dd>
                           </>
                         )}
@@ -1208,10 +1276,6 @@ function App() {
                         </details>
                       )}
                     </section>
-                  ) : (
-                    <RoutePreview {...selection} {...props} docks={check?.stations} />
-                  )}
-                  {page === 0 && mode !== 'fleet' && preflight}
                 </div>
                 <div className="trialControls">
                   {page === 9 && (!compatible || survey) && (
@@ -1231,34 +1295,8 @@ function App() {
                   {page === 9 && mode === 'single' && compatible && !survey && preflight}
                   {mode === 'single' && (
                     <section className="card padded">
-                      {page === 0 && (
-                        <RouteEditor
-                          arrange={arrange}
-                          stops={draft.stops ?? []}
-                          route={draft.route}
-                          singleGoal={!!singleGoal}
-                          selectGoal={() => edit({ single_goal: true, route: null })}
-                          change={(route) => edit({ route, single_goal: false })}
-                        />
-                      )}
-                      {page === 0 && !singleGoal && !draft.route && !!draft.stops?.length && (
-                        <label>
-                          每站独立重复次数
-                          <select
-                            value={draft.station_repeats ?? 1}
-                            onChange={(e) => edit({ station_repeats: +e.target.value })}
-                          >
-                            {Array.from({ length: 10 }, (_, i) => (
-                              <option key={i} value={i + 1}>
-                                {i + 1} 次
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      {page !== 0 && (
                         <>
-                          <h3>2 · 准备单车试验</h3>
+                          <h3><span className="trialStepNo">2</span>准备单车试验</h3>
                           <p>
                             {check
                               ? '确认后准备试验，再前往仿真运行挂载场景并确认启动。'
@@ -1280,18 +1318,6 @@ function App() {
                             <ArrowRight />
                           </button>
                         </>
-                      )}
-                    </section>
-                  )}
-                  {page === 0 && mode === 'matrix' && (
-                    <section className="card padded">
-                      <h3>设置共同测试条件</h3>
-                      <p>
-                        {stops.length
-                          ? '使用场景中的共同起点，每个方案都会测试全部工位。'
-                          : '所有方案共用场景中的起点和临时终点。'}
-                      </p>
-                      <p>下一步选择要比较的车型、尺寸和导航策略。切回单车或多车可继续编辑原任务。</p>
                     </section>
                   )}
                   {page === 9 && compatible && !survey && mode === 'matrix' && (
@@ -1310,22 +1336,6 @@ function App() {
                   )}
                 </div>
               </div>
-            )}
-            {page === 9 && (
-              <section className="card padded standardTrial">
-                <div>
-                  <h3>
-                    <ShieldCheck />
-                    独立标准验收
-                  </h3>
-                  <p>
-                    使用内置 FAB 示例，不读取也不修改当前项目，用于核对平台自身的导航、净距与精停指标。
-                  </p>
-                </div>
-                <button onClick={() => nav(4)}>
-                  前往联合验收 <ArrowRight />
-                </button>
-              </section>
             )}
             {page === 7 && <Guide nav={nav} />}
             {(page === 2 || page === 8) && (

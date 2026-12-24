@@ -270,3 +270,541 @@
 .usdTools .usdRegion label {flex:0 1 auto;min-width:0}
 .usdTools .usdRegion select {flex:none;width:88px}
 .usdRegion details {max-width:100%}
+
+/* USD 场景查看页 2.0：页头、工具卡、画布与对象列表 */
+.studioShell .usdScene { display: grid; gap: 12px; }
+.studioShell .usdPageHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff, #fafbfd);
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.studioShell .usdPageHead > button {
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px !important;
+  padding: 4px 11px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+  font-weight: 620;
+  white-space: nowrap;
+}
+.studioShell .usdPageHead > button svg { width: 14px; height: 14px; }
+.studioShell .usdPageHead .flowNote {
+  flex: 1 1 320px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid #dbe8f8;
+  border-radius: 9px;
+  background: #f3f8ff;
+  color: #31577f;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.studioShell .usdPageHead .flowNote:not(:first-child) { background: #f7f8fa; border-color: #e8ecf2; color: #627082; }
+.studioShell .usdPageHead > p[role='status'] { margin: 0; color: #9a4a0c; font-size: 11.5px; }
+
+.studioShell .usdLibrary { display: grid; gap: 12px; }
+.studioShell .usdLibrary > p { display: none; }
+.studioShell .usdLibrary .usdTools.card {
+  display: grid;
+  grid-template-columns: minmax(176px, 220px) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px 12px;
+  margin: 0;
+  padding: 13px 15px;
+  border: 1px solid #e7eaf0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff, #fbfcfe);
+  box-shadow: 0 1px 2px #1d304f0a, 0 18px 40px -36px #1d304f4d;
+}
+.studioShell .usdTools label {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+  color: #6b7280;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.01em;
+}
+.studioShell .usdTools label select {
+  flex: none;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 28px 4px 10px;
+  border: 1px solid #e2e7ee;
+  border-radius: 10px;
+  background-color: #f7f9fc;
+  color: #26303f;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.studioShell .usdTools label select:focus {
+  outline: 0;
+  border-color: #9dc3f0;
+  background-color: #fff;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.studioShell .usdTools label.usdQuality { grid-column: 1; min-width: 0; }
+.studioShell .usdTools label.usdSource { grid-column: 2; min-width: 0; }
+.studioShell .usdTools .usdToolActions {
+  grid-column: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin: 0;
+}
+.studioShell .usdTools .usdToolActions button {
+  min-height: 36px !important;
+  padding: 5px 11px !important;
+  border-radius: 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.studioShell .usdTools .usdToolActions button svg { width: 14px; height: 14px; }
+.studioShell .usdTools .usdRegion {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid #edf0f4;
+}
+.studioShell .usdTools .usdRegion label {
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: #6b7280;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.studioShell .usdTools .usdRegion label select {
+  width: 84px;
+  height: 32px;
+  min-height: 32px;
+  font-size: 11px;
+}
+.studioShell .usdTools .usdRegion > button {
+  min-height: 32px !important;
+  padding: 4px 10px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+}
+.studioShell .usdTools .usdRegion > button:first-of-type {
+  border-color: #c9dff8 !important;
+  background: linear-gradient(180deg, #ffffff, #f2f8ff) !important;
+  color: #0a5fc2 !important;
+}
+.studioShell .usdTools .usdRegion details { max-width: 100%; }
+.studioShell .usdTools .usdRegion details summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border: 1px solid #e4e8ef;
+  border-radius: 8px;
+  background: #f7f9fb;
+  color: #0a5fc2;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.studioShell .usdTools .usdRegion details summary::-webkit-details-marker { display: none; }
+.studioShell .usdTools .usdRegion details summary::before { content: '▸'; font-size: 10px; transition: transform .16s; }
+.studioShell .usdTools .usdRegion details[open] summary::before { transform: rotate(90deg); }
+.studioShell .usdTools .usdRegion form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.studioShell .usdTools .usdRegion form input { width: 92px; height: 32px; margin: 0; border-radius: 8px; }
+.studioShell .usdTools .usdRegion small {
+  flex: 1 1 100%;
+  color: #7b8493;
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.studioShell .usdTools .usdNote {
+  grid-column: 1 / -1;
+  margin: -2px 0 0 !important;
+  color: #7b8493;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.studioShell .usdBack {
+  justify-self: start;
+  min-height: 32px !important;
+  padding: 4px 11px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+}
+
+.studioShell .usdViewer {
+  gap: 14px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 22vw, 320px);
+}
+.studioShell .usdViewer > div { display: grid; gap: 12px; min-width: 0; }
+.studioShell .usdViewer > div > .card.padded { padding: 14px 16px; }
+.studioShell .usdViewer .card {
+  border: 1px solid #e7eaf0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff, #fbfcfe);
+  box-shadow: 0 1px 2px #1d304f0a;
+  overflow: hidden;
+}
+.studioShell .usdViewer .card + .card { margin-top: 0; }
+.studioShell .usdViewer .usdRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #edf0f4;
+}
+.studioShell .usdViewer .usdRow .segment {
+  display: inline-flex;
+  gap: 2px;
+  width: auto;
+  padding: 3px;
+  border: 1px solid #e4e8ef;
+  border-radius: 10px;
+  background: #eef1f6b3;
+}
+.studioShell .usdViewer .usdRow .segment button {
+  min-height: 28px !important;
+  padding: 3px 10px !important;
+  border-radius: 8px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+}
+.studioShell .usdViewer .usdRow .segment button.selected {
+  background: linear-gradient(180deg, #ffffff, #f4f9ff) !important;
+  color: #0a5fc2 !important;
+  box-shadow: 0 2px 8px -4px #1d304f66;
+}
+.studioShell .usdViewer .usdRow label.usdLight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #4b5362;
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.studioShell .usdViewer .usdRow label.usdLight input { accent-color: #0a5fc2; }
+.studioShell .usdViewer .usdRow label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #4b5362;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.studioShell .usdViewer .usdRow label.inline input { width: 82px; height: 30px; margin: 0; border-radius: 8px; }
+.studioShell .usdViewer .usdRow .usdFocus,
+.studioShell .usdViewer .usdRow > button {
+  margin-left: auto;
+  min-height: 31px !important;
+  padding: 4px 11px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+}
+.studioShell .usdViewer .usdHint {
+  margin: 10px 0 0;
+  color: #6b7280;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.studioShell .usdViewer .usdPose {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border: 1px solid #e4e9f1;
+  border-radius: 6px;
+  background: #f5f7fa;
+  color: #475569;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.studioShell .usdViewer .alert {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #ffd9b5;
+  border-radius: 10px;
+  background: #fff7ee;
+  color: #9a4a0c;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.studioShell .usdViewer .card > .bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 13px;
+}
+.studioShell .usdViewer .card > .bar h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 auto 0 0;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 680;
+}
+.studioShell .usdViewer .card > .bar h3 svg { width: 16px; height: 16px; color: #0a5fc2; }
+.studioShell .usdViewer .card > .bar .segment {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #e4e8ef;
+  border-radius: 9px;
+  background: #eef1f6b3;
+}
+.studioShell .usdViewer .card > .bar .segment button {
+  min-height: 27px !important;
+  padding: 3px 9px !important;
+  border-radius: 7px !important;
+  font-size: 11px !important;
+  font-weight: 580;
+}
+.studioShell .usdViewer .card > .bar .segment button[aria-pressed='true'] {
+  background: #fff !important;
+  color: #0a5fc2 !important;
+  box-shadow: 0 2px 6px -4px #1d304f66;
+}
+.studioShell .usdViewer .card > .bar small { color: #6b7280; font-size: 10.5px; }
+.studioShell .usdViewer .card > .bar b {
+  margin-left: auto;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.studioShell .usdCanvas {
+  position: relative;
+  margin: 0 12px;
+  height: clamp(380px, 50vh, 700px);
+  border: 1px solid #e6eaf0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(90% 80% at 50% 20%, #f8fafc 0%, #e9edf3 100%);
+}
+.studioShell .usdSelection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 12px;
+  padding: 8px 10px;
+  border: 1px solid #e8ecf2;
+  border-radius: 10px;
+  background: #f6f8fb;
+}
+.studioShell .usdSelection code {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: #475569;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.studioShell .usdSelection button {
+  min-height: 29px !important;
+  padding: 3px 9px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+}
+.studioShell .usdViewer .readReport {
+  padding: 0;
+}
+.studioShell .usdViewer .readReport > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.studioShell .usdViewer .readReport > summary::-webkit-details-marker { display: none; }
+.studioShell .usdViewer .readReport > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid #6b7280;
+  border-bottom: 1.5px solid #6b7280;
+  transform: rotate(-45deg);
+  transition: transform .16s;
+}
+.studioShell .usdViewer .readReport[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+.studioShell .usdViewer .readReport > summary h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #1f2937;
+  font-size: 12.5px;
+  font-weight: 680;
+}
+.studioShell .usdViewer .readReport > summary h3 svg { width: 14px; height: 14px; color: #0a5fc2; }
+.studioShell .usdViewer .readReport > summary small { color: #7b8493; font-size: 10.5px; }
+.studioShell .usdViewer .readReport[open] { padding-bottom: 12px; }
+.studioShell .usdViewer .readReport > :not(summary) { margin-inline: 14px; font-size: 11px; }
+.studioShell .usdViewer .readReport p { margin-top: 0; margin-bottom: 8px; color: #6b7280; line-height: 1.55; }
+.studioShell .usdViewer .readReport ul { margin: 0; padding-left: 16px; color: #6b7280; font-size: 10.5px; line-height: 1.6; }
+
+.studioShell .usdViewer .inspector {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px;
+  overflow: visible;
+}
+.studioShell .usdViewer .inspector h3 {
+  margin: 0;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 690;
+}
+.studioShell .usdViewer .inspector input[type='search'] {
+  height: 34px;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid #e2e7ee;
+  border-radius: 10px;
+  background: #f7f9fc;
+  font-size: 11.5px;
+}
+.studioShell .usdViewer .inspector input[type='search']:focus {
+  outline: 0;
+  border-color: #9dc3f0;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.studioShell .usdList {
+  display: grid;
+  gap: 5px;
+  max-height: clamp(300px, 48vh, 620px);
+  margin: 0;
+  padding: 0 2px 0 0;
+  overflow-y: auto;
+}
+.studioShell .usdList button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 9px !important;
+  border: 1px solid #e9edf3 !important;
+  border-radius: 9px !important;
+  background: #fafbfd !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  text-align: left;
+  white-space: normal;
+  transform: none !important;
+  transition: border-color .14s, background-color .14s, box-shadow .14s;
+}
+.studioShell .usdList button::after { display: none !important; }
+.studioShell .usdList button:hover {
+  border-color: #c9dff8 !important;
+  background: #faFCff !important;
+  box-shadow: 0 4px 10px -7px #1d4f8c66 !important;
+}
+.studioShell .usdList button strong {
+  max-width: 100%;
+  color: #273140;
+  font-size: 11.5px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.studioShell .usdList button small { color: #7b8493; font-size: 10px; }
+.studioShell .usdList button.chosen {
+  border-color: #b9d8f8 !important;
+  background: linear-gradient(180deg, #ffffff, #eff6ff) !important;
+  box-shadow: inset 3px 0 0 #0a5fc2, 0 6px 14px -10px #1d4f8c80 !important;
+}
+.studioShell .usdList button.chosen strong { color: #0a5fc2; }
+.studioShell .usdViewer .inspector > .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.studioShell .usdViewer .inspector > .bar button {
+  min-height: 28px !important;
+  padding: 2px 9px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+}
+.studioShell .usdViewer .inspector > .bar span { color: #6b7280; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+.studioShell .usdTools .usdRegion details[open] { flex: 1 1 100%; }
+.studioShell .usdTools .usdRegion details form { padding: 8px 10px; border: 1px solid #e8ecf2; border-radius: 9px; background: #f7f9fb; }
+.studioShell .usdBack {
+  border: 1px solid #e2e7ee !important;
+  background: linear-gradient(180deg, #ffffff, #f7f9fc) !important;
+  color: #38465a !important;
+}
+
+@media (max-width: 1180px) {
+  .studioShell .usdViewer { grid-template-columns: minmax(0, 1fr) minmax(250px, 280px); }
+}
+@media (max-width: 900px) {
+  .studioShell .usdLibrary .usdTools.card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .studioShell .usdTools .usdToolActions { grid-column: 1 / -1; justify-content: flex-start; }
+  .studioShell .usdViewer { grid-template-columns: minmax(0, 1fr); }
+  .studioShell .usdViewer .inspector { position: static; }
+  .studioShell .usdList { max-height: 320px; }
+}
+@media (max-width: 620px) {
+  .studioShell .usdLibrary .usdTools.card { grid-template-columns: minmax(0, 1fr); }
+  .studioShell .usdTools label.usdQuality,
+  .studioShell .usdTools label.usdSource { grid-column: 1; }
+  .studioShell .usdCanvas { height: clamp(300px, 45vh, 480px); margin-inline: 8px; }
+  .studioShell .usdViewer .card > .bar { flex-wrap: wrap; }
+  .studioShell .usdViewer .card > .bar b { margin-left: 0; }
+}
+
+.studioShell .usdPageHead:not(:has(.flowNote)) {
+  justify-self: start;
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}

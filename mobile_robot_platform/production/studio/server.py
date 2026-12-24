@@ -123,7 +123,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         with run_lock:
             return scheduler.edit(edit.revision, edit.ids)
     from . import capacity, acceptance
-    planar.mount(app,lab)
+    planar.mount(app,lab,store)
     capacity.mount(app,store)
     acceptance.mount(app,store)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])

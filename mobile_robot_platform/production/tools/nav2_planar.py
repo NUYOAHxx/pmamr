@@ -10,18 +10,47 @@ from types import SimpleNamespace
 import uuid
 
 from tools.check_nav2_jazzy import check
-from tools.planar_field import FIELDS, precision_trial
+from tools.planar_field import STANDARD_CLEARANCE_M, FIELDS, navigation_outcome, precision_trial, trial_model, MOTION_FIELDS
 from vehicle_core.drive import Actuation, motion_step
 from vehicle_core.model import Pose, Twist as Demand
-from vehicle_core.carter import navigation_model
 from vehicle_core.model import MODELS
-from vehicle_core.nav_config import nav_parameters, parameter_yaml
+from vehicle_core.nav_config import nav_parameters, parameter_yaml, native_arrival, NATIVE_TARGET
+
+
+def feedback_period(case):
+    # Resolve high-rate commands with two odometry ticks per controller interval.
+    hz = nav_parameters(case)['controller_server']['ros__parameters']['controller_frequency']
+    return min(.02, .5/hz)
 
 
 def exercise(node, case, call):
-    field = FIELDS[case.scene]
-    gx, gy, heading = field.goal
     import rclpy
+    robot = participant(node, case, call)
+    advance, publish, activate = next(robot)
+    def step():
+        advance(time.monotonic())
+        publish(node.get_clock().now().to_msg(), [])
+    node.create_timer(feedback_period(case), step)
+    activate()
+    for _ in robot:
+        try:
+            rclpy.spin_once(node, timeout_sec=.02)
+        except (ValueError, RuntimeError, TimeoutError) as exc:
+            robot.throw(exc)
+
+
+def participant(node, case, call):
+    """Same ROS I/O and action state machine in single-vehicle and fleet worlds."""
+    if case.project:
+        from tools.planar_project import ProjectField
+        field = ProjectField(case.project, case.model)
+    else:
+        from dataclasses import replace
+        field = replace(FIELDS[case.scene], margin=case.settings['clearance_m']['static'])
+    from tools.planar_project import ScanChannel
+    channel = ScanChannel(case.project.get('disturbance') if case.project else None)
+    gx, gy, heading = field.goal
+    target_base = Pose(*field.goal)
     from action_msgs.msg import GoalStatus
     from geometry_msgs.msg import PoseStamped, TransformStamped, TwistStamped, Twist
     from lifecycle_msgs.msg import Transition
@@ -42,10 +71,16 @@ def exercise(node, case, call):
     world.info.width = world.info.height = 200
     world.info.resolution = .05
     world.info.origin.position.x = world.info.origin.position.y = -5.
+    if case.project:
+        world.info.width, world.info.height = field.map.width, field.map.height
+        world.info.resolution = float(field.map.resolution)
+        world.info.origin.position.x, world.info.origin.position.y = map(float, field.map.origin[:2])
     world.data = field.grid()
     grid.publish(world)
     base, frame = case.frame('base_link'), case.frame('odom')
     x = y = yaw = peak = lateral = 0.
+    if case.project:
+        x, y, yaw = field.start.x, field.start.y, field.start.yaw
     state = Actuation.stopped(case.model)
     previous = time.monotonic()
     last_preview = previous
@@ -57,6 +92,13 @@ def exercise(node, case, call):
     stages = {}
     received = {}
     events = []
+    tracking_since = None
+    def track_terminal(msg):
+        nonlocal tracking_since
+        if tracking_since is None and msg.header.frame_id == frame:
+            tracking_since = time.monotonic()
+    if case.settings['nav_tuning'].get('terminal_range_m'):
+        node.create_subscription(PoseStamped, 'terminal_tracking_pose', track_terminal, 10)
     from nav2_msgs.msg import CollisionMonitorState
     node.create_subscription(CollisionMonitorState, 'collision_monitor_state',
         lambda msg: events.append((time.monotonic(), msg.action_type, msg.polygon_name)), 10)
@@ -75,18 +117,21 @@ def exercise(node, case, call):
     for topic in counts:
         node.create_subscription(TwistStamped, topic, partial(receive, topic=topic), 10)
 
-    def tick():
-        nonlocal x, y, yaw, previous, peak, lateral, travel, hits, state, last_preview
-        now = time.monotonic()
+    last_scan = -math.inf
+    def advance(now):
+        nonlocal x, y, yaw, previous, peak, lateral, travel, state
         dt = now - previous
         previous = now
         if dt > .25:
             raise RuntimeError('Simulator missed heartbeat')
         vel = command if now-last < .2 else Twist()
         demand = Demand(vel.linear.x, vel.angular.z, vel.linear.y)
+        if getattr(case, "parked", False) and any(demand.vector):
+            raise RuntimeError("Motion requested after verified stop")
         if not all(map(math.isfinite, demand.vector)) or (not case.model.holonomic and abs(demand.vy) > 1e-6):
             raise ValueError('Invalid body command')
-        pose_after, state, _ = motion_step(case.model, Pose(x,y,yaw), state, demand, dt)
+        before = Pose(x,y,yaw)
+        pose_after, state, envelope = motion_step(case.model, Pose(x,y,yaw), state, demand, dt)
         x, y, yaw = pose_after.x, pose_after.y, pose_after.yaw
         v, w, vy = state.twist.v, state.twist.w, state.twist.vy
         peak = max(peak, abs(v))
@@ -95,6 +140,12 @@ def exercise(node, case, call):
         trace.append((now, x, y, yaw, v, w, *stages.get('cmd_vel_nav',(None,None)),
                       *stages.get('cmd_vel_smoothed',(None,None)),
                       *(now-received[k] if k in received else None for k in counts), vy))
+        return before, pose_after, envelope
+
+    def publish(stamp, peers):
+        nonlocal last_scan, hits, last_preview
+        now = previous
+        v, w, vy = state.twist.v, state.twist.w, state.twist.vy
         if case.output and now-last_preview > .25:
             last_preview = now
             tmp = case.output.with_suffix('.tmp')
@@ -104,8 +155,11 @@ def exercise(node, case, call):
                 plan=[[p.pose.position.x,p.pose.position.y] for p in path.poses] if path else [])))
             tmp.replace(case.output.with_suffix('.live.json'))
         if field.collision(case.model.footprint, x, y, yaw):
+            if not case.project and not FIELDS[case.scene].collision(case.model.footprint, x, y, yaw):
+                raise RuntimeError(f'Static clearance below {field.margin} m at {x}, {y}, {yaw}')
+            if case.project and field.clearance_failure:
+                raise RuntimeError(f'Static clearance below {field.margin} m at {x}, {y}, {yaw}')
             raise RuntimeError(f'Footprint contact at {x}, {y}, {yaw}')
-        stamp = node.get_clock().now().to_msg()
         origin = TransformStamped(child_frame_id=frame)
         origin.header.frame_id, origin.header.stamp = 'map', stamp
         pose = TransformStamped(child_frame_id=base)
@@ -118,19 +172,34 @@ def exercise(node, case, call):
         msg.pose.pose.orientation = pose.transform.rotation
         msg.twist.twist.linear.x, msg.twist.twist.linear.y, msg.twist.twist.angular.z = v, vy, w
         odom.publish(msg)
+        # Project lidar is 10 Hz; integrating motion and publishing odometry remain 50 Hz.
+        channel.drain(now, scan.publish)
+        if now-last_scan < (.099 if case.project else .019):
+            return
+        last_scan = now
         ranges = field.ranges(x, y, yaw)
+        if peers:
+            from vehicle_core.traffic import planning_ranges
+            gaps = case.settings['clearance_m']
+            extra = max(0., gaps['vehicle'] - gaps['static'])
+            peers = [(pose, w+extra, h+extra) for pose,w,h in peers]
+            merged = planning_ranges(ranges, Pose(x,y,yaw), peers)
+            case.peer_beams += sum(a < b for a,b in zip(merged, ranges))
+            ranges = merged
         hits += sum(map(math.isfinite, ranges))
         rays = LaserScan(angle_min=-math.pi, angle_max=math.pi-math.pi/180, angle_increment=math.pi/180,
                          range_min=.03, range_max=12., ranges=ranges)
         rays.header.frame_id, rays.header.stamp = base, stamp
-        scan.publish(rays)
+        channel.push(now, rays, scan.publish)
 
     path = None
-    node.create_timer(.02, tick)
-    for name in ('collision_monitor', 'velocity_smoother', 'controller_server', 'planner_server'):
-        req = ChangeState.Request(transition=Transition(id=Transition.TRANSITION_ACTIVATE))
-        if not call(name+'/change_state', ChangeState, req).success:
-            raise RuntimeError('Failed to activate '+name)
+    def activate():
+        for name in ('collision_monitor', 'velocity_smoother', 'controller_server', 'planner_server'):
+            req = ChangeState.Request(transition=Transition(id=Transition.TRANSITION_ACTIVATE))
+            if not call(name+'/change_state', ChangeState, req).success:
+                raise RuntimeError('Failed to activate '+name)
+
+    yield advance, publish, activate
 
     def run(action, name, goal):
         client = ActionClient(node, action, name)
@@ -139,15 +208,15 @@ def exercise(node, case, call):
             while not test():
                 if time.monotonic() > deadline:
                     raise TimeoutError(f'{name}: {counts}, x={x}')
-                rclpy.spin_once(node, timeout_sec=.02)
+                yield
         try:
-            wait(client.server_is_ready, 4)
+            yield from wait(client.server_is_ready, 4)
             sent = client.send_goal_async(goal)
-            wait(sent.done, 4)
+            yield from wait(sent.done, 4)
             if not sent.result().accepted:
                 raise RuntimeError(name+' rejected')
             result = sent.result().get_result_async()
-            wait(result.done, 45)
+            yield from wait(result.done, 110 if case.project or case.settings['nav_tuning'].get('rpp_center_budget') else 45)
             reply = result.result()
             if reply.status != GoalStatus.STATUS_SUCCEEDED or reply.result.error_code:
                 raise RuntimeError(f'{name}: {reply.result.error_code} {reply.result.error_msg} {counts} x={x}')
@@ -159,11 +228,28 @@ def exercise(node, case, call):
     target.header.frame_id = 'map'
     target.pose.position.x, target.pose.position.y = gx, gy
     target.pose.orientation.z, target.pose.orientation.w = math.sin(heading/2), math.cos(heading/2)
-    begin = time.monotonic()
+    begin = getattr(case, 'begin', time.monotonic())
     path = None
+    reservation = getattr(case, 'reservation', None)
+    traffic = []
 
     def save(report):
         if case.output:
+            report['native_target_passed'] = native_arrival(report.get('navigation_outcome'),
+                report['navigation_passed'] and not getattr(field, 'entry', None), case.settings['nav_tuning'])
+            report['navigation_readback'] = case.navigation_readback
+            if reservation is not None:
+                report.update(reservation=reservation, traffic=traffic)
+            report['peer_beams'] = getattr(case, 'peer_beams', 0)
+            report['feedback_period_s'] = getattr(case, 'world_period', feedback_period(case))
+            report['checker'] = nav_parameters(case)['controller_server']['ros__parameters']['goal_checker']
+            report['motion'] = {key: getattr(case.model, key) for key in MOTION_FIELDS}
+            report['low_rtf'] = case.settings['low_rtf']
+            report['static_clearance_m'] = field.margin
+            if case.project:
+                report['station'] = field.station
+                report['clearance_failure'] = field.clearance_failure
+                report.update(disturbance=channel.profile, scan_stats=channel.stats, project_key=case.project['key'], entry=field.entry, destination=case.project['target'], start_base=[field.start.x,field.start.y,field.start.yaw])
             report.update(plan=[[p.pose.position.x,p.pose.position.y] for p in (path.poses if path else [])],
                           boxes=field.boxes, columns=['seconds','x','y','yaw','v','w','nav_v','nav_w','smooth_v','smooth_w',
                           'nav_age_s','smooth_age_s','output_age_s','vy'], model=case.model.name, footprint=case.model.footprint,
@@ -172,11 +258,13 @@ def exercise(node, case, call):
             with case.output.open('x') as out:
                 json.dump(report, out, allow_nan=False)
 
-    try:
-        path = run(ComputePathToPose, 'compute_path_to_pose', ComputePathToPose.Goal(goal=target, planner_id='GridBased')).path
+    def navigate(destination):
+        nonlocal path
+        goal = ComputePathToPose.Goal(goal=destination, planner_id='GridBased')
+        path = (yield from run(ComputePathToPose, 'compute_path_to_pose', goal)).path
         if len(path.poses) < 2 or path.header.frame_id != 'map':
             raise RuntimeError('Invalid path')
-        run(FollowPath, 'follow_path', FollowPath.Goal(path=path, controller_id='FollowPath', goal_checker_id='goal_checker'))
+        yield from run(FollowPath, 'follow_path', FollowPath.Goal(path=path, controller_id='FollowPath', goal_checker_id='goal_checker'))
         success = time.monotonic()
         at_success = dict(x=x, y=y, speed=state.twist.speed, angular=state.twist.w, distance_m=travel)
         if success-last > .2:
@@ -186,10 +274,10 @@ def exercise(node, case, call):
         deadline = time.monotonic()+4.
         quiet = None
         while time.monotonic() < deadline:
-            rclpy.spin_once(node, timeout_sec=.02)
+            yield
             sample = trace[-1]
-            if (sample[0] >= success and math.hypot(command.linear.x,command.linear.y) <= .001 and abs(command.angular.z) <= .001
-                    and math.hypot(sample[4],sample[-1]) <= .001 and abs(sample[5]) <= .001):
+            if (sample[0] >= success and command.linear.x == command.linear.y == command.angular.z == 0.
+                    and sample[4] == sample[-1] == sample[5] == 0.):
                 if quiet is None:
                     quiet = sample[0]
                 if sample[0]-quiet >= case.hold:
@@ -198,9 +286,54 @@ def exercise(node, case, call):
                 quiet = None
         else:
             raise RuntimeError('No sustained stop after action success')
+        return success, at_success, quiet
+
+    def release(event):
+        stamp = time.monotonic() - begin
+        case.released[case.robot+':'+event] = stamp
+        traffic.append(dict(event=event, seconds=stamp))
+
+    try:
+        if reservation is not None:
+            if reservation['bay'] is not None:
+                bay = Pose(*reservation['bay'])
+                dest = case.model.base(bay)
+                refuge = PoseStamped(header=target.header)
+                refuge.pose.position.x, refuge.pose.position.y = dest.x, dest.y
+                refuge.pose.orientation.z, refuge.pose.orientation.w = math.sin(dest.yaw/2), math.cos(dest.yaw/2)
+                yield from navigate(refuge)
+                center = case.model.center(Pose(x,y,yaw))
+                if math.hypot(center.x-bay.x, center.y-bay.y) > .1:
+                    raise RuntimeError('Pullout not reached; corridor still reserved')
+                case.parked = True
+                release('clear')
+            while not all(token in case.released for token in reservation['after']):
+                if time.monotonic()-begin > 110:
+                    raise TimeoutError('Traffic reservation timeout')
+                yield
+            if reservation['after']:
+                # A departing peer can leave sparse laser cells behind. Only refresh
+                # the global planning grid; local avoidance and monitor stay live.
+                from nav2_msgs.srv import ClearEntireCostmap
+                call('global_costmap/clear_entirely_global_costmap', ClearEntireCostmap,
+                     ClearEntireCostmap.Request())
+                scans = channel.stats['published']
+                deadline = time.monotonic()+4.
+                while channel.stats['published'] < scans+3:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError('No fresh scans after corridor release')
+                    yield
+                hz = nav_parameters(case)['global_costmap']['global_costmap']['ros__parameters']['update_frequency']
+                refreshed = time.monotonic()+2/hz
+                while time.monotonic() < refreshed:
+                    yield
+            case.parked = False
+            release('start')
+        success, at_success, quiet = yield from navigate(target)
     except (RuntimeError, TimeoutError, ValueError) as exc:
         distance, angle = field.errors(x,y,yaw)
         save(dict(case.settings['navigation'], scene=case.scene, goal=field.goal, tuning=case.settings['nav_tuning'],
+                  navigation_passed=False, navigation_outcome=navigation_outcome(case.model, target_base, trace, tracking_since) if trace else None,
                   final_error_m=distance, yaw_error_rad=angle, final_x=x, final_y=y, failures=[str(exc)]))
         raise
     error, yaw_error = field.errors(x,y,yaw)
@@ -217,10 +350,26 @@ def exercise(node, case, call):
                   at_success=at_success, final_x=x, final_y=y, peak_mps=peak, final_error_m=error,
                   yaw_error_rad=yaw_error, elapsed_s=success-begin, coast_m=travel-at_success['distance_m'],
                   settle_s=quiet-success, hold_s=case.hold, travel_m=travel, failures=failures)
+    report['motion'] = {key: getattr(case.model, key) for key in MOTION_FIELDS}
+    outcome = navigation_outcome(case.model, target_base, trace, tracking_since)
+    report['navigation_outcome'] = outcome
+    requested_xy = case.settings['nav_tuning'].get('goal_xy_m', goal['xy_goal_tolerance'])
+    if outcome['center_error_m'] > requested_xy and (requested_xy <= NATIVE_TARGET['goal_xy_m'] or case.settings['nav_tuning'].get('rpp_center_budget') and case.settings['navigation']['controller']=='rpp'):
+        failures.append('Centre outside requested navigation tolerance')
+    if case.settings['nav_tuning'].get('terminal_range_m'):
+        if not outcome['terminal_active']:
+            failures.append('Missing terminal tracking evidence')
+        elif outcome['overshoot_m'] > 1e-9 or outcome['reverse_m'] > 1e-9:
+            failures.append('Forward approach crossed target or reversed')
+        if outcome['center_error_m'] > goal['xy_goal_tolerance']:
+            failures.append('Centre outside requested navigation tolerance')
     report['navigation_passed'] = not failures
+    case.parked = not failures
+    if reservation is not None and not failures:
+        release('arrived')
     report['low_rtf'] = case.settings['low_rtf']
     if not failures and case.precision:
-        report['precision'] = precision_trial(field, case.model, Pose(x,y,yaw), hold=case.hold,
+        report['precision'] = precision_trial(field, case.model, Pose(x,y,yaw), hold=case.hold, initial=state,
             allow_side=case.settings['nav_tuning'].get('travel_mode') != 2)
         if not report['precision']['passed']:
             failures.append(report['precision']['failure'])
@@ -236,15 +385,24 @@ def main():
     parser.add_argument('--planner', choices=['navfn','smac'], default='navfn')
     parser.add_argument('--controller', choices=['dwb','mppi','rpp'], default='dwb')
     parser.add_argument('--tuning', type=json.loads, default={}, help='JSON navigation overrides for this run only')
-    parser.add_argument('--scene', choices=tuple(FIELDS), default='straight')
+    parser.add_argument('--scene', choices=(*FIELDS,'project'), default='straight')
     parser.add_argument('--hold', type=float, default=.25, help='Post-action zero velocity duration, seconds')
     parser.add_argument('--output', type=Path, help='New JSON path for plan and sampled trajectory')
     parser.add_argument('--model', choices=[*MODELS,'carter'], default='differential')
     parser.add_argument('--precision', action='store_true')
     parser.add_argument('--low-rtf', action='store_true')
+    parser.add_argument('--motion', type=json.loads, default={})
+    parser.add_argument('--project-file',type=Path)
     args = parser.parse_args()
+    file = vars(args).pop('project_file')
+    project = json.loads(file.read_text()) if file else None
+    if bool(project) != (args.scene == 'project'):
+        parser.error('Project field and scene must match')
     name = vars(args).pop('model')
-    model = navigation_model() if name == 'carter' else MODELS[name]
+    model = trial_model(name, vars(args).pop('motion'))
+    if project:
+        from vehicle_core.model import load_model
+        model = load_model(project['vehicle'])
     precision = vars(args).pop('precision')
     slow = vars(args).pop('low_rtf')
     scene, hold, output = (vars(args).pop(k) for k in ('scene','hold','output'))
@@ -256,8 +414,16 @@ def main():
     try:
         with tempfile.TemporaryDirectory() as root:
             ns = 'planar_'+uuid.uuid4().hex[:10]
-            case = SimpleNamespace(scene=scene, hold=hold, output=output, model=model, precision=precision, settings={'low_rtf':slow, 'navigation':vars(args), 'nav_tuning':tuning},
+            if project and 'members' in project:
+                from tools.planar_fleet import run_fleet
+                run_fleet(project, Path(root), ns, hold, output, participant)
+                return
+            case = SimpleNamespace(project=project, scene=scene, hold=hold, output=output, model=model, precision=precision, settings={'low_rtf':slow, 'navigation':vars(args), 'nav_tuning':tuning},
                                    frame=lambda name: ns+'/'+name)
+            if project:
+                case.settings.update(project['settings'])
+            else:
+                case.settings['clearance_m'] = {'static': STANDARD_CLEARANCE_M}
             params = nav_parameters(case)
             (Path(root)/'nav2.yaml').write_text(parameter_yaml(params))
             path = Path(root)/'params.yaml'

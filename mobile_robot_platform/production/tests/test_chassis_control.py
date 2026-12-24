@@ -104,12 +104,30 @@ class SteeringTracking(unittest.TestCase):
 
 
 class DifferentialApproach(unittest.TestCase):
-    def test_center_hold_excludes_station_gate_and_offset_center_outside_band(self):
+    def test_motion_step_is_independent_of_map_position(self):
+        model = MODELS['differential']
+        state = drive.Actuation.stopped(model)
+        for _ in range(120):
+            demand = Twist(model.forward)
+            results = [drive.motion_step(model, Pose(x,0,0), state, demand, DT)
+                       for x in (0., 1.99999, 2.)]
+            self.assertEqual(results[0][1:], results[1][1:])
+            self.assertEqual(results[0][1:], results[2][1:])
+            state = results[0][1]
+        self.assertGreater(state.twist.speed, .1)
+
+    def test_use_remaining_forward_distance_before_reversing(self):
+        model = MODELS['differential']
+        controller = drive.PrecisionApproach(model, Pose(0,0,0), gate=False)
+        controller.command(Pose(-.065,.003,0),STOP)
+        self.assertEqual(controller.leg,'cross')
+
+    def test_no_early_success_for_small_residual_or_last_second(self):
         model = MODELS['differential']
         goal = Pose(0., 0., 0.)
         near = Pose(0., .001, 0.)
         controller = drive.PrecisionApproach(model, goal, gate=False)
-        self.assertEqual(controller.command(near, STOP), (STOP, True))
+        self.assertFalse(controller.command(near, STOP)[1])
         for gate, station in ((True, False), (False, True)):
             controller = drive.PrecisionApproach(model, goal, gate=gate, station=station)
             self.assertFalse(controller.command(near, STOP)[1])

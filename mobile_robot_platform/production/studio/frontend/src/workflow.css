@@ -1463,3 +1463,1914 @@
 .sweepSetup label {display:block; margin:10px 0;}
 .sweepSetup p {font-size:13px;color:var(--muted);line-height:1.5;}
 .sweepSetup button + button {margin-left:8px;}
+
+/* 试验中心：布局与设计工作台统一 */
+.studioShell .trialSpace .flowHead.card {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border: 1px solid #e7eaf0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff, #fbfcfe);
+  box-shadow: 0 1px 2px #1d304f0a, 0 18px 40px -34px #1d304f4d;
+  overflow: visible;
+}
+.trialTypeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 10px;
+}
+.studioShell .flowHead .flowChoices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex: none;
+}
+.studioShell .flowHead .flowChoices button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  max-width: none;
+  min-width: 0;
+  min-height: 58px;
+  margin: 0;
+  padding: 9px 11px !important;
+  text-align: left;
+  border: 1px solid #e7eaf0 !important;
+  border-radius: 12px !important;
+  background: #f4f6f9 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  transform: none !important;
+  transition: border-color .16s, background .16s, box-shadow .16s, transform .16s !important;
+}
+.studioShell .flowHead .flowChoices button::after {
+  display: none;
+}
+.studioShell .flowHead .flowChoices button:hover:not([aria-pressed='true']) {
+  background: #eef3f9 !important;
+  border-color: #d8e2ee !important;
+  transform: translateY(-1px) !important;
+}
+.studioShell .flowHead .flowChoices button[aria-pressed='true'] {
+  border-color: #b9d8f8 !important;
+  background: linear-gradient(180deg, #ffffff, #f4f9ff) !important;
+  box-shadow: inset 3px 0 0 #0a5fc2, 0 10px 22px -14px #1d4f8c80 !important;
+}
+.flowHead .trialModeIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+  background: #e9eef5;
+  color: #6b7688;
+  transition: background .16s, color .16s;
+}
+.flowHead .trialModeIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.flowHead .flowChoices button[aria-pressed='true'] .trialModeIcon {
+  background: linear-gradient(180deg, #e8f2ff, #dbeafe);
+  color: #0a5fc2;
+  box-shadow: inset 0 0 0 1px #c6dffb;
+}
+.flowHead .trialModeText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.flowHead .trialModeText strong {
+  font-size: 12.5px;
+  font-weight: 660;
+  line-height: 1.3;
+  color: #263242;
+}
+.flowHead .flowChoices button[aria-pressed='true'] .trialModeText strong {
+  color: #0a5fc2 !important;
+}
+.flowHead .trialModeText small {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #7a8595;
+  white-space: normal;
+}
+.flowHead .flowChoices button[aria-pressed='true'] .trialModeText small {
+  color: #48709f !important;
+}
+.studioShell .flowHead .trialBackBtn {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.studioShell .flowHead .trialBackBtn svg {
+  width: 13px;
+  height: 13px;
+}
+.studioShell .flowHead > .flowHintWide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-basis: auto;
+  width: 100%;
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid #e8edf4;
+  border-radius: 10px;
+  background: #f5f8fc;
+  color: #4f5d70;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.studioShell .flowHead > .flowHintWide::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0a5fc2;
+  box-shadow: 0 0 0 3px #0a5fc21a;
+}
+.studioShell .flowHead > .flowHintWide + .flowHintWide {
+  padding: 0 3px;
+  border: 0;
+  background: none;
+  color: #7b8595;
+  font-size: 10.5px;
+}
+.studioShell .flowHead > .flowHintWide + .flowHintWide::before {
+  display: none;
+}
+
+/* 核对与准备：左右卡片系统 */
+.studioShell .trialSpace .trialReview {
+  gap: 14px;
+  align-items: stretch;
+}
+.studioShell .trialSpace .trialReview > div:first-child {
+  display: flex;
+  min-width: 0;
+}
+.studioShell .trialSpace .reviewBrief.card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid #e7eaf0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff, #fcfdff);
+  box-shadow: 0 1px 2px #1d304f0a, 0 18px 40px -34px #1d304f4d;
+  overflow: visible;
+}
+.trialReview h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  color: #1d1d1f;
+}
+.trialStepNo {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #eff6ff, #e3efff);
+  box-shadow: inset 0 0 0 1px #d3e6fb;
+  color: #0a5fc2;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.studioShell .reviewBrief > strong {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #d6e6f8;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #f5faff, #edf6ff);
+  color: #0a5fc2;
+  font-size: 12.5px;
+  font-weight: 660;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.studioShell .reviewBrief dl {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+  border: 1px solid #e8ecf2;
+  border-radius: 12px;
+  background: #fbfcfd;
+  overflow: hidden;
+}
+.studioShell .reviewBrief dt,
+.studioShell .reviewBrief dd {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid #edf0f4;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.studioShell .reviewBrief dt {
+  border-right: 1px solid #edf0f4;
+  background: #f6f8fb;
+  color: #7a8595;
+  font-weight: 560;
+}
+.studioShell .reviewBrief dd {
+  color: #232a35;
+  font-weight: 600;
+}
+.studioShell .reviewBrief dt:nth-of-type(1),
+.studioShell .reviewBrief dd:nth-of-type(1) {
+  border-top: 0;
+}
+.studioShell .reviewBrief > p {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #eceff3;
+  border-radius: 9px;
+  background: #f7f8fa;
+  color: #6b7280;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.studioShell .reviewBrief .actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 3px;
+}
+.studioShell .reviewBrief .actions button {
+  justify-content: center;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: normal;
+}
+.studioShell .reviewBrief .flowExtra {
+  margin: 0;
+  padding-top: 9px;
+  border-top: 1px solid #e9edf2;
+}
+
+.studioShell .trialSpace .trialControls {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.studioShell .trialSpace .trialControls > .card {
+  margin-top: 0;
+  padding: 16px 18px;
+  border: 1px solid #e7eaf0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff, #fcfdff);
+  box-shadow: 0 1px 2px #1d304f0a, 0 18px 40px -34px #1d304f4d;
+  overflow: visible;
+}
+.studioShell .trialSpace .trialControls > .card > h3 {
+  margin-bottom: 11px;
+}
+.studioShell .trialSpace .preflight h3 svg {
+  width: 17px;
+  height: 17px;
+  color: #0a5fc2;
+}
+.studioShell .trialSpace .preflight .blocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.studioShell .trialSpace .preflight .blocks div {
+  flex: none;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #e9edf2;
+  border-radius: 11px;
+  background: #f5f7fa;
+}
+.studioShell .trialSpace .preflight .blocks div:nth-child(5) {
+  grid-column: 1 / -1;
+}
+.studioShell .trialSpace .preflight .blocks small {
+  display: block;
+  font-size: 10px;
+  font-weight: 560;
+  line-height: 1.35;
+  color: #7b8595;
+}
+.studioShell .trialSpace .preflight .blocks strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 670;
+  line-height: 1.25;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+}
+.studioShell .trialSpace .preflight > p {
+  margin: 7px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #eceff3;
+  border-radius: 9px;
+  background: #f7f8fa;
+  color: #6b7280;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.studioShell .trialSpace .preflight > p.safetyWarning,
+.studioShell .trialSpace .preflight .alert {
+  border-color: #f6dec4;
+  background: #fff6ec;
+  color: #9a4a0c;
+}
+.studioShell .trialSpace .trialControls > .padded > p {
+  margin: 0 0 12px;
+  color: #6b7280;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.studioShell .trialSpace .trialControls > .padded > button.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  font-weight: 640;
+}
+.studioShell .trialSpace .trialControls > .padded > button.primary svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 独立标准验收入口 */
+.studioShell .trialSpace > .standardTrial.card {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #e7eaf0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff, #f7f9fc);
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.studioShell .standardTrial h3 {
+  font-size: 13px;
+  font-weight: 660;
+}
+.studioShell .standardTrial h3 svg {
+  color: #6b7688;
+}
+.studioShell .standardTrial p {
+  margin-top: 3px;
+  color: #7b8595;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.studioShell .standardTrial button {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 920px) {
+  .trialTypeRow {
+    grid-template-columns: 1fr;
+  }
+  .studioShell .flowHead .trialBackBtn {
+    justify-self: start;
+  }
+  .studioShell .flowHead .flowChoices {
+    grid-template-columns: 1fr;
+  }
+  .studioShell .flowHead .flowChoices button {
+    min-height: 52px;
+  }
+  .studioShell .trialSpace .preflight .blocks {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 520px) {
+  .studioShell .trialSpace .preflight .blocks {
+    grid-template-columns: 1fr;
+  }
+  .studioShell .trialSpace .preflight .blocks div:nth-child(5) {
+    grid-column: auto;
+  }
+  .studioShell .reviewBrief .actions {
+    grid-template-columns: 1fr;
+  }
+  .studioShell .standardTrial button {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+/* 试验中心：当前设计内联摘要 + 返回按钮移至页头 */
+.studioShell .trialSpace .designSummaryBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 6px 8px;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #ffffff, #f8fafc);
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.studioShell .designSummaryBar .designSummaryLabel {
+  padding: 0 6px 0 4px;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  color: #8a93a3;
+  white-space: nowrap;
+}
+.studioShell .designSummaryBar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  margin: 0;
+  padding: 3px 8px !important;
+  border: 1px solid #e8ecf2 !important;
+  border-radius: 8px !important;
+  background: #f5f7fa !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  transform: none !important;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.studioShell .designSummaryBar button::after {
+  display: none;
+}
+.studioShell .designSummaryBar button:hover {
+  border-color: #cfe2f7 !important;
+  background: #f1f7ff !important;
+  transform: translateY(-1px) !important;
+}
+.studioShell .designSummaryBar button b {
+  color: #1f2937 !important;
+  font-weight: 640;
+}
+.studioShell .designSummaryBar button span {
+  color: #7a8595 !important;
+  font-weight: 500;
+}
+.studioShell .designSummaryBar button svg {
+  width: 11px;
+  height: 11px;
+  opacity: 0.45;
+  color: #7a8595 !important;
+}
+.studioShell .trialSpace .flowHead .trialTypeRow {
+  display: block;
+}
+.studioShell .workspaceHeading .headingActions .trialBackBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.studioShell .workspaceHeading .headingActions .trialBackBtn svg {
+  width: 13px;
+  height: 13px;
+}
+/* 选中卡：去掉左侧竖条，改为与其他页面一致的底部短蓝条 */
+.studioShell .flowHead .flowChoices button {
+  position: relative;
+}
+.studioShell .flowHead .flowChoices button::after {
+  display: block;
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: #0a5fc2;
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0);
+  transition: opacity .16s, transform .16s;
+}
+.studioShell .flowHead .flowChoices button[aria-pressed='true'] {
+  box-shadow: 0 10px 22px -14px #1d4f8c80, 0 2px 6px -4px #1d304f33 !important;
+}
+.studioShell .flowHead .flowChoices button[aria-pressed='true']::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+@media (max-width: 920px) {
+  .studioShell .workspaceHeading .headingActions .trialBackBtn {
+    justify-self: start;
+  }
+}
+
+.studioShell .trialSpace .flowHead.card {
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+}
+
+/* 对比选型 · 选型基准 + 参数对比分区 */
+.studioShell .trialSpace .trialReview:has(.matrixFlow) {
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.studioShell .trialSpace .trialReview:has(.matrixFlow) > div:first-child {
+  position: sticky;
+  top: 82px;
+  display: block;
+  min-width: 0;
+}
+.studioShell .trialSpace .trialReview:has(.matrixFlow) .reviewBrief.card {
+  flex: none;
+  padding: 15px 16px;
+  border-radius: 16px;
+  gap: 10px;
+}
+.studioShell .trialSpace .reviewBrief .actions {
+  margin-top: 4px;
+}
+.studioShell .matrixFlow.card {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px 18px;
+  margin: 0;
+  border: 1px solid #e5e9f0;
+  border-radius: 16px;
+  background:
+    radial-gradient(100% 60% at 100% 0%, #f4f9ff 0%, transparent 50%),
+    linear-gradient(180deg, #ffffff, #fcfdff);
+  box-shadow: 0 1px 2px #1d304f0a, 0 22px 46px -40px #1d304f66;
+}
+.studioShell .matrixFlow > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f4;
+  font-size: 13.5px;
+  font-weight: 690;
+  letter-spacing: -0.01em;
+  color: #1d1d1f;
+}
+.studioShell .matrixFlow > h3:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.studioShell .matrixFlow > p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #6d7989;
+}
+.studioShell .matrixFlow fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.studioShell .matrixFlow fieldset > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  background: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 1.45;
+  color: #3f4b5c;
+}
+.studioShell .matrixFlow fieldset > label:has(select),
+.studioShell .matrixFlow fieldset > label:has(input:not([type='checkbox'])) {
+  display: grid;
+  gap: 5px;
+  align-items: start;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #667283;
+}
+.studioShell .matrixFlow fieldset input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 1px 0 0;
+  accent-color: #0a5fc2;
+}
+.studioShell .matrixFlow fieldset > label > input:not([type='checkbox']),
+.studioShell .matrixFlow fieldset > label > select {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: #263142;
+}
+.studioShell .matrixFlow fieldset > label > small {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: #7c8796;
+}
+.studioShell .matrixFlow fieldset > p {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f5f8fc;
+  border: 1px solid #e8edf4;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #5b6879;
+}
+.studioShell .matrixFlow fieldset > p.flowNote {
+  border-color: #d6e6f8;
+  background: linear-gradient(180deg, #f5faff, #eef6ff);
+  color: #42648c;
+}
+.studioShell .matrixFlow .sweepSetup {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #dbe7f5;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fbfdff, #f4f9ff);
+  box-shadow: 0 6px 16px -16px #1d4f8c80;
+}
+.studioShell .matrixFlow .sweepSetup > strong {
+  font-size: 12px;
+  font-weight: 680;
+  color: #1d1d1f;
+}
+.studioShell .matrixFlow .sweepSetup p {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #657182;
+}
+.studioShell .matrixFlow .sweepSetup label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #667283;
+}
+.studioShell .matrixFlow .sweepSetup input:not([type='checkbox']),
+.studioShell .matrixFlow .sweepSetup select {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.studioShell .matrixFlow .sweepSetup button {
+  justify-self: start;
+  min-height: 32px !important;
+  padding: 4px 11px !important;
+  border-radius: 9px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+}
+.studioShell .matrixFlow .sweepSetup button + button { margin-left: 0; }
+.studioShell .matrixFlow .choiceChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+}
+.studioShell .matrixFlow .choiceChips button {
+  min-height: 30px !important;
+  padding: 3px 10px !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 9px !important;
+  background: #f6f8fa !important;
+  box-shadow: none !important;
+  font-size: 10.5px !important;
+  font-weight: 620;
+  color: #455568 !important;
+}
+.studioShell .matrixFlow .choiceChips button[aria-pressed='true'] {
+  border-color: #b9d8f8 !important;
+  background: #fff !important;
+  box-shadow: 0 5px 12px -8px #1d4f8c80 !important;
+  color: #0a5fc2 !important;
+}
+.studioShell .matrixFlow .flowExtra {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  background: #f8fafc;
+}
+.studioShell .matrixFlow .flowExtra > summary {
+  font-size: 11px;
+  font-weight: 620;
+  color: #4c5b6e;
+  cursor: pointer;
+}
+.studioShell .matrixFlow .flowExtra .fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.studioShell .matrixFlow .flowExtra .fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #758091;
+}
+.studioShell .matrixFlow .flowExtra .fields input {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 4px 7px;
+  border: 1px solid #dfe6ef;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 11px;
+}
+.studioShell .matrixFlow > button {
+  min-height: 34px !important;
+  padding: 5px 12px !important;
+  border-radius: 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+}
+.studioShell .matrixFlow > .flowNote {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #d6e6f8;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f5faff, #eef6ff);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #42648c;
+}
+.studioShell .matrixFlow > .alert {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #f1dcc4;
+  border-radius: 10px;
+  background: #fff8ef;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #8a4a0b;
+}
+.studioShell .matrixFlow .matrixCandidates {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+.studioShell .matrixFlow .matrixCandidates > p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  background: #fff;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #455261;
+  box-shadow: 0 1px 2px #1d304f08;
+}
+.studioShell .matrixFlow .matrixCandidates input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #0a5fc2;
+}
+.studioShell .matrixFlow .matrixCandidates button {
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+  border-radius: 8px !important;
+  font-size: 10px !important;
+}
+.studioShell .matrixFlow .matrixCandidates strong {
+  font-weight: 650;
+  color: #0a5fc2;
+}
+.studioShell .matrixFlow .matrixCandidates small {
+  flex: 0 0 100%;
+  padding-left: 21px;
+  font-size: 9.5px;
+  color: #7a8595;
+}
+@media (max-width: 980px) {
+  .studioShell .trialSpace .trialReview:has(.matrixFlow) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studioShell .trialSpace .trialReview:has(.matrixFlow) > div:first-child {
+    position: static;
+  }
+}
+
+/* 结果分析 2.0：固定记录侧栏 + 卡片化记录视图 */
+.studioShell .history {
+  grid-template-columns: minmax(280px, 318px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.studioShell .history > .runPane {
+  position: sticky;
+  top: 82px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: calc(100vh - 100px);
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #e5e9f0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff, #fbfcfe);
+  box-shadow: 0 1px 2px #1d304f0a, 0 18px 40px -36px #1d304f66;
+  overflow: hidden;
+}
+.studioShell .history > .runPane > .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 9px;
+  margin: 0;
+  border-bottom: 1px solid #edf0f4;
+}
+.studioShell .history > .runPane > .bar h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 680;
+  color: #1d1d1f;
+}
+.studioShell .history > .runPane > .bar h3 svg { width: 15px; height: 15px; color: #0a5fc2; }
+.studioShell .history > .runPane > .bar button {
+  min-height: 29px !important;
+  padding: 3px 9px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+  gap: 4px;
+}
+.studioShell .history > .runPane > .bar button svg { width: 12px; height: 12px; }
+.studioShell .history .runFilters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+}
+.studioShell .history .runFilters :is(input, select) {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  background: #f7f9fb;
+  font-size: 11.5px;
+  font-weight: 540;
+  color: #2d3949;
+}
+.studioShell .history .runFilters :is(input, select):focus {
+  outline: none;
+  border-color: #8dbcf3;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0071e31a;
+}
+.studioShell .history .runFilters button {
+  min-height: 29px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+}
+.studioShell .history .runCompareActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.studioShell .history .runCompareActions button {
+  min-height: 32px !important;
+  padding: 4px 9px !important;
+  border-radius: 9px !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+}
+.studioShell .history .runCompareActions button:first-child { flex: 1 1 auto; }
+.studioShell .history .runList {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 1px 2px 2px;
+}
+.studioShell .history .runList .runRow {
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid #eaedf2;
+  border-radius: 11px;
+  background: #fff;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.studioShell .history .runList .runRow:hover {
+  border-color: #d3e2f3;
+  background: #fbfdff;
+}
+.studioShell .history .runList .runRow.chosen {
+  border-color: #b9d8f8;
+  background: linear-gradient(180deg, #f8fbff, #edf5ff);
+  box-shadow: 0 6px 14px -12px #1d4f8c80;
+}
+.studioShell .history .runRow .runCompareCheck {
+  align-self: center;
+  padding-left: 5px;
+  margin: 0;
+}
+.studioShell .history .runRow .runCompareCheck input { width: 14px; height: 14px; accent-color: #0a5fc2; }
+.studioShell .history .runList .runPick {
+  gap: 1px;
+  padding: 7px 7px 7px 6px;
+}
+.studioShell .history .runList .runPick b { font-size: 11.5px; font-weight: 680; color: #273142; }
+.studioShell .history .runList .runPick small { font-size: 9.5px; line-height: 1.45; color: #758091; }
+.studioShell .history .runList .runPick small:last-child { font-variant-numeric: tabular-nums; color: #8a95a4; }
+.studioShell .history .runList .runDrop {
+  width: 26px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin-right: 2px !important;
+  padding: 0 !important;
+}
+.studioShell .history .runNote {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #e6ecf4;
+  background: #f5f8fc;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #5d6b7d;
+}
+
+.studioShell .history > .recordView {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid #e5e9f0;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f0a, 0 22px 46px -40px #1d304f66;
+  overflow: hidden;
+}
+.studioShell .recordView > .alert { margin: 12px 16px; }
+.studioShell .recordView .recordHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 15px 17px 13px;
+  border-bottom: 1px solid #edf0f4;
+}
+.studioShell .recordView .recordTitle { gap: 3px; }
+.studioShell .recordView .recordTitle h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #1d1d1f;
+}
+.studioShell .recordView .recordTitle h3 svg {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  color: #0a5fc2;
+}
+.studioShell .recordView .recordTitle small { font-size: 10.5px; color: #788394; }
+.studioShell .recordView .recordHead .tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #cfe2f8;
+  border-radius: 999px;
+  background: #f2f8ff;
+  font-size: 10px;
+  font-weight: 650;
+  color: #0a5fc2;
+}
+.studioShell .recordView .recordBarActions button {
+  min-height: 30px !important;
+  padding: 4px 9px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+  gap: 4px;
+}
+.studioShell .recordView .recordBarActions button svg { width: 12px; height: 12px; }
+.studioShell .recordView .recordVerdict {
+  display: grid;
+  gap: 5px;
+  margin: 12px 16px 10px;
+  padding: 12px 14px;
+  border: 1px solid #e6ecf4;
+  border-left: 3px solid #9db4cf;
+  border-radius: 12px;
+  background: #f7f9fb;
+}
+.studioShell .recordView .recordVerdict strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 680;
+  color: #2f3c4d;
+}
+.studioShell .recordView .recordVerdict p { margin: 0; font-size: 11px; line-height: 1.55; color: #5d6a7b; }
+.studioShell .recordView .recordVerdict button {
+  justify-self: start;
+  margin-top: 3px;
+  min-height: 31px !important;
+  padding: 4px 10px !important;
+  border-radius: 9px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+}
+.studioShell .recordView .recordVerdict[data-tone='ok'] {
+  border-color: #cfe8d7;
+  border-left-color: #2f9e55;
+  background: linear-gradient(180deg, #f6fdf8, #eef9f2);
+}
+.studioShell .recordView .recordVerdict[data-tone='ok'] strong { color: #1f7a3d; }
+.studioShell .recordView .recordVerdict[data-tone='warn'] {
+  border-color: #f1dfc2;
+  border-left-color: #d98a1f;
+  background: linear-gradient(180deg, #fffbf4, #fff5e7);
+}
+.studioShell .recordView .recordVerdict[data-tone='warn'] strong { color: #9a4a0c; }
+.studioShell .recordView .recordVerdict[data-tone='bad'] {
+  border-color: #f0d2ce;
+  border-left-color: #c9473c;
+  background: linear-gradient(180deg, #fff8f7, #fff1ef);
+}
+.studioShell .recordView .recordVerdict[data-tone='bad'] strong { color: #a52b21; }
+.studioShell .recordView .recordNext { margin: 0 16px 12px; }
+.studioShell .recordView .study {
+  margin: 0 16px 12px;
+  padding: 11px 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #f8fafc;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #4f5d6f;
+}
+.studioShell .recordView .study h3 { margin: 0 0 6px; font-size: 12px; font-weight: 680; color: #1d1d1f; }
+.studioShell .recordView .study small { display: block; margin-top: 3px; font-size: 10px; color: #748091; }
+.studioShell .recordView .resultSummary {
+  display: grid;
+  gap: 10px;
+  margin: 0 16px 12px;
+  padding: 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #f7f9fb;
+}
+.studioShell .recordView .resultTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+  gap: 7px;
+}
+.studioShell .recordView .resultTiles > div {
+  padding: 9px 11px;
+  border: 1px solid #e8ecf2;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f08;
+}
+.studioShell .recordView .resultTiles small { font-size: 9.5px; font-weight: 560; color: #7a8595; }
+.studioShell .recordView .resultTiles strong {
+  margin-top: 3px;
+  font-size: 17px;
+  font-weight: 690;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  color: #1d1d1f;
+}
+.studioShell .recordView .resultMix { gap: 7px; }
+.studioShell .recordView .resultBar { height: 7px; border-radius: 999px; background: #e6ebf2; }
+.studioShell .recordView .resultLegend { gap: 4px 12px; font-size: 10.5px; color: #4d5a6b; }
+.studioShell .recordView .resultNotes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.studioShell .recordView .resultNotes > div {
+  padding: 7px 9px;
+  border: 1px solid #e8ecf2;
+  border-radius: 9px;
+  background: #fff;
+}
+.studioShell .recordView .resultNotes dt { font-size: 9.5px; color: #7a8595; }
+.studioShell .recordView .resultNotes dd { margin: 2px 0 0; font-size: 11px; font-weight: 600; color: #2d3949; }
+.studioShell .recordView .parameterStudy { margin: 0 16px 12px; }
+.studioShell .recordView .diagnosis { margin: 0 16px 12px; }
+.studioShell .recordView .diagnosis .finding {
+  padding: 12px 14px;
+  border: 1px solid #f1dcc4;
+  border-left: 3px solid #e06a2b;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffaf2, #fff5e8);
+  color: #6b3a10;
+}
+.studioShell .recordView .diagnosis h3 { margin: 0; font-size: 12.5px; font-weight: 680; color: #9a4a0c; }
+.studioShell .recordView .diagnosis p { margin: 5px 0; font-size: 11px; line-height: 1.55; }
+.studioShell .recordView .diagnosis .advice {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top-color: #f2e0c5;
+}
+.studioShell .recordView .diagnosis select {
+  height: 34px;
+  margin-top: 8px;
+  border-radius: 9px;
+  border: 1px solid #ead9c0;
+  background: #fff;
+  font-size: 11px;
+}
+.studioShell .recordView .diagnosis .evidence span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border-color: #f0dcc0;
+  font-size: 9.5px;
+  background: #fffdf9;
+}
+.studioShell .recordView .diagnosis .quality > div,
+.studioShell .recordView .signals {
+  border-radius: 11px;
+  border-color: #e7eaf0;
+  background: #f8fafc;
+  padding: 10px;
+}
+.studioShell .recordView .resultSections {
+  margin-top: 2px;
+  border-top: 1px solid #edf0f4;
+}
+.studioShell .recordView .resultSections > details {
+  margin: 0;
+  padding: 0 16px;
+  border-top: 1px solid #edf0f4;
+}
+.studioShell .recordView .resultSections > details:first-child { border-top: 0; }
+.studioShell .recordView .resultSections > details > summary {
+  padding: 11px 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #3c4a5c;
+}
+.studioShell .recordView .resultSections .fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 7px;
+  margin: 0 0 8px;
+}
+.studioShell .recordView .resultSections .fields :is(input, select) {
+  height: 32px;
+  margin: 0;
+  padding: 4px 9px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  background: #f7f9fb;
+  font-size: 11px;
+}
+.studioShell .recordView .resultSections .table {
+  margin: 7px 0 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  overflow: auto;
+  background: #fff;
+}
+.studioShell .recordView .resultSections .table table { font-size: 10.5px; }
+.studioShell .recordView .resultSections .table th {
+  padding: 8px 9px;
+  border-bottom: 1px solid #e7eaf0;
+  background: #f5f7fa;
+  font-size: 9.5px;
+  font-weight: 650;
+  text-align: left;
+  color: #687487;
+  white-space: nowrap;
+}
+.studioShell .recordView .resultSections .table td {
+  padding: 7px 9px;
+  border-top: 1px solid #eef1f4;
+  color: #455261;
+  vertical-align: top;
+}
+.studioShell .recordView .resultSections .table tbody tr:nth-child(even) td { background: #fbfcfd; }
+.studioShell .recordView .resultSections .analysis { padding: 4px 0 12px; }
+.studioShell .recordView .recordFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0 16px 14px;
+  padding: 10px 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  background: #f8fafc;
+}
+.studioShell .recordView .recordFoot button {
+  min-height: 31px !important;
+  padding: 4px 10px !important;
+  border-radius: 9px !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+}
+@media (max-width: 1080px) {
+  .studioShell .history { grid-template-columns: minmax(0, 1fr); }
+  .studioShell .history > .runPane { position: static; max-height: none; }
+  .studioShell .history .runList { max-height: 290px; }
+}
+@media (max-width: 620px) {
+  .studioShell .recordView .resultSections .fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 结果分析 · 对照与报告 2.0 */
+.studioShell .recordView .analysis {
+  display: grid;
+  gap: 11px;
+  padding: 2px 0 14px;
+}
+.studioShell .recordView .reportToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+}
+.studioShell .recordView .reportActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.studioShell .recordView .reportActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px !important;
+  padding: 4px 11px !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 9px !important;
+  background: #fff !important;
+  box-shadow: 0 1px 2px #1d304f0a !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+  color: #40506a !important;
+}
+.studioShell .recordView .reportActions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #c9dcf3 !important;
+  background: #f7fbff !important;
+}
+.studioShell .recordView .reportActions button svg { width: 13px; height: 13px; }
+.studioShell .recordView .reportActions button.reportPinned {
+  border-color: #b9d8f8 !important;
+  background: linear-gradient(180deg, #f8fbff, #edf5ff) !important;
+  color: #0a5fc2 !important;
+}
+.studioShell .recordView .reportBaseHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #d6e6f8;
+  border-radius: 10px;
+  background: #f4f9ff;
+  font-size: 10.5px;
+  color: #4c6c90;
+}
+.studioShell .recordView .reportBaseHead span { font-weight: 620; }
+.studioShell .recordView .reportBaseHead b { font-size: 10.5px; font-weight: 680; color: #0a5fc2; }
+
+.studioShell .recordView .reportTable {
+  margin: 0;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  background: #fff;
+  overflow: auto;
+}
+.studioShell .recordView .reportGroupsTable,
+.studioShell .recordView .reportBaseTable { max-height: 348px; }
+.studioShell .recordView .reportTable table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+  font-size: 10.5px;
+}
+.studioShell .recordView .reportTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4e9f0;
+  background: #f4f7fa;
+  font-size: 9px;
+  font-weight: 680;
+  letter-spacing: 0.03em;
+  text-align: left;
+  color: #687487;
+  white-space: nowrap;
+}
+.studioShell .recordView .reportTable tbody td {
+  padding: 7px 10px;
+  border-top: 1px solid #eef1f4;
+  background: transparent;
+  color: #455261;
+  vertical-align: middle;
+}
+.studioShell .recordView .reportTable tbody tr:first-child td { border-top: 0; }
+.studioShell .recordView .reportTable tbody tr:nth-child(even) td { background: #fbfcfe; }
+.studioShell .recordView .reportTable tbody tr:hover td { background: #f4f9ff; }
+.studioShell .recordView .reportGroupsTable td:first-child b {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #33465e;
+  word-break: break-word;
+}
+.studioShell .recordView .reportTable th:not(:first-child),
+.studioShell .recordView .reportTable td:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.studioShell .recordView .reportNum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f3f5f8;
+  font-size: 9.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #566476;
+}
+.studioShell .recordView .reportNum.ok { background: #eef9f2; color: #1f7a3d; }
+.studioShell .recordView .reportNum.bad { background: #fdf1ef; color: #a52b21; }
+.studioShell .recordView .reportNum.mute { background: #f4f5f7; color: #7b8594; }
+.studioShell .recordView .reportRate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 46px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #cfe8d7;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, #e9f7ee var(--rate, 0%), transparent var(--rate, 0%));
+  font-size: 9.5px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  color: #1f7a3d;
+}
+.studioShell .recordView .reportRate[data-zero] {
+  border-color: #e7eaf0;
+  background: #f5f6f8;
+  color: #8a95a4;
+}
+
+.studioShell .recordView .analysis details.reportGroups,
+.studioShell .recordView .analysis details.reportIssues {
+  margin: 0;
+  padding: 0;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+.studioShell .recordView .analysis details > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px;
+  margin: 0;
+  border-bottom: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 680;
+  color: #263142;
+  cursor: pointer;
+  list-style: none;
+}
+.studioShell .recordView .analysis details > summary::-webkit-details-marker { display: none; }
+.studioShell .recordView .analysis details > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid #8090a3;
+  border-bottom: 1.6px solid #8090a3;
+  transform: rotate(-45deg);
+  transition: transform 0.16s;
+}
+.studioShell .recordView .analysis details[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+.studioShell .recordView .analysis details[open] > summary { border-bottom-color: #edf0f4; }
+.studioShell .recordView .analysis details > summary em {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid #e4e9f0;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  color: #6f7c8d;
+}
+.studioShell .recordView .reportGroups .reportTable,
+.studioShell .recordView .reportGroupsTable {
+  margin: 8px;
+  max-height: 360px;
+}
+.studioShell .recordView .reportGroups .reportBaseTable { margin: 8px; }
+
+.studioShell .recordView .reportIssues > summary { color: #9a4a0c; }
+.studioShell .recordView .reportIssues > summary > svg {
+  width: 14px;
+  height: 14px;
+  color: #d98a1f;
+}
+.studioShell .recordView .reportIssueList {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+}
+.studioShell .recordView .reportIssue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 1px solid #eef1f4;
+  border-radius: 9px;
+  background: #fff;
+}
+.studioShell .recordView .reportIssueCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid #f0dcc4;
+  border-radius: 999px;
+  background: #fff7ec;
+  font-size: 9.5px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  color: #9a4a0c;
+  white-space: nowrap;
+}
+.studioShell .recordView .reportIssue code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: #4f5c6d;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .studioShell .recordView .reportToolbar { justify-content: flex-start; }
+  .studioShell .recordView .reportTable th,
+  .studioShell .recordView .reportTable td { padding: 6px 8px; }
+}
+
+/* 试验中心：统一按钮与文字比例，修复缺失的联合验收步骤 */
+.studioShell .workspaceHeading .headingActions > button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  font-weight: 620;
+  gap: 6px;
+}
+.studioShell .workspaceHeading .headingActions .trialBackBtn {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 620;
+  gap: 6px;
+}
+.studioShell .workspaceHeading .headingActions .trialBackBtn svg {
+  width: 15px;
+  height: 15px;
+}
+.studioShell .workspaceHeading .headingActions > button.primary {
+  font-size: 12.5px;
+  font-weight: 660;
+}
+.studioShell .flowHead .trialModeText strong { font-size: 13.5px; }
+.studioShell .flowHead .trialModeText small { font-size: 11.5px; }
+.studioShell .flowHead .trialModeIcon { width: 34px; height: 34px; }
+.studioShell .flowHead .trialModeIcon svg { width: 17px; height: 17px; }
+.studioShell .flowHead .trialBackBtn {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 620;
+}
+.studioShell .flowHead .trialBackBtn svg { width: 15px; height: 15px; }
+.studioShell .matrixFlow > button,
+.studioShell .matrixFlow .sweepSetup button {
+  min-height: 34px !important;
+  font-size: 12px !important;
+}
+.studioShell .matrixFlow .choiceChips button {
+  min-height: 31px !important;
+  font-size: 11.5px !important;
+}
+.studioShell .recordView .reportActions button {
+  min-height: 32px !important;
+  font-size: 11.5px !important;
+}
+.studioShell .workspaceSteps[aria-label='试验中心'] button {
+  min-height: 52px;
+}
+
+/* 记录视图：返回按钮归位到顶部操作区 */
+.studioShell .recordView .recordBarActions .recordBackBtn {
+  min-height: 32px !important;
+  padding: 4px 11px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+  font-weight: 620;
+}
+.studioShell .recordView .recordVerdict > button {
+  justify-self: auto;
+}
+
+/* 试验中心步骤条：只有两个步骤时使用两列，避免右侧出现空白轨道 */
+.studioShell .workspaceSteps[aria-label='试验中心'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 660px;
+  width: 100%;
+}
+.studioShell .workspaceSteps[aria-label='试验中心'] button {
+  min-height: 56px;
+  gap: 10px;
+  padding: 7px 14px;
+}
+.studioShell .workspaceSteps[aria-label='试验中心'] button[aria-current]::after {
+  width: 26px !important;
+  height: 2.5px !important;
+  bottom: 5px !important;
+}
+@media (max-width: 610px) {
+  .studioShell .workspaceSteps[aria-label='试验中心'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: none;
+  }
+  .studioShell .workspaceSteps[aria-label='试验中心'] button {
+    padding: 6px 5px;
+  }
+}
+
+/* 对比选型：降低认知负荷 —— 两列紧凑选项、清晰操作行、扁平化信息层级 */
+.studioShell .matrixFlow fieldset {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 8px;
+  align-items: start;
+}
+.studioShell .matrixFlow fieldset > label {
+  grid-column: auto;
+  align-items: center;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-color: #e6eaf0;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 1.35;
+  transition: border-color 140ms, background-color 140ms;
+}
+.studioShell .matrixFlow fieldset > label:hover {
+  border-color: #cfdceb;
+  background: #fff;
+}
+.studioShell .matrixFlow fieldset > label:has(select),
+.studioShell .matrixFlow fieldset > label:has(input:not([type='checkbox'])),
+.studioShell .matrixFlow fieldset > p,
+.studioShell .matrixFlow fieldset > .flowNote,
+.studioShell .matrixFlow fieldset > .sweepSetup,
+.studioShell .matrixFlow fieldset > .choiceChips,
+.studioShell .matrixFlow fieldset > .flowExtra,
+.studioShell .matrixFlow fieldset > small {
+  grid-column: 1 / -1;
+}
+.studioShell .matrixFlow fieldset > .sweepSetup {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fbfdff, #f4f9ff);
+}
+.studioShell .matrixFlow .sweepSetup > * { grid-column: 1; margin: 0; }
+.studioShell .matrixFlow .sweepSetup > button {
+  grid-column: 2;
+  align-self: center;
+  margin: 0 !important;
+  min-height: 31px !important;
+  padding: 4px 11px !important;
+  font-size: 11px !important;
+}
+.studioShell .matrixFlow .sweepSetup > p { font-size: 10.5px; }
+.studioShell .matrixFlow .sweepSetup > button + button { margin-left: 0; }
+.studioShell .matrixFlow fieldset > .choiceChips { margin-top: -2px; }
+.studioShell .matrixFlow fieldset > label > small { grid-column: 1 / -1; }
+.studioShell .matrixFlow fieldset > .flowExtra { padding: 8px 10px; }
+.studioShell .matrixFlow fieldset > .flowExtra > summary { font-size: 10.5px; }
+/* 计数改为轻量辅助文字，不再做成整块提示 */
+.studioShell .matrixFlow fieldset > p.matrixCount {
+  padding: 1px 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 10px;
+  color: #7b8695;
+  text-align: right;
+}
+.studioShell .matrixFlow > .matrixPlan {
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 10.5px;
+}
+/* 操作按钮行：不再占满整行 */
+.studioShell .matrixFlow > button {
+  justify-self: start;
+  width: auto;
+  min-height: 34px !important;
+  padding: 5px 13px !important;
+  border-radius: 10px !important;
+  font-size: 11.5px !important;
+}
+.studioShell .matrixFlow .matrixActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+.studioShell .matrixFlow .matrixActions button {
+  margin: 0 !important;
+  min-height: 34px !important;
+  padding: 5px 13px !important;
+  border-radius: 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 620;
+}
+.studioShell .matrixFlow .matrixActions button.primary {
+  min-height: 34px !important;
+  padding: 5px 15px !important;
+  font-size: 11.5px !important;
+}
+.studioShell .matrixFlow .matrixResultActions { margin-top: 2px; }
+/* 步骤说明、候选区层级收敛 */
+.studioShell .matrixFlow > h3 {
+  margin-top: 6px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.studioShell .matrixFlow > p {
+  max-width: 72ch;
+  font-size: 10.5px;
+}
+.studioShell .matrixFlow .matrixCandidates > p {
+  padding: 8px 10px;
+  background: #fbfcfd;
+}
+.studioShell .matrixFlow .matrixCandidates button {
+  min-height: 27px !important;
+  padding: 3px 9px !important;
+  font-size: 10.5px !important;
+}
+@media (max-width: 640px) {
+  .studioShell .matrixFlow fieldset { grid-template-columns: minmax(0, 1fr); }
+  .studioShell .matrixFlow fieldset > label { grid-column: 1 / -1; }
+  .studioShell .matrixFlow .sweepSetup { grid-template-columns: minmax(0, 1fr); }
+  .studioShell .matrixFlow .sweepSetup > button { grid-column: 1; justify-self: start; }
+  .studioShell .matrixFlow .matrixActions button { flex: 1 1 auto; }
+}
+
+/* 结果分析：记录概览与空态 */
+.studioShell .history .runSummary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0 0 9px;
+}
+.studioShell .history .runSummary > span {
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #e8ecf2;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+.studioShell .history .runSummary b {
+  color: #273140;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.studioShell .history .runSummary small {
+  color: #7b8493;
+  font-size: 9.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.studioShell .history .runSummary > span[data-tone='ok'] {
+  border-color: #d6eadc;
+  background: #f4faf6;
+}
+.studioShell .history .runSummary > span[data-tone='ok'] b { color: #1f7a3d; }
+.studioShell .history .runSummary > span[data-tone='bad'] {
+  border-color: #f2d7d2;
+  background: #fef8f7;
+}
+.studioShell .history .runSummary > span[data-tone='bad'] b { color: #a52b21; }
+.studioShell .history .recordEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-height: 320px;
+  align-content: center;
+  text-align: center;
+}
+.studioShell .history .recordEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #dbe8f8;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #ffffff, #eaf3ff);
+  color: #0a5fc2;
+  box-shadow: 0 10px 22px -16px #1d4f8c66;
+}
+.studioShell .history .recordEmptyIcon svg { width: 22px; height: 22px; }
+.studioShell .history .recordEmpty h3 {
+  margin: 2px 0 0;
+  color: #1d2938;
+  font-size: 14.5px;
+  font-weight: 680;
+}
+.studioShell .history .recordEmpty p {
+  max-width: 340px;
+  margin: 0;
+  color: #6b7889;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.studioShell .history .recordEmpty button { margin-top: 4px; min-height: 34px !important; font-size: 12px !important; }
+.studioShell .history .recordLoading {
+  margin: 0;
+  padding: 26px 18px;
+  color: #7b8493;
+  font-size: 11.5px;
+  text-align: center;
+}
+@media (max-width: 1080px) {
+  .studioShell .history .runSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 试验中心：预检指标默认折叠 */
+.studioShell .preflight > h3 { margin-bottom: 0; }
+.studioShell .preflight > .preflightMore {
+  margin-top: 10px;
+  border: 1px solid #e8ecf2;
+  border-radius: 11px;
+  background: #f8fafc;
+  overflow: hidden;
+}
+.studioShell .preflight > .preflightMore > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  list-style: none;
+  cursor: pointer;
+  color: #364355;
+  font-size: 11.5px;
+  font-weight: 640;
+}
+.studioShell .preflight > .preflightMore > summary::-webkit-details-marker { display: none; }
+.studioShell .preflight > .preflightMore > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid #6f7c8d;
+  border-bottom: 1.5px solid #6f7c8d;
+  transform: rotate(-45deg);
+  transition: transform .16s;
+}
+.studioShell .preflight > .preflightMore[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+.studioShell .preflight > .preflightMore > summary em {
+  margin-left: auto;
+  color: #7b8493;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.studioShell .preflight > .preflightMore[open] > summary { border-bottom: 1px solid #e8ecf2; background: #fff; }
+.studioShell .preflight .preflightMore .blocks {
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+}
+.studioShell .preflight .preflightMore > p {
+  margin: 0;
+  padding: 0 10px 9px;
+  color: #6b7889;
+  font-size: 10.5px;
+  line-height: 1.55;
+}

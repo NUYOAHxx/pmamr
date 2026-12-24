@@ -1,15 +1,15 @@
 import { confirmAction } from './confirmAction'
 import VendorImport from './VendorImport'
 import { useEffect, useState } from 'react'
-import { Download, RotateCcw, Boxes, SlidersHorizontal, Navigation } from 'lucide-react'
+import { Download, RotateCcw, Boxes, SlidersHorizontal } from 'lucide-react'
 import { api, request, download, message, type StructureGroup } from './api'
-import { NavigationForm, Numeric, VehicleForm, type Props } from './Workspace'
+import { VehicleForm, type Props } from './Workspace'
 import { DesignDrive } from './PhysicalProfile'
 import { Tuning } from './Tuning'
 import VehicleStage, { category, type AssemblyData, type Part, type Section, type View } from './VehicleStage'
 import './vehicle.css'
 
-import { LoadToggle, StructureForm, groups } from './StructureForm'
+import { StructureForm, groups } from './StructureForm'
 const mm = (v: number) => +(v * 1000).toFixed(2)
 
 const categories = {
@@ -18,20 +18,10 @@ const categories = {
   drive: '驱动',
   motion: '运动',
   sensors: '传感器',
-  navigation: '导航',
 }
 type Property = keyof typeof categories
 
-export default function VehicleEditor({
-  member,
-  engineering,
-  setEngineering,
-  ...props
-}: Props & {
-  member: boolean
-  engineering: boolean
-  setEngineering: (value: boolean) => void
-}) {
+export default function VehicleEditor(props: Props & { member: boolean }) {
   const [query, search] = useState('')
   const [guides, displayGuides] = useState(true)
   const [property, setProperty] = useState<Property>('chassis')
@@ -46,27 +36,31 @@ export default function VehicleEditor({
     [view, orient] = useState<{ name: View }>({ name: '轴测' })
   const [spread, explode] = useState(0),
     [envelope, outline] = useState(false),
-    [review, open] = useState(false),
-    [html, load] = useState('')
+    [wheel, focusWheel] = useState(''),
+    [yaw, swivel] = useState(0)
+  const wheels =
+    data?.parts.filter((p) => /\/(Tread|Tire)$/.test(p.name)).map((p) => p.name.split('/')[0]) ?? []
+  const closeup = wheels.includes(wheel) ? wheel : ''
   const part = data?.parts.find((p) => p.name === name)
   const label = d.model === 'original' ? t.original : d.model
   const supportsCaster = ['differential', 'dual_steer'].includes(label)
   const active = group === 'caster' && !supportsCaster ? 'drive' : group
   const selectPart = (p: Part) => {
+    if (closeup && !p.name.startsWith(closeup + '/')) focusWheel('')
     highlight(p.name)
     if (category(p.name) === 'sensors') {
       setProperty('sensors')
       return
     }
     select(category(p.name))
-    setEngineering(true)
+
     setProperty('structure')
   }
   useEffect(() => {
     const ctrl = new AbortController()
     wait(true)
     warn('')
-    load('')
+
     const timer = setTimeout(async () => {
       try {
         const result = await api<AssemblyData>('assembly/parts', d, ctrl.signal)
@@ -82,19 +76,6 @@ export default function VehicleEditor({
       ctrl.abort()
     }
   }, [d.model, d.size, d.speed, d.structure, d.source, d.vendor])
-  useEffect(() => {
-    if (!review || pending || error) return
-    const ctrl = new AbortController()
-    request('assembly', d, ctrl.signal)
-      .then((r) => r.text())
-      .then((text) => {
-        if (!ctrl.signal.aborted) load(text)
-      })
-      .catch((e) => {
-        if (!ctrl.signal.aborted) load('离线评审载入失败：' + message(e).replace(/[<>]/g, ''))
-      })
-    return () => ctrl.abort()
-  }, [review, pending, error, data])
   async function zip() {
     busy(true)
     try {
@@ -110,6 +91,8 @@ export default function VehicleEditor({
     edit({ structure: null })
     highlight('')
     explode(0)
+    focusWheel('')
+    swivel(0)
     show('整车')
     orient({ name: '轴测' })
   }
@@ -126,20 +109,25 @@ export default function VehicleEditor({
       <VendorImport
         {...props}
         exportAction={
-          <button disabled={!data || pending || !!error || exporting} onClick={zip}>
+          <button
+            className="exportPrimary"
+            disabled={!data || pending || !!error || exporting}
+            onClick={zip}
+          >
             <Download />
             导出等效模型包
           </button>
         }
       />
-      <div className="assemblyToolbar">
-        <div className="segment">
+      <div className="editorToolbar">
+        <div className="hudGroup" role="group" aria-label="装配范围">
           {(['整车', '底盘', '去外壳'] as const).map((s) => (
             <button
               key={s}
-              className={s === section ? 'selected' : ''}
+              className={`hudButton${s === section ? ' selected' : ''}`}
               aria-pressed={s === section}
               onClick={() => {
+                focusWheel('')
                 show(s)
                 highlight('')
               }}
@@ -148,11 +136,12 @@ export default function VehicleEditor({
             </button>
           ))}
         </div>
-        <div className="segment">
+        <span className="hudDivider" aria-hidden="true" />
+        <div className="hudGroup" role="group" aria-label="视角">
           {(['轴测', '正视', '底视', '顶视'] as const).map((v) => (
             <button
               key={v}
-              className={view.name === v ? 'selected' : ''}
+              className={`hudButton${view.name === v ? ' selected' : ''}`}
               aria-pressed={view.name === v}
               onClick={() => orient({ name: v })}
             >
@@ -160,11 +149,57 @@ export default function VehicleEditor({
             </button>
           ))}
         </div>
+        {data && wheels.length > 0 && (
+          <div className="wheelControls">
+            <select
+              className="wheelSelect"
+              aria-label="轮组特写"
+              value={closeup}
+              onChange={(e) => {
+                focusWheel(e.target.value)
+                explode(0)
+                highlight('')
+              }}
+            >
+              <option value="">整车视野</option>
+              {wheels.map((w) => (
+                <option key={w} value={w}>
+                  {w
+                    .replace('Caster', '')
+                    .replace('Front', '前')
+                    .replace('Rear', '后')
+                    .replace('Left', '左')
+                    .replace('Right', '右')}{' '}
+                  · {w.startsWith('Caster') ? '脚轮' : '驱动轮'}
+                </option>
+              ))}
+            </select>
+            {data.caster_count && (!closeup || closeup.startsWith('Caster')) ? (
+              <label className="swivel">
+                <span>回转</span>
+                <input
+                  type="range"
+                  aria-label="脚轮回转"
+                  min="-180"
+                  max="180"
+                  value={yaw}
+                  onChange={(e) => swivel(+e.target.value)}
+                />
+                <output>{yaw}°</output>
+                <button aria-label="脚轮回正" onClick={() => swivel(0)}>
+                  <RotateCcw />
+                </button>
+              </label>
+            ) : null}
+          </div>
+        )}
       </div>
-      <div className="vehicleFrame">
+      <div className="editorStage" data-pending={pending || undefined}>
         {data && (
           <VehicleStage
             data={data}
+            wheel={closeup}
+            yaw={yaw}
             view={view}
             section={section}
             spread={spread}
@@ -174,97 +209,102 @@ export default function VehicleEditor({
             pick={selectPart}
           />
         )}
-        <small>
-          {pending
-            ? '正在校验装配…'
-            : error
-              ? data
-                ? '上次有效装配'
-                : '未生成装配'
-              : data
-                ? `${data.parts.length} 个零件　/　${data.wheels} 驱动轮　${data.caster_count} 脚轮`
-                : ''}
-        </small>
+        {!data && (
+          <div className="stagePlaceholder">
+            <Boxes />
+            <span>{pending ? '正在校验装配…' : error ? '未能生成装配' : ''}</span>
+          </div>
+        )}
+      </div>
+      <div className="editorDock">
+        {assembled && excess && !error && !pending && (
+          <div className="metricRow">
+            {d.model !== 'original' && (
+              <div className="metric">
+                <b>设计尺寸</b>
+                <span>
+                  {d.size.join(' × ')}
+                  <small>mm</small>
+                </span>
+              </div>
+            )}
+            <div className="metric">
+              <b>{d.structure?.values.loaded ? '带载包络' : '整机包络'}</b>
+              <span>
+                {assembled.join(' × ')}
+                <small>mm</small>
+              </span>
+            </div>
+          </div>
+        )}
+        {assembled && excess && !error && !pending && d.model !== 'original' && excess.some(Boolean) && (
+          <p className="metricWarn">
+            超出设计尺寸：
+            {excess
+              .map((v, i) => (v ? `${['长', '宽', '高'][i]} +${v} mm` : ''))
+              .filter(Boolean)
+              .join(' · ')}
+            。按实际包络检查通行。
+          </p>
+        )}
         {part && (
           <div className="partTag">
             {groups[category(part.name)]} · {part.name}　{part.size.map(mm).join(' × ')} mm
           </div>
         )}
-      </div>
-      <div className="assemblyToolbar">
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={envelope}
-            onChange={(e) => {
-              outline(e.target.checked)
-              explode(0)
-            }}
-          />
-          包络
-        </label>
-        <label className="toggle">
-          分解
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={spread}
-            onChange={(e) => {
-              explode(+e.target.value)
-              outline(false)
-            }}
-          />
-        </label>
-      </div>
-      {assembled && excess && !error && !pending && (
-        <div className="sizeAudit">
-          {d.model !== 'original' && (
-            <span>
-              <b>设计尺寸</b>
-              {d.size.join(' × ')} mm
-            </span>
-          )}
-          <span>
-            <b>{d.structure?.values.loaded ? '带载包络' : '整机包络'}</b>
-            {assembled.join(' × ')} mm
-          </span>
-          {d.model !== 'original' && excess.some(Boolean) && (
-            <span className="oversize">
-              超出设计尺寸：
-              {excess
-                .map((v, i) => (v ? `${['长', '宽', '高'][i]} +${v} mm` : ''))
-                .filter(Boolean)
-                .join(' · ')}
-              。按实际包络检查通行。
-            </span>
-          )}
+        <div className="dockBar">
+          <label className="dockToggle">
+            <input
+              type="checkbox"
+              checked={envelope}
+              onChange={(e) => {
+                outline(e.target.checked)
+                explode(0)
+              }}
+            />
+            包络
+          </label>
+          <label className="dockRange">
+            分解
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={spread}
+              onChange={(e) => {
+                focusWheel('')
+                explode(+e.target.value)
+                outline(false)
+              }}
+            />
+            <output>{spread}%</output>
+          </label>
+          <button className="dockReset" disabled={!d.structure} onClick={reset}>
+            <RotateCcw />
+            恢复结构
+          </button>
         </div>
-      )}
-      {error && (
-        <p role="alert" className="alert">
-          {error}
+        {error && (
+          <p role="alert" className="alert">
+            {error}
+          </p>
+        )}
+        <p className="editorNote">
+          <b>
+            {pending
+              ? '正在校验装配…'
+              : error
+                ? data
+                  ? '上次有效装配'
+                  : '未生成装配'
+                : data
+                  ? `${data.parts.length} 个零件 · ${data.wheels} 驱动轮 · ${data.caster_count} 脚轮`
+                  : ''}
+          </b>
+          {data && !pending && !error && '　·　'}点选零件切换编辑组 · 拖动旋转 · 滚轮缩放 · 概念装配，非加工图。导出包含离线查看器、GLB、DXF、FreeCAD
+          宏和零件表。
         </p>
-      )}
-      <div className="bar">
-        <small>点选零件切换编辑组 · 拖动旋转 · 滚轮缩放</small>
-        <button disabled={!d.structure} onClick={reset}>
-          <RotateCcw />
-          恢复全部结构
-        </button>
       </div>
-      <details onToggle={(e) => open(e.currentTarget.open)}>
-        <summary>离线评审 · 脚轮回转及轮组特写</summary>
-        {review &&
-          !pending &&
-          !error &&
-          (html ? (
-            <iframe title="参数化车辆装配" sandbox="allow-scripts" srcDoc={html} />
-          ) : (
-            <p>生成装配评审…</p>
-          ))}
-      </details>
-      <p>概念装配，非加工图。导出包含离线查看器、GLB、DXF、FreeCAD 宏和零件表。</p>
     </section>
   )
   const showDrive = !(d.model === 'original' && label === 'carter')
@@ -285,19 +325,7 @@ export default function VehicleEditor({
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <button
-          className="navShortcut"
-          onClick={() => {
-            setProperty('navigation')
-            document.querySelector('.vehicleProperties')?.scrollIntoView({ block: 'nearest' })
-          }}
-        >
-          <Navigation />
-          导航参数{' '}
-          <small>
-            {d.planner.toUpperCase()} / {d.controller.toUpperCase()}
-          </small>
-        </button>
+
         {error && <small>当前装配无效，请先修正参数。</small>}
         {!error &&
           data &&
@@ -313,19 +341,22 @@ export default function VehicleEditor({
                 <summary>
                   {groups[groupKey]} <small>{rows.length}</small>
                 </summary>
-                {rows.map((item) => (
-                  <button
-                    key={item.name}
-                    title={item.name}
-                    aria-pressed={part === item}
-                    onClick={() => {
-                      show('整车')
-                      selectPart(item)
-                    }}
-                  >
-                    {item.name}
-                  </button>
-                ))}
+                <div className="partList">
+                  {rows.map((item) => (
+                    <button
+                      key={item.name}
+                      title={item.name}
+                      aria-pressed={part === item}
+                      onClick={() => {
+                        focusWheel('')
+                        show('整车')
+                        selectPart(item)
+                      }}
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
               </details>
             )
           })}
@@ -343,30 +374,9 @@ export default function VehicleEditor({
             <SlidersHorizontal />
             车辆属性
           </h3>
-          <div className="segment" role="group" aria-label="设计模式">
-            {[false, true].map((value) => (
-              <button
-                key={String(value)}
-                aria-pressed={engineering === value}
-                className={engineering === value ? 'selected' : ''}
-                onClick={() => {
-                  setEngineering(value)
-                  if (!value && !['navigation', 'sensors'].includes(property)) setProperty('chassis')
-                }}
-              >
-                {value ? '工程模式' : '基础模式'}
-              </button>
-            ))}
-          </div>
           <div className="propertyCategories" role="group" aria-label="属性分类">
             {(Object.keys(categories) as Property[])
-              .filter((key) =>
-                key === 'sensors'
-                  ? d.model !== 'original'
-                  : engineering
-                    ? key !== 'drive' || showDrive
-                    : ['chassis', 'navigation'].includes(key),
-              )
+              .filter((key) => (key === 'sensors' ? d.model !== 'original' : key !== 'drive' || showDrive))
               .map((key) => (
                 <button
                   key={key}
@@ -374,30 +384,29 @@ export default function VehicleEditor({
                   onClick={() => {
                     setProperty(key)
                     if (key === 'sensors') {
+                      focusWheel('')
                       show('整车')
                       explode(0)
                       displayGuides(true)
                     }
                   }}
                 >
-                  {key === 'navigation' ? '导航参数' : categories[key]}
+                  {categories[key]}
                 </button>
               ))}
           </div>
-          {!engineering && property === 'chassis' && <p>工程模式可调整结构、驱动与运动约束。</p>}
-          {engineering && property === 'structure' && part && (
+          {property === 'structure' && part && (
             <div className="selectedPart">
               <strong>{part.name}</strong>
               <div>尺寸 · {part.size.map(mm).join(' × ')} mm</div>
               <div>装配位置 · {part.position.map(mm).join(' / ')} mm</div>
             </div>
           )}
-          {cargoMismatch && (!engineering || property !== 'drive') && (
+          {cargoMismatch && property !== 'drive' && (
             <p className="alert" role="alert">
               {loaded ? '已安装载荷，请填写正的载荷质量。' : '未安装载荷，载荷质量应为 0。'}
               <button
                 onClick={() => {
-                  setEngineering(true)
                   setProperty('drive')
                 }}
               >
@@ -407,25 +416,19 @@ export default function VehicleEditor({
           )}
           {!profile && (
             <p className="alert" role="alert">
-              请更新 Studio 服务以加载运动与导航参数。
+              请更新 Studio 服务以加载运动参数。
             </p>
           )}
-          {d.model !== 'original' &&
-            !t.structures?.[d.model] &&
-            (!engineering || property !== 'structure') && (
-              <p className="alert">请重启 Studio 后端以载入结构参数。</p>
-            )}
+          {d.model !== 'original' && !t.structures?.[d.model] && property !== 'structure' && (
+            <p className="alert">请重启 Studio 后端以载入结构参数。</p>
+          )}
         </div>
         {property === 'chassis' && (
-          <div>
+          <div className="chassisPanel">
             <VehicleForm {...props} />
-            {!engineering && d.model !== 'original' && profile && (
-              <Numeric label="最大前进速度 m/s" step={0.1} value={d.speed} set={(speed) => edit({ speed })} />
-            )}
-            {!engineering && <LoadToggle {...props} />}
           </div>
         )}
-        {engineering && property === 'structure' && (
+        {property === 'structure' && (
           <div>
             <StructureForm
               {...props}
@@ -438,12 +441,12 @@ export default function VehicleEditor({
             />
           </div>
         )}
-        {engineering && property === 'drive' && (
+        {property === 'drive' && (
           <div>
             <DesignDrive {...props} />
           </div>
         )}
-        {engineering && property === 'motion' && (
+        {property === 'motion' && (
           <div>
             <Tuning {...props} />
           </div>
@@ -470,6 +473,7 @@ export default function VehicleEditor({
                     checked={guides}
                     onChange={(e) => {
                       displayGuides(e.target.checked)
+                      focusWheel('')
                       show('整车')
                       explode(0)
                     }}
@@ -585,11 +589,6 @@ export default function VehicleEditor({
                 <p>安装与通行仍需复核；简化几何不代表实物、认证保护区或制动验证。</p>
               </>
             )}
-          </div>
-        )}
-        {property === 'navigation' && (
-          <div>
-            <NavigationForm {...props} member={member} />
           </div>
         )}
       </section>

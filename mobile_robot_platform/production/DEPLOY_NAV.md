@@ -25,9 +25,15 @@ export MRP_PLANAR_ROOT=/check
 .venv/bin/python -m studio --runs "$PWD/runs" --port 8765
 ```
 
-也可取消设置 MRP_PLANAR_CONTAINER，先 source /opt/ros/jazzy/setup.bash，再运行 Studio；默认用 /usr/bin/python3 调用试验工作进程，必要时设置 MRP_PLANAR_PYTHON。打开 http://127.0.0.1:8765，车辆设计 → 导航参数 → 打开导航策略工作台 → 二维试验场。先试单次直线，再扩大到四工况。保留 Studio home/planar 下的日志和轨迹。中止后不要将未完成项计为通过。
+也可取消设置 MRP_PLANAR_CONTAINER，先 source /opt/ros/jazzy/setup.bash，再运行 Studio；默认用 /usr/bin/python3 调用试验工作进程，必要时设置 MRP_PLANAR_PYTHON。打开 http://127.0.0.1:8765，车辆设计 → 场景与任务 → 导航预演。参数调整 → 到达与停车可选原生 RPP 实验；标准工况从预演工具打开。先试单次直线，再扩大到四工况。保留 Studio home/planar 下的日志和轨迹。中止后不要将未完成项计为通过。
 
-在同一套 Jazzy 环境从 production 执行 `python3 -m tools.check_nav2_jazzy --all`，然后执行 `python3 -m tools.planar_matrix /tmp/new-test --model differential --precision`（使用新输出目录）。默认二维目标容差 50 mm；矩阵候选和草稿是两个参数来源，不修改既有项目。仅当导航通过且停稳才做理想位姿反馈精停；3 mm/3° 是本平台演练判据，不是现场精度保证。不同底盘使用标准轮组运动学，不能替代三维仿真或实车验收。
+在同一套 Jazzy 环境从 production 执行 `python3 -m tools.check_nav2_jazzy --all`，然后执行 `python3 -m tools.planar_matrix /tmp/new-test --model differential --precision`（使用新输出目录）。矩阵候选默认目标容差 50 mm，项目预演沿用草稿；矩阵候选和草稿是两个参数来源，不修改既有项目。仅当导航通过且停稳才做理想位姿反馈精停；3 mm/3° 是本平台演练判据，不是现场精度保证。不同底盘使用标准轮组运动学，不能替代三维仿真或实车验收。
+
+## 原生导航与多车回归
+
+二维工作进程的 Python 还需 NumPy（Ubuntu 的 python3-numpy）。必须同步整个目录，包括 `tools/planar_fleet.py`、`tools/planar_project.py` 和 `vehicle_core/reservations.py`，不要混用旧容器里的 `/check`。原生试验不依赖 mrp_terminal。100 Hz RPP 转弯参数为理想反馈实验，需核对控制周期与里程计，不要当作实车参数；首次部署请串行试跑。具体命令及判据见 `tools/NAV2_JAZZY_CHECK.md`。
+
+同步预演支持 2–4 辆点到点任务。交叉路径按项目优先级预约；双车交换终点前在场景中指定通道外退让位。当前不支持多车循环、自动交通区或一般死锁恢复。不能把二维预约结果作为现场通行许可。
 
 ## 现场联合仿真（可选）
 

@@ -244,7 +244,7 @@ def draw_plan(out,w,h,boxes,targets,start,label,case):
         if plan:
             gate = entry(goal,plan['back_m'],plan['lateral_m'])
             pivot, end = departure(MODEL,gate,plan['turn_rad'])
-            svg.append(f'<g transform="translate({1000*end.x} {h+750-1000*end.y}) rotate({90-end.yaw*180/pi})">'
+            svg.append(f'<g transform="translate({1000*end.x} {h+750-1000*end.y:.8f}) rotate({90-end.yaw*180/pi})">'
                        '<rect x="-255" y="-420" width="510" height="840" fill="#d1f5eb" stroke="#14746d" '
                        'stroke-width="13" stroke-dasharray="35 22"/>'
                        '<path d="M0 -840V230l-75 -95m75 95l75 -95" fill="none" stroke="#14746d" stroke-width="24"/></g>')

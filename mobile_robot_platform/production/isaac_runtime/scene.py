@@ -80,18 +80,24 @@ _RENDER_TYPES = {'RenderProduct', 'RenderSettings', 'RenderVar'}
 
 def _render_property(prim, name):
     return (name in prim.GetPrimDefinition().GetPropertyNames() or
-            name.startswith(('omni:kit:', 'omni:render:', 'rtx:', 'outputs:')))
+            name.startswith(('omni:kit:', 'omni:render:', 'omni:rtx:', 'rtx:', 'outputs:')))
 
 
 def _viewport_product(prim):
-    # Kit may author orderedVars on an untyped viewport before RenderProduct is set.
     path = prim.GetPath()
-    return (str(path.GetParentPath()) == '/Render/OmniverseKit/HydraTextures'
-            and path.name.startswith('omni_kit_widget_viewport_')
-            and prim.GetTypeName() in ('', 'Scope')
-            and not prim.GetPrimTypeInfo().GetAppliedAPISchemas()
-            and all(prop.GetName() == 'orderedVars' and isinstance(prop, Usd.Relationship)
-                    for prop in prim.GetAuthoredProperties()))
+    if (str(path.GetParentPath()) != '/Render/OmniverseKit/HydraTextures'
+            or not path.name.startswith('omni_kit_widget_viewport_')
+            or prim.GetTypeName() not in ('', 'Scope', 'RenderProduct')):
+        return False
+    # Allow known rendering schemas only. USD registers CollisionAPI as PhysicsCollisionAPI.
+    schemas = prim.GetPrimTypeInfo().GetAppliedAPISchemas()
+    return (all(s.startswith('OmniRtx') for s in schemas)
+            and all(_viewport_property(prim, prop.GetName()) for prop in prim.GetAuthoredProperties()))
+
+
+def _viewport_property(prim, key):
+    return (key in ('orderedVars', 'viewPickingId', 'viewportHandle')
+            or key.startswith('viewport:') or _render_property(prim, key))
 
 
 def _render_prim(prim):
@@ -167,6 +173,7 @@ class Scene:
                 actual = list(b.GetMin())+list(b.GetMax())
                 require(not b.IsEmpty() and all(abs(a-v)<1e-6 for a,v in zip(actual,expected)),
                         'changed height bounds: '+name)
+        # KitHost already scopes attached vehicle writes to its temporary course layer.
         if existing_stage is None:
             self.stage.SetEditTarget(Usd.EditTarget(self.stage.GetSessionLayer()))
         for vehicle in (*self.vehicles.values(), *parked_visuals):
@@ -260,8 +267,8 @@ class Scene:
     def _render_change(self, path, name):
         if path.IsPropertyPath():
             prim = self.stage.GetPrimAtPath(name)
-            if prim and path.name == 'orderedVars' and _viewport_product(prim):
-                return True
+            if prim and _viewport_product(prim):
+                return _viewport_property(prim, path.name)
             return (prim and prim.GetTypeName() in _RENDER_TYPES and _render_prim(prim)
                     and _render_property(prim, path.name))
         if not path.IsPrimPath():

@@ -20,6 +20,7 @@ type Controller = {
 type Preview = {
   smoother: { max_velocity: number[] }
   review: {
+    convergence?: { start: number; seconds: number; timeout: number } | null
     braking?: { distance: number; approach: number; explicit: boolean; decel: number } | null
     writes: { key: string; label: string; requested: number; generated: Record<string, unknown> }[]
     inactive: Record<string, string>
@@ -71,7 +72,7 @@ export default function NavigationPreview({ draft, clear }: { draft: Draft; clea
   if (result?.input !== draft) return <p>正在计算导航参数…</p>
   const data = result.data
   if (!data) return <p role="alert">{result.error}</p>
-  const braking = data.review.braking
+  const { braking, convergence } = data.review
   const inactive = Object.entries(data.review.inactive)
   const c = data.controllers.FollowPath
   const speed = c.desired_linear_vel ?? c.vx_max ?? c.max_vel_x
@@ -80,9 +81,12 @@ export default function NavigationPreview({ draft, clear }: { draft: Draft; clea
       <strong>生成值 · 非节点读回</strong>
       <details className="navBrake" open={!!draft.nav_tuning?.goal_stopped}>
         <summary>
-          到达判据 · {data.goal.xy_goal_tolerance * 1000} mm /{' '}
-          {((data.goal.yaw_goal_tolerance * 180) / Math.PI).toFixed(1)}°
+          Nav2 收敛条件 · {data.goal.xy_goal_tolerance * 1000} mm /{' '}
+          {Number(((data.goal.yaw_goal_tolerance * 180) / Math.PI).toFixed(4))}°
         </summary>
+        {draft.controller === 'rpp' && !!draft.nav_tuning?.rpp_center_budget && (
+          <p>上方为 Nav2 参考点判据。车身中心按草稿目标独立核对，航向误差会放大偏心位移。</p>
+        )}
         {data.goal.trans_stopped_velocity !== undefined ? (
           <p>
             同步检查位置、朝向与里程计速度：≤ {data.goal.trans_stopped_velocity} m/s、≤{' '}
@@ -96,6 +100,16 @@ export default function NavigationPreview({ draft, clear }: { draft: Draft; clea
           {data.progress.required_movement_radius} m。此处不是工位验收。
         </small>
       </details>
+      {convergence && convergence.seconds >= convergence.timeout && (
+        <section className="navBrake" data-short="true">
+          <strong>末段可能触发无进展超时</strong>
+          <p>
+            按直线比例减速估算，从距目标 {Number((1000 * convergence.start).toFixed(2))} mm 到收敛半径约需{' '}
+            {convergence.seconds.toFixed(2)} s，进展检查时限 {convergence.timeout} s。
+            请核对最小进展距离与纵向增益。实际计时取决于上次进展位置。
+          </p>
+        </section>
+      )}
       {braking && (
         <section className="navBrake" data-short={braking.approach < braking.distance}>
           <strong>RPP 末段制动估算</strong>

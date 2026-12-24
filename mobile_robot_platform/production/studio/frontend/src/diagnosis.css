@@ -108,3 +108,12 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* 诊断标题与记录视图其他层级统一 */
+.diagnosis .finding h4 {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 6px 0 4px;
+  color: #7a3a05;
+}

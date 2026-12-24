@@ -3,6 +3,7 @@
 Run with ROS sourced: python3 -m tools.check_nav2_jazzy [--overrides]
 No map, simulator or robot required. Does not evaluate driving performance.
 """
+from contextlib import contextmanager
 import argparse
 import json
 import platform
@@ -65,6 +66,20 @@ def capture(case, call):
 
 
 def check(path, namespace, case, *, exercise=None, catalog=None):
+    with configured(path, namespace, case, simulation=bool(exercise)) as (node, call, report):
+        if report['status'] != 'matched':
+            return False
+        if catalog:
+            catalog(case, call)
+        if exercise:
+            case.navigation_readback = report
+            exercise(node, case, call)
+        return True
+
+
+@contextmanager
+def configured(path, namespace, case, *, simulation, executor=None, clock_topic=None):
+    """Hold a real server group until its simulation (possibly shared) exits."""
     from ament_index_python.packages import get_package_prefix
     import rclpy
     from lifecycle_msgs.srv import ChangeState
@@ -72,7 +87,9 @@ def check(path, namespace, case, *, exercise=None, catalog=None):
 
     node = rclpy.create_node('check_parameters', namespace=namespace)
     processes = []
-    if exercise:
+    if executor is not None:
+        executor.add_node(node)
+    if simulation and not clock_topic:
         from rosgraph_msgs.msg import Clock
         clock = node.create_publisher(Clock, 'clock', 10)
         node.create_timer(.02, lambda: clock.publish(Clock(clock=node.get_clock().now().to_msg())))
@@ -82,7 +99,10 @@ def check(path, namespace, case, *, exercise=None, catalog=None):
         if not client.wait_for_service(timeout_sec=8.):
             raise RuntimeError('No service: ' + name)
         future = client.call_async(request)
-        rclpy.spin_until_future_complete(node, future, timeout_sec=12.)
+        if executor is None:
+            rclpy.spin_until_future_complete(node, future, timeout_sec=12.)
+        else:
+            executor.spin_until_future_complete(future, timeout_sec=12.)
         if not future.done():
             raise RuntimeError('Timeout: ' + name)
         return future.result()
@@ -91,9 +111,10 @@ def check(path, namespace, case, *, exercise=None, catalog=None):
         for server, package in SERVERS.items():
             exe = Path(get_package_prefix(package)) / 'lib' / package / server
             extra = []
-            if exercise:
+            if simulation:
                 for topic in ('tf', 'tf_static', 'map', 'clock'):
-                    extra.extend(['-r', '/'+topic+':='+namespace+'/'+topic])
+                    dest = clock_topic if topic == 'clock' and clock_topic else namespace+'/'+topic
+                    extra.extend(['-r', '/'+topic+':='+dest])
                 if server in ('controller_server', 'velocity_smoother'):
                     extra.extend(['-r', 'cmd_vel:=cmd_vel_nav'])
             processes.append(subprocess.Popen([str(exe), '--ros-args', '-r', '__ns:='+namespace,
@@ -104,16 +125,10 @@ def check(path, namespace, case, *, exercise=None, catalog=None):
                 raise RuntimeError('Failed to configure ' + server)
         bridge = SimpleNamespace(case=case, run_dir=path.parent, sample={'stamp_ns': 0},
                                  create_client=node.create_client, destroy_client=node.destroy_client,
-                                 tick=lambda: rclpy.spin_once(node, timeout_sec=.01))
+                                 tick=lambda: executor.spin_once(timeout_sec=.01) if executor else rclpy.spin_once(node, timeout_sec=.01))
         report = readback(bridge)
         print(report['status'], report['checked'], report['missing'], report['differences'], report['errors'], flush=True)
-        if report['status'] != 'matched':
-            return False
-        if catalog:
-            catalog(case, call)
-        if exercise:
-            exercise(node, case, call)
-        return True
+        yield node, call, report
     finally:
         for proc in processes:
             proc.send_signal(signal.SIGINT)
@@ -123,6 +138,8 @@ def check(path, namespace, case, *, exercise=None, catalog=None):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        if executor is not None:
+            executor.remove_node(node)
         node.destroy_node()
 
 

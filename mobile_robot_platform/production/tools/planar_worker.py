@@ -14,10 +14,16 @@ def main():
         path = Path(folder)/'trace.json'
         live = path.with_suffix('.live.json')
         log = path.with_suffix('.log')
+        args = sys.argv[1:]
+        if '--project-stdin' in args:
+            args.remove('--project-stdin')
+            file = Path(folder)/'project.json'
+            file.write_text(sys.stdin.readline(32000000))
+            args.extend(['--project-file', str(file)])
         with log.open('w') as output:
-            proc = subprocess.Popen([sys.executable, '-m', 'tools.nav2_planar', *sys.argv[1:], '--output', str(path)],
+            proc = subprocess.Popen([sys.executable, '-m', 'tools.nav2_planar', *args, '--output', str(path)],
                                     stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True)
-            deadline = time.monotonic()+145
+            deadline = time.monotonic()+(260 if '--project-file' in args else 145)
             try:
                 while proc.poll() is None:
                     if select.select([sys.stdin], [], [], .25)[0] or time.monotonic() >= deadline:

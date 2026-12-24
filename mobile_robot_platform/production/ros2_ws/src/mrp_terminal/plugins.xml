@@ -1,0 +1,5 @@
+<library path="mrp_terminal">
+  <class type="mrp_terminal::Controller" base_class_type="nav2_core::Controller">
+    <description>Differential drive path follower with terminal pose tracking.</description>
+  </class>
+</library>

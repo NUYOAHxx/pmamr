@@ -95,9 +95,82 @@ python3 -m tools.planar_matrix /tmp/repeats --scene detour --planner navfn --con
 可导入该摘要；仅从可信文件合并候选参数。该操作不是在线运行或数字签名验证。其他草稿覆盖、
 车辆参数、低实时率模式会保留，必须复核生成值。差速参考车、非低实时率、理想定位、无负载。
 
-统一使用 StoppedGoalChecker，目标容差 0.10 m / 0.12 rad，持续停稳观察 0.5 s。
+默认候选使用 StoppedGoalChecker，目标容差 0.05 m / 0.12 rad，持续停稳观察 0.5 s。
 NavFn + DWB 试验组合将正向采样上限设为底盘可用上限的 0.5，路径和目标对齐前探距离 0.05 m，
 GoalDist 权重 36，ObstacleFootprint 权重 0.12。两个 RPP 组合使用 1.4 m 接近减速距离；
 Smac + RPP 采用 Dubins 搜索并旋转对准，不能生成倒车段，在需要倒车或狭窄工位可能无解。
 这些是工具内的试验候选，非平台默认设置。`monitor_events` 仅记录收到的状态变更，
 `*_age_s` 是本地收到指令后的时间，不是消息源时间；末帧观察不是故障归因。
+
+
+## 原生控制器严格到位实验
+
+在 Jazzy 测试环境直接执行，无须构建 `mrp_terminal`。每条命令指定一个新目录：
+
+```bash
+python3 -m tools.planar_matrix /tmp/native-baseline --native baseline --scene straight --planner navfn
+python3 -m tools.planar_matrix /tmp/native-rpp --native probe --scene straight --planner navfn --controller rpp --repeat 3
+```
+
+`baseline` 仅施加原生目标设置，`probe` 再叠加对应控制器的实验参数，均禁止 `--precision`。
+目标为车身中心误差 ≤ 0.00001 m、航向绝对误差 ≤ 0.01°。矩阵要求动作完成、实际参数抽查一致、
+末端零指令及静止里程计持续 0.5 s；`native_target_passed` 与一般任务的 `passed` 是不同判据。
+接管点不代替最终工位。失败时记录的是末帧，不是停稳精度。`reverse_total_m` 是整程负纵向速度积分。
+
+工作台 → 参数调整 → 到达与停车：差速 NavFn + RPP 的直线对照设置来自 `NATIVE_RPP_STRAIGHT`。
+它允许 0.00001 m/s 的接近速度，假设连续、无死区的理想运动学和理想里程计；不是实车可控速度。
+该对照不能推广为弯道、绕障或工位标定，且不改变项目安全净距。标准工况与项目地图不是同一场景。
+
+### 转弯与绕障（实验）
+
+从完整 production 目录、Jazzy 环境执行，输出文件必须不存在。若只复制了上面的最小读回工具，需另外同步 `tools/planar*.py` 和 `tools/nav2_planar.py`。
+
+```bash
+T=$(python3 -c 'import json; from vehicle_core.nav_config import NATIVE_RPP_TURN; print(json.dumps(NATIVE_RPP_TURN))')
+python3 -m tools.nav2_planar --controller rpp --scene corner --hold .5 --tuning "$T" --output /tmp/mrp-corner.json
+S=$(python3 -c 'import json; from vehicle_core.nav_config import NATIVE_RPP_TURN; print(json.dumps(dict(NATIVE_RPP_TURN,hybrid_forward=1)))')
+python3 -m tools.nav2_planar --planner smac --controller rpp --scene corridor --hold .5 --tuning "$S" --output /tmp/mrp-corridor.json
+```
+
+`rpp_center_budget=1` 只收紧参考点检查器，不修改目标位姿。参考点位置误差最多使用中心预算的一半；另一半按 `偏心距 × |航向误差|` 分配，保留用户更严的航向限制。最终参考点、车身中心和航向都要分别通过检查。100 Hz 控制与平滑、200 Hz 理想运动反馈是实验设置；原生旋转仍可能振荡、超时或停稳后越界。85 秒无进展时间是显式实验值，会延长失败发现时间。标准地图采用 100 mm 静态净距，额外的矩形扩张仅作独立保守碰撞复核，不扩张激光观测。项目地图使用冻结的实际净距。
+
+## 多车共同世界（项目预演）
+
+同步 `tools/planar*.py`、`tools/nav2_planar.py`、`tools/check_nav2_jazzy.py`、`vehicle_core` 和
+`mrp_bringup/nav_audit.py` 至测试环境。当前支持 2–4 辆自研车独立点到点导航。每车独立命名空间、
+Nav2 服务、速度链路和传感器，复用单车 `participant()` 与 `motion_step()`。每次使用统一时刻，
+先推进全部车辆、检查车辆间扫掠，再合并地图和其他车包络的射线。`peer_beams` 统计扰动前被其他车辆
+截短的射线数，不是实际消费帧数。回放按同一时间读取各车样本，不向控制链路发送指令。
+
+按 `vehicle_core.traffic.schedule` 的起终点连线与车体包络预判冲突，优先级高者先行，同级按车号；被起终点阻塞时先让占用者移开。双车互换终点必须设置通道外的可用退让位；退让车按同一原生控制器和停速流程到位，另一车完成后才恢复任务。放行后刷新全局代价地图并等待新的雷达发布和更新周期，局部避障与碰撞监视保持运行。轨迹记录 `reservation` 与 `traffic`（`clear`、`start`、`arrived`），Studio 复核先后顺序。优先级基于起终点而非动态路径交叉预测，不能保证所有绕行都无冲突。仍拒绝三车以上互锁、自动交通区、补给和循环路线；未做一般死锁恢复。失败时终止批次并保留可取得的各车证据。
+
+## 兼容历史试验：在 FollowPath 内使用自研末段插件（非原生基准）
+
+需要在目标 Jazzy 环境构建 `mrp_terminal`，不复制其他架构的二进制文件。
+以下操作在包含当前 production 源码、已安装上述依赖的 Linux 测试环境执行：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+(cd ros2_ws && colcon build --packages-select mrp_terminal)
+source ros2_ws/install/setup.bash
+python3 -m tools.nav2_planar --scene project --project-file "$PACKET" --hold .5 --output nav-only.json
+python3 -m tools.nav2_planar --scene project --project-file "$PACKET" --hold .5 --precision --output with-backup.json
+```
+
+`PACKET` 是 Studio 从已冻结的项目生成、含 `target` 和 `entry` 的单段 worker 输入，
+不是未选择目标的批次 `project.json`。两次使用同一段、同一份配置。Docker 运行时在
+`MRP_PLANAR_ROOT/ros2_ws` 构建；Studio worker 在容器内加载该工作空间。
+历史草稿若显式配置非零 `terminal_range_m`，仍可运行该插件；原生实验按钮会将其关闭。
+参数见 `vehicle_core.nav_config.DIRECT_APPROACH`，是理想定位试验值，非实车安全标定。
+
+`terminal_range_m=0` 不加载插件。开启后，巡航仍由选定控制器执行；当目标位于前方、
+可沿终点朝向接近且有制动距离时，在同一 FollowPath 动作内切换到前向位置反馈。
+控制器按剩余纵向距离缩小速度，使横向偏差沿二次曲线趋零。控制增益和反应余量是实验值，
+并非加加速度连续性或任意路径可行性的保证。代价地图带净距的包络、速度平滑、碰撞监视和项目
+栅格检查仍执行。终点附近狭窄、路径要求倒车或没有可用接近方向时可能失败，不能降低净距来补偿。
+
+以 `navigation_outcome` 为准核对精停前的几何中心和角度误差；`terminal_active` 来自
+插件发布的跟踪状态，`overshoot_m` 是启用该跟踪律后车身中心越过目标横截面的最大纵向量，
+`reverse_m` 是此段实测负向车速积分。它们不是全程换向统计。目标为切入点时指标仅针对切入点，
+仍要验证后续工位插入。禁用 `--precision` 的试验没有额外修正，打开它后可比对最后一帧
+`samples` 与 `precision.samples`、`precision.final_base`，检查有无额外移动。

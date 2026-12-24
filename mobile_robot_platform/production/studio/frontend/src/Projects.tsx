@@ -9,9 +9,32 @@ import {
   Map as MapIcon,
   RotateCcw,
   Search,
+  TriangleAlert,
 } from 'lucide-react'
 import { models, type Setup, type Project, type Draft } from './api'
 import './home.css'
+
+function SetupWarnings({ items }: { items: string[] }) {
+  if (!items.length) return null
+  return (
+    <details className="setupWarnings">
+      <summary>
+        <span className="setupWarningsIcon"><TriangleAlert /></span>
+        <span className="setupWarningsText">
+          <strong>{items.length} 项环境提示</strong>
+          <small>场景模板或依赖需要处理，当前仍可继续编辑其他项目</small>
+        </span>
+        <em>查看详情</em>
+      </summary>
+      <ul>
+        {items.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 export default function Projects({
   home,
   apply,
@@ -139,6 +162,20 @@ export default function Projects({
     return (
       <div className="library">
         <div className="libraryMain">
+          <div className="libraryOverview">
+            <div>
+              <span className="homeBadge"><FolderOpen /></span>
+              <div><small>已保存项目</small><b>{setup.projects.length}</b></div>
+            </div>
+            <div>
+              <span className="homeBadge"><RotateCcw /></span>
+              <div><small>回收站</small><b>{setup.trash?.length ?? 0}</b></div>
+            </div>
+            <div>
+              <span className="homeBadge"><Layers3 /></span>
+              <div><small>场景模板</small><b>{setup.templates.length}</b></div>
+            </div>
+          </div>
           <div className="bar libraryBar">
             <div className="segment">
               <button className={!trash ? 'selected' : ''} onClick={() => toggle(false)}>
@@ -157,11 +194,7 @@ export default function Projects({
               />
             </label>
           </div>
-          {setup.warnings.map((w) => (
-            <p key={w} className="alert">
-              {w}
-            </p>
-          ))}
+          <SetupWarnings items={setup.warnings} />
           <div className="libraryList">{list.length ? list : empty}</div>
           <p className="libraryFoot">清理项目不删除原始场景、模型或历史试验结果。</p>
         </div>
@@ -266,11 +299,7 @@ export default function Projects({
           </div>
           <button onClick={() => navigate(2)}>全部项目与资源</button>
         </div>
-        {setup.warnings.map((w) => (
-          <p key={w} className="alert">
-            {w}
-          </p>
-        ))}
+        <SetupWarnings items={setup.warnings} />
         <div className="homeList">
           {list.length ? list : empty}
           {!trash && rows.length > 4 && (

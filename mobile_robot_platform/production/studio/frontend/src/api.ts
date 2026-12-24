@@ -79,6 +79,8 @@ export type RobotPlan = {
   rows: string[][]
 }
 export type Draft = {
+  missing_start?: boolean
+  missing_goal?: boolean
   keepouts?: number[][]
   design_physics?: Record<string, number> | null
   vehicle_source?: 'design' | 'supplier'
@@ -101,6 +103,8 @@ export type Draft = {
   single_goal?: boolean
   route?: Route | null
   fleet_plan?: {
+    missing_starts?: number[]
+    missing_goals?: number[]
     supply?: boolean
     standby?: string | null
     dispatch?: 'async' | 'rounds'
@@ -151,6 +155,10 @@ export type NavField = {
 }
 export type Template = {
   nav_fields: Record<string, NavField>
+  native_target: Record<string, number>
+  native_rpp_turn: Record<string, number>
+  native_rpp_straight: Record<string, number>
+  direct_approach?: Record<string, Record<string, number>>
   nav_limits?: Record<string, [number, number]>
   profiles?: Record<string, { dwb_samples: number[]; [key: string]: number | number[] }>
   name: string

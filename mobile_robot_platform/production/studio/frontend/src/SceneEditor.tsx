@@ -121,6 +121,9 @@ export default function SceneEditor({
   selectCar,
   flat,
   toggleFlat,
+  taskPanel,
+  showTask,
+  onShowTask,
   sceneTool,
   viewingUsd,
   viewUsd,
@@ -131,6 +134,9 @@ export default function SceneEditor({
   selectCar: (i: number) => void
   flat: boolean
   toggleFlat: (v: boolean) => void
+  taskPanel?: React.ReactNode
+  showTask?: boolean
+  onShowTask?: (v: boolean) => void
   sceneTool: string
   viewingUsd: boolean
   viewUsd: (v: boolean) => void
@@ -217,8 +223,8 @@ export default function SceneEditor({
     // alignment or USD must not silently freeze the next-step button.
     reportScene(!!scene && !loading && !error && (!supplier || !!d.robot_plan?.key))
   }, [scene, loading, error, supplier, d.robot_plan?.key, reportScene])
-  const count = d.stops?.length ?? 0
 
+  const count = d.stops?.length ?? 0
   const navigation = (
     <>
       {' '}
@@ -231,51 +237,19 @@ export default function SceneEditor({
             : '运行时加载厂商外观，使用等效驱动。'}
         </p>
       )}
-      <div className="sceneTool card">
-        {tab !== 'engineering' && (
-          <button onClick={() => show('engineering')}>
-            <ArrowLeft />
-            返回场景
-          </button>
-        )}
-        <div>
-          <strong>
-            {t.name} · {count} 个工位
-          </strong>
-          <small>
-            {survey
-              ? '配准尚未应用，请先完成或放弃试算'
-              : d.mode === 'fleet'
-                ? (d.fleet_plan?.jobs.length ?? 0) < 2
-                  ? '已保留车 1 的起点和配置。点击「添加车辆」放置下一辆车，再设置每辆车的目的地。'
-                  : '选车调整起点，去任务设计安排每辆车的目的地。'
-                : '拖动车辆设置起点。可直接移动临时终点，或添加工位供任务选用。'}
-          </small>
-        </div>
-        {tab !== 'usd' && (
-          <button
-            onClick={() => {
-              chooseAsset(t.draft.source)
-              show('usd')
-            }}
-          >
-            <FileBox />
-            查看 USD
-          </button>
-        )}
-        {tab !== 'alignment' && (
-          <button onClick={() => show('alignment')}>
-            <Crosshair />
-            地图配准
-          </button>
-        )}
-      </div>
+      {tab !== 'engineering' && (
+        <button onClick={() => show('engineering')}>
+          <ArrowLeft />
+          返回场景
+        </button>
+      )}
+      {survey && <p role="status">配准尚未应用，请先完成或放弃试算</p>}
     </>
   )
   if (tab === 'usd')
     return (
-      <div className="sceneEditor">
-        {navigation}
+      <div className="sceneEditor usdScene">
+        <div className="usdPageHead">{navigation}</div>
         <Suspense fallback={<p>载入三维引擎…</p>}>
           <UsdView
             asset={asset}
@@ -367,32 +341,42 @@ export default function SceneEditor({
   }
 
   const equipment = layout && (
-    <div className="sceneProperties">
-      <h3>设备布局</h3>{' '}
-      <div>
-        <details>
-          <summary>调整车间尺寸与通道</summary>
-          {(
-            [
-              ['opening_deg', '开口角 °'],
-              ['aisle_mm', '前方通道 mm'],
-              ['machine_spacing_mm', '机台间距 mm'],
-            ] as const
-          ).map(([key, title]) => (
-            <Numeric
-              key={key}
-              label={title}
-              value={layout[key]}
-              step={key === 'opening_deg' ? 1 : 100}
-              set={(n) => patch({ [key]: n })}
-            />
-          ))}
-          <p>厂房尺寸随参数联动。起点和临时终点为绝对坐标，绑定的工位随机台移动。</p>
+    <div className="sceneProperties equipmentPanel">
+      <section className="equipmentSection">
+        <details open>
+          <summary>
+            <span>
+              <b>车间尺寸与通道</b>
+              <small>厂房尺寸随参数联动</small>
+            </span>
+          </summary>
+          <div className="equipmentFields">
+            {(
+              [
+                ['opening_deg', '开口角 °'],
+                ['aisle_mm', '前方通道 mm'],
+                ['machine_spacing_mm', '机台间距 mm'],
+              ] as const
+            ).map(([key, title]) => (
+              <Numeric
+                key={key}
+                label={title}
+                value={layout[key]}
+                step={key === 'opening_deg' ? 1 : 100}
+                set={(n) => patch({ [key]: n })}
+              />
+            ))}
+          </div>
+          <p>起点和临时终点为绝对坐标，绑定的工位随机台移动。</p>
         </details>
-      </div>
-      <div>
-        <label>
-          编辑机台或障碍物
+      </section>
+      <section className="equipmentSection">
+        <div className="equipmentSectionHead">
+          <b>机台与障碍物</b>
+          <span>{layout.blocks.length} 个障碍物</span>
+        </div>
+        <label className="equipmentSelect">
+          <span>编辑对象</span>
           <select value={selected} onChange={(e) => pick(e.target.value)}>
             {[
               'NXP01',
@@ -404,77 +388,83 @@ export default function SceneEditor({
             ))}
           </select>
         </label>
-        {block
-          ? (
-              [
-                ['x', '中心 X mm'],
-                ['y', '中心 Y mm'],
-                ['w', '长度 mm'],
-                ['h', '宽度 mm'],
-                ['yaw', '旋转 °'],
-              ] as const
-            ).map(([key, title]) => (
-              <Numeric
-                key={key}
-                label={title}
-                value={block[key]}
-                set={(n) => patch({ blocks: replace(layout.blocks, blockIndex, { ...block, [key]: n }) })}
-              />
-            ))
-          : layout.offsets[machine]?.map((v, j) => (
-              <Numeric
-                label={['偏移 X mm', '偏移 Y mm', '旋转角度 °'][j]}
-                key={j}
-                value={v}
-                set={(n) =>
-                  patch({
-                    offsets: replace(layout.offsets, machine, replace(layout.offsets[machine], j, n)),
-                  })
-                }
-              />
-            ))}
-        {block && (
+        <div className="equipmentFields">
+          {block
+            ? (
+                [
+                  ['x', '中心 X mm'],
+                  ['y', '中心 Y mm'],
+                  ['w', '长度 mm'],
+                  ['h', '宽度 mm'],
+                  ['yaw', '旋转 °'],
+                ] as const
+              ).map(([key, title]) => (
+                <Numeric
+                  key={key}
+                  label={title}
+                  value={block[key]}
+                  set={(n) =>
+                    patch({ blocks: replace(layout.blocks, blockIndex, { ...block, [key]: n }) })
+                  }
+                />
+              ))
+            : layout.offsets[machine]?.map((v, j) => (
+                <Numeric
+                  label={['偏移 X mm', '偏移 Y mm', '旋转角度 °'][j]}
+                  key={j}
+                  value={v}
+                  set={(n) =>
+                    patch({
+                      offsets: replace(layout.offsets, machine, replace(layout.offsets[machine], j, n)),
+                    })
+                  }
+                />
+              ))}
+        </div>
+        <div className="equipmentActions">
+          {block && (
+            <button
+              className="wide remove"
+              onClick={() => {
+                patch({ blocks: layout.blocks.filter((_, i) => i !== blockIndex) })
+                pick('NXP01')
+              }}
+            >
+              <Trash2 />
+              移除障碍物
+            </button>
+          )}
           <button
             className="wide"
+            disabled={layout.blocks.length >= 24}
             onClick={() => {
-              patch({ blocks: layout.blocks.filter((_, i) => i !== blockIndex) })
+              patch({
+                blocks: [
+                  ...layout.blocks,
+                  { x: 1200 + layout.blocks.length * 660, y: 1050, w: 480, h: 420, yaw: 0 },
+                ],
+              })
+              pick('Block' + String(layout.blocks.length + 1).padStart(2, '0'))
+            }}
+          >
+            <Plus />
+            添加障碍物
+          </button>
+          <button
+            className="wide"
+            disabled={!d.layout}
+            onClick={() => {
+              if (!confirm('恢复标准布局将重置机台并移除自定义障碍物，工位和车辆坐标会保留。继续？')) return
+              edit({ layout: null })
               pick('NXP01')
             }}
           >
-            移除障碍物
-            <Trash2 />
+            <RotateCcw />
+            恢复标准布局
           </button>
-        )}
-        <button
-          className="wide"
-          disabled={layout.blocks.length >= 24}
-          onClick={() => {
-            patch({
-              blocks: [
-                ...layout.blocks,
-                { x: 1200 + layout.blocks.length * 660, y: 1050, w: 480, h: 420, yaw: 0 },
-              ],
-            })
-            pick('Block' + String(layout.blocks.length + 1).padStart(2, '0'))
-          }}
-        >
-          添加障碍物
-          <Plus />
-        </button>
-        <button
-          className="wide"
-          disabled={!d.layout}
-          onClick={() => {
-            if (!confirm('恢复标准布局将重置机台并移除自定义障碍物，工位和车辆坐标会保留。继续？')) return
-            edit({ layout: null })
-            pick('NXP01')
-          }}
-        >
-          恢复标准布局
-          <RotateCcw />
-        </button>
+        </div>
         <p>机台与障碍物高 2 m。生成独立场景，不改原始文件。</p>
-      </div>
+      </section>
     </div>
   )
   const stopPanel = (idx: number, index: (i: number) => void, center?: number[]) => {
@@ -689,21 +679,6 @@ export default function SceneEditor({
                 )}
               </>
             )}
-            {referenced(stop.id) && <p>当前工位已用于任务。请先在任务设计中移除对应路线引用，再删除。</p>}
-            <button
-              className="wide"
-              disabled={!!referenced(stop.id)}
-              onClick={() => {
-                edit({
-                  stops: stops.filter((_, i) => i !== idx),
-                  entry_mm: stops.length > 1 ? d.entry_mm : null,
-                })
-                index(stops.length > 1 ? 0 : -1)
-              }}
-            >
-              删除当前工位
-              <Trash2 />
-            </button>
           </>
         )}
       </div>
@@ -721,10 +696,32 @@ export default function SceneEditor({
         ) : (
           <Suspense fallback={<p>读取画布…</p>}>
             <Engineering
+              utilities={
+                <>
+                  <button
+                    onClick={() => {
+                      chooseAsset(t.draft.source)
+                      show('usd')
+                    }}
+                  >
+                    <FileBox />
+                    查看 USD
+                  </button>
+                  {!t.synthetic && (
+                    <button onClick={() => show('alignment')}>
+                      <Crosshair />
+                      地图配准
+                    </button>
+                  )}
+                </>
+              }
               carIndex={carIndex}
               selectCar={selectCar}
               flat={flat}
               toggleFlat={toggleFlat}
+              taskPanel={taskPanel}
+              showTask={showTask}
+              onShowTask={onShowTask}
               addingCar={sceneTool === 'vehicle'}
               draft={d}
               edit={edit}

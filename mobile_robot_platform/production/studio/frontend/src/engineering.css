@@ -66,7 +66,7 @@ article:has(.engineering) {
   align-items: start;
 }
 .planGrid:has(.objectTree:not([hidden])) {
-  --objects: clamp(182px, 15vw, 238px);
+  --objects: clamp(168px, 13vw, 218px);
 }
 .planGrid:has(.planInspector:not([hidden])) {
   --properties: clamp(272px, 21vw, 334px);
@@ -468,4 +468,1788 @@ article:has(.engineering) {
   color: #6e6e73;
   border-radius: 6px;
   pointer-events: none;
+}
+
+.planBar {gap:6px; padding:5px; background:white; border:1px solid var(--line); border-radius:12px}
+.planBar .toolMenu {position:relative; margin:0;padding:0;border:0}
+.planBar .toolMenu summary {cursor:pointer; list-style:none; padding:8px 10px;font-size:13px;font-weight:500;margin:0;border-radius:7px}
+.planBar .toolMenu:is([open],:hover) summary {background:#edf3fa;color:#0058b0}
+.toolMenu>div {position:absolute;z-index:30;top:calc(100% + 5px);left:0;min-width:155px;padding:5px;background:white;box-shadow:0 6px 22px #18304a26;border-radius:10px;border:1px solid var(--line)}
+.toolMenu:last-of-type>div {left:auto;right:0}
+.toolMenu>div strong {display:block;padding:7px;font-size:12px;color:#505766}
+.planBar .toolMenu button {display:flex;justify-content:flex-start;width:100%;border:0;padding:8px;font-size:13px;white-space:nowrap}
+.planBar .toolMenu button:hover {background:#edf3fa}
+.planBar > button {border-color:transparent;min-height:32px;padding:7px}
+
+/* ── 场景工具条 ───────────────────────────────────── */
+.planBar {
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  border: 1px solid #e7eaf0;
+  background: linear-gradient(180deg, #fff, #fcfcfd);
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.planBar .segment {
+  flex: none;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 11px;
+  background: #eef1f6b3;
+  border: 1px solid #e4e8ef;
+}
+.planBar .segment button {
+  position: relative;
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+.planBarDivider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: #e6e9ef;
+}
+.planBar > button,
+.planBarToggles button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: #4b5362;
+  border-radius: 9px;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition:
+    background-color 140ms,
+    color 140ms,
+    box-shadow 140ms,
+    transform 140ms;
+}
+.planBar > button svg,
+.planBarToggles button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.planBar > button:hover:not(:disabled):not(.on),
+.planBarToggles button:hover:not(:disabled):not(.on) {
+  background: #f1f4f9 !important;
+  color: #1d1d1f;
+  transform: none;
+  box-shadow: none !important;
+}
+.planBar > button.on,
+.planBarToggles button.on,
+.planBar .segment button.selected {
+  color: var(--ink) !important;
+  background: linear-gradient(180deg, #fff, #f7f9fc) !important;
+  border-color: #fff !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 8px 18px -10px #1d304f80,
+    0 2px 6px -3px #1d304f2e !important;
+  transform: translateY(-1px);
+}
+.planBar > button.on::after,
+.planBarToggles button.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: translateX(-50%);
+}
+.planBar > button.planIconButton {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 !important;
+  justify-content: center;
+  color: #59606d;
+}
+.planBarToggles {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 11px;
+  background: #f4f6f9;
+  border: 1px solid #eceff4;
+}
+.planBarToggles button {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.planBarToggles button svg {
+  width: 14px;
+  height: 14px;
+}
+.planBarToggles button.on {
+  transform: none;
+}
+.planBarToggles button.on::after {
+  width: 10px;
+  bottom: 1px;
+}
+.planBar .toolMenu {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.planBar .toolMenu summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 8px 5px 10px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: #4b5362;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  list-style: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms,
+    color 140ms,
+    box-shadow 140ms;
+}
+.planBar .toolMenu summary::-webkit-details-marker {
+  display: none;
+}
+.planBar .toolMenu summary:hover,
+.planBar .toolMenu[open] summary {
+  background: #f1f4f9;
+  color: #1d1d1f;
+}
+.planBar .toolMenu[open] summary {
+  background: linear-gradient(180deg, #fff, #f7f9fc);
+  border-color: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 8px 18px -10px #1d304f80,
+    0 2px 6px -3px #1d304f2e;
+}
+.menuChevron {
+  width: 13px;
+  height: 13px;
+  opacity: 0.5;
+  transition: transform 180ms;
+}
+.toolMenu[open] .menuChevron {
+  transform: rotate(180deg);
+  opacity: 0.75;
+}
+.planBar .toolMenu.overflowMenu summary {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+.overflowMenu summary .menuChevron {
+  display: none;
+}
+.overflowMenu summary > svg {
+  width: 17px;
+  height: 17px;
+}
+.toolMenu > div {
+  top: calc(100% + 8px);
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid #e7eaf0;
+  background: #fff;
+  box-shadow:
+    0 18px 40px -16px #1d304f4d,
+    0 2px 8px #1d304f14;
+}
+.toolMenu > div strong {
+  padding: 7px 9px 5px;
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: 0.03em;
+  color: #8a93a3;
+}
+.planBar .toolMenu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  font-weight: 520;
+  color: #3a4351;
+  text-align: left;
+  border: 0 !important;
+  border-radius: 8px;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.planBar .toolMenu button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  opacity: 0.72;
+}
+.planBar .toolMenu button:hover {
+  background: #f2f5f9 !important;
+  color: #1d1d1f;
+  transform: none;
+  box-shadow: none !important;
+}
+.planBar .toolMenu button.on {
+  background: #eef4fb !important;
+  color: #0a5fc2 !important;
+}
+.planBar .toolMenu button.dangerAction {
+  color: #b3261e;
+}
+.planBar .toolMenu button.dangerAction:hover {
+  background: #fdf0ee !important;
+  color: #8f1d17;
+}
+.overflowMenu > div,
+.toolMenu:last-of-type > div {
+  left: auto;
+  right: 0;
+}
+@media (max-width: 1120px) {
+  .planBarToggles button {
+    font-size: 0;
+    gap: 0;
+    padding: 4px 8px;
+  }
+  .planBarToggles button svg {
+    width: 16px;
+    height: 16px;
+  }
+  .planBarToggles button.on::after {
+    display: none;
+  }
+}
+
+/* ── 属性检查器 ───────────────────────────────────── */
+.planInspector {
+  gap: 12px;
+  padding: 14px 14px 16px;
+}
+.propertyHeading {
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.propertyHeading > svg {
+  flex: none;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #f2f8ff, #e8f1fd);
+  border: 1px solid #d8e7f8;
+  color: #0071e3 !important;
+}
+.propertyHeading small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  color: #8a93a3;
+}
+.propertyHeading h3 {
+  font-size: 17px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.propertyHeading button {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+.planInspector > details {
+  display: block;
+  overflow: hidden;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: #f7f8fa;
+}
+.planInspector > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 620;
+  color: #3a4351;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.planInspector > details > summary::-webkit-details-marker {
+  display: none;
+}
+.planInspector > details > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid #8a93a3;
+  border-bottom: 1.5px solid #8a93a3;
+  transform: rotate(-45deg);
+  transition: transform 180ms ease;
+}
+.planInspector > details[open] > summary {
+  background: #fff;
+  border-bottom: 1px solid #eceff3;
+}
+.planInspector > details[open] > summary::before {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.planInspector > details[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-bottom: 12px;
+  background: #fff;
+}
+.planInspector > details[open] > :not(summary) {
+  margin-inline: 12px;
+}
+.planInspector > details label {
+  display: grid;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.03em;
+  color: #6b7280;
+}
+.planInspector > details select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 560;
+  color: #1d1d1f;
+  border-radius: 10px;
+  border: 1px solid #e3e7ee;
+  background: #f5f6f9;
+  box-shadow: none;
+}
+.planInspector > details select:focus {
+  outline: none;
+  background: #fff;
+  border-color: #9dc3f0;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.planInspector > details > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  margin: 0 12px 12px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: #0a5fc2;
+  border-radius: 10px;
+}
+.planInspector > details[open] > button {
+  margin-inline: 12px;
+}
+.planInspector .propertySection {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 660;
+  letter-spacing: 0.06em;
+  color: #8a93a3;
+}
+.planInspector .poseRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.planInspector .poseRow label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 8px 8px;
+  border-radius: 11px;
+  background: #f5f6f9;
+  border: 1px solid #e7eaf0;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  color: #6b7280;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.planInspector .poseRow label:focus-within {
+  background: #fff;
+  border-color: #9dc3f0;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.planInspector .poseRow input {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 14.5px;
+  font-weight: 640;
+  color: #1d1d1f;
+  font-variant-numeric: tabular-nums;
+}
+.planInspector .poseRow input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.propertyFacts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+  padding: 2px 11px;
+  border: 1px solid #e8ebf0;
+  border-radius: 13px;
+  background: #fafbfc;
+  font-size: 12px;
+}
+.propertyFacts dt,
+.propertyFacts dd {
+  display: flex;
+  align-items: center;
+  padding: 8px 0;
+}
+.propertyFacts dt {
+  color: #8a93a3;
+  font-weight: 520;
+}
+.propertyFacts dd {
+  justify-content: flex-end;
+  margin: 0;
+  text-align: right;
+  font-weight: 620;
+  color: #1d1d1f;
+  overflow-wrap: anywhere;
+}
+.propertyFacts dt:not(:first-of-type),
+.propertyFacts dd:not(:first-of-type) {
+  border-top: 1px solid #eceff3;
+}
+.planInspector > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
+  margin: 0;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+.planInspector > button svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.8;
+}
+.studioShell .planInspector > button.actionPrimary {
+  color: #0a5fc2 !important;
+  box-shadow:
+    inset 0 0 0 1px #9dc3f0,
+    0 6px 14px -10px #1d304f66 !important;
+}
+.planInspector small {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #6e7684;
+}
+
+.planBar > button.dangerAction {
+  color: #b3261e;
+}
+.planBar > button.dangerAction:hover:not(:disabled) {
+  background: #fdf0ee !important;
+  color: #8f1d17;
+}
+
+/* 车辆库（工具条弹出） + 对象面板车型切换 */
+.planBar .toolMenu.libraryMenu > div {
+  width: 286px;
+  padding: 6px;
+}
+.libraryList {
+  display: grid;
+  gap: 3px;
+  max-height: 320px;
+  overflow: auto;
+}
+.planBar .toolMenu .libraryList button {
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 7px 9px;
+  white-space: normal;
+}
+.libraryList button > span {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.libraryList b {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: #1d1d1f;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.libraryList small {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 500;
+  color: #6b7280;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.planBar .toolMenu .libraryList button svg {
+  width: 14px;
+  height: 14px;
+  opacity: 1;
+  color: #0a5fc2;
+}
+.carTypePanel {
+  display: grid;
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #fff, #fafbfc);
+}
+.carTypeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.carTypeHead span {
+  font-size: 10.5px;
+  font-weight: 660;
+  letter-spacing: 0.06em;
+  color: #6b7280;
+}
+.carTypeHead small {
+  font-size: 10.5px;
+  font-weight: 520;
+  color: #8a93a3;
+}
+.carTypeNow {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.carTypeNow small {
+  font-size: 10.5px;
+  color: #8a93a3;
+}
+.carTypeNow strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: #1d1d1f;
+}
+.carTypeSelect {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+}
+.carTypeSelect select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid #e4e8ee;
+  border-radius: 10px;
+  background: #f5f6f9;
+  font-size: 12.5px;
+  color: #1d1d1f;
+}
+.carTypeSelect select:focus {
+  outline: none;
+  border-color: #9dc3f0;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.studioShell main .carTypePanel .carTypeApply {
+  width: 100%;
+  min-height: 36px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0a5fc2 !important;
+  box-shadow: inset 0 0 0 1px #b9d8f8, 0 8px 18px -12px #1d304f66 !important;
+}
+.planBar .toolMenu .libraryList button::after {
+  display: none;
+}
+
+/* 工具条下拉触发器（车辆库 / 更多工具）与全站玻璃按钮完全一致 */
+.planBar .toolMenu summary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: #4b5362;
+  border: 1px solid #ffffffd9 !important;
+  border-radius: 9px;
+  background:
+    radial-gradient(130% 90% at 16% -30%, #ffffffd9 0%, #ffffff00 58%),
+    linear-gradient(168deg, #ffffff9c 0%, #ffffff59 42%, #e6eaf28f 78%, #d5dce7ab 100%) !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f0f,
+    0 8px 18px -12px #1d304f4d,
+    0 1px 3px #1d304f14 !important;
+  backdrop-filter: blur(22px) saturate(190%) brightness(1.05) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(190%) brightness(1.05) !important;
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.7, 0.3, 1.2),
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms,
+    color 150ms !important;
+}
+.planBar .toolMenu summary > svg:first-child {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  opacity: 1;
+}
+.planBar .toolMenu summary .menuChevron {
+  width: 13px;
+  height: 13px;
+  opacity: 0.5;
+}
+.planBar .toolMenu summary:hover,
+.planBar .toolMenu[open] summary {
+  background:
+    radial-gradient(130% 90% at 16% -30%, #fffffff5 0%, #ffffff00 58%),
+    linear-gradient(168deg, #ffffffe6 0%, #ffffff99 42%, #eef2f8d1 78%, #dde4efd1 100%) !important;
+  border-color: #fff !important;
+  color: #1d1d1f;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f0f,
+    0 12px 24px -12px #1d304f73,
+    0 3px 8px -3px #1d304f2e,
+    0 0 0 1px #ffffffe6 !important;
+  transform: translateY(-1.5px) !important;
+}
+.planBar .toolMenu[open] summary {
+  color: var(--ink) !important;
+  font-weight: 650;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%) !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 4px #1d1d1f14,
+    0 12px 24px -12px #1d304f80,
+    0 4px 10px -5px #1d304f2e !important;
+  transform: translateY(-2px) !important;
+}
+.planBar .toolMenu[open] summary::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.planBar .toolMenu.overflowMenu summary {
+  width: 32px;
+  padding: 0;
+  gap: 0;
+}
+.planBar .toolMenu.overflowMenu summary .menuChevron {
+  display: none;
+}
+
+/* 车队任务面板 + 共享路线编辑器（任务设计检查器） */
+.taskInspector .fleetFlow {
+  display: grid;
+  gap: 11px;
+  padding: 13px !important;
+  border: 1px solid #e7eaf0;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.fleetHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fleetHead h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: #1d1d1f;
+}
+.fleetHead p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #6b7280;
+}
+.fleetBadge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid #e4e8ef;
+  border-radius: 999px;
+  background: #f2f5f9;
+  font-size: 11px;
+  font-weight: 640;
+  color: #3a4351;
+}
+.fleetBadge svg {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+}
+.taskInspector .fleetFlow .fleetSequence {
+  margin: 0;
+  padding: 10px 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #fafbfd, #f5f7fa);
+}
+.taskInspector .fleetFlow .fleetSequence > strong {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 680;
+  letter-spacing: 0.06em;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow .fleetSequence > small {
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #8a93a3;
+}
+.taskInspector .fleetFlow .fleetSequenceRows {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.taskInspector .fleetFlow .fleetSequenceRows button {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 9px;
+  border: 1px solid #e6e9ef !important;
+  border-radius: 10px !important;
+  background: #fff !important;
+  box-shadow: none !important;
+  color: #3a4351;
+  text-align: left;
+  white-space: normal;
+  transform: none !important;
+}
+.taskInspector .fleetFlow .fleetSequenceRows button::after {
+  display: none !important;
+}
+.taskInspector .fleetFlow .fleetSequenceRows button:hover {
+  border-color: #d6dfeb !important;
+  transform: none !important;
+}
+.taskInspector .fleetFlow .fleetSequenceRows button[aria-pressed='true'] {
+  border-color: #fff !important;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%) !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 8px 16px -12px #1d304f80 !important;
+}
+.taskInspector .fleetFlow .fleetSequenceRows b {
+  display: flex;
+  flex: 0 0 100%;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 640;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow .fleetSequenceRows span {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 7px;
+  overflow: hidden;
+  border: 1px solid #e7eaf0;
+  border-radius: 7px;
+  background: #f2f5f9;
+  font-size: 10.5px;
+  font-weight: 560;
+  color: #3a4351;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.taskInspector .fleetFlow .fleetSequenceRows [aria-pressed='true'] span {
+  border-color: #d5e5fb;
+  background: #eff6ff;
+  color: #0a5fc2;
+}
+.taskInspector .fleetFlow .fleetList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.taskInspector .fleetFlow .fleetList button {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px;
+  border: 1px solid #e7eaf0 !important;
+  border-radius: 12px !important;
+  background: #f7f8fa !important;
+  box-shadow: none !important;
+  text-align: left;
+  transform: none !important;
+}
+.taskInspector .fleetFlow .fleetList button::after {
+  display: none !important;
+}
+.taskInspector .fleetFlow .fleetList button:hover {
+  border-color: #d5dfec !important;
+  background: #fff !important;
+  transform: none !important;
+}
+.taskInspector .fleetFlow .fleetList button[aria-pressed='true'] {
+  border-color: #fff !important;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(172deg, #ffffffee 0%, #f7f9fce6 55%, #eaeff5e0 100%) !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 10px 20px -14px #1d304f80 !important;
+  transform: translateY(-1px) !important;
+}
+.fleetCarNo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #eef2f7;
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b5362;
+}
+.fleetList button[aria-pressed='true'] .fleetCarNo {
+  background: #e8f2ff;
+  color: #0a5fc2;
+}
+.fleetCarText {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.fleetCarText b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.35;
+  color: #1d1d1f;
+  white-space: normal;
+}
+.fleetCarText b svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: #6b7280;
+}
+.fleetCarText small {
+  overflow-wrap: anywhere;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow .memberConfig {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 14px;
+  background: #fff;
+}
+.taskInspector .fleetFlow .memberConfig > legend {
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 680;
+  letter-spacing: 0.05em;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow .memberSummary {
+  display: grid;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid #eceff3;
+  border-radius: 11px;
+  background: #f7f8fa;
+}
+.memberSummary > small {
+  font-size: 11px;
+  line-height: 1.5;
+  color: #6b7280;
+  overflow-wrap: anywhere;
+}
+.memberActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.memberActions button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 9px !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.memberActions button svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.memberActions .dangerAction {
+  color: #b3261e !important;
+}
+.taskInspector .routeEditor {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.taskInspector .routeEditor > h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 660;
+  color: #1d1d1f;
+}
+.taskInspector .routeEditor .routeMode {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #e7eaf0;
+  border-radius: 10px;
+  background: #f5f7fa;
+  font-size: 11.5px;
+  font-weight: 520;
+  line-height: 1.5;
+  color: #4b5362;
+  overflow-wrap: anywhere;
+}
+.taskInspector .routeEditor .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.taskInspector .routeEditor .actions button {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 9px !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: normal;
+}
+.taskInspector .routeEditor .stationBank {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fbfcfd, #f5f7fa);
+}
+.taskInspector .routeEditor .stationBank > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.stationBank strong {
+  font-size: 12px;
+  font-weight: 660;
+  color: #1d1d1f;
+}
+.taskInspector .routeEditor .stationBank > div:first-child button {
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 8px !important;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.taskInspector .routeEditor .stationBank small {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #6b7280;
+}
+.taskInspector .routeEditor .stationOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: none;
+}
+.taskInspector .routeEditor .stationOptions button {
+  min-width: 40px;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: 8px !important;
+  font-size: 11.5px;
+  font-weight: 620;
+}
+.taskInspector .routeEditor .stationOptions button.picked {
+  color: #0a5fc2 !important;
+  box-shadow:
+    inset 0 0 0 1px #b9d8f8,
+    0 4px 10px -8px #1d304f59 !important;
+}
+.taskInspector .routeEditor .stationOptions button:disabled {
+  opacity: 0.45;
+}
+.taskInspector .routeEditor .allStations {
+  justify-content: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: 8px !important;
+  font-size: 11px;
+  font-weight: 600;
+}
+.taskInspector .routeEditor .flowNote {
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid #e1ebf7;
+  border-radius: 10px;
+  background: #f2f6fb;
+  font-size: 11.5px;
+  font-weight: 520;
+  line-height: 1.55;
+  color: #2f4b6e;
+  overflow-wrap: anywhere;
+}
+.taskInspector .routeRow {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid #e7eaf0;
+  border-radius: 11px;
+  background: #fafbfc;
+}
+.routeIndex {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: #eef2f8;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4b5362;
+}
+.routeMain {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.taskInspector .routeRow select {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid #e6e9ef;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 11.5px;
+}
+.routeTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.taskInspector .routeTools button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: 7px !important;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #4b5362;
+}
+.taskInspector .routeTools button svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.taskInspector .routeTools .routeRemove {
+  margin-left: auto;
+  color: #b3261e !important;
+}
+.taskInspector .fleetFlow .memberConfig > label {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow .memberConfig > label select {
+  width: auto;
+  max-width: 62%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid #e4e8ee;
+  border-radius: 9px;
+  background: #f5f6f9;
+  font-size: 11.5px;
+}
+.taskInspector .fleetFlow .memberConfig > label.toggle {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e7eaf0;
+  border-radius: 10px;
+  background: #f5f6f9;
+  font-size: 11.5px;
+  color: #3a4351;
+}
+.taskInspector .fleetFlow .memberConfig > p:not(.alert) {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #8a93a3;
+}
+.taskInspector .fleetFlow > label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #fafbfc;
+  font-size: 11px;
+  font-weight: 620;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow > label > select {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid #e4e8ee;
+  border-radius: 9px;
+  background: #fff;
+  font-size: 12px;
+  color: #1d1d1f;
+}
+.taskInspector .fleetFlow > p {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #f7f8fa;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+.taskInspector .fleetFlow .flowExtra {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #fafbfc;
+}
+.taskInspector .fleetFlow .flowExtra summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 11px;
+  font-size: 11.5px;
+  font-weight: 640;
+  color: #3a4351 !important;
+  list-style: none;
+  cursor: pointer;
+}
+.taskInspector .fleetFlow .flowExtra summary::-webkit-details-marker {
+  display: none;
+}
+.taskInspector .fleetFlow .flowExtra summary::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid #8a93a3;
+  border-bottom: 1.5px solid #8a93a3;
+  transform: rotate(-45deg);
+  transition: transform 180ms ease;
+}
+.taskInspector .fleetFlow .flowExtra[open] summary::before {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.taskInspector .fleetFlow .flowExtra > *:not(summary) {
+  margin-inline: 11px;
+}
+.taskInspector .fleetFlow .flowExtra > *:not(summary):last-child {
+  margin-bottom: 11px;
+}
+.taskInspector .fleetFlow .flowExtra label {
+  margin-block: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #3a4351;
+}
+.taskInspector .fleetFlow .flowExtra small {
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+
+/* 面板显示开关：明确区分按下 / 未按下 */
+.planBarToggles {
+  gap: 3px !important;
+  padding: 3px !important;
+  border-radius: 12px !important;
+  background: #e7ebf2 !important;
+  border: 1px solid #dfe5ee !important;
+  box-shadow: inset 0 1px 2px #1d304f14 !important;
+}
+.planBarToggles button {
+  position: relative;
+  min-height: 28px !important;
+  padding: 4px 10px !important;
+  border: 1px solid transparent !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #6b7280 !important;
+  font-weight: 560 !important;
+  transform: none !important;
+}
+.planBarToggles button svg {
+  opacity: 0.65;
+}
+.planBarToggles button:hover:not(.on):not(:disabled) {
+  background: #f2f6fb !important;
+  color: #1d1d1f !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+.planBarToggles button.on {
+  color: #0a5fc2 !important;
+  font-weight: 650 !important;
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(180deg, #ffffff 0%, #f3f8ff 100%) !important;
+  border-color: #fff !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 5px 12px -6px #1d304f73,
+    0 0 0 1px #cfe0f5 !important;
+  transform: translateY(-1px) !important;
+}
+.planBarToggles button.on svg {
+  opacity: 1;
+  color: #0071e3;
+}
+.planBarToggles button.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+
+/* 统一激活态按钮文字颜色（与全站一致） */
+.studioShell
+  main
+  button:is([aria-pressed='true'], [aria-current], .selected, .active, .on):not(.primary):not(
+    .ghost
+  ):not(.danger):not(.dangerAction),
+.studioShell
+  main
+  button:is([aria-pressed='true'], [aria-current], .selected, .active, .on):not(.primary):not(
+    .ghost
+  ):not(.danger):not(.dangerAction)
+  :is(small, b, span, strong, svg) {
+  color: #0a5fc2 !important;
+}
+
+/* ── 设备布局面板 ─────────────────────────────────── */
+.equipmentTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid #e9edf3;
+}
+.equipmentTitle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.equipmentTitle > span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #d8e7f8;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f2f8ff, #e8f1fd);
+  color: #0071e3;
+}
+.equipmentTitle > span svg {
+  width: 16px;
+  height: 16px;
+}
+.equipmentTitle h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.equipmentTitle small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: #6b7280;
+}
+.studioShell main .equipmentTop .equipmentDone {
+  flex: none;
+  min-height: 30px;
+  padding: 4px 9px !important;
+  border: 1px solid #e3e8ef !important;
+  border-radius: 9px !important;
+  background: #f7f8fa !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  color: #4a5260 !important;
+  font-size: 11px;
+  font-weight: 560;
+  gap: 4px;
+  transform: none !important;
+}
+.studioShell main .equipmentTop .equipmentDone:hover {
+  background: #fff !important;
+  border-color: #d6dfeb !important;
+  transform: none !important;
+  box-shadow: 0 4px 10px -8px #1d304f59 !important;
+}
+.equipmentTop .equipmentDone svg {
+  width: 13px;
+  height: 13px;
+}
+.equipmentPanel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.equipmentSection {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px 11px 11px;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #fff, #fafbfd);
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.equipmentSection details {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.equipmentSection details > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  list-style: none;
+  cursor: pointer;
+}
+.equipmentSection details > summary::-webkit-details-marker {
+  display: none;
+}
+.equipmentSection details > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid #7b8494;
+  border-bottom: 1.6px solid #7b8494;
+  border-radius: 1px;
+  transform: rotate(-45deg);
+  transition: transform 170ms;
+}
+.equipmentSection details[open] > summary::before {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.equipmentSection details > summary > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.equipmentSection summary b,
+.equipmentSectionHead b {
+  font-size: 12.5px;
+  font-weight: 640;
+  color: #2d3440;
+}
+.equipmentSection summary small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #6b7280;
+}
+.equipmentSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.equipmentSectionHead span {
+  padding: 2px 7px;
+  border: 1px solid #e6e9ef;
+  border-radius: 999px;
+  background: #f4f6f9;
+  font-size: 10.5px;
+  font-weight: 560;
+  color: #6b7280;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.equipmentFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  gap: 7px;
+  min-width: 0;
+}
+.equipmentFields > label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 8px 8px;
+  border: 1px solid #e7eaf0;
+  border-radius: 10px;
+  background: #f5f6f9;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #6b7280;
+  transition:
+    background-color 140ms,
+    border-color 140ms,
+    box-shadow 140ms;
+}
+.equipmentFields > label:focus-within {
+  border-color: #9dc3f0;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0071e322;
+}
+.equipmentFields > label input {
+  width: 100%;
+  min-width: 0;
+  min-height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #1d1d1f;
+  font-size: 14.5px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  outline: none;
+}
+.equipmentSelect {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #6b7280;
+}
+.equipmentSelect select {
+  min-height: 34px;
+  margin: 0;
+  padding: 4px 9px;
+  border: 1px solid #e4e8ee;
+  border-radius: 9px;
+  background: #f5f6f9;
+  color: #1d1d1f;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.equipmentSelect select:focus {
+  border-color: #9dc3f0;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0071e322;
+  outline: none;
+}
+.equipmentActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.studioShell main .equipmentActions button.wide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 8px !important;
+  border: 1px solid #e7eaf0 !important;
+  border-radius: 10px !important;
+  background: #f7f8fa !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  color: #3a4351 !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  transform: none !important;
+}
+.studioShell main .equipmentActions button.wide:last-child {
+  grid-column: 1 / -1;
+}
+.studioShell main .equipmentActions button.wide:hover:not(:disabled) {
+  border-color: #d5dfec !important;
+  background: #fff !important;
+  transform: none !important;
+  box-shadow: 0 5px 12px -8px #1d304f59 !important;
+}
+.studioShell main .equipmentActions button.wide:disabled {
+  opacity: 0.45;
+}
+.equipmentActions button.wide svg {
+  width: 13px;
+  height: 13px;
+}
+.studioShell main .equipmentActions button.wide.remove {
+  color: #b3261e !important;
+}
+.equipmentSection p,
+.equipmentPanel .equipmentSection p {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid #eceff3;
+  border-radius: 9px;
+  background: #f7f8fa;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+
+/* 收窄时工具条按钮只显示图标 */
+@media (max-width: 1360px) {
+  .planBar > button:not(.planIconButton),
+  .planBar .toolMenu summary,
+  .planBarToggles button {
+    width: 32px;
+    min-width: 32px;
+    padding: 0 !important;
+    gap: 0 !important;
+    justify-content: center;
+    font-size: 0 !important;
+  }
+  .planBar > button:not(.planIconButton) svg,
+  .planBar .toolMenu summary > svg:first-child,
+  .planBarToggles button svg {
+    width: 16px !important;
+    height: 16px !important;
+  }
+  .planBar .toolMenu summary > span,
+  .planBar .toolMenu summary .menuChevron {
+    display: none !important;
+  }
+  .planBar .toolMenu summary {
+    gap: 0 !important;
+    padding: 0 !important;
+  }
+  .planBar > button:not(.planIconButton)::after,
+  .planBarToggles button.on::after {
+    width: 10px;
+  }
+}
+
+/* 更多工具并入面板按钮组 */
+.planBarToggles .toolMenu {
+  position: relative;
+  margin: 0;
+  padding: 0;
+}
+.planBarToggles .toolMenu summary {
+  width: 28px;
+  min-height: 28px;
+  padding: 0 !important;
+  justify-content: center;
+  gap: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #6b7280;
+}
+.planBarToggles .toolMenu summary > svg:first-child {
+  width: 14px;
+  height: 14px;
+  opacity: 0.65;
+}
+.planBarToggles .toolMenu summary:hover,
+.planBarToggles .toolMenu[open] summary {
+  background: #f2f6fb;
+  border-color: transparent;
+  color: #1d1d1f;
+  box-shadow: none;
+  transform: none;
+}
+.planBarToggles .toolMenu[open] summary {
+  background:
+    radial-gradient(120% 85% at 20% -28%, #fffffff2 0%, #ffffff00 62%),
+    linear-gradient(180deg, #ffffff 0%, #f3f8ff 100%);
+  border-color: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 5px 12px -6px #1d304f73,
+    0 0 0 1px #cfe0f5;
+  color: #0a5fc2;
+}
+.planBarToggles .toolMenu[open] summary > svg:first-child {
+  opacity: 1;
+}
+.planBarToggles .toolMenu summary .menuChevron {
+  display: none;
+}
+.planBarToggles .toolMenu > div {
+  top: calc(100% + 10px);
+  left: auto;
+  right: 0;
+}
+@media (max-width: 1360px) {
+  .planBarToggles .toolMenu summary {
+    width: 32px;
+    min-height: 28px;
+  }
+  .planBarToggles .toolMenu summary > svg:first-child {
+    width: 16px !important;
+    height: 16px !important;
+  }
+}
+.planBarToggles .toolMenu.overflowMenu summary {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+@media (max-width: 1360px) {
+  .planBarToggles .toolMenu.overflowMenu summary {
+    width: 32px;
+  }
 }

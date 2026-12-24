@@ -1,5 +1,4 @@
 import { Tuning } from './Tuning'
-import { NavigationForm } from './Workspace'
 import { StructureForm } from './StructureForm'
 import { JointMapping, mappingIssue } from './JointMapping'
 import { useState, useEffect, useRef } from 'react'
@@ -214,12 +213,6 @@ export default function RobotTrial({
           {valid && (
             <>
               <Tuning draft={draft} edit={edit} template={template} />
-              <NavigationForm
-                draft={draft}
-                edit={edit}
-                template={template}
-                member={!!draft.fleet_plan?.jobs.length && draft.mode === 'fleet'}
-              />
             </>
           )}
           {valid && (

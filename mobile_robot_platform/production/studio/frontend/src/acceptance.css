@@ -413,3 +413,380 @@ details.dirBlock[open] > summary.dirHead:after {
 .dirNote li:nth-child(odd) code {
   background: #f5f5f7;
 }
+
+/* 系统设置：连接状态与启动环境 */
+.studioShell .env {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 18px 20px 20px;
+  border: 1px solid #e5e9f0;
+  border-radius: 18px;
+  background:
+    radial-gradient(110% 80% at 100% 0%, #f1f8ff 0%, transparent 45%),
+    linear-gradient(180deg, #ffffff, #fbfcfe);
+  box-shadow: 0 1px 2px #1d304f0a, 0 22px 46px -40px #1d304f66;
+}
+.studioShell .env .envHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid #edf0f4;
+}
+.envHeadIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #f2f8ff, #dbeaff);
+  box-shadow: inset 0 0 0 1px #cfe2f8, 0 8px 18px -12px #1d4f8c80;
+  color: #0a5fc2;
+}
+.envHeadIcon svg { width: 19px; height: 19px; }
+.envHeadText { display: grid; gap: 2px; min-width: 0; }
+.envHeadText h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; color: #1d1d1f; }
+.envHeadText small { font-size: 11.5px; line-height: 1.5; color: #6b7788; }
+.envOverall {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid #f0dcc4;
+  border-radius: 999px;
+  background: #fff8ef;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #9a4a0c;
+  white-space: nowrap;
+}
+.envOverall i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e06a2b;
+  box-shadow: 0 0 0 3px #e06a2b22;
+}
+.envOverall[data-ok] {
+  border-color: #cfe8d7;
+  background: #f2fbf5;
+  color: #1f7a3d;
+}
+.envOverall[data-ok] i { background: #30a14e; box-shadow: 0 0 0 3px #30a14e22; }
+
+.studioShell .env .envStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.studioShell .env .envStats > div {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 11px 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f08;
+}
+.studioShell .env .envStats > div[data-tone='warn'] {
+  border-color: #f1dfc2;
+  background: linear-gradient(180deg, #fffdf9, #fff8ee);
+}
+.studioShell .env .envStats > div[data-tone='ok'] {
+  border-color: #cfe8d7;
+  background: linear-gradient(180deg, #fbfefc, #f1faf4);
+}
+.studioShell .env .envStats span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #748091;
+}
+.studioShell .env .envStats span > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a6b0bf;
+}
+.studioShell .env .envStats > div[data-tone='ok'] span > i {
+  background: #30a14e;
+  box-shadow: 0 0 0 3px #30a14e22;
+}
+.studioShell .env .envStats > div[data-tone='warn'] span > i {
+  background: #e06a2b;
+  box-shadow: 0 0 0 3px #e06a2b22;
+}
+.studioShell .env .envStats b {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #263142;
+}
+.studioShell .env .envStats > div[data-tone='ok'] b { color: #1f7a3d; }
+.studioShell .env .envStats > div[data-tone='warn'] b { color: #9a4a0c; }
+.studioShell .env .envStats > div[data-tone='off'] b { color: #5e6a7b; }
+.studioShell .env .envStats small { font-size: 9.5px; line-height: 1.45; color: #7d8898; }
+
+.studioShell .env .envBody { display: grid; gap: 10px; }
+.studioShell .env .envPanel {
+  margin: 0;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: #f8fafc;
+  overflow: hidden;
+}
+.studioShell .env .envPanel[open] {
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f08;
+}
+.studioShell .env .envPanel > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: #1d1d1f;
+}
+.studioShell .env .envPanel > summary::-webkit-details-marker { display: none; }
+.studioShell .env .envPanel > summary:hover { background: #f4f7fb; }
+.envPanelIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: #eef5fd;
+  color: #0a5fc2;
+}
+.envPanelIcon svg { width: 15px; height: 15px; }
+.envPanelTitle { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.envPanelTitle strong { font-size: 12.5px; font-weight: 680; color: #1d1d1f; }
+.envPanelTitle small { font-size: 10px; font-weight: 500; line-height: 1.45; color: #748091; }
+.envPanelChevron {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 1.6px solid #8a95a4;
+  border-bottom: 1.6px solid #8a95a4;
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform 0.18s;
+}
+.envPanel[open] > summary .envPanelChevron { transform: rotate(225deg) translate(-1px, -1px); }
+.envPanelBody {
+  display: grid;
+  gap: 10px;
+  padding: 4px 12px 12px;
+}
+.studioShell .env .envKv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.studioShell .env .envKv > div {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid #e9edf2;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.envKv span { font-size: 9.5px; font-weight: 620; color: #7a8595; }
+.envKv b { font-size: 11.5px; font-weight: 600; line-height: 1.5; color: #334154; overflow-wrap: anywhere; }
+.studioShell .env .envChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.studioShell .env .envChips span,
+.studioShell .env .envPackages span {
+  padding: 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f6f8fb;
+  font-size: 9.5px;
+  font-weight: 560;
+  color: #566476;
+}
+.studioShell .env .envPackages { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.studioShell .env .envPackages em { font-size: 10px; color: #8792a1; }
+.studioShell .env .envPath { display: grid; gap: 4px; }
+.studioShell .env .envPath > span { font-size: 9.5px; font-weight: 620; color: #7a8595; }
+.studioShell .env .envPath .copy { margin: 0; }
+.studioShell .env .envNote,
+.studioShell .env .dirHint {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #dbe7f5;
+  border-radius: 10px;
+  background: #f4f9ff;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #4c6c90;
+}
+.studioShell .env .dirList { display: grid; gap: 6px; }
+.studioShell .env .dirRow {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 8px 9px 8px 11px;
+  border: 1px solid #e9edf2;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.studioShell .env .dirRow > span { font-size: 10px; font-weight: 620; color: #6b7788; }
+.studioShell .env .dirRow code {
+  min-width: 0;
+  font-size: 10px;
+  color: #2d3b4d;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.studioShell .env .dirRow button {
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+  border-radius: 8px !important;
+  font-size: 10px !important;
+  gap: 4px;
+}
+.studioShell .env .dirRow button svg { width: 11px; height: 11px; }
+.studioShell .env .dirRow small { grid-column: 2 / -1; font-size: 9px; color: #8792a1; }
+.studioShell .env .dirCmd {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid #e0e8f2;
+  border-radius: 11px;
+  background: #f5f8fc;
+}
+.studioShell .env .dirCmdHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.studioShell .env .dirCmdHead > span { font-size: 10px; font-weight: 650; color: #647185; }
+.studioShell .env .dirCmdHead button {
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+  border-radius: 8px !important;
+  font-size: 10px !important;
+  gap: 4px;
+}
+.studioShell .env .dirCmdHead button svg { width: 11px; height: 11px; }
+.studioShell .env .dirCmd > code {
+  display: block;
+  padding: 9px 10px;
+  border: 1px solid #e4eaf2;
+  border-radius: 8px;
+  background: #fff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  line-height: 1.55;
+  color: #33465e;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 160px;
+  overflow: auto;
+}
+.studioShell .env .dirNote {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studioShell .env .dirNote li {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid #e9edf2;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.studioShell .env .dirNote strong { font-size: 10px; font-weight: 650; color: #3a4759; }
+.studioShell .env .dirNote span { font-size: 9.5px; line-height: 1.55; color: #6d7989; }
+.studioShell .env .dirNote code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #eaf0f7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  color: #42556d;
+}
+@media (max-width: 980px) {
+  .studioShell .env .envStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studioShell .env .envKv { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .envHead { flex-wrap: wrap; }
+  .envOverall { margin-left: 0; }
+  .studioShell .env .envStats,
+  .studioShell .env .dirNote { grid-template-columns: minmax(0, 1fr); }
+  .studioShell .env .dirRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .studioShell .env .dirRow > span { grid-column: 1 / -1; }
+  .studioShell .env .dirRow small { grid-column: 1 / -1; }
+}
+
+/* 避免旧目录折叠箭头与新面板箭头重复 */
+.studioShell .env .dirBlock > summary.dirHead::after { display: none !important; }
+
+/* 系统设置：目录可用态用中性蓝灰，不误用成功绿；提示条改为中性说明 */
+.studioShell .env .envStats > div[data-tone='info'] {
+  border-color: #dfe7f1;
+  background: linear-gradient(180deg, #ffffff, #f7fafd);
+}
+.studioShell .env .envStats > div[data-tone='info'] span > i {
+  background: #5b7fa8;
+  box-shadow: 0 0 0 3px #5b7fa81f;
+}
+.studioShell .env .envStats > div[data-tone='info'] b { color: #33465e; }
+.studioShell .env .envNote {
+  border-color: #e8ecf2;
+  background: #f7f8fa;
+  color: #627082;
+}
+
+/* 环境页头：清除全局 header 的水平内边距，图标与卡片内容左对齐 */
+.studioShell .env .envHead {
+  position: static;
+  padding: 0 0 13px;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.studioShell .env .envHeadIcon {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+/* 控件尺寸统一：设置页复制与路径按钮 */
+.studioShell .env .dirRow button,
+.studioShell .env .dirRow button.copyBtn,
+.studioShell .env .dirRow button.small {
+  min-height: 30px !important;
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+  gap: 5px;
+}
+.studioShell .env .dirRow button svg { width: 12px; height: 12px; }
+.studioShell .env .dirRow > span { font-size: 10.5px; }
+.studioShell .env .dirRow code { font-size: 10.5px; }
+.studioShell .env .dirCmdHead > span { font-size: 10.5px; }
+.studioShell .env .dirCmdHead button {
+  min-height: 30px !important;
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+  gap: 5px;
+}
+.studioShell .env .dirCmdHead button svg { width: 12px; height: 12px; }

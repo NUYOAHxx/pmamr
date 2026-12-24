@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, mode
 from vehicle_core import batch, course, design, fab, launcher, viewer
 from vehicle_core.model import MODELS, load_model
 from vehicle_core.physics import DEFAULTS
-from vehicle_core.nav_config import navigation_selection, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS
+from vehicle_core.nav_config import navigation_selection, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS, DIRECT_APPROACH, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, NATIVE_RPP_TURN
 from vehicle_core.workbench import dimensions
 
 from . import mechanics, scenes
@@ -96,6 +96,8 @@ class Route(BaseModel):
 
 
 class FleetDraft(BaseModel):
+    missing_starts: list[int] = Field(default_factory=list,max_length=9)
+    missing_goals: list[int] = Field(default_factory=list,max_length=9)
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     jobs: list[tuple[float,float,float,float,float,float,int]] = Field(max_length=9)
     zones: list[dict] = Field(max_length=32)
@@ -109,6 +111,8 @@ class FleetDraft(BaseModel):
 
     @model_validator(mode="after")
     def match_jobs(self):
+        if any(not 0<=i<len(self.jobs) for i in self.missing_starts+self.missing_goals):
+            raise ValueError('已删除的点不属于当前车队')
         if self.routes is not None and len(self.routes) != len(self.jobs):
             raise ValueError("巡回路线与车辆数不一致")
         if self.profiles is not None and len(self.profiles) != len(self.jobs):
@@ -117,6 +121,9 @@ class FleetDraft(BaseModel):
 
 
 class Draft(VehicleProfile):
+    # Retain the last pose for editing, never execute it while unplaced.
+    missing_start: bool = False
+    missing_goal: bool = False
     keepouts: list[tuple[float,float,float,float]] = Field(default_factory=list,max_length=32)
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=80)
@@ -274,7 +281,8 @@ class Projects:
             "physics_defaults": DEFAULTS,
             "usd": str(usd),
             "synthetic": is_fab,
-            "nav_limits": TUNING_LIMITS, "nav_fields": NAV_FIELDS,
+            "nav_limits": TUNING_LIMITS, "nav_fields": NAV_FIELDS, "direct_approach": DIRECT_APPROACH, "native_target": NATIVE_TARGET,
+            "native_rpp_straight": NATIVE_RPP_STRAIGHT, "native_rpp_turn": NATIVE_RPP_TURN,
             "profiles": {k: dict(editor_profile(m), **{key:getattr(m,key) for key in
                 ("forward","reverse","lateral","yaw_rate","linear_accel","angular_accel","fine_speed")})
                 for k,m in {**MODELS, **({"carter":v} if v.name=="carter" else {})}.items()},
@@ -389,6 +397,9 @@ class Projects:
                        plan.bays if plan and draft.mode=="fleet" else ())
 
     def settings(self, draft, out):
+        course.require(not draft.missing_start, '起点已删除，请在场景设计重新放置车辆')
+        uses_stations = draft.stops and (draft.mode == 'matrix' or draft.route or not draft.single_goal)
+        course.require(not draft.missing_goal or uses_stations, '临时终点已删除，请重新放置终点或指定工位')
         path, raw = self.scene(draft.source, draft.layout, out)
         synthetic = self.sources[draft.source][0] == FAB
         if draft.layout is not None:
@@ -472,7 +483,7 @@ class Projects:
             return safety_configuration(model,settings,vehicle_profile(model,settings))
         params = nav_parameters(SimpleNamespace(model=model, settings=settings, frame=lambda name: 'robot01/'+name))
         server = params['controller_server']['ros__parameters']
-        preview = dict(forward=model.forward, planner=params['planner_server']['ros__parameters']['GridBased'],
+        preview = dict(control_hz=server['controller_frequency'], forward=model.forward, planner=params['planner_server']['ros__parameters']['GridBased'],
                     controllers={name: server[name] for name in server['controller_plugins']},
                     progress=server['progress_checker'], goal=server['goal_checker'],
                     costmaps={scope:params[scope+'_costmap'][scope+'_costmap']['ros__parameters']

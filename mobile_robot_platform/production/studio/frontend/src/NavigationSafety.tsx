@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, message, type Draft } from './api'
 import { Numeric, type Props } from './Workspace'
-import { ShieldCheck } from 'lucide-react'
+import { RotateCcw, ShieldCheck } from 'lucide-react'
 
 type Report = {
   defaults: Record<string, number>
@@ -133,9 +133,11 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
     edit({ nav_tuning: next })
   }
   return (
-    <details open className="safetyEditor" onToggle={(e) => expand(e.currentTarget.open)}>
+    <details open className="navParams safetyEditor" onToggle={(e) => expand(e.currentTarget.open)}>
       <summary>
-        <ShieldCheck /> 感知、代价地图与运动安全 · {changed.length ? `已改 ${changed.length} 项` : '自动'}
+        <ShieldCheck />
+        <span>感知、代价地图与运动安全</span>
+        <em data-on={changed.length || undefined}>{changed.length ? `已改 ${changed.length} 项` : '自动'}</em>
       </summary>
       {error && <p role="alert">{error}</p>}
       {open && result?.draft !== draft && !error && <p role="status">正在核对覆盖范围…</p>}
@@ -201,11 +203,14 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
                       </td>
                       <td>
                         <button
+                          type="button"
+                          className="navRowReset"
                           aria-label={'还原' + label}
                           disabled={!(key in overrides)}
                           onClick={() => clear([key])}
                         >
-                          还原
+                          <RotateCcw />
+                          <span>还原</span>
                         </button>
                       </td>
                     </tr>
@@ -248,8 +253,14 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
           <p>减速度暂按车辆线加速度估算，不含坡度、打滑、通信与执行器延迟。规划膨胀不等于停车保护区。</p>
         </div>
       )}
-      <button disabled={!changed.length} onClick={() => clear(keys)}>
-        只还原感知与安全配置
+      <button
+        type="button"
+        className="navRestoreAll"
+        disabled={!changed.length}
+        onClick={() => clear(keys)}
+      >
+        <RotateCcw />
+        <span>只还原感知与安全配置</span>
       </button>
     </details>
   )

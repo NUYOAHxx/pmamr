@@ -1,7 +1,7 @@
 """Generate the Nav2 Jazzy parameter snapshot from the vehicle instance."""
 import json
 from copy import deepcopy
-from math import ceil, hypot, isfinite
+from math import ceil, hypot, isfinite, radians
 from pathlib import Path
 
 from vehicle_core.nav_fields import EXTRA, BINDINGS, PLANNER, CONTROL
@@ -46,7 +46,7 @@ CONTROL_FIELDS = {
     'dwb_obstacle_scale': (.02, .001, 1), 'dwb_rotate_scale': (24., .1, 100),
     'dwb_path_align_scale': (24., .1, 100), 'dwb_goal_align_scale': (20., .1, 100),
     'dwb_path_dist_scale': (28., .1, 100), 'dwb_goal_dist_scale': (20., .1, 100),
-    'rpp_approach_mps': (.08, .01, .5), 'rpp_regulated_mps': (.2, .01, 1),
+    'rpp_approach_mps': (.08, .00001, .5), 'rpp_regulated_mps': (.2, .01, 1),
     'rpp_cost_dist_m': (.35, .05, 2),
     'mppi_goal_weight': (5., .1, 100), 'mppi_path_follow_weight': (5., .1, 100),
     'rpp_min_m': (.2, .05, 3), 'rpp_max_m': (.6, .05, 3),
@@ -57,7 +57,7 @@ CONTROL_FIELDS = {
 # Defaults preserve the shipped Nav2 snapshots. Bounds constrain editing, not calibration.
 SAFETY_FIELDS = {
     'mark_range_m': (10., .1, SCAN_RANGE_MAX), 'clear_range_m': (11.5, .1, SCAN_RANGE_MAX),
-    'local_resolution_m': (.05, .02, .1),
+    'local_resolution_m': (.05, .01, .1),
     'local_update_hz': (10., 5., 30.), 'global_update_hz': (3., 2., 15.),
     'local_publish_hz': (5., 1., 15.), 'global_publish_hz': (2., 1., 10.),
     'local_decay': (INFLATION_COST_FACTOR, .1, 20.), 'global_decay': (INFLATION_COST_FACTOR, .1, 20.),
@@ -109,7 +109,7 @@ _FIELD_SPECS = {
     'rpp_time_s': ('局部控制', '前视时间', 's', 'rpp', '平台生成器', 0.01, True),
     'rpp_min_m': ('局部控制', '最小前视距离', 'm', 'rpp', '平台生成器', 0.01, True),
     'rpp_max_m': ('局部控制', '最大前视距离', 'm', 'rpp', '平台生成器', 0.01, True),
-    'rpp_approach_mps': ('局部控制', '接近目标最低速度', 'm/s', 'rpp', '平台生成器', 0.01, False),
+    'rpp_approach_mps': ('局部控制', '接近目标最低速度', 'm/s', 'rpp', '平台生成器', 0.00001, False),
     'rpp_regulated_mps': ('局部控制', '调速下限', 'm/s', 'rpp', '平台生成器', 0.01, False),
     'rpp_cost_dist_m': ('局部控制', '障碍调速距离', 'm', 'rpp', '平台生成器', 0.01, False),
     'dwb_obstacle_scale': ('轨迹评分', '轮廓避障权重', '', 'dwb', '平台生成器', 0.01, True),
@@ -145,12 +145,53 @@ _FIELD_SPECS['hybrid_forward'] = ('全局规划', 'Hybrid 搜索方向', '', 'hy
 BINDINGS['hybrid_forward'] = (PLANNER + 'motion_model_for_search',
     '仅前进使用 Dubins 路径，RPP 同步切换到旋转对准。窄区可能无解；不禁止其他控制器局部倒车。')
 
+# Opt-in planar experiment; never injected into existing project settings.
+# Independent research criterion, not a calibrated accuracy guarantee or a motion law.
+NATIVE_TARGET = dict(goal_xy_m=.00001, goal_yaw_rad=radians(.01), goal_stopped=1,
+                     terminal_range_m=0, navfn_final_heading=0)
+
+
+# Single differential chassis, straight course, ideal odometry only. Not a production default.
+NATIVE_RPP_STRAIGHT = dict(NATIVE_TARGET, rpp_speed_mps=.45, rpp_approach_dist_m=.5,
+                           rpp_approach_mps=.00001, progress_radius_m=.02)
+
+
+# Ideal feedback experiment only. The final accuracy target remains NATIVE_TARGET.
+NATIVE_RPP_TURN = dict(NATIVE_RPP_STRAIGHT, rpp_control_hz=100., smoothing_hz=100.,
+                       rpp_center_budget=1, rpp_rotate_speed=.45, rpp_rotate_accel=.32,
+                       rpp_rotate_angle=.32, rpp_approach_mps=.00009, progress_radius_m=.01,
+                       progress_timeout_s=85., goal_angular_rps=.002)
+
+
+def native_arrival(outcome, succeeded, options):
+    # A configured goal checker may accept a much larger error, or the base
+    # origin rather than the chassis centre. Never count a post-action correction.
+    return bool(succeeded and not options.get('terminal_range_m') and outcome
+                and not outcome.get('terminal_active')
+                and 0 <= outcome['center_error_m'] <= NATIVE_TARGET['goal_xy_m']
+                and abs(outcome['yaw_error_rad']) <= NATIVE_TARGET['goal_yaw_rad'])
+
+
+_DIRECT_COMMON = dict(terminal_range_m=.85, goal_stopped=1, goal_xy_m=.00005,
+                      goal_yaw_rad=.0001, local_resolution_m=.01, navfn_final_heading=0)
+DIRECT_APPROACH = {
+    'mppi': dict(_DIRECT_COMMON, mppi_goal_weight=15., mppi_cost_weight=.5),
+    'dwb': dict(_DIRECT_COMMON, dwb_forward_ratio=.5),
+    'rpp': dict(_DIRECT_COMMON, rpp_speed_mps=.45),
+}
+
 ARRIVAL = {
-    'goal_xy_m': ('位置容差', 'm', NAV_XY_M, (.01, NAV_XY_M), .001, 'controller_server.goal_checker.xy_goal_tolerance',
+    'terminal_range_m': ('前向末段跟踪 · 实验', 'm', 0., (0., 1.5), .01, 'controller_server.FollowPath.terminal_range',
+                         '0 关闭。差速车在目标前方满足姿态与制动条件时切换跟踪律，需安装 mrp_terminal 插件并启用停速检查。'),
+    'terminal_position_gain': ('末段纵向增益', '1/s', .8, (.1, 2.), .05, 'controller_server.FollowPath.terminal_position_gain',
+                               '纵向剩余距离乘以增益得到接近速度上限，仍受制动和巡航上限约束。过大可能过冲。'),
+    'terminal_heading_gain': ('末段航向增益', '1/s', 4., (.5, 8.), .1, 'controller_server.FollowPath.terminal_heading_gain',
+                              '参考航向偏差乘以增益得到角速度请求，仍受底盘角速度上限约束。过大可能振荡。'),
+    'goal_xy_m': ('Nav2 位置收敛半径', 'm', NAV_XY_M, (.00001, NAV_XY_M), .00001, 'controller_server.goal_checker.xy_goal_tolerance',
                   '导航目标半径，DWB 末端旋转同步使用。收紧可能引起反复修正；不是精停验收标准。'),
-    'goal_yaw_rad': ('朝向容差', 'rad', .12, (.01, .35), .001, 'controller_server.goal_checker.yaw_goal_tolerance',
-                     '目标朝向允许偏差。过小可能反复转向。'),
-    'goal_stopped': ('到达判据', '', 0, (0, 1), 1, 'controller_server.goal_checker.plugin',
+    'goal_yaw_rad': ('Nav2 航向收敛范围', 'rad', .12, (.0001, .35), .0001, 'controller_server.goal_checker.yaw_goal_tolerance',
+                     '用于导航向精停交接，最终控制目标仍为零角度误差。'),
+    'goal_stopped': ('接管条件', '', 0, (0, 1), 1, 'controller_server.goal_checker.plugin',
                      '停速检查增加里程计速度条件，不保证持续停稳。启用后每次重查位置，越界可能重新接近。'),
     'goal_linear_mps': ('到达线速度上限', 'm/s', .03, (.002, .1), .001, 'controller_server.goal_checker.trans_stopped_velocity',
                         '仅停速检查：平移速度模长上限，不是减速命令。'),
@@ -158,17 +199,26 @@ ARRIVAL = {
                          '仅停速检查：角速度绝对值上限，依赖里程计质量。'),
     'progress_radius_m': ('最小进展距离', 'm', .12, (.01, 1.), .01, 'controller_server.progress_checker.required_movement_radius',
                           '在超时前需平移超过此距离，原地转向不计进展。'),
-    'smoothing_hz': ('速度平滑频率', 'Hz', 30., (20, 60), .1, 'velocity_smoother.smoothing_frequency',
-                     '频率不低于控制器 20 Hz。改变速度插值步长及计算负担。'),
+    'smoothing_hz': ('速度平滑频率', 'Hz', 30., (20, 100), .1, 'velocity_smoother.smoothing_frequency',
+                     '频率不得低于所选控制器频率。改变速度插值步长及计算负担。'),
 }
 for key, (label, unit, default, bounds, step, path, effect) in ARRIVAL.items():
     TUNING_LIMITS[key] = bounds
     _FIELD_SPECS[key] = ('到达与停车', label, unit, None, '平台生成器', step, False)
     BINDINGS[key] = (path, effect)
 
+for key, label, unit, bounds, step, binding, effect in (
+    ('rpp_control_hz', 'RPP 控制频率', 'Hz', (20,100), .1, 'controller_frequency',
+     '仅用于原生 RPP，速度平滑频率须不低于此值。高频二维对照增加了里程计采样率，不代表现场能实时运行。'),
+    ('rpp_center_budget', '中心误差分配（0 关 / 1 开）', '', (0,1), 1, 'goal_checker.xy_goal_tolerance',
+     '给运动参考点分配一半位置预算，其余留给航向偏差造成的中心位移。仅收紧节点阈值，不放宽最终验收。')):
+    TUNING_LIMITS[key] = bounds
+    _FIELD_SPECS[key] = ('到达与停车', label, unit, 'rpp', '平台生成器', step, False)
+    BINDINGS[key] = ('controller_server.'+binding, effect)
+
 for key, (owner, suffix, label, unit, default, bounds, step, effect) in EXTRA.items():
     planner_field = owner in ('navfn', 'smac', 'hybrid')
-    source = '平台生成器' if owner == 'dwb' or key == 'mppi_iterations' else '插件默认估计（无覆盖时）'
+    source = '平台生成器' if owner == 'dwb' or key.startswith('rpp_rotate_') or key == 'mppi_iterations' else '插件默认估计（无覆盖时）'
     TUNING_LIMITS[key] = bounds
     group = '全局规划' if planner_field else '轨迹评分' if suffix.endswith('.cost_weight') else '局部控制'
     _FIELD_SPECS[key] = (group, label, unit, owner, source, step, False)
@@ -256,7 +306,7 @@ def tuning_defaults(model):
 
 
 def editor_profile(model):
-    profile = dict(vehicle_profile(model), **tuning_defaults(model), travel_mode=0, hybrid_forward=0, dwb_forward_ratio=1.)
+    profile = dict(vehicle_profile(model), **tuning_defaults(model), travel_mode=0, hybrid_forward=0, dwb_forward_ratio=1., rpp_control_hz=20., rpp_center_budget=0)
     profile.update({key: spec[2] for key, spec in ARRIVAL.items()})
     profile.update({key: spec[4] for key, spec in EXTRA.items()})
     profile.update(zip(('vx_samples', 'vy_samples', 'yaw_samples'), profile['dwb_samples']))
@@ -546,7 +596,8 @@ def nav_parameters(case):
                 'vx_samples': vx_samples, 'vy_samples': vy_samples,
                 'vtheta_samples': yaw_samples, 'sim_time': float(profile['dwb_sim_time_s']),
                 'linear_granularity': fields['dwb_linear_step_m'], 'angular_granularity': fields['dwb_angular_step_rad'], 'transform_tolerance': 0.3,
-                'xy_goal_tolerance': arrival['goal_xy_m'], 'trans_stopped_velocity': 0.03,
+                'xy_goal_tolerance': arrival['goal_xy_m'],
+                'trans_stopped_velocity': arrival['goal_linear_mps'] if arrival['goal_stopped'] else 0.03,
                 'critics': ['RotateToGoal', 'Oscillation', 'ObstacleFootprint', 'GoalAlign', 'PathAlign',
                             'PathDist', 'GoalDist'],
                 # Official Carter Jazzy DWB look-ahead and final rotation tuning;
@@ -601,6 +652,35 @@ def nav_parameters(case):
             follow.setdefault(critic, {})[field] = value
         else:
             follow[suffix] = value
+    if choice['controller'] == 'rpp':
+        server = params['controller_server']['ros__parameters']
+        hz = float(options.get('rpp_control_hz', 20.))
+        if hz > arrival['smoothing_hz']:
+            raise ValueError('速度平滑频率不得低于 RPP 控制频率')
+        server['controller_frequency'] = hz
+        follow['rotate_to_heading_angular_vel'] = min(top[2], follow['rotate_to_heading_angular_vel'])
+        follow['max_angular_accel'] = min(float(accel[2]), follow['max_angular_accel'])
+        if options.get('rpp_center_budget'):
+            if arrival['terminal_range_m'] or not arrival['goal_stopped']:
+                raise ValueError('中心误差分配要求原生 RPP 和停速检查')
+            offset = hypot(model.center_x, model.center_y)
+            if offset:
+                # Chord displacement <= offset * abs(delta_yaw). Round down to a microradian.
+                half = arrival['goal_xy_m']/2
+                server['goal_checker'].update(xy_goal_tolerance=half,
+                    yaw_goal_tolerance=min(arrival['goal_yaw_rad'], int(half/offset*1e6)/1e6))
+    if arrival['terminal_range_m']:
+        if model.name != 'differential' or not arrival['goal_stopped']:
+            raise ValueError('前向末段跟踪仅支持差速车且必须启用停速检查')
+        if arrival['terminal_range_m'] <= arrival['goal_xy_m'] or options.get('navfn_final_heading') and choice['planner'] == 'navfn':
+            raise ValueError('末段跟踪距离必须大于接管半径，并使用指定目标朝向')
+        speed = next(follow[k] for k in ('max_vel_x', 'vx_max', 'desired_linear_vel') if k in follow)
+        follow.update(cruise_plugin=follow['plugin'], plugin='mrp_terminal::Controller',
+                      terminal_range=arrival['terminal_range_m'], terminal_band=arrival['goal_xy_m'],
+                      terminal_position_gain=arrival['terminal_position_gain'],
+                      terminal_heading_gain=arrival['terminal_heading_gain'],
+                      terminal_speed=float(speed), terminal_yaw_rate=top[2], terminal_accel=accel[0],
+                      terminal_angular_accel=accel[2])
     if mounted:
         monitor = params['collision_monitor']['ros__parameters']
         template = monitor.pop('scan')

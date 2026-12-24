@@ -380,3 +380,83 @@
   background: #eff5ff;
   color: #0058b0;
 }
+
+/* ── 顶部系统状态胶囊 ───────────────────────────── */
+.systemStatus summary {
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 10px 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #e4e8ee;
+  background: linear-gradient(180deg, #fff, #f7f8fa);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px #1d304f0a;
+  color: #4c5360;
+  font-size: 12px;
+  font-weight: 560;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms,
+    background-color 150ms,
+    transform 150ms;
+}
+.systemStatus summary > svg {
+  width: 14px;
+  height: 14px;
+  color: #8a93a3;
+  transition: transform 180ms ease;
+}
+.systemStatus summary:hover {
+  border-color: #d6dde6;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 6px 14px -8px #1d304f66;
+  transform: translateY(-1px);
+}
+.systemStatus[open] summary {
+  border-color: #cfd8e3;
+  background: #fff;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 8px 18px -10px #1d304f80;
+}
+.systemStatus[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.systemStatus summary > svg:last-child {
+  width: 13px;
+  height: 13px;
+}
+.systemStatus summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.systemStatus summary span::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: #a3abb8;
+}
+.systemStatus summary span[data-ok='true'] {
+  color: #1f7a3d;
+}
+.systemStatus summary span[data-ok='true']::before {
+  background: #30a14e;
+  box-shadow: 0 0 0 3px #30a14e22;
+}
+.systemStatus summary span[data-ok='false'] {
+  color: #9a4a0c;
+}
+.systemStatus summary span[data-ok='false']::before {
+  background: #e06a2b;
+  box-shadow: 0 0 0 3px #e06a2b22;
+}
+.systemStatus summary span + span {
+  border-left: 0;
+  padding-left: 0;
+}

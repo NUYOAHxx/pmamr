@@ -276,3 +276,784 @@
 
 .stagePanel .shareError { margin: 0 0 10px; color: #92371f; font-size: 13px; line-height: 1.5; }
 .feedChoice [role='alert'] { display: block; margin-top: 6px; }
+
+/* 仿真运行：视口工具浮层、实时控制检查器与执行队列整合 */
+.simulationMonitor .stageBody {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.simulationMonitor .stageBody .stageFrame {
+  flex: 1 1 auto;
+}
+.simulationMonitor .monitorViews {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  right: 10px;
+  max-width: calc(100% - 20px);
+  margin: 0;
+  padding: 3px;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  border: 1px solid #ffffff8f;
+  border-radius: 11px;
+  background: linear-gradient(165deg, #ffffff8a 0%, #ffffff5c 58%, #eff5fd70 100%);
+  box-shadow: 0 10px 28px -16px #1d304f73, inset 0 1px 0 #ffffffa6, 0 1px 2px #1d304f14;
+  backdrop-filter: blur(26px) saturate(180%) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(180%) brightness(1.04);
+}
+.simulationMonitor .monitorViews .segment {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #edf1f6a6;
+}
+.simulationMonitor .monitorViews button {
+  min-height: 26px;
+  padding: 3px 8px !important;
+  border: 1px solid transparent !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  color: #5c6675 !important;
+  font-size: 11px !important;
+  font-weight: 580;
+  white-space: nowrap;
+}
+.simulationMonitor .monitorViews button::after { display: none !important; }
+.simulationMonitor .monitorViews .segment button {
+  transform: none !important;
+}
+.simulationMonitor .monitorViews .segment button[aria-pressed='true'] {
+  background: #ffffffd9 !important;
+  border-color: #dbe4ef !important;
+  box-shadow: 0 2px 6px -3px #1d304f59, inset 0 1px 0 #ffffff !important;
+  color: #0a5fc2 !important;
+  font-weight: 650;
+}
+.simulationMonitor .monitorViews > button {
+  margin-left: 0 !important;
+  background: #f5f8fc !important;
+  border-color: #e2e9f2 !important;
+  color: #3f4b5d !important;
+}
+.simulationMonitor .monitorViews > button:hover:not(:disabled) {
+  background: #fff !important;
+  color: #0a5fc2 !important;
+}
+.simulationMonitor .monitorViews small {
+  display: none;
+}
+
+.studioShell .monitorGrid.runWorkspace > .runSteps {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 12px;
+}
+.studioShell .runInspectorHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 4px;
+}
+.studioShell .runInspectorIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #f1f7ff, #dcecff);
+  color: #0a5fc2;
+  box-shadow: inset 0 0 0 1px #d3e5fa;
+}
+.studioShell .runInspectorIcon svg { width: 16px; height: 16px; }
+.studioShell .runInspectorHead h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  color: #1d1d1f;
+}
+.studioShell .runInspectorHead small {
+  display: block;
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 540;
+  color: #7a8595;
+}
+
+.studioShell .runQueue {
+  display: grid;
+  gap: 7px;
+  padding: 8px 9px;
+  border: 1px solid #e7ebf1;
+  border-radius: 12px;
+  background: #f7f9fb;
+}
+.studioShell .runQueue[data-active] {
+  border-color: #cfe2f7;
+  background: linear-gradient(180deg, #f7fbff, #eef6ff);
+}
+.studioShell .runQueueHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.studioShell .runQueueIcon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: #eaf1fa;
+  color: #5b708b;
+}
+.studioShell .runQueue[data-active] .runQueueIcon {
+  background: #dcecff;
+  color: #0a5fc2;
+}
+.studioShell .runQueueIcon svg { width: 13px; height: 13px; }
+.studioShell .runQueueText { min-width: 0; flex: 1 1 auto; }
+.studioShell .runQueueText strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #344052;
+}
+.studioShell .runQueueText em {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e8edf4;
+  color: #5b6779;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+.studioShell .runQueue[data-active] .runQueueText em {
+  background: #d8eaff;
+  color: #0a5fc2;
+}
+.studioShell .runQueueText small {
+  display: block;
+  margin-top: 1px;
+  font-size: 9.5px;
+  color: #7c8796;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studioShell .runQueueManage {
+  flex: 0 0 auto;
+  min-height: 26px !important;
+  padding: 3px 8px !important;
+  border-radius: 8px !important;
+  font-size: 10px !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.studioShell .runQueueAlert,
+.studioShell .runQueueNote {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fff3e8;
+  color: #92450d;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.studioShell .runQueueAction {
+  justify-self: start;
+  min-height: 28px !important;
+  padding: 4px 9px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+}
+.studioShell .runQueueChain {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: #566274;
+}
+.studioShell .runQueueChain input { margin-top: 2px; }
+
+.studioShell .monitorGrid .runSteps .runStep {
+  display: grid;
+  gap: 9px;
+  padding: 11px 12px 12px;
+  border: 1px solid #e7eaf0;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #ffffff, #fbfcfd);
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.studioShell .monitorGrid .runSteps .runStep + .runStep {
+  border-top: 1px solid #e7eaf0;
+}
+.studioShell .monitorGrid .runSteps .stepHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.studioShell .monitorGrid .runSteps .stepNo {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  flex: 0 0 auto;
+  border-radius: 7px;
+  background: linear-gradient(160deg, #eef6ff, #dbeaff);
+  color: #0a5fc2;
+  font-size: 10.5px;
+  font-weight: 720;
+  box-shadow: inset 0 0 0 1px #cfe2f8;
+}
+.studioShell .monitorGrid .runSteps .stepHead h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 670;
+  letter-spacing: -0.01em;
+  color: #1d1d1f;
+}
+.studioShell .monitorGrid .runSteps .stepMeta {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 560;
+  color: #7a8595;
+}
+.studioShell .monitorGrid .runSteps .runChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.studioShell .monitorGrid .runSteps .runChecks span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid #e8ecf2;
+  border-radius: 999px;
+  background: #f5f7fa;
+  font-size: 9px;
+  font-weight: 560;
+  color: #667085;
+}
+.studioShell .monitorGrid .runSteps .runChecks span::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #aab2bf;
+}
+.studioShell .monitorGrid .runSteps .runChecks span[data-ok='true'] {
+  border-color: #cfe8d7;
+  background: #f2faf5;
+  color: #1f7a3d;
+}
+.studioShell .monitorGrid .runSteps .runChecks span[data-ok='true']::before { background: #30a14e; }
+.studioShell .monitorGrid .runSteps .runChecks span[data-ok='false'] {
+  border-color: #f1dcc4;
+  background: #fff8ef;
+  color: #9a4a0c;
+}
+.studioShell .monitorGrid .runSteps .runChecks span[data-ok='false']::before { background: #e06a2b; }
+.studioShell .monitorGrid .runSteps .runStep select {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  background: #f7f9fb;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: #263142;
+}
+.studioShell .monitorGrid .runSteps .runStep select:focus {
+  outline: none;
+  border-color: #8dbcf3;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0071e31a;
+}
+.studioShell .monitorGrid .runSteps .flowNote {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid #e6ecf4;
+  border-radius: 9px;
+  background: #f5f8fc;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #536070;
+}
+.studioShell .monitorGrid .runSteps .alert {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 10.5px;
+}
+.studioShell .monitorGrid .runSteps .stepLink {
+  justify-self: start;
+  margin: 0 !important;
+  min-height: 28px !important;
+  padding: 4px 9px !important;
+  border-color: #e2e8f0 !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+  color: #46617f !important;
+}
+.studioShell .monitorGrid .runSteps .runStep > p:not(.flowNote):not(.alert) {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #6f7a8a;
+}
+.studioShell .monitorGrid .runSteps .runStep .wide {
+  width: 100%;
+  justify-content: center;
+  min-height: 34px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+}
+.studioShell .monitorGrid .runSteps .runStep details {
+  border: 1px solid #e8ecf2;
+  border-radius: 9px;
+  padding: 7px 9px;
+  background: #f8f9fb;
+}
+.studioShell .monitorGrid .runSteps .runStep details summary {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #5d6b7d;
+}
+.studioShell .monitorGrid .runSteps .runStep details button {
+  margin-top: 6px;
+}
+.studioShell .monitorGrid .runSteps .rvizSetting {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid #e8ecf2;
+  border-radius: 9px;
+  background: #f7f9fb;
+}
+.studioShell .monitorGrid .runSteps .rvizSetting label {
+  font-size: 10.5px;
+}
+.studioShell .monitorGrid .runSteps .rvizSetting small {
+  font-size: 9.5px;
+  color: #7a8595;
+}
+@media (max-width: 520px) {
+  .simulationMonitor .monitorViews {
+    top: 6px;
+    right: 6px;
+    max-width: calc(100% - 12px);
+  }
+  .studioShell .runInspectorHead { padding-bottom: 2px; }
+}
+
+.studioShell .runInspectorHead { justify-content: flex-start; }
+.studioShell .runInspectorHead > div {
+  flex: 0 1 auto;
+  margin: 0 auto 0 0;
+  text-align: left;
+}
+.studioShell .runInspectorHead h3 { margin: 0 auto 0 0; text-align: left; }
+
+/* 运行监控：运行数据 / 车辆状态 / 会话日志 2.0 */
+.studioShell .simulationMonitor .monitorDetails {
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  gap: 12px;
+  align-items: start;
+}
+.studioShell .simulationMonitor .monitorDetails .livePanel {
+  min-width: 0;
+  padding: 14px 15px 15px;
+  border: 1px solid #e6eaf1;
+  border-radius: 15px;
+  background:
+    radial-gradient(110% 70% at 100% 0%, #f5f9ff 0%, transparent 52%),
+    linear-gradient(180deg, #ffffff, #fbfcfe);
+  box-shadow: 0 1px 2px #1d304f0a, 0 18px 40px -36px #1d304f66;
+}
+.studioShell .simulationMonitor .monitorDetails .livePanel > .bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 0;
+}
+.studioShell .simulationMonitor .monitorDetails .livePanel > .bar h3 {
+  gap: 7px;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 690;
+  letter-spacing: -0.01em;
+  color: #1d1d1f;
+}
+.studioShell .simulationMonitor .monitorDetails .livePanel > .bar h3 svg {
+  width: 16px;
+  height: 16px;
+  color: #0a5fc2;
+}
+.studioShell .simulationMonitor .monitorDetails .liveState {
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px solid #e5e9ef;
+  border-radius: 999px;
+  background: #f6f8fa;
+  font-size: 10.5px;
+  font-weight: 620;
+  color: #667386;
+}
+.studioShell .simulationMonitor .monitorDetails .liveState[data-ok='true'] {
+  border-color: #cfe2f8;
+  background: #f2f8ff;
+  color: #0a5fc2;
+}
+.studioShell .simulationMonitor .monitorDetails .liveState + button {
+  min-height: 30px !important;
+  padding: 4px 9px !important;
+  border-radius: 9px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  gap: 4px;
+}
+.studioShell .simulationMonitor .monitorDetails .liveState + button svg { width: 12px; height: 12px; }
+.studioShell .simulationMonitor .liveIdle > p {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #6c798b;
+}
+.studioShell .simulationMonitor .liveCheck {
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.studioShell .simulationMonitor .liveCheck li {
+  display: grid;
+  gap: 1px;
+  padding: 8px 10px 8px 27px;
+  border-color: #e9edf3;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.studioShell .simulationMonitor .liveCheck li::before {
+  left: 11px;
+  top: 14px;
+  width: 6px;
+  height: 6px;
+  background: #c26a2c;
+  box-shadow: 0 0 0 3px #c26a2c1f;
+}
+.studioShell .simulationMonitor .liveCheck li[data-ok='true'] {
+  border-color: #dce9f8;
+  background: #f7fbff;
+}
+.studioShell .simulationMonitor .liveCheck li[data-ok='true']::before {
+  background: #2f9e55;
+  box-shadow: 0 0 0 3px #2f9e551f;
+}
+.studioShell .simulationMonitor .liveCheck strong {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #2c3745;
+}
+.studioShell .simulationMonitor .liveCheck small {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #748092;
+}
+.studioShell .simulationMonitor .monitorDetails .blocks {
+  gap: 6px;
+  margin-top: 10px;
+}
+.studioShell .simulationMonitor .monitorDetails .blocks div {
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid #e8ecf2;
+  border-radius: 10px;
+  background: #f7f9fb;
+}
+.studioShell .simulationMonitor .monitorDetails .blocks small {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #7f8a99;
+}
+.studioShell .simulationMonitor .monitorDetails .blocks strong {
+  font-size: 13.5px;
+  font-weight: 690;
+  font-variant-numeric: tabular-nums;
+  color: #263140;
+}
+.studioShell .simulationMonitor .monitorVehicles {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.studioShell .simulationMonitor .monitorVehicles > .bar { margin-bottom: 0; }
+.studioShell .simulationMonitor .monitorVehicles .telemetry {
+  margin: 0;
+  padding: 10px 11px;
+  border: 1px solid #e6ebf2;
+  border-radius: 11px;
+  background: #f8fafc;
+}
+.studioShell .simulationMonitor .monitorVehicles details.telemetry summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 620;
+  color: #364355;
+  list-style: none;
+}
+.studioShell .simulationMonitor .monitorVehicles details.telemetry summary::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid #758296;
+  border-bottom: 1.5px solid #758296;
+  transform: rotate(-45deg);
+  transition: transform 160ms;
+}
+.studioShell .simulationMonitor .monitorVehicles details.telemetry[open] summary::before {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.studioShell .simulationMonitor .monitorVehicles details.telemetry p {
+  margin: 6px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #6f7c8e;
+}
+.studioShell .simulationMonitor .vehicleEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 24px 18px;
+  border: 1px dashed #d7e1ee;
+  border-radius: 12px;
+  background: radial-gradient(90% 100% at 50% 0%, #f8fbff 0%, #fbfcfe 70%);
+  text-align: center;
+}
+.studioShell .simulationMonitor .vehicleEmpty > span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #f1f7ff, #dcebff);
+  color: #0a5fc2;
+  box-shadow: inset 0 0 0 1px #d0e2f8;
+}
+.studioShell .simulationMonitor .vehicleEmpty > span svg { width: 19px; height: 19px; }
+.studioShell .simulationMonitor .vehicleEmpty > strong {
+  font-size: 12.5px;
+  font-weight: 670;
+  color: #2b3645;
+}
+.studioShell .simulationMonitor .vehicleEmpty > p {
+  max-width: 36ch;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #758192;
+}
+.studioShell .simulationMonitor .vehicleEmpty > ol {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.studioShell .simulationMonitor .vehicleEmpty > ol li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 5px;
+  border: 1px solid #e3e9f2;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 9.5px;
+  font-weight: 570;
+  color: #5a687b;
+  counter-increment: step;
+}
+.studioShell .simulationMonitor .vehicleEmpty > ol li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #eaf2fd;
+  color: #0a5fc2;
+  font-size: 8.5px;
+  font-weight: 700;
+}
+.studioShell .simulationMonitor .monitorLog {
+  padding: 14px 15px 10px;
+  border: 1px solid #e6eaf1;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 1px 2px #1d304f0a;
+}
+.studioShell .simulationMonitor .monitorLog > .bar {
+  align-items: baseline;
+  margin-bottom: 6px;
+  padding: 0;
+}
+.studioShell .simulationMonitor .monitorLog > .bar h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 690;
+  color: #1d1d1f;
+}
+.studioShell .simulationMonitor .monitorLog > .bar small {
+  margin-left: auto;
+  font-size: 10px;
+  color: #8893a2;
+}
+.studioShell .simulationMonitor .monitorLog ol {
+  max-height: 260px;
+  border-top: 1px solid #edf0f4;
+}
+.studioShell .simulationMonitor .monitorLog li {
+  grid-template-columns: 72px 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  border-top: 1px solid #eff2f6;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.studioShell .simulationMonitor .monitorLog li:first-child { border-top: 0; }
+.studioShell .simulationMonitor .monitorLog li:hover { background: #f8fafc; }
+.studioShell .simulationMonitor .monitorLog time {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: #8994a3;
+}
+.studioShell .simulationMonitor .monitorLog strong {
+  display: inline-flex;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #eef4fb;
+  font-size: 9.5px;
+  font-weight: 650;
+  color: #266099 !important;
+}
+.studioShell .simulationMonitor .monitorLog li[data-label='引擎'] strong { background: #eef2f7; color: #526377 !important; }
+.studioShell .simulationMonitor .monitorLog li[data-label='消息'] strong { background: #f1f6f2; color: #3a6c4b !important; }
+.studioShell .simulationMonitor .monitorLog li[data-error='true'] strong { background: #fdeeec; color: #a52b21 !important; }
+.studioShell .simulationMonitor .monitorLog li span {
+  font-size: 11px;
+  color: #4d5969;
+}
+.studioShell .simulationMonitor .monitorLog li[data-error='true'] span { color: #9f2a20; }
+.studioShell .simulationMonitor .monitorLog li.logEmpty {
+  display: block;
+  padding: 18px 8px;
+  border-top: 0;
+  font-size: 11px;
+  color: #7d8999;
+  text-align: center;
+}
+@container (max-width: 900px) {
+  .studioShell .simulationMonitor .monitorDetails { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 440px) {
+  .studioShell .simulationMonitor .monitorLog li {
+    grid-template-columns: 62px 1fr;
+    gap: 3px;
+  }
+  .studioShell .simulationMonitor .monitorLog li span { grid-column: 1 / -1; }
+}
+
+.studioShell .simulationMonitor .monitorLog > .bar h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.studioShell .simulationMonitor .monitorLog > .bar h3 svg {
+  width: 15px;
+  height: 15px;
+  color: #0a5fc2;
+}
+
+/* 仿真运行：未连接时的浅色占位视口 */
+.studioShell .simulationMonitor .stageFrame:has(.stageIdle) {
+  background: linear-gradient(180deg, #fbfcfe, #eef3f9);
+  border: 1px solid #e1e8f1;
+}
+.studioShell .simulationMonitor .mainFeed:has(.stageIdle) {
+  background: radial-gradient(80% 70% at 50% 28%, #ffffff 0%, #f3f7fc 55%, #eaf0f7 100%);
+}
+.studioShell .simulationMonitor .stageIdle {
+  gap: 9px;
+  max-width: 430px;
+  padding: 28px 24px;
+  border-radius: 16px;
+}
+.studioShell .simulationMonitor .stageIdle svg {
+  box-sizing: content-box;
+  width: 26px;
+  height: 26px;
+  padding: 11px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #ffffff, #eaf3ff);
+  border: 1px solid #dbe8f8;
+  color: #0a5fc2;
+  box-shadow: 0 8px 18px -12px #1d4f8c66;
+}
+.studioShell .simulationMonitor .stageIdle strong {
+  color: #1d2938;
+  font-size: 14px;
+  font-weight: 680;
+}
+.studioShell .simulationMonitor .stageIdle p {
+  color: #5f6d7f;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+/* 控件尺寸统一：队列与工具条按钮 */
+.studioShell .simulationMonitor .runQueueManage {
+  min-height: 30px !important;
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+}
+.studioShell .simulationMonitor .runQueueAction {
+  min-height: 30px !important;
+  padding: 4px 10px !important;
+  font-size: 11px !important;
+}
+.studioShell .simulationMonitor .runQueueAlert,
+.studioShell .simulationMonitor .runQueueNote,
+.studioShell .simulationMonitor .runQueueChain { font-size: 10.5px; }
+.studioShell .simulationMonitor .monitorViews button {
+  min-height: 28px;
+  font-size: 11.5px !important;
+}

@@ -63,12 +63,15 @@ class Fleet(BaseModel):
             course.require(plan.auto == self.auto and [Zone.model_validate(z) for z in plan.zones] == self.zones,
                            "交通区或自动通道设置与场景不同步，请刷新后重试")
             course.require(len(plan.jobs) == len(self.jobs), "车辆数量与任务数不一致")
+            for i in range(len(plan.jobs)):
+                course.require(i not in plan.missing_starts, f'车 {i+1} 缺少起点，请重新放置')
+                course.require(i not in plan.missing_goals or (routes and routes[i]), f'车 {i+1} 缺少终点，请重新放置或指定工位')
             for saved, job in zip(plan.jobs, self.jobs):
                 course.require(saved == (*job.start, *job.goal, job.priority), "任务与车辆配置不同步，请刷新后重试")
         def member(i, job):
             update = profiles[i].model_dump() if profiles is not None else {}
             return Draft.model_validate({**self.draft.model_dump(), **update,
-                                         "start": job.start, "goal": job.goal, "fleet_plan": None, "route": None, "mode": "fleet",
+                                         "missing_start":False, "missing_goal":False, "start": job.start, "goal": job.goal, "fleet_plan": None, "route": None, "mode": "fleet",
                                          "stops": self.draft.stops if routes and any(routes) else []})
 
         rows = []

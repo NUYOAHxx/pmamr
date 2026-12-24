@@ -287,6 +287,27 @@ class Trial:
                 f'NavigateToPose failed (status {result.status}, error {result.result.error_code})')
         self.wait_motion(bridge.stopped, 'vehicle did not stop after NavigateToPose')
         got = bridge.case.map_from_world.compose(raw_pose(bridge.sample))
+        options = bridge.case.settings.get('nav_tuning', {})
+        from vehicle_core.nav_config import ARRIVAL, NATIVE_TARGET, native_arrival
+        center, target = bridge.model.center(got), bridge.case.nav_goal
+        xy = hypot(center.x-target.x, center.y-target.y)
+        yaw = wrap(center.yaw-target.yaw)
+        tracking = (bridge.terminal_tracking or {}) if options.get('terminal_range_m') else {}
+        outcome = self.evidence['navigation_outcome'] = dict(tracking, center_error_m=xy,
+            yaw_error_rad=yaw, terminal_active=bool(tracking.get('samples')))
+        # Measure before fine motion. A gate is not the requested final station pose.
+        matched = self.evidence.get('navigation_readback', {}).get('status') == 'matched'
+        self.evidence['native_target_passed'] = native_arrival(outcome, matched and not bridge.case.entry_distance, options)
+        if not options.get('terminal_range_m') and options.get('goal_xy_m', 1.) <= NATIVE_TARGET['goal_xy_m']:
+            if (xy > options['goal_xy_m'] or abs(yaw) > options.get('goal_yaw_rad', ARRIVAL['goal_yaw_rad'][2])):
+                raise TargetFailure('capture_missed', '导航停稳后车身中心或航向未达到设定精度，不能用精停补救')
+        if options.get('terminal_range_m'):
+            if not tracking.get('samples'):
+                raise TargetFailure('capture_missed', '缺少 Nav2 末段跟踪证据')
+            if (xy > options.get('goal_xy_m', ARRIVAL['goal_xy_m'][2])
+                    or abs(yaw) > options.get('goal_yaw_rad', ARRIVAL['goal_yaw_rad'][2])
+                    or max(tracking['overshoot_m'], tracking['reverse_m']) > 1e-9):
+                raise TargetFailure('capture_missed', '前向末段未直接收敛，不能用精停覆盖导航失败')
         if hypot(got.x-goal.x,got.y-goal.y)>FINE_CAPTURE_M:
             raise TargetFailure('capture_missed','post-navigation raw GT outside capture distance')
         self.record('nav_stopped')
@@ -358,8 +379,7 @@ class Trial:
                 current = STOP if bridge.stopped() else Twist.from_vector(sample['measured_vxyw'])
             command, complete = approach.command(base, current, finishing=finishing)
             if complete and bridge.stopped():
-                self.evidence['fine_exit'] = ('final_second_within_tolerance' if finishing else
-                                              'center_hold' if approach.leg == 'center_hold' else 'converged')
+                self.evidence['fine_exit'] = 'converged'
                 break
             bridge.send('drive', phase='fine', source_ns=sample['stamp_ns'], twist=command.components())
         if bridge.case.entry_distance:

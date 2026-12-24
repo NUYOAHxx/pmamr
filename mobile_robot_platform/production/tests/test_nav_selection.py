@@ -19,6 +19,28 @@ def render(model, options=None):
 
 
 class NavSelection(Files):
+    def test_terminal_is_opt_in_and_keeps_requested_limits_and_clearance(self):
+        from vehicle_core.nav_config import DIRECT_APPROACH
+        model = MODELS['differential']
+        for controller in ('mppi', 'rpp', 'dwb'):
+            settings = dict(clearance_m={'static':.1}, navigation={'planner':'navfn','controller':controller},
+                            nav_tuning=dict(DIRECT_APPROACH[controller]))
+            case = SimpleNamespace(model=model, settings=settings, frame=lambda frame:'test/'+frame)
+            params = nav_parameters(case)
+            server = params['controller_server']['ros__parameters']
+            follow = server['FollowPath']
+            self.assertEqual(follow['plugin'],'mrp_terminal::Controller')
+            self.assertEqual(follow['cruise_plugin'],render(model,settings['navigation'])[2]['plugin'])
+            self.assertEqual(follow['terminal_band'],server['goal_checker']['xy_goal_tolerance'])
+            self.assertEqual(follow['terminal_band'],.00005)
+            self.assertEqual(server['goal_checker']['yaw_goal_tolerance'],.0001)
+            cost = params['local_costmap']['local_costmap']['ros__parameters']
+            self.assertEqual((cost['resolution'],cost['footprint_padding']),(.01,.1))
+            for override in ({'goal_stopped':0},{'navfn_final_heading':1},{'terminal_range_m':.00001}):
+                settings['nav_tuning'] = dict(DIRECT_APPROACH[controller], **override)
+                with self.assertRaises(ValueError):
+                    nav_parameters(case)
+
     def test_planner_overrides_are_typed_and_plugin_specific(self):
         from vehicle_core.nav_config import planner_parameters, tuning
         values = tuning({'nav_tuning': {'navfn_final_heading': 1, 'smac_iterations': 3456.,

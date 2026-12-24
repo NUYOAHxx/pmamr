@@ -264,6 +264,11 @@ export default function History({
           : ['failed', 'invalid', 'halted'].includes(data.status)
             ? ['查看下方异常诊断，确认输入或场景问题', '按原配置新建试验后重新运行']
             : []
+  const passedRuns = runs.filter((r) => r.status === 'passed').length
+  const problemRuns = runs.filter((r) =>
+    ['failed', 'invalid', 'halted', 'rejected'].includes(String(r.status)),
+  ).length
+  const pendingRuns = runs.length - passedRuns - problemRuns
   const rows =
     data?.rows.filter(
       (r) =>
@@ -286,6 +291,12 @@ export default function History({
             <RefreshCw />
             刷新
           </button>
+        </div>
+        <div className="runSummary" aria-label="记录概览">
+          <span><b>{runs.length}</b><small>全部记录</small></span>
+          <span data-tone="ok"><b>{passedRuns}</b><small>已通过</small></span>
+          <span data-tone="bad"><b>{problemRuns}</b><small>需处理</small></span>
+          <span data-tone="idle"><b>{pendingRuns}</b><small>其他</small></span>
         </div>
         <div className="runFilters">
           <input
@@ -382,6 +393,11 @@ export default function History({
                 </small>
               </div>
               <div className="recordBarActions">
+                {data.kind === 'screen' && (
+                  <button className="recordBackBtn" onClick={prepare}>
+                    返回试验与选型
+                  </button>
+                )}
                 <span className="tag" data-status={data.status}>
                   {data.kind === 'screen' && data.status === 'screened'
                     ? '已预筛'
@@ -414,7 +430,6 @@ export default function History({
                     {data.status === 'prepared' ? '前往仿真运行' : '查看运行状态'}
                   </button>
                 )}
-              {data.kind === 'screen' && <button onClick={prepare}>返回试验与选型</button>}
               {!visible.some((r) => id(r) === active) && (
                 <p>当前记录不在筛选范围内。请选择其他记录或清除筛选。</p>
               )}
@@ -757,14 +772,23 @@ export default function History({
         ) : (
           !err &&
           (loading || active ? (
-            <p>正在读取记录…</p>
+            <p className="recordLoading">正在读取记录…</p>
           ) : (
-            <section className="padded">
-              <h3>还没有试验记录</h3>
-              <p>先准备试验，再到「仿真运行」挂载场景并启动。完成后可在这里查看验收结果。</p>
-              <button className="primary" onClick={prepare}>
-                去准备试验
-              </button>
+            <section className="padded recordEmpty">
+              <span className="recordEmptyIcon"><BarChart3 /></span>
+              <h3>{runs.length ? '从左侧选择一条记录' : '还没有试验记录'}</h3>
+              <p>
+                {runs.length
+                  ? '选择记录查看验收结果、指标和轨迹；勾选至少两条可进入横向对比。'
+                  : '先准备试验，再到「仿真运行」挂载场景并启动。完成后可在这里查看验收结果。'}
+              </p>
+              {runs.length ? (
+                <button onClick={() => runs[0] && select(id(runs[0]))}>查看最近一条记录</button>
+              ) : (
+                <button className="primary" onClick={prepare}>
+                  去准备试验
+                </button>
+              )}
             </section>
           ))
         )}

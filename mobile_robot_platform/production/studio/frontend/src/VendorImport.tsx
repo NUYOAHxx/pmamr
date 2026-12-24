@@ -14,7 +14,9 @@ const chassis = Object.entries(models).filter(([k]) =>
   ['differential', 'mecanum', 'orthogonal_omni', 'dual_steer'].includes(k),
 )
 type Preview = { patch: Partial<Draft> }
-export default function VendorImport(props: Props & { exportAction: React.ReactNode }) {
+export default function VendorImport(
+  props: Props & { exportAction: React.ReactNode; toolbar?: React.ReactNode },
+) {
   const { draft: d, edit, template } = props
   const [open, show] = useState(false),
     [busy, wait] = useState(false),
@@ -52,6 +54,7 @@ export default function VendorImport(props: Props & { exportAction: React.ReactN
     <section className="supplier">
       <div className="bar">
         <h3>{d.vendor ? d.vendor.maker + ' · ' + d.vendor.product : '参数化装配'}</h3>
+        {props.toolbar}
         <div className="modelActions">
           <button
             disabled={busy}

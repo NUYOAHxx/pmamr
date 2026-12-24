@@ -540,3 +540,69 @@ class KitTests(unittest.TestCase):
         self.bridge.close()
         with self.assertRaises(ConnectionError):
             rpc(self.parent)
+
+
+class StartupGuardTests(unittest.TestCase):
+    """startup_only：Kit 启动模板预置内容（裸 /World + session 层 OmniverseKit_*
+    相机 + Render/OmniverseKit，实机取证 2026-12-23）放行，其余已创作内容保护。"""
+
+    def load_panels(self):
+        root = Path(__file__).resolve().parents[2]
+        spec = importlib.util.spec_from_file_location(
+            "test_panels_guard", root / "exts/mrp.fullkit/mrp_fullkit/panels.py")
+        module = importlib.util.module_from_spec(spec)
+        modules = {name: MagicMock() for name in (
+            "omni", "omni.timeline", "omni.ui", "omni.usd",
+            "isaacsim.core.utils.stage")}
+        modules[spec.name] = module
+        self.enterContext(patch.dict(sys.modules, modules))
+        spec.loader.exec_module(module)
+        return module
+
+    @staticmethod
+    def prim(name='World', children=(), properties=(), typeName='Xform'):
+        return NS(name=name, typeName=typeName, nameChildren=list(children), properties=list(properties))
+
+    @staticmethod
+    def stage(*layers):
+        return NS(GetUsedLayers=lambda: list(layers))
+
+    def test_bare_startup_world_shell_passes(self):
+        panels = self.load_panels()
+        self.assertTrue(panels.startup_only(self.stage()))
+        world = self.prim()
+        self.assertTrue(panels.startup_only(self.stage(NS(realPath='', rootPrims=[world]))))
+
+    def test_kit_session_startup_content_passes(self):
+        # 实机结构：session 层预置相机（带大量 properties）与 Render/OmniverseKit
+        panels = self.load_panels()
+        camera = self.prim('OmniverseKit_Persp_Camera',
+                           properties=['focalLength', 'clippingRange', 'xformOpOrder'])
+        render = self.prim('Render', typeName='Xform', children=[
+            self.prim('OmniverseKit'), self.prim('OmniverseGlobalRenderSettings'),
+            self.prim('Vars'), self.prim('OmniverseKit_Persp Camera',
+                                         properties=['clippingRange'])])
+        world = self.prim()
+        layers = (NS(realPath='', rootPrims=[world]),
+                  NS(realPath='', rootPrims=[camera, render]))
+        self.assertTrue(panels.startup_only(self.stage(*layers)))
+        # 用户往 /Render 下加了东西、或在舞台加了新根 prim → 拦
+        polluted = self.prim('Render', typeName='Xform',
+                             children=[self.prim('OmniverseKit'), self.prim('MyProduct')])
+        self.assertFalse(panels.startup_only(self.stage(
+            NS(realPath='', rootPrims=[world]),
+            NS(realPath='', rootPrims=[camera, polluted]))))
+        self.assertFalse(panels.startup_only(self.stage(
+            NS(realPath='', rootPrims=[world, self.prim('Foo')]))))
+
+    def test_authored_content_beyond_startup_shell_is_protected(self):
+        panels = self.load_panels()
+        with_child = self.prim(children=[self.prim('Foo')])
+        extra = self.prim('Cube', properties=['x'])
+        renamed = self.prim('MyScene')
+        legacy = NS(name='World', typeName='Xform', properties=[])  # 无 nameChildren 旧 API
+        for layers in ([NS(realPath='', rootPrims=[with_child])],
+                       [NS(realPath='', rootPrims=[self.prim(), extra])],
+                       [NS(realPath='', rootPrims=[renamed])],
+                       [NS(realPath='', rootPrims=[legacy])]):
+            self.assertFalse(panels.startup_only(self.stage(*layers)))

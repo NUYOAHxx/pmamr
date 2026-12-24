@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -42,12 +43,25 @@ class RenderChanges(unittest.TestCase):
 
     def test_preview_does_not_remove_authored_prim(self):
         from vehicle_core.model import MODELS, Pose
+        # Anonymous content is not necessarily owned by this trial either.
         self.stage.DefinePrim('/MRP_Preview', 'Cube')
         self.scene.world_from_map = pose = Pose(0., 0., 0.)
         self.scene.model = MODELS['differential']
         with self.assertRaisesRegex(ValueError, 'USD path already exists'):
             self.scene.insert_vehicle(SimpleNamespace(robot='Preview', start=pose, goal=pose))
         self.assertEqual(self.stage.GetPrimAtPath('/MRP_Preview').GetTypeName(), 'Cube')
+        self.stage.RemovePrim('/MRP_Preview')
+        with TemporaryDirectory() as tmp:
+            authored_path = Path(tmp) / 'authored.usd'
+            layer = Sdf.Layer.CreateNew(str(authored_path))
+            Sdf.CreatePrimInLayer(layer, '/MRP_Preview').typeName = 'Cube'
+            layer.Save()
+            self.stage.GetRootLayer().subLayerPaths.append(str(authored_path))
+            self.scene.world_from_map = pose = Pose(0., 0., 0.)
+            self.scene.model = MODELS['differential']
+            with self.assertRaisesRegex(ValueError, 'USD path already exists'):
+                self.scene.insert_vehicle(SimpleNamespace(robot='Preview', start=pose, goal=pose))
+            self.assertEqual(self.stage.GetPrimAtPath('/MRP_Preview').GetTypeName(), 'Cube')
 
     def test_collision_evidence_distinguishes_mesh_proxy_and_session_override(self):
         mesh = self.stage.DefinePrim('/Robot/arm', 'Mesh')
@@ -69,10 +83,30 @@ class RenderChanges(unittest.TestCase):
     def test_viewport_ordered_vars_does_not_hide_geometry(self):
         self.watch()
         path = '/Render/OmniverseKit/HydraTextures/omni_kit_widget_viewport_42'
-        viewport = self.stage.DefinePrim(path)
-        viewport.CreateRelationship('orderedVars').SetTargets(['/Render/Vars/Color'])
+        # 生产口径：Kit 机制 prim 落会话层（运行时命名空间不落盘）
+        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
+            viewport = self.stage.DefinePrim(path)
+            viewport.CreateRelationship('orderedVars').SetTargets(['/Render/Vars/Color'])
         self.assertIsNone(self.scene.changed_environment)
+        # 会话层视口下出现文件层几何 = 场景文件被写，必须拦
         self.stage.DefinePrim(path + '/Obstacle', 'Cube')
+        self.assertIsNotNone(self.scene.changed_environment)
+
+    def test_bound_widget_viewport_stays_exempt_after_renderproduct_binding(self):
+        # 12-23 实锤：试验中 Kit 绑定 RenderProduct 后视口 prim 带类型与产品
+        # 属性；身份判据只看"widget 命名空间 + 会话层规格"，与绑定阶段无关。
+        self.watch()
+        path = '/Render/OmniverseKit/HydraTextures/omni_kit_widget_viewport_ViewportTexture_0'
+        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
+            UsdRender.Product.Define(self.stage, path)
+            self.stage.GetPrimAtPath(path).CreateRelationship('orderedVars').SetTargets(
+                ['/Render/Vars/Color'])
+        self.assertIsNone(self.scene.changed_environment)
+        # 伪装防线：该名字下带碰撞/刚体 API 必须拦
+        UsdPhysics.CollisionAPI.Apply(self.stage.GetPrimAtPath(path))
+        self.assertIsNotNone(self.scene.changed_environment)
+        self.stage.GetPrimAtPath(path).CreateAttribute(
+            'physxRigidBody:enabled', Sdf.ValueTypeNames.Bool).Set(True)
         self.assertIsNotNone(self.scene.changed_environment)
 
     def test_stream_and_sensor_lifecycle(self):

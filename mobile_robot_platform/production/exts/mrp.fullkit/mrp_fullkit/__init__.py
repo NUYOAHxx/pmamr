@@ -51,6 +51,10 @@ class KitHost:
         self.session = self.stage.GetSessionLayer()
 
     def attach(self, stack):
+        # Kit's viewport inherits the outer target between scoped course edits.
+        original = self.stage.GetEditTarget()
+        self.stage.SetEditTarget(Usd.EditTarget(self.session))
+        stack.callback(self.stage.SetEditTarget, original)
         self.layer = Sdf.Layer.CreateAnonymous('mrp-course.usda')
         # 一次崩溃/未走完 close 的挂载会留下旧 course 匿名层（车内残骸的载体），
         # 挂新层前先清掉同源旧层，否则 /MRP_* 残留会挡住后续挂载
