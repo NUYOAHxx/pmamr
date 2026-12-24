@@ -1,0 +1,26 @@
+﻿记录标识,规模,成员,场景,底盘,规划器,控制器,静态净距_mm,车间净距_mm,目标半径_mm,内部位置预算_mm,内部航向预算_deg,节点抽查,核对项数,测量时点,中心误差_mm,航向绝对误差_deg,导航任务,原生严格目标,异常类别,clear_s,start_s,arrived_s
+safe-corner-navfn,单车,单车,corner,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,失败末帧,2462.11998856,91.8267863553,未通过,未通过,心跳中断,,,
+safe-corridor-navfn,单车,单车,corridor,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,失败末帧,41.15422076,19.7029967000,未通过,未通过,FollowPath 104,,,
+safe-corridor-smac,单车,单车,corridor,differential,smac,rpp,100,,0.01,0.005,0.00234913,matched,49,停稳,0.00362131,0.0000002051,通过,通过,无,,,
+safe-detour-navfn,单车,单车,detour,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,失败末帧,3499.94650603,1.7409653854,未通过,未通过,心跳中断,,,
+safe-straight-navfn,单车,单车,straight,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,停稳,0.00380214,0.0000140259,通过,通过,无,,,
+serial-corner,单车,单车,corner,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,停稳,0.00267947,0.0030854870,未通过,未通过,停稳超内部判据,,,
+serial-corner2,单车,单车,corner,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,停稳,0.00364508,0.0001041142,通过,通过,无,,,
+serial-corner3,单车,单车,corner,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,停稳,0.00278016,0.0032680720,未通过,未通过,停稳超内部判据,,,
+serial-detour,单车,单车,detour,differential,navfn,rpp,100,,0.01,0.005,0.00234913,matched,46,停稳,0.00535772,0.0004544412,通过,通过,无,,,
+release-swap4,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,停稳,2.89176220,1.6847604718,通过,未通过,无,,16.279,28.579
+release-swap4,双车,robot02,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,47,停稳,36.10644745,1.6086391641,通过,未通过,无,15.239,29.638,42.828
+release-mix2,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,失败末帧,2337.13166724,0.4931510300,未通过,未通过,FollowPath 105,,,
+release-mix2,双车,robot02,互换终点,differential,navfn,rpp,100,50,0.01,0.01,0.01,matched,45,失败末帧,4000.00000000,0.0000000000,未通过,未通过,车队联动中止,,,
+release-cross2,双车,robot01,交叉,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,停稳,14.58182579,0.2098377668,通过,未通过,无,,0.0,14.085
+release-cross2,双车,robot02,交叉,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,停稳,1.99970821,1.8843417347,通过,未通过,无,,15.057,23.056
+mixed1,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,47,停稳,4.94202276,0.2294650712,通过,未通过,无,13.781,35.95,49.543
+mixed1,双车,robot02,互换终点,differential,navfn,rpp,100,50,0.01,0.01,0.01,matched,45,停稳,0.00969119,0.0000067385,通过,通过,无,,14.763,34.942
+mixed2,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,47,停稳,6.74894516,0.1664649645,通过,未通过,无,14.161,36.26,49.471
+mixed2,双车,robot02,互换终点,differential,navfn,rpp,100,50,0.01,0.01,0.01,matched,45,停稳,0.00983594,0.0000067126,通过,通过,无,,15.129,35.278
+swap4-out,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,停稳,8.75058436,2.7132642950,通过,未通过,无,,16.106,28.37
+swap4-out,双车,robot02,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,47,停稳,39.33060077,1.5447129887,通过,未通过,无,15.145,29.427,42.505
+swap5-out,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,停稳,4.66480336,2.3991500607,通过,未通过,无,,16.299,28.923
+swap5-out,双车,robot02,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,47,停稳,37.87135196,1.9511597271,通过,未通过,无,15.279,29.878,42.899
+swap6-out,双车,robot01,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,46,停稳,1.93903394,1.9991634939,通过,未通过,无,,16.033,28.148
+swap6-out,双车,robot02,互换终点,differential,navfn,mppi,100,50,50.0,50.0,6.87549354,matched,47,停稳,36.83671957,1.8868908550,通过,未通过,无,15.047,29.155,42.296
