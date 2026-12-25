@@ -3,7 +3,7 @@ from copy import deepcopy
 from itertools import product
 from vehicle_core.course import require
 from vehicle_core.model import MODELS
-from vehicle_core.nav_config import CONTROLLER_PACKAGES, PLANNER_PACKAGES, tuning, sweep_keys
+from vehicle_core.nav_config import CONTROLLER_PACKAGES, DEFAULT_PLANNERS, PLANNER_PACKAGES, tuning, sweep_keys
 
 
 def axis(values):
@@ -55,6 +55,8 @@ def choices(data, entries):
         for variant,p,c in product(base,planners,controllers):
             require('navigation' not in variant, 'choose algorithms or individual navigation')
             if c=='rpp' and variant['vehicle']['model'] not in ('differential','carter'):
+                continue
+            if c=='nmpc' and variant['vehicle']['model'] != 'dual_steer':
                 continue
             expanded.append(dict(variant,id=variant['id']+'__'+p+'_'+c,navigation=dict(planner=p,controller=c)))
         base = expanded
@@ -137,7 +139,7 @@ def comparison_grid(model, size, planner, controller, plan, *, original=None, fi
         require(actual in MODELS or actual=='carter','未知车型')
         data = {'variants':[dict(id='candidate',vehicle=dict(model=actual))]}
         if plan['nav']:
-            data['algorithms'] = dict(planners=plan.get('planners') or list(PLANNER_PACKAGES),
+            data['algorithms'] = dict(planners=plan.get('planners') or list(DEFAULT_PLANNERS),
                                       controllers=plan.get('controllers') or list(CONTROLLER_PACKAGES))
         algorithms = choices(data,list)
         offsets = [[0]]*3 if fixed or name=='original' else dimensions
@@ -146,6 +148,8 @@ def comparison_grid(model, size, planner, controller, plan, *, original=None, fi
                 return dict(count_exceeded=True,rows=[])
             nav = variant.get('navigation',dict(planner=planner,controller=controller))
             if nav['controller']=='rpp' and actual not in ('differential','carter'):
+                continue
+            if nav['controller']=='nmpc' and actual != 'dual_steer':
                 continue
             rows.append(dict(model=name,**nav,loaded=loaded,size=[a+b for a,b in zip(size,(length,width,height))]))
     require(rows,'未找到兼容组合，全向底盘请选择 DWB 或 MPPI')

@@ -6,7 +6,7 @@ from vehicle_core.model import Pose, STOP, Twist, clamp, wrap
 
 # Numerical stop bands about zero error at the control origin. Acceptance
 # is independently recomputed at the geometric centre in evaluation/verify.py.
-FINE_XY_M = 0.00005
+FINE_XY_M = 1e-5
 FINE_YAW_RAD = pi / 18000
 
 
@@ -279,7 +279,9 @@ class PrecisionApproach:
             self.leg = 'straight'
         command = self._line(rel, actual, 0., -rel.x)
         if command == STOP and actual == STOP:
-            if hypot(rel.x, rel.y) <= FINE_XY_M:
+            current, target = self.model.center(pose), self.model.center(self.goal)
+            if (hypot(rel.x, rel.y) <= FINE_XY_M and
+                    hypot(current.x-target.x, current.y-target.y) <= FINE_XY_M):
                 return STOP, True
             # A delayed sample may have left cross-track error. Recompute
             # from GT at rest, never try to turn sideways at the goal.
@@ -288,12 +290,15 @@ class PrecisionApproach:
 
     def _line(self, rel, actual, heading, remaining):
         angle = wrap(heading-rel.yaw)
-        if abs(angle) > .00004:
+        # Yaw error moves the centre by at most offset * abs(angle).
+        offset = hypot(self.model.center_x, self.model.center_y)
+        angular_band = min(.00004, FINE_XY_M / (4*offset)) if offset else .00004
+        if abs(angle) > angular_band:
             if actual.speed:
                 return STOP
             limit = min(.35, self.model.yaw_rate)
             return Twist(w=clamp(3*angle, -limit, limit))
-        if actual.w or abs(remaining) <= .00001:
+        if actual.w or abs(remaining) <= FINE_XY_M / 2:
             return STOP
         speed = min(self.model.fine_speed, sqrt(2*self.model.linear_accel*abs(remaining)))
         return Twist(v=clamp(3*remaining, -min(speed, self.model.reverse), min(speed, self.model.forward)))
@@ -303,11 +308,15 @@ def fine_command(model, pose, goal, actual, *, finishing=False):
     """Convert fresh raw-GT error to executable commands, without teleporting the body."""
     dx, dy = goal.x - pose.x, goal.y - pose.y
     distance = hypot(dx, dy)
-    if distance <= FINE_XY_M:
+    # Reserve part of the centre error for pivoting about an offset axle.
+    offset = hypot(model.center_x, model.center_y)
+    xy_band = FINE_XY_M / 2 if offset else FINE_XY_M
+    yaw_band = min(FINE_YAW_RAD, xy_band/offset) if offset else FINE_YAW_RAD
+    if distance <= xy_band:
         if actual.speed > 0.0:
             return STOP, False
         heading = wrap(goal.yaw - pose.yaw)
-        if abs(heading) <= FINE_YAW_RAD:
+        if abs(heading) <= yaw_band:
             return STOP, actual == STOP
         turn = min(.35, model.yaw_rate)
         command = Twist(w=clamp(2.0 * heading, -turn, turn))

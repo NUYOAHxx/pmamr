@@ -5,7 +5,7 @@ from math import isfinite, ceil, cos, hypot, inf, pi, sin
 
 from vehicle_core.course import require, vector
 from vehicle_core.model import Pose, STOP, load_model, raw_pose, wrap
-from vehicle_core.drive import FINE_XY_M, FINE_YAW_RAD, increment
+from vehicle_core.drive import FINE_YAW_RAD, increment
 from vehicle_core.nav_config import NAV_XY_M
 from vehicle_core.perception import ANGLES, SCAN_RANGE_MIN, SCAN_RANGE_MAX, scan_heights
 
@@ -55,11 +55,15 @@ def validate_parking(case):
         check_sweeps(occupied, gaps['vehicle'])
 
 
+# Keep the pre-existing sweep reservation even when arrival precision is tightened.
+FINE_TURN_RESERVATION_M = .00005
+
+
 def alignment_box(model, base, goal, phase, actual, demand, active=False):
     """Local swept rectangle about the control origin, in the input pose frame."""
     if phase not in ('nav', 'fine'):
         return None
-    limit = NAV_XY_M if phase == 'nav' else FINE_XY_M
+    limit = NAV_XY_M if phase == 'nav' else FINE_TURN_RESERVATION_M
     if hypot(base.x-goal.x, base.y-goal.y) > limit or max(actual.speed, demand.speed) > .03:
         return None
     remaining = wrap(goal.yaw - base.yaw)

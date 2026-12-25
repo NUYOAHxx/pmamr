@@ -281,7 +281,7 @@ class CommandOwnership(unittest.TestCase):
 
 
 class OfflineAcceptance(Files):
-    def write_observations(self, error_m=0.0, model_name='differential', bay=False, adaptive=False, patrol=False):
+    def write_observations(self, error_m=0.0, model_name='differential', bay=False, adaptive=False, patrol=False, correct_after_nav=False):
         offset = {} if model_name == 'differential' else {'center_x': 0.07, 'center_y': -0.04}
         self.settings['vehicle'] = {'model': model_name, 'overrides': offset}
         self.settings['start_center_map'] = [0.2, 0.2, 0.0]
@@ -303,7 +303,7 @@ class OfflineAcceptance(Files):
         world_from_map = case.map_from_world.inverse()
         model = case.model
         pose = model.base(case.start)
-        end = model.base(Pose(case.goal.x + error_m, case.goal.y, -3.141))
+        end = model.base(Pose(case.goal.x + error_m, case.goal.y, case.goal.yaw - math.tau))
         if bay:
             end = model.base(case.nav_goal)
         state = Actuation.stopped(model)
@@ -353,7 +353,7 @@ class OfflineAcceptance(Files):
         reset_seq = sample('ready', reset=True)
         event('reset_confirmed')
         event('goal_sent')
-        move('nav', Pose(end.x - 0.08, end.y, end.yaw))
+        move('nav', Pose(end.x - 0.08, end.y, end.yaw) if bay or correct_after_nav else end)
         sample('nav_stop')
         event('nav_stop')
         event('nav_stopped')
@@ -405,7 +405,7 @@ class OfflineAcceptance(Files):
             scanned = samples[-1]['stamp_ns']
             event('goal_sent')
             end = model.base(Pose(*visits[1]['goal_center_map']))
-            move('nav', Pose(end.x+.08,end.y,end.yaw))
+            move('nav', end)
             sample('nav_stop')
             event('nav_stop')
             event('nav_stopped')
@@ -510,10 +510,19 @@ class OfflineAcceptance(Files):
             write_json(path, proof)
             self.assertEqual(evaluate(self.run_dir)['status'], status)
 
+    def test_point_goal_cannot_be_rescued_by_post_action_correction(self):
+        self.write_observations(correct_after_nav=True)
+        result = evaluate(self.run_dir)
+        self.assertEqual(result['status'], 'invalid', result)
+        self.assertIn('unexpected correction', result['reason'])
+
     def test_recomputes_world_registration_center_and_shortest_yaw(self):
         self.write_observations(0.001)
         result = evaluate(self.run_dir)
-        self.assertEqual(result['status'], 'passed', result)
+        self.assertEqual(result['status'], 'failed', result)
+        self.assertEqual(result['position_limit_m'], 1e-5)
+        self.assertAlmostEqual(result['yaw_limit_deg'], .01)
+        self.assertGreater(result['position_error_m'], result['position_limit_m'])
         self.assertLess(result['position_error_m'], 0.003)
         self.assertAlmostEqual(result['position_error_mm'], 1000 * result['position_error_m'])
         self.assertLess(result['shortest_yaw_error_deg'], 0.5)
@@ -529,7 +538,7 @@ class OfflineAcceptance(Files):
                 result = evaluate(self.run_dir)
                 self.assertEqual(result['status'], 'passed', result)
                 self.assertEqual(result['vehicle'], name)
-                self.assertLess(result['position_error_m'], .003)
+                self.assertLessEqual(result['position_error_m'], 1e-5)
 
     def test_no_strafe_policy_rejects_synthetic_sideways_navigation(self):
         self.settings['nav_tuning'] = {'travel_mode': 2}

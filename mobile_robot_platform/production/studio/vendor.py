@@ -49,8 +49,8 @@ class Product(BaseModel):
 
 class Navigation(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    planner: Literal["navfn", "smac"]
-    controller: Literal["dwb", "mppi", "rpp"]
+    planner: Literal["navfn", "smac", "smac2d", "lattice"]
+    controller: Literal["dwb", "mppi", "rpp", "nmpc"]
     tuning: dict[str, StrictFloat] = Field(default_factory=dict, max_length=len(TUNING_LIMITS))
 
 

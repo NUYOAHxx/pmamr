@@ -35,6 +35,7 @@ type Props = {
   focus: number
   layers: Record<'map' | 'solids' | 'usd' | 'labels' | 'envelope' | 'stop', boolean>
   reset: number
+  fine: boolean
 }
 function label(text: string, color: string) {
   const el = document.createElement('canvas'),
@@ -97,7 +98,7 @@ export default function PlanCanvas(props: Props) {
     useRaster(false)
     let renderer: T.WebGLRenderer
     try {
-      renderer = new T.WebGLRenderer({ antialias: true })
+      renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     } catch {
       useRaster(true)
       update.current = () => {}
@@ -106,7 +107,7 @@ export default function PlanCanvas(props: Props) {
     }
     const canvas = renderer.domElement
     el.append(canvas)
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
     renderer.setClearColor(0xe1ebef)
     const world = new T.Scene(),
       base = new T.Group(),
@@ -185,23 +186,44 @@ export default function PlanCanvas(props: Props) {
     }
     // Keep the decoded scene attached while switching projections or hiding the USD layer.
     let usdState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle'
-    // Keep one overview and at most one detailed region. Quantize camera motion
-    // to overlapping cells so a small pan doesn't start another USD worker.
-    let overview: T.Group | undefined, tile: T.Group | undefined
+    // Keep one overview and a small LRU of detailed regions so panning back to
+    // a recent tile is instant. Quantize camera motion to overlapping cells so
+    // a small pan doesn't start another USD worker.
+    let overview: T.Group | undefined, tile: T.Group | undefined, tileFor = ''
+    const tileCache = new Map<string, T.Group>()
     let requested = '',
       timer = 0,
       reading: AbortController | undefined
     let overviewNote = ''
+    // 概览提示跟随「精细」开关：按钮关时引导用户开按钮，开时说明自动加载行为。
+    const overviewText = () =>
+      '现场外廓概览 · ' +
+      (current.current.fine ? '放大后自动加载中心区域' : '点亮「精细」后拉近视距加载中心区域') +
+      overviewNote
     function cancelTile() {
       clearTimeout(timer)
       reading?.abort()
       reading = undefined
       requested = ''
     }
+    function showTile(query: string, root: T.Group) {
+      if (tile && tile !== root) frame.remove(tile)
+      tile = root
+      tileFor = query
+      frame.add(root)
+      overview!.visible = false
+      const width = Number(new URLSearchParams(query).get('width')) || 0
+      const mode = query.includes('detail=local') ? '局部精细' : '标准分区'
+      inform(query ? `${mode} · ${width} m · 缩小返回概览` : overviewText())
+      render()
+    }
     function updateLod() {
       if (!overview || !matrix || ctrl.signal.aborted) return
       const span = Math.max(camera.right - camera.left, camera.top - camera.bottom) / camera.zoom
-      const local = frame.visible && el.clientWidth && span <= 36
+      // 「精细」按钮是拉近自动加载的总开关：关闭时无论视距只显示外廓概览，
+      // 开启后才按视距分级加载 local/standard 分区 tile。
+      const fine = current.current.fine
+      const local = fine && frame.visible && el.clientWidth && span <= 36
       const width = span <= 4 ? 10 : span <= 9 ? 20 : span <= 18 ? 40 : 80
       const mode = span <= 9 ? 'local' : 'standard'
       const [cx, cy] = transform(controls.target.toArray(), matrix, true).map(
@@ -211,10 +233,21 @@ export default function PlanCanvas(props: Props) {
       if (requested === query) return
       cancelTile()
       requested = query
-      if (tile) dispose(tile)
+      if (query && query === tileFor && tile) return
+      if (tile) frame.remove(tile)
       tile = undefined
+      tileFor = ''
       overview.visible = true
-      inform(query ? '外廓概览 · 等待载入中心区域…' : overviewNote)
+      if (query) {
+        const hit = tileCache.get(query)
+        if (hit) {
+          tileCache.delete(query)
+          tileCache.set(query, hit)
+          showTile(query, hit)
+          return
+        }
+      }
+      inform(query ? '外廓概览 · 等待载入中心区域…' : overviewText())
       render()
       if (!query) return
       timer = window.setTimeout(async () => {
@@ -232,11 +265,14 @@ export default function PlanCanvas(props: Props) {
           const { material } = usd.populate(root, asset)
           material.transparent = true
           material.opacity = 0.76
-          frame.add(root)
-          tile = root
-          overview!.visible = false
-          inform(`${mode === 'local' ? '局部精细' : '标准分区'} · ${width} m · 缩小返回概览`)
-          render()
+          while (tileCache.size >= 4) {
+            const oldest = tileCache.keys().next().value as string
+            const stale = tileCache.get(oldest) as T.Group
+            tileCache.delete(oldest)
+            dispose(stale)
+          }
+          tileCache.set(query, root)
+          showTile(query, root)
         } catch (e) {
           dispose(root)
           if (!job.signal.aborted) inform('保留外廓概览 · ' + message(e))
@@ -282,14 +318,13 @@ export default function PlanCanvas(props: Props) {
           usdState = 'ready'
           if (asset.index.overview) {
             overview = root
-            overviewNote = '现场外廓概览 · 放大后自动加载中心区域'
-            inform(overviewNote)
+            inform(overviewText())
             updateLod()
           } else inform('')
           if (asset.index.issues) {
-            overviewNote += ' · 外廓不完整'
+            overviewNote = ' · 外廓不完整'
             if (!overview) warn('现场预览不完整，请在「查看 USD」中核对。')
-            else if (!requested) inform(overviewNote)
+            else if (!requested) inform(overviewText())
           }
           render()
         })
@@ -297,6 +332,10 @@ export default function PlanCanvas(props: Props) {
           if (!ctrl.signal.aborted) {
             usdState = 'failed'
             dispose(frame)
+            for (const stale of tileCache.values()) dispose(stale)
+            tileCache.clear()
+            tile = undefined
+            tileFor = ''
             frame.clear()
             base.add(frame)
             inform('')
@@ -329,7 +368,10 @@ export default function PlanCanvas(props: Props) {
     }
     const observer = new ResizeObserver(resize)
     observer.observe(el)
-    controls.addEventListener('change', render)
+    let queued = 0  // 渲染按帧合并：拖动时 120Hz 指针事件不再逐个全量重绘
+    controls.addEventListener('change', () => {
+      if (!queued) queued = requestAnimationFrame(() => { queued = 0; render() })
+    })
     controls.addEventListener('change', updateLod)
     resize()
     center.current(true)
@@ -636,7 +678,7 @@ export default function PlanCanvas(props: Props) {
     }
     function end(e: PointerEvent) {
       if (!drag || drag.pointer !== e.pointerId) return
-      const { p, m, g, name } = drag,
+      const { p, m, g, name, turn } = drag,
         q = point(e)
       if (name && g) {
         g.position.set(0, 0, 0)
@@ -659,7 +701,7 @@ export default function PlanCanvas(props: Props) {
       } else if (m && g) {
         current.current.pick(m.key)
         if (!m.locked && Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.003)
-          current.current.commit(m.key, [g.position.x, g.position.y, g.rotation.z])
+          current.current.commit(m.key, turn ? [m.pose[0], m.pose[1], g.rotation.z] : [g.position.x, g.position.y, m.pose[2]])
       } else current.current.place(p, q)
       refresh()
     }
@@ -678,12 +720,15 @@ export default function PlanCanvas(props: Props) {
     canvas.addEventListener('dragover', over)
     canvas.addEventListener('drop', drop)
     return () => {
+      if (queued) cancelAnimationFrame(queued)
       ctrl.abort()
       cancelTile()
       controls.removeEventListener('change', updateLod)
       observer.disconnect()
       controls.dispose()
       cleanup(overlay)
+      for (const cached of tileCache.values()) if (cached !== tile) dispose(cached)
+      tileCache.clear()
       cleanup(base)
       clearPreview()
       texture.dispose()
@@ -694,7 +739,7 @@ export default function PlanCanvas(props: Props) {
   }, [s, matrix?.join(',')])
   useEffect(() => {
     update.current()
-  }, [s, matrix?.join(','), props.marks, props.active, props.lines, props.layers, props.flat, props.tool])
+  }, [s, matrix?.join(','), props.marks, props.active, props.lines, props.layers, props.flat, props.tool, props.fine])
   useEffect(() => {
     if (props.focus) center.current(false)
   }, [props.focus])

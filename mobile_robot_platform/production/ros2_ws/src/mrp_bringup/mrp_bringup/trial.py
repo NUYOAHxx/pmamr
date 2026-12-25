@@ -354,6 +354,8 @@ class Trial:
         approach = PrecisionApproach(bridge.model, goal, gate=bool(bridge.case.entry_distance),
                                      station='station_map' in target,
                                      allow_side=bridge.case.settings.get('travel_policy') != 'no_strafe')
+        from vehicle_core.course import direct_arrival
+        direct = direct_arrival(bridge.case.settings, bridge.case.entry_distance)
         self.change_phase('fine')
         deadline = bridge.sample['stamp_ns'] + 40 * NANO
         last_seq = 0
@@ -377,6 +379,11 @@ class Trial:
             current = Twist.from_vector(sample['drive_vxyw'])
             if 'physical' in sample:
                 current = STOP if bridge.stopped() else Twist.from_vector(sample['measured_vxyw'])
+            # Preserve the evidence phase order. Never correct a point goal after Nav2.
+            if direct:
+                require(bridge.stopped(), 'vehicle moved after direct navigation')
+                self.evidence['fine_exit'] = 'hold_only'
+                break
             command, complete = approach.command(base, current, finishing=finishing)
             if complete and bridge.stopped():
                 self.evidence['fine_exit'] = 'converged'

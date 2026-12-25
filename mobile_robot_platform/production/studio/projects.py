@@ -12,12 +12,12 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, field_validator, model_validator
 
 from vehicle_core import batch, course, design, fab, launcher, viewer
 from vehicle_core.model import MODELS, load_model
 from vehicle_core.physics import DEFAULTS
-from vehicle_core.nav_config import navigation_selection, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS, DIRECT_APPROACH, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, NATIVE_RPP_TURN
+from vehicle_core.nav_config import NATIVE_TARGET, graceful_profile, navigation_selection, strategy_catalog, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS, DIRECT_APPROACH, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, NATIVE_RPP_TURN
 from vehicle_core.workbench import dimensions
 
 from . import mechanics, scenes
@@ -48,8 +48,8 @@ class MatrixDraft(BaseModel):
             raise ValueError('第二个扫描轴需要主参数')
         return self
     models: list[str] | None = Field(default=None,min_length=1,max_length=4)
-    planners: list[str] | None = Field(default=None,min_length=1,max_length=2)
-    controllers: list[str] | None = Field(default=None,min_length=1,max_length=3)
+    planners: list[str] | None = Field(default=None,min_length=1,max_length=4)
+    controllers: list[str] | None = Field(default=None,min_length=1,max_length=4)
     axes: list[tuple[float,float,float]] = Field(min_length=3,max_length=3)
 
 
@@ -82,8 +82,8 @@ class VehicleProfile(BaseModel):
     speed: float = Field(gt=0, le=3)
     structure: mechanics.Structure | None = None
     vendor: Product | None = None
-    planner: Literal["navfn", "smac"]
-    controller: Literal["dwb", "mppi", "rpp"]
+    planner: Literal["navfn", "smac", "smac2d", "lattice"]
+    controller: Literal["dwb", "mppi", "rpp", "graceful", "nmpc"]
     motion: dict[Literal["reverse","lateral","yaw_rate","linear_accel","angular_accel","fine_speed"], float] = Field(default_factory=dict)
     nav_tuning: dict[str, StrictFloat] = Field(default_factory=dict,max_length=len(TUNING_LIMITS))
 
@@ -130,7 +130,7 @@ class Draft(VehicleProfile):
     source: str
     start: tuple[float, float, float]
     goal: tuple[float, float, float]
-    low_rtf: bool
+    low_rtf: bool = False
     mode: Literal["single","matrix","fleet"] = "single"
     matrix_plan: MatrixDraft | None = None
     single_goal: bool = False
@@ -141,6 +141,23 @@ class Draft(VehicleProfile):
     stops: list[scenes.Stop] = Field(default_factory=list, max_length=24)
     station_repeats: int = Field(default=1, ge=1, le=10)
     entry_mm: int | None = Field(default=None, ge=80, le=600, multiple_of=10)
+    # None keeps legacy automatic behaviour (docking stations / adaptive gates only).
+    # True or False explicitly runs or skips the post-navigation precision stage for every segment.
+    precision_stop: bool | None = None
+
+    def arrival_defaults(self):
+        # Project arrival checks use the same configurable final tolerance for
+        # navigation and post-navigation precision, including point targets.
+        return {}
+
+    def navigation_options(self):
+        return {**self.arrival_defaults(), **self.nav_tuning}
+
+    @field_validator('low_rtf')
+    @classmethod
+    def retire_budget_override(cls, value: bool) -> bool:
+        # Accept saved v1 drafts without silently capping a new run's Nav2 parameters.
+        return False
 
 
 class PresetSave(BaseModel):
@@ -267,7 +284,7 @@ class Projects:
             start=raw["start_center_map"],
             goal=raw["goal_center_map"],
             nav_tuning=raw.get("nav_tuning", {}),
-            low_rtf=raw.get("low_rtf", False),
+            low_rtf=False,
             **nav,
         )
         if is_fab:
@@ -283,6 +300,12 @@ class Projects:
             "synthetic": is_fab,
             "nav_limits": TUNING_LIMITS, "nav_fields": NAV_FIELDS, "direct_approach": DIRECT_APPROACH, "native_target": NATIVE_TARGET,
             "native_rpp_straight": NATIVE_RPP_STRAIGHT, "native_rpp_turn": NATIVE_RPP_TURN,
+            "base_strategies": {k: graceful_profile(m) for k,m in MODELS.items() if k != "carter"},
+            "strategy_catalog": {name: strategy_catalog(m) for name, m in {
+                **MODELS,
+                **({'carter': v} if v.name == 'carter' else {}),
+                **({v.name: v} if v.name not in MODELS else {}),
+            }.items()},
             "profiles": {k: dict(editor_profile(m), **{key:getattr(m,key) for key in
                 ("forward","reverse","lateral","yaw_rate","linear_accel","angular_accel","fine_speed")})
                 for k,m in {**MODELS, **({"carter":v} if v.name=="carter" else {})}.items()},
@@ -421,7 +444,7 @@ class Projects:
         if draft.keepouts:
             from vehicle_core.workspace_plan import apply_keepouts
             apply_keepouts(raw,path.parent,out/"traffic",draft.keepouts)
-        raw["nav_tuning"] = draft.nav_tuning
+        raw["nav_tuning"] = draft.navigation_options()
         tuning(raw)
         plan = {}
         if draft.stops and not (draft.mode == "single" and draft.single_goal and not draft.route):
@@ -477,7 +500,7 @@ class Projects:
         source = self.source(draft.source)[1]
         settings = {k: source[k] for k in ('clearance_m', 'inflation_m', 'parked') if k in source}
         settings.update(navigation=dict(planner=draft.planner, controller=draft.controller),
-                        nav_tuning=draft.nav_tuning, low_rtf=draft.low_rtf)
+                        nav_tuning=draft.navigation_options(), low_rtf=draft.low_rtf)
         if safety_only:
             from vehicle_core.nav_config import safety_configuration
             return safety_configuration(model,settings,vehicle_profile(model,settings))
@@ -493,7 +516,12 @@ class Projects:
 
         if explain:
             from .nav_review import review
+            preview['arrival_defaults'] = draft.arrival_defaults()
             preview['review'] = review(draft, model, preview)
+            from vehicle_core.nav_config import safety_configuration
+            safety = safety_configuration(model, settings, vehicle_profile(model, settings))
+            preview['safety'] = dict(warnings=safety['warnings'], stopping_m=safety['stopping_m'],
+                                     scan_hz=safety['scan']['hz'])
         return preview
 
     def check_vehicle(self, draft):

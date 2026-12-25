@@ -136,6 +136,16 @@ export default function Matrix({
   const physical = d.vehicle_source === 'supplier' && d.robot_plan?.physical
   const { nav, axes } = plan
   const all = !physical && plan.all
+  const matrixModels = all
+    ? ['differential', 'mecanum', 'orthogonal_omni', 'dual_steer']
+    : [d.model === 'original' ? template.original : d.model]
+  const catalogOptions = matrixModels.flatMap((m) => template.strategy_catalog?.[m] ?? [])
+  const plannerOptions = catalogOptions.length
+    ? [...new Set(catalogOptions.map((s) => s.planner))]
+    : ['navfn', 'smac']
+  const controllerOptions = catalogOptions.length
+    ? [...new Set(catalogOptions.map((s) => s.controller).filter((c) => c !== 'graceful'))]
+    : ['dwb', 'mppi', 'rpp']
   const multi = (all: boolean) => edit({ matrix_plan: { ...plan, all } })
   const combine = (nav: boolean) => edit({ matrix_plan: { ...plan, nav } })
   const delta = (axes: number[][]) => edit({ matrix_plan: { ...plan, axes } })
@@ -562,9 +572,9 @@ export default function Matrix({
                 </label>
                 {nav && (
                   <>
-                    {chips('planners', ['navfn', 'smac'])}
-                    {chips('controllers', ['dwb', 'mppi', 'rpp'])}
-                    <small>RPP 仅适用于差速和 Carter，自动跳过不兼容组合。</small>
+                    {chips('planners', plannerOptions)}
+                    {chips('controllers', controllerOptions)}
+                    <small>仅显示所选车型可用的组合；RPP 仅适用于差速和 Carter，Graceful 为实验预设，不参与批量对比。</small>
                   </>
                 )}
               </>

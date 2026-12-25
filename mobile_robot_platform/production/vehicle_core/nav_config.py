@@ -9,6 +9,9 @@ from vehicle_core.perception import SCAN_RANGE_MAX, SCAN_RANGE_MIN, SCAN_COUNT, 
 
 NAV_TOPIC = 'cmd_vel'
 NAV_XY_M = 0.10
+# 最终到位精度：所有控制器/规划器共用 0.01 mm 与 0.01°。
+GOAL_XY_M = 0.00001
+GOAL_YAW_RAD = radians(0.01)
 PLANNING_SCAN = 'planning_scan'
 SCENE_SCAN = 'scene_scan'
 
@@ -18,9 +21,32 @@ def separate_obstacles(settings):
 NAV_PUBLISHER = 'collision_monitor'
 NAV_TYPE = 'geometry_msgs/msg/TwistStamped'
 
-PLANNER_PACKAGES = {'navfn': 'nav2_navfn_planner', 'smac': 'nav2_smac_planner'}
+# Preserve existing draft IDs and the default benchmark matrix. 'smac' means
+# Hybrid on differential vehicles and 2D on holonomic vehicles, as before.
+DEFAULT_PLANNERS = ('navfn', 'smac')
+PLANNER_PACKAGES = {'navfn': 'nav2_navfn_planner', 'smac': 'nav2_smac_planner',
+                    'smac2d': 'nav2_smac_planner', 'lattice': 'nav2_smac_planner'}
+
+
+def planner_family(planner):
+    return 'smac' if planner == 'smac2d' else planner
 CONTROLLER_PACKAGES = {'dwb': 'dwb_core', 'mppi': 'nav2_mppi_controller',
-                       'rpp': 'nav2_regulated_pure_pursuit_controller'}
+                       'rpp': 'nav2_regulated_pure_pursuit_controller',
+                       'nmpc': 'mrp_terminal'}
+
+# State Lattice control sets shipped with Nav2 Jazzy.  The files are copied into
+# the repository so the container (cwd /check) and host use the same primitives.
+LATTICE_FILES = {'diff': 'configs/nav2/lattice/diff/output.json',
+                 'omni': 'configs/nav2/lattice/omni/output.json'}
+
+
+def lattice_kind(model):
+    """Select the control set matching the chassis kinematics."""
+    return 'omni' if getattr(model, 'name', model) in ('mecanum', 'orthogonal_omni') else 'diff'
+
+
+def lattice_filepath(model):
+    return LATTICE_FILES[lattice_kind(model)]
 
 
 def navigation_selection(settings, model):
@@ -29,30 +55,145 @@ def navigation_selection(settings, model):
         raise ValueError('navigation must contain only planner and controller')
     planner, controller = choice.get('planner', 'navfn'), choice.get('controller', 'dwb')
     if not isinstance(planner, str) or planner not in PLANNER_PACKAGES:
-        raise ValueError('navigation.planner must be navfn or smac')
-    if not isinstance(controller, str) or controller not in CONTROLLER_PACKAGES:
-        raise ValueError('navigation.controller must be dwb, mppi or rpp')
+        raise ValueError('navigation.planner must be navfn, smac, smac2d or lattice')
+    if not isinstance(controller, str) or controller not in (*CONTROLLER_PACKAGES, 'graceful'):
+        raise ValueError('navigation.controller must be dwb, mppi, rpp, nmpc or graceful')
     if controller == 'rpp' and model.holonomic:
         raise ValueError('RPP does not command lateral motion; use MPPI or DWB for holonomic vehicles')
+    if controller == 'nmpc' and getattr(model, 'name', '') != 'dual_steer':
+        raise ValueError('NMPC is reserved for dual-steer vehicles')
     return {'planner': planner, 'controller': controller}
 
 
-INFLATION_COST_FACTOR = 4.0
+# Curated planner/controller combinations per chassis type. The catalog drives
+# Studio's strategy picker and model-switch defaults; navigation_selection stays
+# permissive for saved drafts and matrix experiments.
+_PRECISION_MPPI = dict(terminal_range_m=.85, goal_stopped=1, goal_xy_m=GOAL_XY_M,
+                       goal_yaw_rad=GOAL_YAW_RAD, local_resolution_m=.01,
+                       navfn_final_heading=0, mppi_goal_weight=15., mppi_cost_weight=.5)
+STRATEGY_CATALOG = {
+    'differential': [
+        dict(planner='lattice', controller='mppi', name='State Lattice Diff + MPPI DiffDrive',
+             role='recommended', default=True, docking='非线性位姿控制',
+             note='State Lattice Diff 全局规划 · MPPI DiffDrive 局部控制 · 对接非线性位姿控制',
+             nav_tuning=dict(_PRECISION_MPPI)),
+        dict(planner='smac', controller='mppi', name='Smac Hybrid + MPPI', role='alternative',
+             note='动态避障 · 差速备选'),
+        dict(planner='smac', controller='rpp', name='Smac Hybrid + RPP', role='alternative',
+             note='精确路径跟随 · 窄通道与工位'),
+        dict(planner='navfn', controller='dwb', name='NavFn + DWB', role='baseline',
+             note='低算力稳定基线'),
+        dict(planner='smac', controller='dwb', name='Smac Hybrid + DWB', role='alternative',
+             note='动态避障 · 可调权重'),
+        dict(planner='navfn', controller='mppi', name='NavFn + MPPI', role='alternative',
+             note='全局势场 + 优化控制'),
+        dict(planner='navfn', controller='rpp', name='NavFn + RPP', role='alternative',
+             note='路径跟随对照'),
+        dict(planner='smac', controller='graceful', name='Smac Hybrid + Graceful', role='experimental',
+             note='原生精度实验 · 二维单车点到点'),
+    ],
+    'carter': [
+        dict(planner='lattice', controller='mppi', name='State Lattice Diff + MPPI DiffDrive',
+             role='recommended', default=True, docking='非线性位姿控制',
+             note='State Lattice Diff 全局规划 · MPPI DiffDrive 局部控制 · 对接非线性位姿控制',
+             nav_tuning=dict(_PRECISION_MPPI)),
+        dict(planner='smac', controller='mppi', name='Smac Hybrid + MPPI', role='alternative',
+             note='动态避障 · 差速备选'),
+        dict(planner='smac', controller='rpp', name='Smac Hybrid + RPP', role='alternative',
+             note='精确路径跟随 · 窄通道与工位'),
+        dict(planner='navfn', controller='dwb', name='NavFn + DWB', role='baseline',
+             note='低算力稳定基线'),
+        dict(planner='smac', controller='dwb', name='Smac Hybrid + DWB', role='alternative',
+             note='动态避障 · 可调权重'),
+        dict(planner='navfn', controller='mppi', name='NavFn + MPPI', role='alternative',
+             note='全局势场 + 优化控制'),
+        dict(planner='navfn', controller='rpp', name='NavFn + RPP', role='alternative',
+             note='路径跟随对照'),
+    ],
+    'mecanum': [
+        dict(planner='lattice', controller='mppi', name='State Lattice Omni + MPPI Omni',
+             role='recommended', default=True, docking='三轴位姿 PD',
+             note='State Lattice Omni 全局规划 · MPPI Omni 局部控制 · 对接三轴位姿 PD',
+             nav_tuning=dict(_PRECISION_MPPI, travel_mode=1)),
+        dict(planner='smac', controller='mppi', name='Smac 2D + MPPI', role='alternative',
+             note='全向横移 · 动态避障'),
+        dict(planner='smac', controller='dwb', name='Smac 2D + DWB', role='alternative',
+             note='全向横移 · 可调轨迹评分'),
+        dict(planner='navfn', controller='dwb', name='NavFn + DWB', role='baseline',
+             note='低算力稳定基线'),
+        dict(planner='navfn', controller='mppi', name='NavFn + MPPI', role='alternative',
+             note='全局势场 + 优化控制'),
+        dict(planner='smac', controller='graceful', name='Smac Hybrid + Graceful', role='experimental',
+             note='原生精度实验 · 全程禁止横移', nav_tuning={'travel_mode': 2}),
+    ],
+    'orthogonal_omni': [
+        dict(planner='lattice', controller='mppi', name='State Lattice Omni + MPPI Omni',
+             role='recommended', default=True, docking='三轴位姿 PD',
+             note='State Lattice Omni 全局规划 · MPPI Omni 局部控制 · 对接三轴位姿 PD',
+             nav_tuning=dict(_PRECISION_MPPI, travel_mode=1)),
+        dict(planner='smac', controller='mppi', name='Smac 2D + MPPI', role='alternative',
+             note='正交全向横移 · 动态避障'),
+        dict(planner='smac', controller='dwb', name='Smac 2D + DWB', role='alternative',
+             note='正交全向横移 · 可调轨迹评分'),
+        dict(planner='navfn', controller='dwb', name='NavFn + DWB', role='baseline',
+             note='低算力稳定基线'),
+        dict(planner='navfn', controller='mppi', name='NavFn + MPPI', role='alternative',
+             note='全局势场 + 优化控制'),
+        dict(planner='smac', controller='graceful', name='Smac Hybrid + Graceful', role='experimental',
+             note='原生精度实验 · 全程禁止横移', nav_tuning={'travel_mode': 2}),
+    ],
+    'dual_steer': [
+        dict(planner='lattice', controller='nmpc', name='State Lattice + NMPC',
+             role='recommended', default=True, docking='NMPC / 位姿 PD + 舵轮控制',
+             note='State Lattice 全局规划 · NMPC 路径跟踪与精确对接 · 舵轮控制（角度/速率约束）',
+             nav_tuning={'travel_mode': 1}),
+        dict(planner='lattice', controller='mppi', name='State Lattice + MPPI',
+             role='alternative', docking='NMPC / 位姿 PD + 舵轮控制',
+             note='双舵轮全向运动 · 需验证转向约束', nav_tuning={'travel_mode': 1}),
+        dict(planner='smac', controller='mppi', name='Smac 2D + MPPI', role='alternative',
+             note='双舵轮全向运动 · 需先验证转向约束'),
+        dict(planner='smac', controller='dwb', name='Smac 2D + DWB', role='alternative',
+             note='双舵轮全向运动 · 需验证舵轮约束'),
+        dict(planner='navfn', controller='dwb', name='NavFn + DWB', role='baseline',
+             note='低算力稳定基线'),
+        dict(planner='navfn', controller='mppi', name='NavFn + MPPI', role='alternative',
+             note='全局势场 + 优化控制'),
+        dict(planner='smac', controller='graceful', name='Smac Hybrid + Graceful', role='experimental',
+             note='原生精度实验 · 全程禁止横移', nav_tuning={'travel_mode': 2}),
+    ],
+}
+
+def strategy_catalog(model):
+    """Return a fresh copy of the curated combinations for a chassis."""
+    name = getattr(model, 'name', model)
+    entries = STRATEGY_CATALOG.get(name)
+    if entries is None:
+        entries = STRATEGY_CATALOG['differential' if not getattr(model, 'holonomic', False) else 'mecanum']
+    return deepcopy(entries)
+
+
+def default_strategy(model):
+    entries = strategy_catalog(model)
+    return next((entry for entry in entries if entry.get('default')), entries[0])
+
+
+INFLATION_COST_FACTOR = 3.0
 MPPI_BATCH = 1000
 RPP_TIME = 1.5
-RPP_SPEED = 0.8
+RPP_SPEED = 0.5
 # Editor bounds are software guardrails, not validated vehicle calibrations.
+# Defaults follow Nav2 Jazzy upstream unless noted as platform-specific.
 CONTROL_FIELDS = {
-    'dwb_obstacle_scale': (.02, .001, 1), 'dwb_rotate_scale': (24., .1, 100),
-    'dwb_path_align_scale': (24., .1, 100), 'dwb_goal_align_scale': (20., .1, 100),
-    'dwb_path_dist_scale': (28., .1, 100), 'dwb_goal_dist_scale': (20., .1, 100),
-    'rpp_approach_mps': (.08, .00001, .5), 'rpp_regulated_mps': (.2, .01, 1),
-    'rpp_cost_dist_m': (.35, .05, 2),
+    'dwb_obstacle_scale': (.02, .001, 1), 'dwb_rotate_scale': (32., .1, 100),
+    'dwb_path_align_scale': (32., .1, 100), 'dwb_goal_align_scale': (24., .1, 100),
+    'dwb_path_dist_scale': (32., .1, 100), 'dwb_goal_dist_scale': (24., .1, 100),
+    'rpp_approach_mps': (.05, .00001, .5), 'rpp_regulated_mps': (.25, .01, 1),
+    'rpp_cost_dist_m': (.6, .05, 2),
     'mppi_goal_weight': (5., .1, 100), 'mppi_path_follow_weight': (5., .1, 100),
-    'rpp_min_m': (.2, .05, 3), 'rpp_max_m': (.6, .05, 3),
-    'mppi_vx_std': (.2, .01, 2), 'mppi_wz_std': (.35, .01, 4),
+    'rpp_min_m': (.3, .05, 3), 'rpp_max_m': (.9, .05, 3),
+    'mppi_vx_std': (.2, .01, 2), 'mppi_wz_std': (.2, .01, 4),
     'mppi_vy_std': (.2, .01, 2),
-    'dwb_linear_step_m': (.025, .005, .1), 'dwb_angular_step_rad': (.025, .005, .1),
+    'dwb_linear_step_m': (.05, .005, .1), 'dwb_angular_step_rad': (.025, .005, .1),
 }
 # Defaults preserve the shipped Nav2 snapshots. Bounds constrain editing, not calibration.
 SAFETY_FIELDS = {
@@ -163,17 +304,30 @@ NATIVE_RPP_TURN = dict(NATIVE_RPP_STRAIGHT, rpp_control_hz=100., smoothing_hz=10
                        progress_timeout_s=85., goal_angular_rps=.002)
 
 
+# Single differential chassis, Smac Hybrid + RPP, ideal feedback only.
+# This is an opt-in controller experiment, NOT a native RPP result.
+CONTINUOUS_TURN = dict(NATIVE_RPP_TURN, goal_yaw_rad=.0001, goal_linear_mps=.000001,
+                       hybrid_forward=1, minimum_turning_radius=1.3, local_resolution_m=.01,
+                       rpp_speed_mps=.24, rpp_regulated_mps=.12, rpp_lookahead_m=.05,
+                       rpp_approach_dist_m=.45, terminal_range_m=.06,
+                       terminal_position_gain=.8, terminal_heading_gain=4.)
+
+
+def within_target(center_error_m, yaw_error_rad):
+    return (0 <= center_error_m <= NATIVE_TARGET['goal_xy_m'] and
+            abs(yaw_error_rad) <= NATIVE_TARGET['goal_yaw_rad'])
+
+
 def native_arrival(outcome, succeeded, options):
     # A configured goal checker may accept a much larger error, or the base
     # origin rather than the chassis centre. Never count a post-action correction.
     return bool(succeeded and not options.get('terminal_range_m') and outcome
                 and not outcome.get('terminal_active')
-                and 0 <= outcome['center_error_m'] <= NATIVE_TARGET['goal_xy_m']
-                and abs(outcome['yaw_error_rad']) <= NATIVE_TARGET['goal_yaw_rad'])
+                and within_target(outcome['center_error_m'], outcome['yaw_error_rad']))
 
 
-_DIRECT_COMMON = dict(terminal_range_m=.85, goal_stopped=1, goal_xy_m=.00005,
-                      goal_yaw_rad=.0001, local_resolution_m=.01, navfn_final_heading=0)
+_DIRECT_COMMON = dict(terminal_range_m=.85, goal_stopped=1, goal_xy_m=GOAL_XY_M,
+                      goal_yaw_rad=GOAL_YAW_RAD, local_resolution_m=.01, navfn_final_heading=0)
 DIRECT_APPROACH = {
     'mppi': dict(_DIRECT_COMMON, mppi_goal_weight=15., mppi_cost_weight=.5),
     'dwb': dict(_DIRECT_COMMON, dwb_forward_ratio=.5),
@@ -187,18 +341,32 @@ ARRIVAL = {
                                '纵向剩余距离乘以增益得到接近速度上限，仍受制动和巡航上限约束。过大可能过冲。'),
     'terminal_heading_gain': ('末段航向增益', '1/s', 4., (.5, 8.), .1, 'controller_server.FollowPath.terminal_heading_gain',
                               '参考航向偏差乘以增益得到角速度请求，仍受底盘角速度上限约束。过大可能振荡。'),
-    'goal_xy_m': ('Nav2 位置收敛半径', 'm', NAV_XY_M, (.00001, NAV_XY_M), .00001, 'controller_server.goal_checker.xy_goal_tolerance',
-                  '导航目标半径，DWB 末端旋转同步使用。收紧可能引起反复修正；不是精停验收标准。'),
-    'goal_yaw_rad': ('Nav2 航向收敛范围', 'rad', .12, (.0001, .35), .0001, 'controller_server.goal_checker.yaw_goal_tolerance',
-                     '用于导航向精停交接，最终控制目标仍为零角度误差。'),
-    'goal_stopped': ('接管条件', '', 0, (0, 1), 1, 'controller_server.goal_checker.plugin',
-                     '停速检查增加里程计速度条件，不保证持续停稳。启用后每次重查位置，越界可能重新接近。'),
-    'goal_linear_mps': ('到达线速度上限', 'm/s', .03, (.002, .1), .001, 'controller_server.goal_checker.trans_stopped_velocity',
-                        '仅停速检查：平移速度模长上限，不是减速命令。'),
+    'terminal_lateral_speed': ('末段横向速度上限', 'm/s', .5, (.01, 2.), .01, 'controller_server.FollowPath.terminal_lateral_speed',
+                               '仅全向与双舵轮横向通道启用；实际输出还会受车辆横向上限约束。'),
+    'terminal_lateral_gain': ('末段横向增益', '1/s', .8, (.1, 2.), .05, 'controller_server.FollowPath.terminal_lateral_gain',
+                              '横向位姿偏差乘以增益得到横向速度，过大可能振荡。'),
+    'terminal_nmpc_lookahead': ('NMPC 前视距离', 'm', .45, (.15, 2.), .01, 'controller_server.FollowPath.terminal_nmpc_lookahead',
+                                 '双舵轮 NMPC 沿路径前视的距离；过大会切弯，过小会拖慢。'),
+    'terminal_fine_switch': ('末段精调切换距离', 'm', .25, (.01, .9), .01, 'controller_server.FollowPath.terminal_fine_switch',
+                              '距离终点小于此值时切换固定朝向平移与原地转向精调。'),
+    'terminal_nmpc_horizon': ('NMPC 预测步数', '步', 30, (8, 80), 1, 'controller_server.FollowPath.terminal_nmpc_horizon',
+                               '预测时域长度，计算量随步数线性增长。'),
+    'terminal_nmpc_iterations': ('NMPC 优化轮数', '轮', 2, (1, 8), 1, 'controller_server.FollowPath.terminal_nmpc_iterations',
+                                  '采样优化迭代轮数，增加可提高精度但提高控制周期耗时。'),
+    'terminal_nmpc_samples': ('NMPC 采样数', '个', 96, (16, 512), 8, 'controller_server.FollowPath.terminal_nmpc_samples',
+                               '每轮候选控制数量，计算量随采样数线性增长。'),
+    'goal_xy_m': ('最终位置收敛半径', 'm', GOAL_XY_M, (.000005, NAV_XY_M), .000001, 'controller_server.goal_checker.xy_goal_tolerance',
+                  '所有控制器与规划器共用的最终位置精度，默认 0.01 mm。'),
+    'goal_yaw_rad': ('Nav2 航向收敛范围', 'rad', GOAL_YAW_RAD, (.00004, .35), .00001, 'controller_server.goal_checker.yaw_goal_tolerance',
+                     '所有控制器与规划器共用的最终航向精度，默认 0.01°。'),
+    'goal_stopped': ('接管条件', '', 1, (0, 1), 1, 'controller_server.goal_checker.plugin',
+                     '默认启用停速检查，确保最终到位时车辆已经停稳。'),
+    'goal_linear_mps': ('到达线速度上限', 'm/s', .03, (.000001, .1), .000001, 'controller_server.goal_checker.trans_stopped_velocity',
+                        '停速检查使用里程计平移速度。微米/秒级仅用于理想反馈对照，不代表实车分辨率。'),
     'goal_angular_rps': ('到达角速度上限', 'rad/s', .05, (.002, .2), .001, 'controller_server.goal_checker.rot_stopped_velocity',
                          '仅停速检查：角速度绝对值上限，依赖里程计质量。'),
-    'progress_radius_m': ('最小进展距离', 'm', .12, (.01, 1.), .01, 'controller_server.progress_checker.required_movement_radius',
-                          '在超时前需平移超过此距离，原地转向不计进展。'),
+    'progress_radius_m': ('最小进展距离', 'm', .01, (.001, 1.), .001, 'controller_server.progress_checker.required_movement_radius',
+                          '在超时前需平移超过此距离，原地转向不计进展；高精度到位使用较小值。'),
     'smoothing_hz': ('速度平滑频率', 'Hz', 30., (20, 100), .1, 'velocity_smoother.smoothing_frequency',
                      '频率不得低于所选控制器频率。改变速度插值步长及计算负担。'),
 }
@@ -218,7 +386,7 @@ for key, label, unit, bounds, step, binding, effect in (
 
 for key, (owner, suffix, label, unit, default, bounds, step, effect) in EXTRA.items():
     planner_field = owner in ('navfn', 'smac', 'hybrid')
-    source = '平台生成器' if owner == 'dwb' or key.startswith('rpp_rotate_') or key == 'mppi_iterations' else '插件默认估计（无覆盖时）'
+    source = '平台生成器' if owner in ('dwb', 'graceful') or key.startswith('rpp_rotate_') or key == 'mppi_iterations' else '插件默认估计（无覆盖时）'
     TUNING_LIMITS[key] = bounds
     group = '全局规划' if planner_field else '轨迹评分' if suffix.endswith('.cost_weight') else '局部控制'
     _FIELD_SPECS[key] = (group, label, unit, owner, source, step, False)
@@ -235,7 +403,7 @@ NAV_FIELDS = {
 
 def sweep_keys(planner, controller):
     return {k for k, field in NAV_FIELDS.items()
-            if field['sweep'] and field['owner'] in (None, planner, controller)}
+            if field['sweep'] and field['owner'] in (None, planner_family(planner), controller)}
 
 
 def tuning(settings):
@@ -259,6 +427,8 @@ def travel_policy(model, settings):
     """Resolve the operator option when preparing a new run."""
     if not model.holonomic:
         return 'standard'
+    if settings.get('navigation', {}).get('controller') == 'graceful':
+        return 'no_strafe'
     return ('adaptive', 'omni', 'no_strafe')[int(tuning(settings).get('travel_mode', 0))]
 
 
@@ -272,34 +442,63 @@ def plugin_overrides(owner, options):
 def planner_parameters(model, choice, options=None):
     options = options or {}
     common = {'tolerance': float(options.get('tolerance', 0.05)), 'allow_unknown': False}
-    common.update(plugin_overrides(choice['planner'], options))
-    if choice['planner'] == 'smac' and not model.holonomic:
+    common.update(plugin_overrides(planner_family(choice['planner']), options))
+    use_2d = (model.holonomic and choice.get('controller') != 'graceful') or choice['planner'] == 'smac2d'
+    if choice['planner'] == 'smac' and not use_2d:
         common.update(plugin_overrides('hybrid', options))
     if choice['planner'] == 'navfn':
         return dict(common, plugin='nav2_navfn_planner::NavfnPlanner', use_astar=bool(options.get("use_astar", model.holonomic)))
-    # Keep unmodified profiles on the Jazzy plugin defaults.
+    if choice['planner'] == 'lattice':
+        kind = lattice_kind(model)
+        # State Lattice control sets are tied to the generation resolution;
+        # minimum turning radius is not a runtime parameter.  Keep official
+        # Jazzy parameter names, with stricter tolerance/time and cached
+        # heuristic for faster repeated planning.
+        return dict(common, plugin='mrp_terminal::LatticePlanner',
+                    lattice_filepath=lattice_filepath(model),
+                    tolerance=float(options.get('tolerance', 0.02)),
+                    max_planning_time=float(options.get('max_planning_time', 4.0)),
+                    max_iterations=int(options.get('smac_iterations', 1000000)),
+                    reverse_penalty=float(options.get('reverse_penalty', 5.0)),
+                    rotation_penalty=5.0, change_penalty=0.05,
+                    non_straight_penalty=float(options.get('smac_non_straight', 1.05)),
+                    cost_penalty=float(options.get('smac_cost', 2.0)),
+                    retrospective_penalty=0.015, lookup_table_size=20.0,
+                    cache_obstacle_heuristic=True,
+                    allow_reverse_expansion=kind == 'diff',
+                    analytic_expansion_ratio=3.5, analytic_expansion_max_length=3.0,
+                    smooth_path=True)
+    # Keep unmodified profiles on the Jazzy plugin defaults; smac_cost maps to the
+    # official cost_penalty / cost_travel_multiplier parameter.
     if 'smac_cost' in options:
-        common['cost_travel_multiplier' if model.holonomic else 'cost_penalty'] = float(options['smac_cost'])
-    if model.holonomic:
-        return dict(common, plugin='nav2_smac_planner::SmacPlanner2D', max_planning_time=float(options.get("max_planning_time",4.0)))
+        common['cost_travel_multiplier' if use_2d else 'cost_penalty'] = float(options['smac_cost'])
+    if use_2d:
+        return dict(common, plugin='nav2_smac_planner::SmacPlanner2D',
+                    max_planning_time=float(options.get("max_planning_time", 2.0)))
     # REEDS_SHEPP + r=0.30 为 mobile 在真实 fab 图上验证过的组合：DUBIN（禁倒车）+
     # r=0.40 在末段 <r 的位姿修正会无解（nine007 goal1 实测 24cm 处 no valid path）。
-    # tolerance/reverse_penalty/max_planning_time 移植 fab 12-08/12-04 定版（TUNING.md，
-    # 12-19 c110bbb 定版回归，快照合并时被默认值覆盖）
+    # 其余对齐 Jazzy 官方默认，并用更小 tolerance、更高倒车惩罚与缓存启发式
+    # 换取更严格、更快的规划；allow_unknown=False 也比官方更保守。
     return dict(common, plugin='nav2_smac_planner::SmacPlannerHybrid',
-                max_planning_time=float(options.get("max_planning_time", 5.0)),
+                max_planning_time=float(options.get("max_planning_time", 4.0)),
                 tolerance=float(options.get('tolerance', 0.02)), reverse_penalty=float(options.get('reverse_penalty', 5.0)),
                 angle_quantization_bins=int(options.get('angle_quantization_bins', 72)),
                 minimum_turning_radius=float(options.get('minimum_turning_radius', .30)),
-                motion_model_for_search='DUBIN' if options.get('hybrid_forward') else 'REEDS_SHEPP')
+                motion_model_for_search='DUBIN' if options.get('hybrid_forward') else 'REEDS_SHEPP',
+                cache_obstacle_heuristic=True, analytic_expansion_ratio=3.5,
+                analytic_expansion_max_length=3.0)
 
 
 def tuning_defaults(model):
     navfn = planner_parameters(model, {'planner': 'navfn'})
     smac = planner_parameters(model, {'planner': 'smac'})
+    grid = planner_parameters(model, {'planner': 'smac2d'})
+    lattice = planner_parameters(model, {'planner': 'lattice'})
     return dict(**{k: field[0] for k, field in CONTROL_FIELDS.items()},
                 navfn_tolerance=navfn['tolerance'], use_astar=int(navfn['use_astar']),
-                smac_cost=1.0 if model.holonomic else 2.0,
+                smac_cost=2.0,
+                smac2d_tolerance=grid['tolerance'], smac2d_max_planning_time=grid['max_planning_time'],
+                lattice_tolerance=lattice['tolerance'], lattice_max_planning_time=lattice['max_planning_time'],
                 smac_tolerance=smac['tolerance'], max_planning_time=smac['max_planning_time'],
                 batch_size=MPPI_BATCH, rpp_time_s=RPP_TIME, rpp_speed_mps=RPP_SPEED,
                 **{k: smac[k] for k in ('reverse_penalty', 'minimum_turning_radius', 'angle_quantization_bins') if k in smac})
@@ -371,6 +570,12 @@ def safety_configuration(model, settings, profile):
     latency = scan_period + 1 / values['local_update_hz']
     braking = speed**2 / (2*model.linear_accel)
     stopping = braking + speed*latency
+    stop_time = speed/model.linear_accel + latency
+    # Derive safe defaults from the actual stopping model unless explicitly set.
+    if 'collision_horizon_s' not in options:
+        defaults['collision_horizon_s'] = values['collision_horizon_s'] = min(
+            SAFETY_FIELDS['collision_horizon_s'][2], max(SAFETY_FIELDS['collision_horizon_s'][0], ceil(stop_time * 2) / 2))
+
     from vehicle_core.mounted_navigation import sources
     mounted = sources(model, settings)
     origins = [sensor['origin'][:2] for sensor in mounted.values()] or [(model.center_x, model.center_y)]
@@ -381,6 +586,12 @@ def safety_configuration(model, settings, profile):
     if 'window_m' not in options:
         defaults['window_m'] = values['window_m'] = minimum_window
     minimum_mark = scan_radius + stopping
+    if 'mark_range_m' not in options and 'clear_range_m' not in options:
+        mark = max(minimum_mark, min(SAFETY_FIELDS['mark_range_m'][0], values['window_m'] / 2))
+        mark = ceil(mark * 100) / 100
+        defaults['mark_range_m'] = values['mark_range_m'] = mark
+        defaults['clear_range_m'] = values['clear_range_m'] = max(
+            mark + 1., min(SAFETY_FIELDS['clear_range_m'][0], values['window_m'] / 2 + 1.5))
     errors, warnings = [], []
     if values['mark_range_m'] > values['clear_range_m']:
         errors.append('清除距离不能小于障碍物标记距离')
@@ -397,7 +608,7 @@ def safety_configuration(model, settings, profile):
             errors.append(f'{label}膨胀半径不能小于场景或车辆基线 {profile[scope+"_inflation_m"]:g} m')
         if values[scope+'_inflation_m'] < radius:
             warnings.append(label+'场景膨胀半径小于带静态余量的车身外接半径，请复核窄通道代价')
-    if values['collision_horizon_s'] < speed/model.linear_accel + latency:
+    if values['collision_horizon_s'] < stop_time:
         warnings.append('碰撞预测时间短于估算的反应与制动总时间，不能据此保证可停车')
     if values['mark_range_m'] > values['window_m']/2:
         warnings.append('局部地图仅保留窗口内观测，远距离标记范围不等于局部覆盖范围')
@@ -414,7 +625,30 @@ def safety_configuration(model, settings, profile):
                 scan=scan,
                 footprint=model.footprint,padding_m=padding,radius_m=radius, speed_mps=speed,
                 reaction_s=latency, braking_m=braking, stopping_m=stopping, minimum_mark_m=minimum_mark,
-                minimum_window_m=minimum_window, stop_time_s=speed/model.linear_accel+latency)
+                minimum_window_m=minimum_window, stop_time_s=stop_time)
+
+
+def nmpc_steering_parameters(model, options=None):
+    wheels = list(getattr(model, 'wheels', ()))
+    if model.name != 'dual_steer' or len(wheels) != 2:
+        return {}
+    return dict(
+        terminal_wheel_x=[float(w.x) for w in wheels],
+        terminal_wheel_y=[float(w.y) for w in wheels],
+        terminal_steer_min=[float(w.steer_min) for w in wheels],
+        terminal_steer_max=[float(w.steer_max) for w in wheels],
+        terminal_steer_rate=[float(w.steer_rate) for w in wheels],
+        terminal_wheel_radius=[float(w.radius) for w in wheels],
+        terminal_wheel_max_speed=[float(w.max_rad_s) for w in wheels],
+        terminal_reverse=float(model.reverse),
+        terminal_lateral_limit=float(model.lateral),
+        terminal_fine_speed=float(model.fine_speed),
+        terminal_nmpc_horizon=int((options or {}).get('terminal_nmpc_horizon', 30)),
+        terminal_nmpc_dt=0.05,
+        terminal_nmpc_samples=int((options or {}).get('terminal_nmpc_samples', 96)),
+        terminal_nmpc_iterations=int((options or {}).get('terminal_nmpc_iterations', 2)),
+        terminal_nmpc_lookahead=float((options or {}).get('terminal_nmpc_lookahead', 0.45)),
+        terminal_fine_switch=float((options or {}).get('terminal_fine_switch', 0.25)))
 
 
 def alternative_controller(model, choice, top, bottom, accel, profile, fields=None):
@@ -427,13 +661,14 @@ def alternative_controller(model, choice, top, bottom, accel, profile, fields=No
         return {'plugin': 'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController',
                 'desired_linear_vel': speed,
                 'lookahead_dist': float(profile['rpp_lookahead_m']), 'min_lookahead_dist': fields['rpp_min_m'], 'max_lookahead_dist': fields['rpp_max_m'],
-                'lookahead_time': profile.get('rpp_time_s', RPP_TIME), 'use_velocity_scaled_lookahead_dist': True,
-                'use_rotate_to_heading': not reverse, 'rotate_to_heading_angular_vel': min(top[2], 1.0),
-                'rotate_to_heading_min_angle': 1.05,
+                'lookahead_time': profile.get('rpp_time_s', RPP_TIME), 'use_velocity_scaled_lookahead_dist': False,
+                'use_rotate_to_heading': not reverse, 'rotate_to_heading_angular_vel': 1.8,
+                'rotate_to_heading_min_angle': 0.785,
                 'max_angular_accel': min(float(accel[2]), 3.2), 'allow_reversing': reverse, 'transform_tolerance': 0.1,
                 'use_collision_detection': True,
                 'use_regulated_linear_velocity_scaling': True, 'use_fixed_curvature_lookahead': False,
                 'use_cost_regulated_linear_velocity_scaling': True, 'cost_scaling_dist': min(fields['rpp_cost_dist_m'], float(profile['local_inflation_m'])),
+                'cost_scaling_gain': 1.0,
                 'inflation_cost_scaling_factor': INFLATION_COST_FACTOR,
                 'min_approach_linear_velocity': min(speed, fields['rpp_approach_mps']),
                 'regulated_linear_scaling_min_speed': min(speed, fields['rpp_regulated_mps']),
@@ -445,10 +680,26 @@ def alternative_controller(model, choice, top, bottom, accel, profile, fields=No
                 'vx_max': top[0], 'vx_min': bottom[0], 'vy_max': top[1], 'wz_max': top[2],
                 'ax_max': accel[0], 'ax_min': -accel[0], 'ay_max': accel[1], 'ay_min': -accel[1],
                 'az_max': accel[2], 'vx_std': fields['mppi_vx_std'], 'vy_std': fields['mppi_vy_std'] if top[1] > 0 else 0.0,
-                'wz_std': fields['mppi_wz_std'], 'transform_tolerance': 0.3,
+                'wz_std': fields['mppi_wz_std'], 'transform_tolerance': 0.1,
                 'critics': ['ConstraintCritic', 'CostCritic', 'GoalCritic', 'GoalAngleCritic',
-                            'PathAlignCritic', 'PathFollowCritic', 'PathAngleCritic'],
+                            'PathAlignCritic', 'PathFollowCritic', 'PathAngleCritic', 'PreferForwardCritic'],
+                'PreferForwardCritic': {'cost_weight': 5.0},
                 'CostCritic': {'consider_footprint': True, 'collision_cost': 1000000.0}}
+    if choice['controller'] == 'nmpc':
+        # Dual-steer sampling nonlinear MPC (steering angles/rates + terminal pose).
+        base = alternative_controller(model, {'planner': choice['planner'], 'controller': 'mppi'},
+                                      top, bottom, accel, profile, fields)
+        base.update(plugin='mrp_terminal::NmpcController',
+                    cruise_plugin='nav2_mppi_controller::MPPIController',
+                    terminal_range=.85, terminal_band=GOAL_XY_M,
+                    terminal_speed=min(float(top[0]), .5), terminal_yaw_rate=float(top[2]),
+                    terminal_accel=float(accel[0]), terminal_angular_accel=float(accel[2]),
+                    terminal_position_gain=.8, terminal_heading_gain=4.,
+                    terminal_lateral=bool(top[1] > 0),
+                    terminal_lateral_speed=float(top[1] if top[1] > 0 else .0),
+                    terminal_lateral_gain=.8,
+                    **nmpc_steering_parameters(model))
+        return base
     return None
 
 
@@ -465,6 +716,30 @@ def parameter_yaml(parameters, indent=''):
                 scalar = scalar.replace('e', '.0e')
             lines.append(f'{indent}{key}: {scalar}\n')
     return ''.join(lines)
+
+
+# Opt-in project rehearsal only: the Jazzy controller needs a path sampling
+# step before FollowPath. A production BT without that step is not equivalent.
+def graceful_profile(model):
+    if model.name not in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
+        raise ValueError('此底盘尚无 Graceful 预演模板')
+    # Graceful is an official forward-only controller. Keep only the platform
+    # constraints it needs (forward-only planner search and no strafing), and
+    # use the same final 0.01 mm / 0.01° tolerance as every other controller.
+    options = dict(goal_xy_m=GOAL_XY_M, goal_yaw_rad=GOAL_YAW_RAD, goal_stopped=1,
+                   hybrid_forward=1)
+    if model.holonomic:
+        options['travel_mode'] = 2  # No lateral commands; retain real wheel/steering dynamics.
+    return dict(planner='smac', controller='graceful', nav_tuning=options)
+
+
+def graceful_controller(model):
+    return dict(plugin='nav2_graceful_controller::GracefulController',
+                min_lookahead=.25, max_lookahead=1.0, v_linear_min=.1,
+                v_linear_max=min(float(model.forward), .5), v_angular_min_in_place=.25,
+                v_angular_max=min(float(model.yaw_rate), 1.0), slowdown_radius=1.5,
+                rotation_scaling_factor=.5, initial_rotation=True, initial_rotation_tolerance=.75,
+                prefer_final_rotation=True, allow_backward=False)
 
 
 def nav_parameters(case):
@@ -491,6 +766,15 @@ def nav_parameters(case):
         bottom[0] = bottom[1] = top[1] = 0.0
     accel = [float(model.linear_accel), float(model.linear_accel) if top[1] else 0.0, float(model.angular_accel)]
     choice = navigation_selection(case.settings, model)
+    graceful = choice['controller'] == 'graceful'
+    if graceful:
+        values = tuning(case.settings)
+        if model.name == 'carter' or values.get('terminal_range_m'):
+            raise ValueError('Graceful 仅支持参考底盘，不可叠加末段插件')
+        if model.holonomic and values.get('travel_mode', 2) != 2:
+            raise ValueError('Graceful 不支持横移，请选择全程禁止横移')
+        if values.get('graceful_min_m', .25) > values.get('graceful_max_m', 1.0):
+            raise ValueError('Graceful 最小前视距离不能大于最大前视距离')
     profile = vehicle_profile(model, case.settings)
     safety = safety_configuration(model, case.settings, profile)
     if safety['errors']:
@@ -507,13 +791,16 @@ def nav_parameters(case):
     arrival = {k: float(options.get(k, spec[2])) for k, spec in ARRIVAL.items()}
     fields = {k: float(options.get(k, field[0])) for k, field in CONTROL_FIELDS.items()}
     fields['hybrid_forward'] = options.get('hybrid_forward', 0)
-    controller = alternative_controller(model, choice, top, bottom, accel, profile, fields)
+    controller = (graceful_controller(model) if graceful else
+                  alternative_controller(model, choice, top, bottom, accel, profile, fields))
     if choice['controller'] == 'rpp':
         controller['inflation_cost_scaling_factor'] = float(limits['local_decay'])
-    if choice['controller'] == 'rpp' and 'rpp_lookahead_m' in options:
-        # Velocity scaling ignores lookahead_dist, including explicit Studio overrides.
-        controller['use_velocity_scaled_lookahead_dist'] = False
-    if choice['controller'] == 'mppi':
+    if choice['controller'] == 'rpp':
+        # Jazzy defaults to fixed lookahead. Explicit adaptive lookahead fields
+        # opt into velocity-scaled lookahead without changing the default.
+        if any(k in options for k in ('rpp_time_s', 'rpp_min_m', 'rpp_max_m')):
+            controller['use_velocity_scaled_lookahead_dist'] = True
+    if choice['controller'] in ('mppi', 'nmpc'):
         for key, critic in (('mppi_goal_weight', 'GoalCritic'), ('mppi_path_follow_weight', 'PathFollowCritic')):
             if key in options:
                 controller[critic] = {'cost_weight': fields[key]}
@@ -539,7 +826,7 @@ def nav_parameters(case):
         params = dict(global_frame=odom if local else 'map', robot_base_frame=base,
                       update_frequency=float(limits[scope+'_update_hz']), publish_frequency=float(limits[scope+'_publish_hz']),
                       resolution=float(limits['local_resolution_m']) if local else 0.05, transform_tolerance=0.3, footprint=json.dumps(model.footprint),
-                      footprint_padding=case.settings.get('clearance_m', {}).get('static', .01),
+                      footprint_padding=max(0., case.settings.get('clearance_m', {}).get('static', .01) - (0. if local else .05)),
                       track_unknown_space=not local, plugins=layers,
                       always_send_full_costmap=True,
                       static_layer={'plugin': 'nav2_costmap_2d::StaticLayer', 'map_topic': '/map',
@@ -595,7 +882,7 @@ def nav_parameters(case):
                 'decel_lim_x': -accel[0], 'decel_lim_y': -accel[1], 'decel_lim_theta': -accel[2],
                 'vx_samples': vx_samples, 'vy_samples': vy_samples,
                 'vtheta_samples': yaw_samples, 'sim_time': float(profile['dwb_sim_time_s']),
-                'linear_granularity': fields['dwb_linear_step_m'], 'angular_granularity': fields['dwb_angular_step_rad'], 'transform_tolerance': 0.3,
+                'linear_granularity': fields['dwb_linear_step_m'], 'angular_granularity': fields['dwb_angular_step_rad'], 'transform_tolerance': 0.2,
                 'xy_goal_tolerance': arrival['goal_xy_m'],
                 'trans_stopped_velocity': arrival['goal_linear_mps'] if arrival['goal_stopped'] else 0.03,
                 'critics': ['RotateToGoal', 'Oscillation', 'ObstacleFootprint', 'GoalAlign', 'PathAlign',
@@ -642,16 +929,26 @@ def nav_parameters(case):
             observation_sources=['scan'], scan={'type': 'scan', 'topic': 'scan', 'enabled': True}),
     }
     if arrival['goal_stopped']:
-        params['controller_server']['ros__parameters']['goal_checker'].update(
+        server = params['controller_server']['ros__parameters']
+        # Do not round a still-moving odometry sample to zero before the stop check.
+        for axis in ('x', 'y'):
+            key = f'min_{axis}_velocity_threshold'
+            server[key] = min(server[key], arrival['goal_linear_mps'] / 2)
+        server['goal_checker'].update(
             plugin='nav2_controller::StoppedGoalChecker', stateful=False,
             trans_stopped_velocity=arrival['goal_linear_mps'], rot_stopped_velocity=arrival['goal_angular_rps'])
     follow = params['controller_server']['ros__parameters']['FollowPath']
-    for suffix, value in plugin_overrides(choice['controller'], options):
-        if suffix.endswith('.cost_weight'):
-            critic, field = suffix.split('.')
-            follow.setdefault(critic, {})[field] = value
-        else:
-            follow[suffix] = value
+    override_owners = ('mppi', 'nmpc') if choice['controller'] == 'nmpc' else (choice['controller'],)
+    for owner in override_owners:
+        for suffix, value in plugin_overrides(owner, options):
+            if suffix.endswith('.cost_weight'):
+                critic, field = suffix.split('.')
+                follow.setdefault(critic, {})[field] = value
+            else:
+                follow[suffix] = value
+    if graceful:
+        follow['v_linear_max'] = min(top[0], follow['v_linear_max'])
+        follow['v_angular_max'] = min(top[2], follow['v_angular_max'])
     if choice['controller'] == 'rpp':
         server = params['controller_server']['ros__parameters']
         hz = float(options.get('rpp_control_hz', 20.))
@@ -661,8 +958,8 @@ def nav_parameters(case):
         follow['rotate_to_heading_angular_vel'] = min(top[2], follow['rotate_to_heading_angular_vel'])
         follow['max_angular_accel'] = min(float(accel[2]), follow['max_angular_accel'])
         if options.get('rpp_center_budget'):
-            if arrival['terminal_range_m'] or not arrival['goal_stopped']:
-                raise ValueError('中心误差分配要求原生 RPP 和停速检查')
+            if not arrival['goal_stopped']:
+                raise ValueError('中心误差分配要求 RPP 和停速检查')
             offset = hypot(model.center_x, model.center_y)
             if offset:
                 # Chord displacement <= offset * abs(delta_yaw). Round down to a microradian.
@@ -670,17 +967,33 @@ def nav_parameters(case):
                 server['goal_checker'].update(xy_goal_tolerance=half,
                     yaw_goal_tolerance=min(arrival['goal_yaw_rad'], int(half/offset*1e6)/1e6))
     if arrival['terminal_range_m']:
-        if model.name != 'differential' or not arrival['goal_stopped']:
-            raise ValueError('前向末段跟踪仅支持差速车且必须启用停速检查')
+        if not arrival['goal_stopped']:
+            raise ValueError('末段跟踪必须启用停速检查')
         if arrival['terminal_range_m'] <= arrival['goal_xy_m'] or options.get('navfn_final_heading') and choice['planner'] == 'navfn':
             raise ValueError('末段跟踪距离必须大于接管半径，并使用指定目标朝向')
         speed = next(follow[k] for k in ('max_vel_x', 'vx_max', 'desired_linear_vel') if k in follow)
-        follow.update(cruise_plugin=follow['plugin'], plugin='mrp_terminal::Controller',
-                      terminal_range=arrival['terminal_range_m'], terminal_band=arrival['goal_xy_m'],
+        if model.name == 'dual_steer':
+            terminal_plugin = 'mrp_terminal::NmpcController'
+        elif model.holonomic:
+            terminal_plugin = 'mrp_terminal::OmniController'
+        else:
+            terminal_plugin = 'mrp_terminal::Controller'
+        cruise_plugin = follow.get('cruise_plugin', follow['plugin'])
+        if cruise_plugin == terminal_plugin:
+            cruise_plugin = 'nav2_mppi_controller::MPPIController'
+        follow.update(cruise_plugin=cruise_plugin, plugin=terminal_plugin,
+                      terminal_range=arrival['terminal_range_m'], terminal_band=params['controller_server']['ros__parameters']['goal_checker']['xy_goal_tolerance'],
                       terminal_position_gain=arrival['terminal_position_gain'],
                       terminal_heading_gain=arrival['terminal_heading_gain'],
                       terminal_speed=float(speed), terminal_yaw_rate=top[2], terminal_accel=accel[0],
                       terminal_angular_accel=accel[2])
+        if terminal_plugin == 'mrp_terminal::NmpcController':
+            follow.update(**nmpc_steering_parameters(model, options))
+        if model.holonomic:
+            lateral_speed = options.get('terminal_lateral_speed', float(top[1] or speed))
+            lateral_gain = options.get('terminal_lateral_gain', arrival['terminal_position_gain'])
+            follow.update(terminal_lateral=True, terminal_lateral_speed=float(lateral_speed),
+                          terminal_lateral_gain=float(lateral_gain))
     if mounted:
         monitor = params['collision_monitor']['ros__parameters']
         template = monitor.pop('scan')

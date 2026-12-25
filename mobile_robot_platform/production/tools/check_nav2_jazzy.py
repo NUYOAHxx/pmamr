@@ -39,7 +39,8 @@ def capture(case, call):
     from rclpy.parameter import parameter_value_to_python
     from vehicle_core.nav_config import PLANNER_PACKAGES, CONTROLLER_PACKAGES
     choice = case.settings['navigation']
-    packages = set(SERVERS.values()) | {PLANNER_PACKAGES[choice['planner']], CONTROLLER_PACKAGES[choice['controller']]}
+    controller = ('nav2_graceful_controller' if choice['controller'] == 'graceful' else CONTROLLER_PACKAGES[choice['controller']])
+    packages = set(SERVERS.values()) | {PLANNER_PACKAGES[choice['planner']], controller}
     versions = {name: ET.parse(Path(get_package_share_directory(name))/'package.xml').findtext('version')
                 for name in sorted(packages)}
     result = dict(model=case.model.name, navigation=choice, versions=versions, parameters={})
@@ -82,8 +83,9 @@ def configured(path, namespace, case, *, simulation, executor=None, clock_topic=
     """Hold a real server group until its simulation (possibly shared) exits."""
     from ament_index_python.packages import get_package_prefix
     import rclpy
-    from lifecycle_msgs.srv import ChangeState
-    from lifecycle_msgs.msg import Transition
+    import time
+    from lifecycle_msgs.srv import ChangeState, GetState
+    from lifecycle_msgs.msg import State, Transition
 
     node = rclpy.create_node('check_parameters', namespace=namespace)
     processes = []
@@ -94,32 +96,66 @@ def configured(path, namespace, case, *, simulation, executor=None, clock_topic=
         clock = node.create_publisher(Clock, 'clock', 10)
         node.create_timer(.02, lambda: clock.publish(Clock(clock=node.get_clock().now().to_msg())))
 
-    def call(name, service, request):
+    def invoke(name, service, request, timeout):
         client = node.create_client(service, name)
-        if not client.wait_for_service(timeout_sec=8.):
-            raise RuntimeError('No service: ' + name)
-        future = client.call_async(request)
-        if executor is None:
-            rclpy.spin_until_future_complete(node, future, timeout_sec=12.)
-        else:
-            executor.spin_until_future_complete(future, timeout_sec=12.)
-        if not future.done():
-            raise RuntimeError('Timeout: ' + name)
-        return future.result()
+        try:
+            if not client.wait_for_service(timeout_sec=min(15., timeout)):
+                raise RuntimeError(f'No service: {namespace}/{name}')
+            future = client.call_async(request)
+            if executor is None:
+                rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
+            else:
+                executor.spin_until_future_complete(future, timeout_sec=timeout)
+            if not future.done():
+                future.cancel()
+                raise TimeoutError(f'Timeout: {namespace}/{name}')
+            return future.result()
+        finally:
+            node.destroy_client(client)
+
+    def call(name, service, request):
+        if service is not ChangeState:
+            return invoke(name, service, request, 30.)
+        # A missed DDS response is ambiguous: never replay an already completed transition.
+        configuring = request.transition.id == Transition.TRANSITION_CONFIGURE
+        before, after = ((State.PRIMARY_STATE_UNCONFIGURED, State.PRIMARY_STATE_INACTIVE)
+                         if configuring else (State.PRIMARY_STATE_INACTIVE, State.PRIMARY_STATE_ACTIVE))
+        deadline = time.monotonic() + 30.
+        try:
+            return invoke(name, service, request, 8.)
+        except TimeoutError:
+            pass
+        print(f'{namespace}/{name}: timed out; checking lifecycle state before retry', flush=True)
+        label = 'unknown'
+        while time.monotonic() < deadline:
+            state = invoke(name.rsplit('/', 1)[0]+'/get_state', GetState, GetState.Request(), 4.).current_state
+            label = state.label
+            if state.id == after:
+                return ChangeState.Response(success=True)
+            if state.id == before:
+                return invoke(name, service, request, max(1., deadline-time.monotonic()))
+            if state.id not in (State.TRANSITION_STATE_CONFIGURING, State.TRANSITION_STATE_ACTIVATING):
+                break
+            time.sleep(.05)
+        raise TimeoutError(f'Timeout: {namespace}/{name} ({label})')
 
     try:
-        for server, package in SERVERS.items():
+        servers = dict(SERVERS)
+        if getattr(case, 'behavior_tree', False):
+            servers.update(behavior_server='nav2_behaviors', smoother_server='nav2_smoother',
+                           bt_navigator='nav2_bt_navigator')
+        for server, package in servers.items():
             exe = Path(get_package_prefix(package)) / 'lib' / package / server
             extra = []
             if simulation:
                 for topic in ('tf', 'tf_static', 'map', 'clock'):
                     dest = clock_topic if topic == 'clock' and clock_topic else namespace+'/'+topic
                     extra.extend(['-r', '/'+topic+':='+dest])
-                if server in ('controller_server', 'velocity_smoother'):
+                if server in ('controller_server', 'velocity_smoother', 'behavior_server'):
                     extra.extend(['-r', 'cmd_vel:=cmd_vel_nav'])
             processes.append(subprocess.Popen([str(exe), '--ros-args', '-r', '__ns:='+namespace,
                               '-r', '__node:='+server, '--params-file', str(path), *extra, '--log-level', 'error']))
-        for server in SERVERS:
+        for server in servers:
             req = ChangeState.Request(transition=Transition(id=Transition.TRANSITION_CONFIGURE))
             if not call(server+'/change_state', ChangeState, req).success:
                 raise RuntimeError('Failed to configure ' + server)
@@ -165,8 +201,9 @@ def main():
                      ('mecanum', 'smac', 'mppi')]
             if args.all:
                 cases = [(name, planner, controller) for name, model in models.items()
-                         for planner in ('navfn', 'smac') for controller in ('dwb', 'mppi', 'rpp')
-                         if not (model.holonomic and controller == 'rpp')]
+                         for planner in ('navfn', 'smac', 'lattice') for controller in ('dwb', 'mppi', 'rpp', 'nmpc')
+                         if not (model.holonomic and controller == 'rpp')
+                         and not (controller == 'nmpc' and name != 'dual_steer')]
             for model, planner, controller in cases:
                 print(model, planner, controller, flush=True)
                 namespace = 'probe_'+uuid.uuid4().hex[:10]

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from vehicle_core.carter import navigation_model
 from vehicle_core.model import MODELS
-from vehicle_core.nav_config import CONTROLLER_PACKAGES, PLANNER_PACKAGES, nav_parameters, parameter_yaml
+from vehicle_core.nav_config import CONTROLLER_PACKAGES, DEFAULT_PLANNERS, nav_parameters, parameter_yaml, strategy_catalog
 
 
 OUTPUT = Path(__file__).resolve().parents[1] / 'configs' / 'nav2'
@@ -13,12 +13,19 @@ OUTPUT = Path(__file__).resolve().parents[1] / 'configs' / 'nav2'
 
 def catalog():
     for model in (*MODELS.values(), navigation_model()):
-        for planner in PLANNER_PACKAGES:
+        for planner in (*DEFAULT_PLANNERS, 'lattice'):
             for controller in CONTROLLER_PACKAGES:
                 if controller == 'rpp' and model.holonomic:
                     continue
+                if controller == 'nmpc' and model.name != 'dual_steer':
+                    continue
                 choice = {'planner': planner, 'controller': controller}
-                case = SimpleNamespace(model=model, settings={'navigation': choice},
+                entry = next((item for item in strategy_catalog(model)
+                              if item['planner'] == planner and item['controller'] == controller), None)
+                settings = {'navigation': choice}
+                if entry and entry.get('nav_tuning'):
+                    settings['nav_tuning'] = dict(entry['nav_tuning'])
+                case = SimpleNamespace(model=model, settings=settings,
                                        frame=lambda name: f'robot01/{name}')
                 path = Path(model.name) / f'{planner}_{controller}.yaml'
                 yield path, parameter_yaml(nav_parameters(case))

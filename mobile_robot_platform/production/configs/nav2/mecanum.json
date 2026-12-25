@@ -1,7 +1,11 @@
 {
   "model": "mecanum",
   "progress_timeout_s": 12,
-  "dwb_samples": [19, 11, 17],
+  "dwb_samples": [
+    20,
+    5,
+    20
+  ],
   "dwb_sim_time_s": 1.7,
-  "mppi_time_steps": 36
+  "mppi_time_steps": 56
 }

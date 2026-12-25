@@ -63,7 +63,7 @@ def run_fleet(project, root, ns, hold, output, participant):
                     tmp.write_text(json.dumps(dict(live[0], members=live), allow_nan=False))
                     tmp.replace(output.with_suffix('.live.json'))
 
-        from tools.nav2_planar import feedback_period
+        from tools.nav2_planar import configure_travel, feedback_period
         # Clock must already be running for lifecycle configuration.
         timer = owner.create_timer(.02, step)
         for i, member in enumerate(members):
@@ -76,6 +76,7 @@ def run_fleet(project, root, ns, hold, output, participant):
                 reservation=project['reservations'][name], released=released, robot=name,
                 model=load_model(data['vehicle']), settings=data['settings'], peer_beams=0,
                 output=directory/'trace.json', frame=lambda frame, ns=namespace: ns+'/'+frame)
+            configure_travel(case)
             params = nav_parameters(case)
             (directory/'nav2.yaml').write_text(parameter_yaml(params))
             path = directory/'params.yaml'
@@ -122,10 +123,10 @@ def run_fleet(project, root, ns, hold, output, participant):
             active = False
         traces = []
         for name, robot in robots.items():
-            path = robot.case.output
-            if not path.exists():
+            trace = getattr(robot.case, 'fleet_trace', None)
+            if trace is None:
                 raise RuntimeError(f'{name}: missing fleet trace: {failures}')
-            traces.append(dict(json.loads(path.read_text()), robot=name, namespace=robot.namespace))
+            traces.append(dict(trace, robot=name, namespace=robot.namespace))
         with output.open('x') as stream:
             json.dump(dict(members=traces, project_key=project['key'], clock_topic=clock_topic,
                            failures=failures, vehicle_margin_m=margin), stream, allow_nan=False)

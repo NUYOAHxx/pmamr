@@ -95,9 +95,11 @@ def navigation_outcome(model, goal, trace, tracking_since=None):
     return result
 
 
-def precision_trial(field, model, pose, *, allow_side=True, hold=.5, initial=None):
-    """Independent 50 Hz post-navigation rehearsal with ideal pose feedback."""
+def precision_trial(field, model, pose, *, allow_side=True, hold=.5, initial=None, tolerance=None):
+    """Independent 60 Hz post-navigation rehearsal with ideal pose feedback."""
     from vehicle_core.drive import Actuation, PrecisionApproach, motion_step
+    from vehicle_core.nav_config import NATIVE_TARGET
+    from vehicle_core.course import DT
     from vehicle_core.model import Pose, STOP, wrap
     goal = Pose(*field.goal)
     entry = getattr(field, 'entry', None)
@@ -107,12 +109,14 @@ def precision_trial(field, model, pose, *, allow_side=True, hold=.5, initial=Non
     quiet = 0
     corrected = False
     failure = 'precision timeout'
-    # Match the formal 40 s fine phase. The stationary evidence window is separate.
-    for i in range(2000 + int(hold*50) + 1):
-        if i >= 2000 and not quiet:
+    # Match the formal 40 s fine phase at the real chain's 60 Hz frame cadence.
+    dt = DT
+    steps = round(40 / dt)
+    for i in range(steps + int(hold/dt) + 1):
+        if i >= steps and not quiet:
             break
-        cmd, done = controller.command(pose, state.twist, finishing=not entry and i >= 1950)
-        pose, state, _ = motion_step(model, pose, state, cmd, .02)
+        cmd, done = controller.command(pose, state.twist, finishing=not entry and i*dt >= 39)
+        pose, state, _ = motion_step(model, pose, state, cmd, dt)
         corrected |= state.twist != STOP
         if i % 5 == 0:
             samples.append([pose.x, pose.y, pose.yaw, controller.leg])
@@ -120,10 +124,10 @@ def precision_trial(field, model, pose, *, allow_side=True, hold=.5, initial=Non
             failure = 'precision static clearance' if getattr(field, 'clearance_failure', None) else 'precision footprint contact'
             break
         quiet = quiet+1 if done and cmd == STOP and state.twist == STOP else 0
-        if quiet*.02 >= hold:
+        if quiet*dt >= hold:
             failure = None
             break
-    elapsed = (i+1)*.02
+    elapsed = (i+1)*dt
     center, target = model.center(pose), model.center(goal)
     gate_error = None
     if entry:
@@ -136,30 +140,31 @@ def precision_trial(field, model, pose, *, allow_side=True, hold=.5, initial=Non
                 model.fine_speed,model.reverse,model.lateral if slope else model.forward) + 15
             failure = 'insert timeout'
             quiet = 0
-            for step in range(int(limit*50)):
+            for step in range(int(limit/dt)):
                 try:
                     cmd = straight(model, model.center(pose), target, 'insert', slope)
                 except ValueError as exc:
                     failure = 'insert: '+str(exc)
                     break
-                pose, state, _ = motion_step(model, pose, state, cmd, .02)
-                elapsed += .02
+                pose, state, _ = motion_step(model, pose, state, cmd, dt)
+                elapsed += dt
                 if step % 5 == 0:
                     samples.append([pose.x, pose.y, pose.yaw, 'insert'])
                 if field.collision(model.footprint, pose.x, pose.y, pose.yaw):
                     failure = 'insert static clearance' if getattr(field, 'clearance_failure', None) else 'insert footprint contact'
                     break
                 quiet = quiet+1 if cmd == STOP and state.twist == STOP else 0
-                if quiet*.02 >= hold:
+                if quiet*dt >= hold:
                     failure = None
                     break
             center = model.center(pose)
     error = hypot(center.x-target.x, center.y-target.y)
     yaw = wrap(center.yaw-target.yaw)
-    if not failure and (error > .003 or abs(yaw) > pi/60):
+    limit_xy, limit_yaw = tolerance or (NATIVE_TARGET['goal_xy_m'], NATIVE_TARGET['goal_yaw_rad'])
+    if not failure and (error > limit_xy or abs(yaw) > limit_yaw):
         failure = 'precision outside center band'
     return dict(passed=not failure, failure=failure, center_error_m=error, yaw_error_rad=yaw,
-                elapsed_s=elapsed, corrected=corrected, gate_error_m=gate_error, hold_s=quiet*.02, final_base=[pose.x, pose.y, pose.yaw], samples=samples)
+                elapsed_s=elapsed, corrected=corrected, gate_error_m=gate_error, hold_s=quiet*dt, final_base=[pose.x, pose.y, pose.yaw], samples=samples)
 
 
 MOTION_FIELDS = ('forward', 'reverse', 'lateral', 'yaw_rate', 'linear_accel', 'angular_accel', 'fine_speed')

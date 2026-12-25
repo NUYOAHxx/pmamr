@@ -135,7 +135,9 @@ def straight(model, center, target, phase, slope=0.):
     cross = (relative.y - slope*relative.x)/length
     if abs(cross)>.002 or abs(relative.yaw)>.0006 or remaining<-.002:
         raise ValueError('outside straight approach corridor')
-    if remaining <= .00005:
+    # Stop short of the numerical centre tolerance; never reverse through the station.
+    from vehicle_core.drive import FINE_XY_M
+    if remaining <= (FINE_XY_M / 2 if phase == 'insert' else .00005):
         return STOP
     speed = min(model.fine_speed, model.reverse, model.forward, remaining*2)
     if slope:

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import unittest
 
 from vehicle_core.model import MODELS, load_model
-from vehicle_core.nav_config import nav_parameters, parameter_yaml, tuning, tuning_defaults
+from vehicle_core.nav_config import editor_profile, nav_parameters, parameter_yaml, tuning, tuning_defaults
 
 try:
     import yaml
@@ -67,10 +67,23 @@ class NavigationEditor(unittest.TestCase):
         self.assertLess(plugin['cost_scaling_dist'], 2)
         defaults = tuning_defaults(model)
         self.assertEqual(defaults['smac_cost'], 2.)
-        self.assertEqual(tuning_defaults(MODELS['mecanum'])['smac_cost'], 1.)
+        self.assertEqual(tuning_defaults(MODELS['mecanum'])['smac_cost'], 2.)
         self.assertEqual(defaults['angle_quantization_bins'], 72)
-        self.assertEqual(defaults['rpp_approach_mps'], .08)
-        self.assertEqual(defaults['dwb_path_dist_scale'], 28.)
+        self.assertEqual(defaults['rpp_approach_mps'], .05)
+        self.assertEqual(defaults['rpp_regulated_mps'], .25)
+        self.assertEqual(defaults['rpp_cost_dist_m'], .6)
+        self.assertEqual(defaults['rpp_min_m'], .3)
+        self.assertEqual(defaults['rpp_max_m'], .9)
+        self.assertEqual(defaults['rpp_speed_mps'], .5)
+        self.assertEqual(defaults['dwb_path_dist_scale'], 32.)
+        self.assertEqual(defaults['dwb_linear_step_m'], .05)
+        self.assertEqual(defaults['mppi_wz_std'], .2)
+        self.assertEqual(defaults['batch_size'], 1000)
+        profile = editor_profile(model)
+        self.assertEqual(profile['rpp_rotate_speed'], 1.8)
+        self.assertEqual(profile['rpp_rotate_angle'], .785)
+        self.assertEqual(profile['mppi_path_align_weight'], 10.)
+        self.assertEqual(profile['mppi_path_angle_weight'], 2.2)
 
     def test_sweep_changes_generated_critic_and_resets_fixed_mode(self):
         from vehicle_core.experiments import comparison_grid

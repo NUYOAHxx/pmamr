@@ -53,7 +53,7 @@ import {
   type Project,
   type Check,
 } from './api'
-import { Assembly } from './Workspace'
+import { Assembly, plannerLabel, controllerLabel } from './Workspace'
 import RouteEditor, { countVisits } from './RouteEditor'
 import History from './History'
 import SceneEditor, { type Survey } from './SceneEditor'
@@ -601,6 +601,8 @@ function App() {
         ' 辆车 · ' +
         (draft.fleet_plan?.supply
           ? '双车补料'
+          : !draft.fleet_plan?.routes?.some(Boolean) && !draft.fleet_plan?.auto
+            ? '点到点'
           : draft.fleet_plan?.dispatch === 'rounds'
             ? '分轮调度'
             : '异步巡回')
@@ -615,7 +617,7 @@ function App() {
   const designItems = [
     { id: 1, detail: mode === 'fleet' ? `${jobs.length} 辆车` : vehicle },
     { id: 6, detail: `${survey ? '配准待确认' : t.name} · ${stops.length} 个工位` },
-    { id: 12, detail: `${activeVehicle.planner.toUpperCase()} / ${activeVehicle.controller.toUpperCase()}` },
+    { id: 12, detail: `${plannerLabel(activeVehicle.planner, activeVehicle.model === 'original' ? t.original : activeVehicle.model, activeVehicle.controller)} / ${controllerLabel(activeVehicle.controller)}` },
   ]
   const queueSummary = trialQueue.problem ? '队列更新异常' : trialQueue.revision < 0 ? '正在同步'
     : `${trialQueue.ids.length} 项 · ${trialQueue.running ? '执行中' : '安排顺序'}`
@@ -980,8 +982,7 @@ function App() {
             {(page===12 || (keepPreview && inDesign)) && !survey && (
               <div style={{display: page===12 ? 'contents' : 'none'}}>
               <Suspense fallback={<p>正在载入导航预演…</p>}>
-              {mode==='fleet' && <label>配置车辆<select value={memberIndex} onChange={e=>selectCar(Number(e.target.value))}>{jobs.map((_,i)=><option key={i} value={i}>车辆 {i+1}</option>)}</select></label>}
-              <NavigationWorkbench projectDraft={designDraft!} visible={page===12} flat={flat} toggleFlat={toggleFlat} key={vehicleKey} {...vehicleProps} member={memberIndex>=0} task={taskSummary} />
+              <NavigationWorkbench projectDraft={designDraft!} visible={page===12} flat={flat} toggleFlat={toggleFlat} key={project?.id} {...vehicleProps} member={memberIndex>=0} memberIndex={memberIndex} selectCar={selectCar} task={taskSummary} />
               </Suspense>
               </div>
             )}

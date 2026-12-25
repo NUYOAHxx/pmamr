@@ -1,5 +1,6 @@
 """Studio's standalone reference-chassis lab, separate from the production queue."""
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -14,7 +15,8 @@ from .projects import Draft
 from .rehearsal import compile_project
 from tools.planar_field import FIELDS, trial_model, MOTION_FIELDS
 from tools.planar_matrix import candidate, result
-from vehicle_core.nav_config import NAV_XY_M, tuning
+from vehicle_core.model import Pose, load_model
+from vehicle_core.nav_config import GOAL_XY_M, tuning, within_target
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,20 +24,24 @@ ROOT = Path(__file__).resolve().parents[1]
 class Trial(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
     model: Literal['differential','orthogonal_omni','mecanum','dual_steer','carter']
-    planner: Literal['navfn','smac']
-    controller: Literal['dwb','mppi','rpp']
+    planner: Literal['navfn','smac','smac2d','lattice']
+    controller: Literal['dwb','mppi','rpp','graceful','nmpc']
     scene: Literal['straight','corridor','detour','corner','all']
     repeat: int = Field(default=1, ge=1, le=10)
     precision: bool = False
     use_candidate: bool = False
-    low_rtf: bool = False
+    low_rtf: Literal[False] = False
     motion: dict[str, float] = Field(default_factory=dict, max_length=7)
     overrides: dict[str, int | float] = Field(default_factory=dict, max_length=100)
     tolerance_mm: Literal[10,20,30,50,75,100] | None = None
 
     def options(self):
+        if self.controller == 'graceful':
+            raise ValueError('Graceful 仅供项目地图单车点到点预演')
         if self.controller == 'rpp' and self.model not in ('differential','carter'):
             raise ValueError('全向底盘不支持 RPP')
+        if self.controller == 'nmpc' and self.model != 'dual_steer':
+            raise ValueError('NMPC 仅支持双舵轮底盘')
         if self.use_candidate and (self.motion or self.overrides or self.low_rtf):
             raise ValueError('矩阵候选不能混用草稿运动或导航参数')
         trial_model(self.model, self.motion)
@@ -47,6 +53,7 @@ class Trial(BaseModel):
 
 
 class ProjectTrial(BaseModel):
+    study: bool = False
     stress: bool = False
     draft: Draft
     key: str = Field(pattern='^[0-9a-f]{64}$')
@@ -63,13 +70,55 @@ def command(spec, scene):
         args.extend(['--motion',json.dumps(spec.motion)])
     if spec.precision:
         args.append('--precision')
-    if spec.low_rtf and not spec.use_candidate:
-        args.append('--low-rtf')
     container = os.getenv('MRP_PLANAR_CONTAINER')
     if container:
         return ['docker','exec','-i','-w',os.getenv('MRP_PLANAR_ROOT','/check'),'-e','ROS_DOMAIN_ID=87',container,
                 'bash','-c','source /opt/ros/jazzy/setup.bash && { [ ! -f ros2_ws/install/setup.bash ] || source ros2_ws/install/setup.bash; } && exec python3 "$@"','planar',*args]
     return [os.environ.get('MRP_PLANAR_PYTHON','/usr/bin/python3'), *args]
+
+
+def verify_graceful(trace, packet, passed):
+    """Check the actual plugins and independently remeasure the stationary centre."""
+    audit = trace.get('navigation_readback', {})
+    observed = audit.get('observed', {})
+    settings = packet['settings']
+    from vehicle_core.nav_config import planner_parameters
+    expected = planner_parameters(load_model(packet['vehicle']), settings.get('navigation', {'planner':'smac', 'controller':'graceful'}), settings['nav_tuning'])
+    if (trace.get('planar_profile') != settings['planar_profile'] or audit.get('status') != 'matched'
+            or observed.get('controller_server.FollowPath.plugin') != 'nav2_graceful_controller::GracefulController'
+            or observed.get('planner_server.GridBased.plugin') != expected['plugin']
+            or ('minimum_turning_radius' in expected and
+                observed.get('planner_server.GridBased.minimum_turning_radius') != expected['minimum_turning_radius'])):
+        raise ValueError('Graceful 预演参数与 Nav2 实际读回不符')
+    if not passed:
+        return
+    model = load_model(packet['vehicle'])
+    target = Pose(*packet['target'])
+    samples = trace['samples']
+    if (not samples or trace.get('native_target_passed') is not True or trace.get('clearance_failure')
+            or trace.get('execution') != 'planner_controller' or 'precision' in trace):
+        raise ValueError('缺少无补偿到位证据')
+    def at_target(sample):
+        _, x, y, yaw = sample[:4]
+        centre = model.center(Pose(x, y, yaw))
+        return within_target(math.hypot(centre.x-target.x, centre.y-target.y),
+                             math.remainder(yaw-target.yaw, math.tau))
+
+    # elapsed_s and samples share the timer origin. Do not let coasting rescue a miss.
+    success = trace['elapsed_s']
+    action = next((s for s in reversed(samples) if s[0] <= success), None)
+    if (action is None or not at_target(action) or success-action[0] > .25
+            or action[1:3] != [trace['at_success']['x'], trace['at_success']['y']]):
+        raise ValueError('导航动作返回时车身中心或航向未达标')
+    end = samples[-1][0]
+    for sample in reversed(samples):
+        stamp, _, _, _, v, w = sample[:6]
+        if stamp < success or not 0 <= end - stamp <= .25 or v or w or sample[-1] or not at_target(sample):
+            break
+        end = stamp
+        if samples[-1][0] - stamp >= .5:
+            return
+    raise ValueError('原始轨迹不能证明车身中心与朝向连续停稳 0.5 秒')
 
 
 def verify_fleet_ticks(members):
@@ -91,8 +140,9 @@ def verify_reservations(traces, plan):
         expected = (['clear'] if rule['bay'] else []) + ['start', 'arrived']
         events = trace['traffic']
         kinds = [e['event'] for e in events]
+        arrived = trace['navigation_passed'] and not trace.get('failures')
         if (trace['reservation'] != rule or kinds != expected[:len(kinds)] or
-                (trace['navigation_passed'] and kinds != expected)):
+                arrived != (kinds == expected)):
             raise ValueError(f'{name}: reservation sequence mismatch')
         last = 0.
         for event in events:
@@ -138,6 +188,10 @@ def fleet_rows(path, code, payload, key):
         with dest.open('x') as out:
             json.dump(trace, out, allow_nan=False)
         row = result(dest, 0, 'project', **config['navigation'], tuning=config['nav_tuning'], model=model.name)
+        if config['navigation']['controller'] == 'graceful':
+            verify_graceful(trace, member, row['passed'])
+            row['final_segment_sampled'] = trace.get('final_segment_sampled', False)
+        row['readback_status'] = trace.get('navigation_readback', {}).get('status')
         row.update(robot=name, station=f'车 {i+1}', scan_stats=trace.get('scan_stats'), peer_beams=trace['peer_beams'],
                    traffic=trace.get('traffic', []))
         rows.append(row)
@@ -177,7 +231,7 @@ class Lab:
                 scenes = ['project']*(1 if payload.get('members') else len(summary['stops']))
                 (folder/'project.json').write_text(json.dumps(payload,allow_nan=False))
             snapshot = spec.model_dump()
-            snapshot['tolerance_mm'] = options.get('goal_xy_m', NAV_XY_M) * 1000
+            snapshot['tolerance_mm'] = options.get('goal_xy_m', GOAL_XY_M) * 1000
             if compiled:
                 snapshot.update(scene='project', tolerance_mm=summary['goal_mm'])
             self.status = dict(state='running', project=summary, id=folder.name, spec=snapshot, motion=motion, tuning=options, planned=len(payload['members']) if payload and 'members' in payload else len(scenes), rows=[])
@@ -208,13 +262,20 @@ class Lab:
     def run(self, spec, scenes, folder, payload):
         try:
             for i, scene in enumerate(scenes):
+                # Mixed routes may include both point goals and docking stations.
+                leg = spec
+                if payload and 'members' not in payload:
+                    automatic = payload['station_flags'][i] or bool(payload['entries'] and payload['entries'][i])
+                    preference = payload.get('precision_stop')
+                    docking = automatic if preference is None else bool(preference)
+                    leg = spec.model_copy(update={'precision': docking})
                 path = folder/('fleet.json' if payload and 'members' in payload else f'{i+1}-{scene}.json')
                 with path.with_suffix('.log').open('x') as log:
                     with self.lock:
                         if self.cancel.is_set():
                             break
                         self.status.update(scene=scene,live=None)
-                        self.proc = proc = subprocess.Popen(command(spec,scene),cwd=ROOT,text=True,
+                        self.proc = proc = subprocess.Popen(command(leg, scene), cwd=ROOT,text=True,
                             env=dict(os.environ, ROS_DOMAIN_ID='87'),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log)
                     try:
                         if payload:
@@ -240,15 +301,23 @@ class Lab:
                 if self.cancel.is_set():
                     break
                 if not path.exists():
-                    raise ValueError('未取得轨迹，请检查 Jazzy、ROS 环境与试验目录：'+path.with_suffix('.log').read_text()[-360:])
+                    log_text = path.with_suffix('.log').read_text().strip()
+                    if 'nav2_graceful_controller' in log_text and ('not found' in log_text or 'does not exist' in log_text):
+                        raise ValueError('Jazzy 运行环境缺少官方 Graceful 控制器，请安装 ros-jazzy-nav2-graceful-controller')
+                    raise ValueError(f'未取得轨迹（进程退出码 {code}）\n{log_text[-1800:]}')
                 if payload and 'members' in payload:
                     rows = fleet_rows(path, code, payload, self.status['project']['key'])
                     with self.lock:
                         self.status['rows'] = rows
                     break
-                row = result(path,code,scene,spec.planner,spec.controller,self.status['tuning'], model=spec.model, precision=spec.precision)
+                row = result(path,code,scene,spec.planner,spec.controller,self.status['tuning'], model=spec.model, precision=leg.precision)
                 trace = json.loads(path.read_text())
                 if payload:
+                    row['readback_status'] = trace.get('navigation_readback', {}).get('status')
+                    if payload['settings'].get('planar_profile'):
+                        verify_graceful(trace, packet, row['passed'])
+                        row['final_segment_sampled'] = trace.get('final_segment_sampled', False)
+                        row['navigation_readback'] = trace['navigation_readback']
                     if trace.get('project_key') != self.status['project']['key']:
                         raise ValueError('Project snapshot mismatch')
                     if (trace.get('station') != packet['station'] or trace.get('entry') != packet.get('entry')
@@ -261,10 +330,10 @@ class Lab:
                     row['scan_stats'] = trace.get('scan_stats')
                     row['station'] = payload['stops'][i][0]
                     if payload['continuous'] and row['passed']:
-                        payload['base'] = (trace['precision']['final_base'] if spec.precision else trace['samples'][-1][1:4])
+                        payload['base'] = (trace['precision']['final_base'] if leg.precision else trace['samples'][-1][1:4])
                 if trace.get('motion') != self.status['motion']:
                     raise ValueError('实际底盘运动参数与批次不一致，请同步二维工具版本')
-                if row.get('model') != spec.model or (spec.precision and row['passed'] and not row['precision'].get('passed')):
+                if row.get('model') != spec.model or (leg.precision and row['passed'] and not row['precision'].get('passed')):
                     raise ValueError('底盘或精停证据不符，请同步二维工具版本')
                 with self.lock:
                     self.status['rows']=[*self.status['rows'],row]
@@ -312,20 +381,22 @@ class Lab:
 
 def mount(app, lab, store):
     @app.post('/api/planar/preview')
-    def preview(draft: Draft, stress: bool = False):
-        return compile_project(store, draft, stress=stress)[0]
+    def preview(draft: Draft, stress: bool = False, study: bool = False):
+        return compile_project(store, draft, stress=stress, study=study)[0]
 
     @app.post('/api/planar/project')
     def start_project(request: ProjectTrial):
         draft = request.draft
-        compiled = compile_project(store, draft, stress=request.stress)
+        compiled = compile_project(store, draft, stress=request.stress, study=request.study)
         if compiled[0]['key'] != request.key:
             raise HTTPException(409, '项目输入已变化，请刷新预演')
         data = compiled[1]
         config = data['settings']
+        automatic = bool(data['entries'] or any(data['station_flags']))
+        preference = data.get('precision_stop')
         spec = Trial(model=compiled[2].name, **config['navigation'], scene='straight',
-                     overrides=config['nav_tuning'], low_rtf=draft.low_rtf,
-                     precision=bool(data['entries'] or any(data['station_flags'])))
+                     overrides=config['nav_tuning'],
+                     precision=automatic if preference is None else preference)
         return lab.start(spec, compiled)
 
     app.get('/api/planar')(lab.get)

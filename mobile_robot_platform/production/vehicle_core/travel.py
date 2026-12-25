@@ -78,6 +78,7 @@ class TravelSelector:
         self.reason = 'start'
         self.limit = float('inf')
         self.updated = -1
+        self.turn_horizon = 0.
 
     def bound(self, command):
         # Keep the controller's curvature, including lateral and reversing manoeuvres.
@@ -100,6 +101,8 @@ class TravelSelector:
         # physical sweep checks remain independent of this preference.
         braking = speed**2 / (2*model.linear_accel)
         horizon = min(2.5, 1.0 + braking)
+        # Slowing into a bend must not make the same bend disappear from view.
+        horizon = max(horizon, self.turn_horizon)
         heading, bend = (path_preview(self.path, pose, horizon)
                          if 0 <= stamp-self.plan_stamp <= 2_000_000_000 else (None, 0.))
         gap = corridor_gap(model, ranges, heading-pose.yaw if heading is not None else 0.)
@@ -113,12 +116,17 @@ class TravelSelector:
         if obstructed:
             target = min(target,max(.12,sqrt(2*model.linear_accel*max(0.,gap-.12))))
         self.limit = min(target,self.limit+dt*model.linear_accel)
-        if obstructed or bend >= radians(25):
+        # Enter at the turn threshold, leave only below the slowdown threshold.
+        turning = bend >= radians(12 if self.controller == 'Maneuver' else 25)
+        if turning:
+            self.turn_horizon = horizon
+        if obstructed or turning:
             if self.controller != 'Maneuver':
                 self.reason = 'obstacle' if obstructed else 'bend'
             self.last_trigger = stamp
             self.controller = 'Maneuver'
         elif self.controller == 'Maneuver' and stamp-self.last_trigger >= 600_000_000:
             self.controller = 'FollowPath'
+            self.turn_horizon = 0.
             self.reason = 'clear'
         return self.controller

@@ -176,3 +176,15 @@
 .vehicleSetup .vendorChassis .fields label {
   min-width: 0;
 }
+/* 统一各页面标题区高度与基线 */
+.studioShell main article > .heading {
+  min-height: 72px;
+}
+.studioShell main article > .heading > div:first-child {
+  min-height: 60px;
+}
+@media (max-width: 740px) {
+  .studioShell main article > .heading {
+    min-height: 64px;
+  }
+}

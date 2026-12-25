@@ -26,8 +26,10 @@
   min-width: 0;
 }
 .monitorGrid .stageFrame {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   height: clamp(310px, min(40cqw, 50vh), 620px);
+  max-height: 620px;
+  min-height: 310px;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   border-radius: 9px;
 }

@@ -7,7 +7,7 @@
 # 仅首次创建本地环境；不映射宿主网络、不挂载源目录
 N=nav-jazzy-check-01
 docker run -d --name "$N" ros:jazzy-ros-base-noble sleep infinity
-docker exec "$N" bash -ec 'apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ros-jazzy-nav2-{planner,controller,velocity-smoother,collision-monitor,navfn-planner,smac-planner,dwb-controller,mppi-controller,regulated-pure-pursuit-controller}'
+docker exec "$N" bash -ec 'apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ros-jazzy-nav2-{planner,controller,velocity-smoother,collision-monitor,bt-navigator,behaviors,smoother,navfn-planner,smac-planner,dwb-controller,mppi-controller,regulated-pure-pursuit-controller,graceful-controller}'
 ```
 
 ```bash
@@ -144,7 +144,16 @@ Nav2 服务、速度链路和传感器，复用单车 `participant()` 与 `motio
 
 按 `vehicle_core.traffic.schedule` 的起终点连线与车体包络预判冲突，优先级高者先行，同级按车号；被起终点阻塞时先让占用者移开。双车互换终点必须设置通道外的可用退让位；退让车按同一原生控制器和停速流程到位，另一车完成后才恢复任务。放行后刷新全局代价地图并等待新的雷达发布和更新周期，局部避障与碰撞监视保持运行。轨迹记录 `reservation` 与 `traffic`（`clear`、`start`、`arrived`），Studio 复核先后顺序。优先级基于起终点而非动态路径交叉预测，不能保证所有绕行都无冲突。仍拒绝三车以上互锁、自动交通区、补给和循环路线；未做一般死锁恢复。失败时终止批次并保留可取得的各车证据。
 
-## 兼容历史试验：在 FollowPath 内使用自研末段插件（非原生基准）
+## 连续转弯实验：在 FollowPath 内使用自研末段插件（非原生基准）
+
+工作台 → 参数调整 → 到达与停车 → **连续转弯实验 · 自研插件**。仅差速单车，确认后应用
+`CONTINUOUS_TURN` 到草稿，切换为 Smac Hybrid（仅前进）和 RPP。另行检查地图、净距、运动限制及其他保留的草稿值。
+这是理想反馈对照，不是所有车辆的推荐默认值。点到点任务不追加精停。工位切入单列，不能作为原生到位证据。
+
+- 此组合在项目预演和正式冻结中选用 `continuous.xml`。目标不变且 `IsPathValid` 成功才可复用路径；否则必须重新规划成功，不能靠等待放行。局部代价地图和碰撞监视始终运行。
+- 60 mm 是允许进入连续控制的最大距离，不是取消动作的半径，也不是到位容差。仍须满足朝向、横向偏差、速度和制动条件。该组合要求插件实际参与，缺失跟踪证据即失败。
+- 参考点距车身中心 120 mm 时，10 µm 的位置预算分给参考点 5 µm、航向偏移最多 5 µm。停速上限 1 µm/s 仅用于理想里程计；速度滤除阈值不得盖住该速度。验收仍独立检查中心 0.01 mm、航向 0.01° 与持续停稳。
+- 同一贴障终点、100 mm 静态净距、低实时率设置：完整 `NavigateToPose` 三次中心误差 0.002559、0.002569、0.002568 mm；直调规划器与控制器两次为 0.002578、0.002574 mm。均无全程倒车及末段过冲，`native_target_passed=false`。禁用插件的直调对照返回 FollowPath 104，末帧中心偏差 3.628 mm。以上仅为单地图二维样本，不代表实车或其他任务的成功率。
 
 需要在目标 Jazzy 环境构建 `mrp_terminal`，不复制其他架构的二进制文件。
 以下操作在包含当前 production 源码、已安装上述依赖的 Linux 测试环境执行：
@@ -153,8 +162,9 @@ Nav2 服务、速度链路和传感器，复用单车 `participant()` 与 `motio
 source /opt/ros/jazzy/setup.bash
 (cd ros2_ws && colcon build --packages-select mrp_terminal)
 source ros2_ws/install/setup.bash
+# 使用同一份启用了连续转弯配置的单段输入，不传 --precision
+python3 -m tools.nav2_planar --scene project --project-file "$PACKET" --hold .5 --behavior-tree --output tree.json
 python3 -m tools.nav2_planar --scene project --project-file "$PACKET" --hold .5 --output nav-only.json
-python3 -m tools.nav2_planar --scene project --project-file "$PACKET" --hold .5 --precision --output with-backup.json
 ```
 
 `PACKET` 是 Studio 从已冻结的项目生成、含 `target` 和 `entry` 的单段 worker 输入，
@@ -174,3 +184,36 @@ python3 -m tools.nav2_planar --scene project --project-file "$PACKET" --hold .5 
 `reverse_m` 是此段实测负向车速积分。它们不是全程换向统计。目标为切入点时指标仅针对切入点，
 仍要验证后续工位插入。禁用 `--precision` 的试验没有额外修正，打开它后可比对最后一帧
 `samples` 与 `precision.samples`、`precision.final_base`，检查有无额外移动。
+
+
+## FAB3 单车基础模板：Smac Hybrid + Graceful（仅二维预演）
+
+在「设计工作台 → 导航预演 → 当前策略」选择车辆，点击「应用模板」并确认。模板写入当前车辆的草稿，
+可修改规划器、局部控制器及参数。也可以单独选择 Graceful，不套用模板。点击「启动预演」使用当前草稿；
+多车点到点项目使用「仅车 N」，不模拟其他车辆和预约。下方「检查与结果」显示本次任务的结果与读回状态，
+「参数核对」显示当前策略生成值。修改后需显式保存项目。
+运行环境另需 `ros-jazzy-nav2-graceful-controller`（实测 Jazzy Nav2 1.3.14）；`--all` 的 24 组
+静态审计不覆盖此实验。模板仅作用于普通点目标，不启用工位精停、接管、自研控制器或额外导航动作。
+
+复测用 FAB 三机台原始两段，分别替换参考底盘，起终点定义在车身中心而非 base_link：
+
+| 路线 | 起点 X、Y（m）、航向（°） | 终点 X、Y（m）、航向（°） |
+|---|---|---|
+| 1 | 7.485, 1.6, 90 | 1.886212727039963, 3.816820693123827, 120 |
+| 2 | 11.198389981122407, 1.9047615430736187, 0 | 8.56725236023209, 3.332041961056234, 0 |
+
+`vehicle_core.nav_config.graceful_profile` 根据底盘选择 Smac Hybrid / Dubins 最小转弯半径：
+双舵轮 1.0 m，差速、麦克纳姆、正交全向 1.3 m。它们都是试验参数，不是车辆的物理转弯极限。
+不强迫横移或倒车；全向车仍按自身车轮几何与转向运动学执行前进和转向。Graceful 50 Hz，
+巡航上限取 0.32 m/s 与车型上限中较小者；平滑、反馈 100 Hz，项目激光约 10 Hz。
+
+这不是只改 YAML。Jazzy Graceful 按裁剪后的路径弧长判断转入最终旋转，路径仅剩一个点时
+弧长为零，并不代表机器人已到该点。`tools.nav2_planar.sample_final_segment` 在足够长的最后
+线段上距末端 6 µm 处补一个共线采样点，不移动终点。该间距是 5 µm 参考点检查半径的 1.2 倍：
+保留两点时弧长大于门限，沿线跟踪时最近点切换约在距终点 3 µm 处。横向残差仍须独立检查。
+若规划器返回的末点偏离目标，不会改写为用户目标。此处理不等同于未加工的原生规划器输出，
+也没有同步到正式 NavigateToPose 行为树。
+
+检查批次记录中的实际 planner/controller 读回、中心和航向误差、原始轨迹停稳窗口。零速至少
+持续 0.5 s，中心误差 ≤0.01 mm，航向误差 ≤0.01°；FAB3 静态净距为 100 mm。心跳超时、规划
+超时、净距不足均保留为失败。仅二维理想里程计，雷达扰动开关不模拟定位漂移或轮胎滑移。

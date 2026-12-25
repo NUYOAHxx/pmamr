@@ -4,7 +4,7 @@ import json
 from math import atan2, cos, degrees, hypot, isfinite, pi, remainder, sin
 from pathlib import Path
 
-from vehicle_core.course import CASE_NAME, COMMAND_TIMEOUT, SETTLED_SECONDS, digest, read_json, require, under, verify_run, write_json
+from vehicle_core.course import ARRIVAL_CRITERION, direct_arrival, CASE_NAME, COMMAND_TIMEOUT, SETTLED_SECONDS, digest, read_json, require, under, verify_run, write_json
 from vehicle_core.joint_drive import project, stationary
 from vehicle_core.model import Pose, STOP, recorded_model, raw_pose
 from vehicle_core.clearance import replay
@@ -12,8 +12,19 @@ from vehicle_core.traffic import check_sweeps, parking_boxes
 from vehicle_core.protocol import NANO, validate_sample
 
 
-POSITION_LIMIT_M = 0.003
-YAW_LIMIT_RAD = pi / 60
+from vehicle_core.nav_config import NATIVE_TARGET
+
+POSITION_LIMIT_M = NATIVE_TARGET['goal_xy_m']
+YAW_LIMIT_RAD = NATIVE_TARGET['goal_yaw_rad']
+# Historic evidence and the separate departure manoeuvre keep their original limits.
+LEGACY_XY_M, LEGACY_YAW_RAD = .003, pi / 60
+
+
+def arrival_limits(case):
+    if 'arrival_criterion' not in case:
+        return LEGACY_XY_M, LEGACY_YAW_RAD
+    require(case['arrival_criterion'] == ARRIVAL_CRITERION, 'unknown arrival criterion')
+    return POSITION_LIMIT_M, YAW_LIMIT_RAD
 
 
 def verify_supplier_visual(spec, evidence):
@@ -327,7 +338,7 @@ def check_bay(samples,case,distance):
     end = center_in_map(rows[-1],case)
     xy,angle = errors(end,reference)
     result = dict(entry_distance_m=distance,entry_lateral_m=side,exit_error_mm=xy*1000,
-                  exit_yaw_deg=degrees(angle),exit_passed=xy<=POSITION_LIMIT_M and angle<=YAW_LIMIT_RAD)
+                  exit_yaw_deg=degrees(angle),exit_passed=xy<=LEGACY_XY_M and angle<=LEGACY_YAW_RAD)
     if turn:
         model = recorded_model(case)
         pivot, dest = departure(model,gate,turn)
@@ -354,7 +365,7 @@ def check_bay(samples,case,distance):
             end = center_in_map(rows[-1],case)
             target = pivot if phase=='turn' else dest
             xy,angle = errors(end,(target.x,target.y,target.yaw))
-            require(xy<=POSITION_LIMIT_M and angle<=.0006,phase+' incomplete')
+            require(xy<=LEGACY_XY_M and angle<=.0006,phase+' incomplete')
             result[phase+'_error_mm'] = xy*1000
             result[phase+'_yaw_deg'] = degrees(angle)
         result.update(turn_passed=True,depart_passed=True)
@@ -388,7 +399,15 @@ def verify_stop(run, samples, case, trial, model, preflight, distance, turning, 
     deviations = [errors(center, case['goal_center_map']) for center in centers]
     xy, angle = deviations[-1]
     max_xy, max_angle = max(item[0] for item in deviations), max(item[1] for item in deviations)
-    passed = max_xy <= POSITION_LIMIT_M and max_angle <= YAW_LIMIT_RAD
+    xy_limit, yaw_limit = arrival_limits(case)
+    passed = max_xy <= xy_limit and max_angle <= yaw_limit
+    if direct_arrival(case, distance):
+        # Check independent GT, not the trial process's reported verdict.
+        nav_stop = next(row for row in reversed(samples) if row['phase'] == 'nav_stop')
+        nav_xy, nav_yaw = errors(center_in_map(nav_stop, case), case['goal_center_map'])
+        require(all(not any(row['drive_vxyw']) and not any(row['demand_vxyw'])
+                    for row in samples if row['phase'] == 'fine'), 'unexpected correction after direct navigation')
+        passed = passed and nav_xy <= xy_limit and nav_yaw <= yaw_limit
     arrival = None
     if 'measurement_range_m' in case:
         path = run / filename
@@ -664,7 +683,7 @@ def recompute(run):
             'stop_ns': window[-1]['stamp_ns'], 'final_center_map': final, 'target_center_map': case['goal_center_map'],
             'position_error_m': xy, 'position_error_mm': xy * 1000, 'shortest_yaw_error_deg': degrees(angle),
             'max_position_error_m': max_xy, 'max_shortest_yaw_error_deg': degrees(max_angle),
-            'position_limit_m': POSITION_LIMIT_M, 'yaw_limit_deg': degrees(YAW_LIMIT_RAD),
+            'position_limit_m': arrival_limits(case)[0], 'yaw_limit_deg': degrees(arrival_limits(case)[1]),
             'settled_samples': len(window), 'first_settled_seq': window[0]['seq'], 'last_settled_seq': stop_seq,
             'settled_seconds': (window[-1]['stamp_ns'] - settle_ns) / NANO}
 

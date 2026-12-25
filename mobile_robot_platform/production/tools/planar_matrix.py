@@ -60,25 +60,39 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
         if any(trace[k] != row[k] for k in ('scene', 'planner', 'controller', 'tuning')):
             raise ValueError('Trace does not match requested configuration')
         failures = list(trace['failures'])
+        if trace.get('takeover_m') is not None:
+            failures.append('Cancelled navigation is not an arrival')
+        if trace.get('navigation_passed') is not True:
+            failures.append('Navigation success not confirmed')
+        if not precision and 'precision' in trace:
+            failures.append('Unexpected post-navigation correction stage')
         if model and trace.get('model') != model:
             failures.append('Trace does not match requested chassis')
         if not failures and tuning.get('terminal_range_m'):
             evidence = trace.get('navigation_outcome') or {}
             if (evidence.get('terminal_active') is not True or
-                    not 0 <= evidence.get('center_error_m', 1.) <= tuning.get('goal_xy_m', .1) or
+                    not 0 <= evidence.get('center_error_m', 1.) <= tuning.get('goal_xy_m', .00001) or
                     not abs(evidence.get('yaw_error_rad', 1.)) <= tuning.get('goal_yaw_rad', .12) or
                     not 0 <= evidence.get('overshoot_m', 1.) <= 1e-9 or
                     not 0 <= evidence.get('reverse_m', 1.) <= 1e-9):
                 failures.append('Missing or invalid direct navigation evidence')
+        limit_xy = tuning.get('goal_xy_m', .00001)
+        limit_yaw = tuning.get('goal_yaw_rad', .12)
         if not failures and precision:
             dock = trace.get('precision') or {}
             if (trace.get('navigation_passed') is not True or dock.get('passed') is not True
-                    or not dock.get('hold_s', 0) >= .5 or not 0 <= dock.get('center_error_m', 1) <= .003
-                    or not abs(dock.get('yaw_error_rad', 1)) <= 3.141592653589793 / 60):
+                    or not dock.get('hold_s', 0) >= .5
+                    or not 0 <= dock.get('center_error_m', 1) <= limit_xy
+                    or not abs(dock.get('yaw_error_rad', 1)) <= limit_yaw):
                 failures.append('Missing or invalid precision evidence')
         if not failures and (trace.get('hold_s') != .5 or not trace['samples'] or
-                             not 0 <= trace['final_error_m'] <= tuning.get('goal_xy_m',.1) or not abs(trace['yaw_error_rad']) <= tuning.get('goal_yaw_rad',.12)):
+                             not 0 <= trace['final_error_m'] <= tuning.get('goal_xy_m',.00001) or not abs(trace['yaw_error_rad']) <= tuning.get('goal_yaw_rad',.12)):
             failures.append('Incomplete stop or pose outside matrix tolerance')
+        if not failures and scene == 'project' and not precision:
+            pose = trace.get('navigation_outcome') or {}
+            if (not 0 <= pose.get('center_error_m', 1) <= limit_xy
+                    or not abs(pose.get('yaw_error_rad', 1)) <= limit_yaw):
+                failures.append('Final centre or heading outside configured tolerance')
         if code and not failures:
             failures.append('Process failed after trace')
         row['native_target_passed'] = native_arrival(trace.get('navigation_outcome'),
@@ -115,8 +129,8 @@ def main():
     parser.add_argument('directory', type=Path)
     parser.add_argument('--repeat', type=int, choices=range(1, 21), default=1)
     parser.add_argument('--scene', choices=list(FIELDS))
-    parser.add_argument('--planner', choices=['navfn', 'smac'])
-    parser.add_argument('--controller', choices=['dwb', 'mppi', 'rpp'])
+    parser.add_argument('--planner', choices=['navfn', 'smac', 'lattice'])
+    parser.add_argument('--controller', choices=['dwb', 'mppi', 'rpp', 'nmpc'])
     parser.add_argument('--model',choices=['differential','mecanum','orthogonal_omni','dual_steer','carter'],default='differential')
     parser.add_argument('--tolerance',type=float,choices=[.1,.075,.05,.03,.02,.01],default=.05)
     parser.add_argument('--native', choices=['baseline','probe'], help='Native Nav2 only; fixed 10 micrometre and 0.01 degree target')
@@ -126,7 +140,7 @@ def main():
         parser.error('Native comparison forbids post-action correction')
     args.directory.mkdir()
     cases = [(s, p, c) for s in FIELDS for p in ('navfn', 'smac') for c in ('dwb', 'mppi', 'rpp')
-             if (c!='rpp' or args.model in ('carter','differential')) and args.scene in (None, s) and args.planner in (None, p) and args.controller in (None, c)]
+             if (c!='rpp' or args.model in ('carter','differential')) and (c!='nmpc' or args.model == 'dual_steer') and args.scene in (None, s) and args.planner in (None, p) and args.controller in (None, c)]
     if not cases:
         parser.error('Unsupported model and controller')
     rows = []

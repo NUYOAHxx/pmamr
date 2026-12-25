@@ -42,8 +42,8 @@ export default function PlanarResults({ draft, template, edit }: Props) {
         if (
           typeof r.scene !== 'string' ||
           !Object.hasOwn(scenes, r.scene) ||
-          !['navfn', 'smac'].includes(r.planner) ||
-          !['dwb', 'rpp', 'mppi'].includes(r.controller) ||
+          !['navfn', 'smac', 'lattice'].includes(r.planner) ||
+          !['dwb', 'rpp', 'mppi', 'nmpc'].includes(r.controller) ||
           typeof r.passed !== 'boolean' ||
           !Array.isArray(r.failures) ||
           !r.failures.every((v) => typeof v === 'string') ||
@@ -64,8 +64,8 @@ export default function PlanarResults({ draft, template, edit }: Props) {
           r.passed &&
           (!Number.isFinite(r.final_error_m) ||
             Number(r.final_error_m) < 0 ||
-            Number(r.final_error_m) > (r.tuning.goal_xy_m ?? 0.1) ||
-            Math.abs(Number(r.yaw_error_rad)) > 0.12 ||
+            Number(r.final_error_m) > (r.tuning.goal_xy_m ?? 0.00001) ||
+            Math.abs(Number(r.yaw_error_rad)) > (Math.PI / 180) * 0.01 ||
             !Number.isFinite(r.yaw_error_rad))
         )
           throw Error()
@@ -83,6 +83,7 @@ export default function PlanarResults({ draft, template, edit }: Props) {
               'dwb_forward_ratio',
               'hybrid_forward',
               'rpp_approach_dist_m',
+              'mppi_prefer_forward_weight',
             ].includes(k) ||
             !Object.hasOwn(template.nav_fields, k) ||
             !Number.isFinite(v) ||
@@ -151,7 +152,7 @@ export default function PlanarResults({ draft, template, edit }: Props) {
                 if (
                   await confirmAction(
                     '合并到当前草稿？',
-                    '将切换规划器、控制器并写入上方参数。其他覆盖、车辆与低实时率设置会保留，实际生成值可能不同。',
+                    '将切换规划器、控制器并写入上方参数。其他覆盖与车辆设置会保留，实际生成值可能不同。',
                     '合并',
                   )
                 )

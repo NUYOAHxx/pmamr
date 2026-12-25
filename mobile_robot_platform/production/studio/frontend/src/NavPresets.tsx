@@ -98,7 +98,7 @@ export default function NavPresets({ draft, edit }: Pick<Props, 'draft' | 'edit'
         <span>策略预设库</span>
         <em>{items.length ? `${items.length} 个版本` : '保存与对比'}</em>
       </summary>
-      <p>同车型共享。只保存规划器、控制器和参数覆盖，不替换车辆、场景、任务或低实时率设置。</p>
+      <p>同车型共享。只保存规划器、控制器和参数覆盖，不替换车辆、场景、任务。</p>
       <label>
         历史版本
         <select

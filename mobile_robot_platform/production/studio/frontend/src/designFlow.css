@@ -433,7 +433,7 @@
 
 .studioShell article.designSpace {max-width:none;padding-inline:2%;--design-height:clamp(405px,62dvh,950px)}
 .designSpace .engineering{--canvas-height:var(--design-height)}
-.designSpace .navStudio.projectNavigation{height:calc(var(--design-height) + 186px)}
+.studioShell article.designSpace:has(.projectNavigation):not(:has([style*="display: none"] > .projectNavigation)){padding-bottom:10px}
 .sceneUtilities summary{font-size:13px;white-space:nowrap;cursor:pointer}
 .sceneUtilities[open]{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .sceneActions {display:flex;flex-wrap:wrap;gap:6px}

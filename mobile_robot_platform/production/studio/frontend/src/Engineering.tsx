@@ -90,7 +90,6 @@ const kinds: Record<string, string> = {
   keep: '禁行区',
 }
 const setAt = <T,>(list: T[], i: number, v: T) => list.map((a, k) => (k === i ? v : a))
-const toPose = (p: number[]) => p.map((v) => +v.toFixed(5))
 const geometry = (v: VehicleProfile) => JSON.stringify([v.model, v.size, v.structure, v.speed, v.motion])
 function ToolMenu({
   label,
@@ -197,7 +196,12 @@ export default function Engineering({
     [kind, zoneType] = useState('keep'),
     [focus, locate] = useState(initial.startsWith('goal') ? 1 : 0),
     [reset, home] = useState(0)
-  const [layers, setLayers] = useState(defaultLayers),
+  const [fine, setFine] = useState(() => localStorage.getItem('mrp.sceneFine') === '1'),
+    refine = () => {
+      localStorage.setItem('mrp.sceneFine', fine ? '0' : '1')
+      setFine(!fine)
+    }
+  const [layers, setLayers] = useState(() => ({ ...defaultLayers, usd: localStorage.getItem('mrp.sceneUsd') !== '0' })),
     [layersOpen, showLayers] = useState(false),
     [measurement, measure] = useState<number[][]>([])
   const [review, show] = useState<Review[]>([]),
@@ -473,9 +477,9 @@ export default function Engineering({
     if (i < plan.zones.length) fleetEdit({ zones: setAt(plan.zones, i, { ...plan.zones[i], bounds }) })
     else edit({ keepouts: setAt(keep, i - plan.zones.length, bounds) })
   }
-  function positionPatch(key: string, p: number[]): Partial<Draft> {
-    const i = +key.replace(/\D/g, ''),
-      point = toPose(p)
+  // Poses use metres and radians. Round only for display, never on an unrelated axis edit.
+  function positionPatch(key: string, point: number[]): Partial<Draft> {
+    const i = +key.replace(/\D/g, '')
     if (key.startsWith('bay')) return { fleet_plan: { ...plan, bays: setAt(bays, i, point) } }
     if (key.startsWith('stop')) return { stops: setAt(stops, i, { ...stops[i], goal_center_map: point }) }
     const goal = key.startsWith('goal')
@@ -521,14 +525,13 @@ export default function Engineering({
       })
   }
   function commit(key: string, p: number[]) {
-    const i = +key.replace(/\D/g, ''),
-      point = toPose(p)
     if (key.startsWith('zone')) {
+      const i = +key.replace(/\D/g, '')
       const [x, y, u, v] = areas[i].bounds,
         dx = (u - x) / 2,
         dy = (v - y) / 2
-      updateArea(i, toPose([p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy]))
-    } else edit(positionPatch(key, point))
+      updateArea(i, [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy])
+    } else edit(positionPatch(key, p))
   }
   function place(p: number[], end: number[], action = tool) {
     const inside = (v: number[]) =>
@@ -538,7 +541,7 @@ export default function Engineering({
       v[1] <= scene.origin[1] + scene.height
     if (action !== 'measure' && (!inside(p) || (action === 'zone' && !inside(end))))
       return warn('请在地图边界内放置对象')
-    const [x, y] = toPose(p)
+    const [x, y] = p
     if (action === 'vehicle' || !end.length) {
       if (!members && d.missing_start && !fleet) {
         edit({ ...source.profile, start: [x, y, 0], missing_start: false })
@@ -591,7 +594,7 @@ export default function Engineering({
       measure([p, end])
       useTool('select')
     } else if (action === 'zone') {
-      const [u, v] = toPose(end),
+      const [u, v] = end,
         bounds = [Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)]
       if (Math.min(Math.abs(x - u), Math.abs(y - v)) < 0.05) return warn('按住鼠标拖出矩形，边长至少 5 cm')
       if ((kind === 'keep' ? keep : plan.zones).length >= 32) return warn('同类区域最多 32 个')
@@ -656,7 +659,10 @@ export default function Engineering({
     key === 'usd' ? !scene.defaults : key !== 'solids' || scene.solids.length > 0,
   )
   const hidden = available.filter((key) => !layers[key]).length
-  const toggleLayer = (key: Layer) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))
+  const toggleLayer = (key: Layer) => {
+    if (key === 'usd') localStorage.setItem('mrp.sceneUsd', layers.usd ? '0' : '1')
+    setLayers((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
   const objects = marks.filter((m) => !m.ghost)
   function description(m: Mark) {
     const i = Number(m.key.slice(m.layer.length))
@@ -715,7 +721,7 @@ export default function Engineering({
       })
   }
   const canContextMenu =
-    !taskPanel &&
+    !inTask &&
     active === selected.key &&
     tool === 'select' &&
     Boolean(
@@ -822,18 +828,20 @@ export default function Engineering({
               <button
                 className="dangerAction"
                 title="删除所选工位"
+                aria-label="删除所选工位"
                 onClick={async () => {
                   if (await removeStop(d, index, edit)) pick('stations')
                 }}
               >
                 <Trash2 />
-                删除工位
+                删工位
               </button>
             )}
             {selected.layer === 'car' && !unplaced(active) && (
               <button
                 className="dangerAction"
                 title="删除所选起点"
+                aria-label="删除所选起点"
                 onClick={() => {
                   const key = 'missing_starts'
                   if (members) fleetEdit({ [key]: [...(plan[key] ?? []), index] })
@@ -841,38 +849,45 @@ export default function Engineering({
                 }}
               >
                 <Trash2 />
-                删除起点
+                删起点
               </button>
             )}
             {selected.layer === 'goal' && !unplaced(active) && (
               <button
                 className="dangerAction"
                 title="删除所选临时终点"
+                aria-label="删除所选临时终点"
                 onClick={() => {
                   if (members) fleetEdit({ missing_goals: [...(plan.missing_goals ?? []), index] })
                   else edit({ missing_goal: true })
                 }}
               >
                 <Trash2 />
-                删除终点
+                删终点
               </button>
             )}
             {!members && selected.layer === 'car' && !d.missing_start && (
-              <button className="dangerAction" title="删除所选车辆" onClick={() => removeSingle(edit)}>
+              <button
+                className="dangerAction"
+                title="删除所选车辆"
+                aria-label="删除所选车辆"
+                onClick={() => removeSingle(edit)}
+              >
                 <Trash2 />
-                删除车辆
+                删车辆
               </button>
             )}
             {members && selected.layer === 'car' && (
               <button
                 className="dangerAction"
                 title="删除所选车辆"
+                aria-label="删除所选车辆"
                 onClick={async () => {
                   if (await removeVehicle(d, index, edit, choose)) pick('car0')
                 }}
               >
                 <Trash2 />
-                删除车辆
+                删车辆
               </button>
             )}
           </>
@@ -936,6 +951,15 @@ export default function Engineering({
           >
             <Layers />
             图层{hidden ? ` · ${hidden}` : ''}
+          </button>
+          <button
+            className={fine ? 'on' : ''}
+            aria-pressed={fine}
+            title="开启后拉近视距自动加载精细分区模型；关闭时仅显示外廓概览"
+            onClick={refine}
+          >
+            <Ruler />
+            精细
           </button>
           {!!utilities && (
             <ToolMenu
@@ -1097,6 +1121,7 @@ export default function Engineering({
               scene,
               matrix,
               flat,
+              fine,
               marks: marks.filter((m) => layers[m.layer] && !unplaced(m.key)),
               lines,
               active: ['equipment', 'stations', 'traffic'].includes(active) ? active : selected.key,
@@ -1120,6 +1145,10 @@ export default function Engineering({
             }}
           />
           <div className="planFoot">
+            <label>
+              <input type="checkbox" checked={layers.usd} onChange={() => toggleLayer('usd')} />
+              场景模型
+            </label>
             <label>
               <input type="checkbox" checked={layers.envelope} onChange={() => toggleLayer('envelope')} />
               包络与转弯范围
@@ -1400,7 +1429,8 @@ export default function Engineering({
                                   key={selected.key + k}
                                   label={['X (m)', 'Y (m)', '航向 (°)'][k]}
                                   value={k === 2 ? (v * 180) / Math.PI : v}
-                                  step={k === 2 ? 1 : 0.01}
+                                  step={k === 2 ? 0.01 : 0.00001}
+                                  digits={k === 2 ? 5 : 6}
                                   set={(n) =>
                                     commit(
                                       selected.key,
@@ -1454,8 +1484,8 @@ export default function Engineering({
                                   ? review[car].centers[stop.id]
                                       .map((v, k) =>
                                         k === 2
-                                          ? `${((v * 180) / Math.PI).toFixed(1)}°`
-                                          : `${'XY'[k]} ${v.toFixed(3)} m`,
+                                          ? `${Number(((v * 180) / Math.PI).toFixed(5))}°`
+                                          : `${'XY'[k]} ${Number(v.toFixed(6))} m`,
                                       )
                                       .join(' · ')
                                   : '停车中心随车身包络及机台净距更新。'}

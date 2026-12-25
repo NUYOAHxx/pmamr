@@ -1,8 +1,12 @@
 {
   "model": "differential",
   "progress_timeout_s": 12,
-  "dwb_samples": [25, 1, 21],
+  "dwb_samples": [
+    20,
+    1,
+    20
+  ],
   "dwb_sim_time_s": 1.7,
-  "mppi_time_steps": 40,
-  "rpp_lookahead_m": 0.35
+  "mppi_time_steps": 56,
+  "rpp_lookahead_m": 0.6
 }

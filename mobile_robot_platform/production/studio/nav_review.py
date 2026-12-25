@@ -1,7 +1,7 @@
 """Explain the gap between draft overrides and the generated vehicle configuration."""
 from math import log
 from vehicle_core.nav_fields import EXTRA
-from vehicle_core.nav_config import RPP_SPEED, MPPI_BATCH, CONTROL_FIELDS, SAFETY_FIELDS, vehicle_profile, NAV_FIELDS
+from vehicle_core.nav_config import RPP_SPEED, MPPI_BATCH, CONTROL_FIELDS, SAFETY_FIELDS, vehicle_profile, NAV_FIELDS, planner_family
 
 
 def generated_values(key, preview):
@@ -65,15 +65,17 @@ def review(draft, model, preview):
     inactive = {}
     for key in sorted(options):
         owner = NAV_FIELDS[key]['owner']
-        if owner == 'hybrid' and (model.holonomic or draft.planner != 'smac'):
+        if owner == 'hybrid' and 'motion_model_for_search' not in preview['planner'] and not (
+                planner_family(draft.planner) == 'lattice' and key in ('reverse_penalty', 'smac_non_straight')):
             inactive[key] = '仅用于 Smac Hybrid'
         elif key == 'reverse_penalty' and options.get('hybrid_forward'):
             inactive[key] = 'Dubins 路径没有倒车段'
-        elif owner and owner not in ('hybrid', draft.planner, draft.controller):
+        elif owner and owner not in ('hybrid', planner_family(draft.planner), draft.controller) and not (
+                planner_family(draft.planner) == 'lattice' and owner == 'smac'):
             inactive[key] = '仅用于 ' + owner.upper()
         elif key in ('terminal_position_gain', 'terminal_heading_gain') and 'terminal_range' not in main:
             inactive[key] = '未启用末段跟踪，原生控制器不读取此增益'
-        elif key in ('goal_linear_mps', 'goal_angular_rps') and not options.get('goal_stopped'):
+        elif key in ('goal_linear_mps', 'goal_angular_rps') and 'trans_stopped_velocity' not in preview['goal']:
             inactive[key] = '仅在到达判据选择位置、朝向与速度时启用'
         elif key == 'travel_mode' and not model.holonomic:
             inactive[key] = '仅用于全向底盘'
@@ -115,7 +117,11 @@ def review(draft, model, preview):
                                   ('rpp_cost_dist_m', '障碍调速距离 m', 'cost_scaling_dist')]:
             compare(key, label, CONTROL_FIELDS[key][0], main[field],
                     '局部膨胀半径' if field == 'cost_scaling_dist' else '巡航上限')
-    elif draft.controller == 'mppi':
+    elif draft.controller == 'graceful':
+        for key in ('graceful_speed_mps', 'graceful_yaw_rps'):
+            _, suffix, label, unit, default, *_ = EXTRA[key]
+            compare(key, label+' '+unit, default, main[suffix], '车辆运动上限')
+    elif draft.controller in ('mppi', 'nmpc'):
         compare('batch_size', '每轮轨迹数', MPPI_BATCH, main['batch_size'], '低实时率模式')
     else:
         for i, (key, label, field) in enumerate([('vx_samples', '纵向采样', 'vx_samples'),

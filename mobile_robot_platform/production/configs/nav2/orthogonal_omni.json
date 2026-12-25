@@ -1,7 +1,11 @@
 {
   "model": "orthogonal_omni",
   "progress_timeout_s": 12,
-  "dwb_samples": [19, 13, 17],
-  "dwb_sim_time_s": 1.6,
-  "mppi_time_steps": 34
+  "dwb_samples": [
+    20,
+    5,
+    20
+  ],
+  "dwb_sim_time_s": 1.7,
+  "mppi_time_steps": 56
 }

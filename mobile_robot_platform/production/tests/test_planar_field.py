@@ -2,10 +2,31 @@ import math
 import unittest
 
 from tools.planar_field import FIELDS
+from vehicle_core.drive import FINE_XY_M
 from vehicle_core.model import MODELS
 
 
 class TestPlanarField(unittest.TestCase):
+    def test_graceful_sampling_preserves_the_endpoint_and_last_segment(self):
+        from types import SimpleNamespace as NS
+        from tools.nav2_planar import sample_final_segment
+        def point(x, y):
+            return NS(pose=NS(position=NS(x=x, y=y), heading=1.5))
+        start, target = point(1., 2.), point(4., 6.)
+        poses = [start, target]
+        self.assertTrue(sample_final_segment(poses, 5e-6))
+        self.assertEqual(len(poses), 3)
+        self.assertIs(poses[0], start)
+        self.assertIs(poses[-1], target)
+        self.assertEqual(target, point(4., 6.))
+        mid = poses[1].pose.position
+        self.assertAlmostEqual((4.-mid.x)*4, (6.-mid.y)*3)
+        gap = math.hypot(4.-mid.x, 6.-mid.y)
+        self.assertGreater(gap, 5e-6)
+        self.assertLess(gap/2, 5e-6)
+        self.assertFalse(sample_final_segment([target, target], 5e-6))
+        self.assertFalse(sample_final_segment([point(4., 6.-1e-6), target], 5e-6))
+
     def test_terminal_observation_uses_center_and_cannot_hide_reversal(self):
         from tools.planar_field import navigation_outcome, precision_trial
         from vehicle_core.model import Pose
@@ -19,7 +40,7 @@ class TestPlanarField(unittest.TestCase):
         result = navigation_outcome(model,goal,[(0.,2.,0.,.1,0.)])
         self.assertFalse(result['terminal_active'])
         self.assertGreater(result['center_error_m'],.01)
-        at = Pose(1.999955,0.,0.)
+        at = Pose(2.-FINE_XY_M/2,0.,0.)
         hold = precision_trial(FIELDS['straight'],model,at)
         self.assertTrue(hold['passed'])
         self.assertEqual(hold['elapsed_s'],.5)
@@ -109,11 +130,11 @@ class TestPlanarMatrix(unittest.TestCase):
                 return result(path, code, 'detour', 'navfn', 'dwb', tuning)['passed']
             self.assertFalse(check())
             record = dict(scene='detour', planner='navfn', controller='dwb', tuning=tuning,
-                          samples=[[1]], hold_s=.5, final_error_m=.09, yaw_error_rad=.1, failures=[])
+                          samples=[[1]], navigation_passed=True, hold_s=.5, final_error_m=.09, yaw_error_rad=.1, failures=[])
             path.write_text(json.dumps(record))
             self.assertTrue(check())
             self.assertFalse(check(1))
-            for patch in [dict(scene='straight'), dict(tuning={}), dict(hold_s=.2), dict(final_error_m=.101),
+            for patch in [dict(takeover_m=.199), dict(navigation_passed=False), dict(precision={}), dict(scene='straight'), dict(tuning={}), dict(hold_s=.2), dict(final_error_m=.101),
                           dict(yaw_error_rad=-.13), dict(samples=[]), dict(failures=['failed'], samples=[])]:
                 path.write_text(json.dumps(dict(record, **patch)))
                 self.assertFalse(check())
@@ -145,7 +166,8 @@ class PrecisionTests(unittest.TestCase):
         for m in [*MODELS.values(), navigation_model()]:
             r = precision_trial(FIELDS['straight'],m,Pose(1.96,.02,.05))
             self.assertTrue(r['passed'], (m.name,r['failure']))
-            self.assertLessEqual(r['center_error_m'],.003)
+            self.assertLessEqual(r['center_error_m'],1e-5)
+            self.assertLessEqual(abs(r['yaw_error_rad']),math.radians(.01))
             self.assertGreaterEqual(r['hold_s'],.5)
             contact = precision_trial(FIELDS['detour'],m,Pose(1.55,0,0))
             self.assertEqual(contact['failure'],'precision footprint contact')

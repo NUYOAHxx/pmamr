@@ -220,8 +220,7 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
             </table>
           ))}
           <p>
-            全局栅格随静态地图，局部使用滚动窗口。膨胀半径不得低于车辆或场景基线。低实时率下局部 /
-            全局发布上限为 2 / 1 Hz。
+            全局栅格随静态地图，局部使用滚动窗口。膨胀半径不得低于车辆或场景基线。
           </p>
           <div className="navDerived">
             <strong>直线制动估算 · 非实车标定</strong>

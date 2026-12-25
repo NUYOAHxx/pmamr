@@ -52,8 +52,8 @@ export default function RouteEditor({
             ? missingGoal
               ? '临时终点尚未放置，请先在场景中点击放置，或改选工位。'
               : goal && goal.length >= 2
-                ? `临时终点位于 (${goal[0].toFixed(2)}, ${goal[1].toFixed(2)}) m` +
-                  (goal.length >= 3 ? ` · 朝向 ${Math.round((goal[2] * 180) / Math.PI)}°` : '')
+                ? `临时终点位于 (${Number(goal[0].toFixed(6))}, ${Number(goal[1].toFixed(6))}) m` +
+                  (goal.length >= 3 ? ` · 朝向 ${Number(((goal[2] * 180) / Math.PI).toFixed(5))}°` : '')
                 : '当前使用场景中的临时终点。'
             : (route.ids.length === 1 ? '指定工位' : '按序巡回') + ' · 已选 ' + route.ids.length + ' 站'}
       </p>

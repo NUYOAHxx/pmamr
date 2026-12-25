@@ -540,15 +540,37 @@ def prepare(case_path, run_dir, settings=None):
     freeze(load_case(case_path, settings), run_dir)
 
 
+ARRIVAL_CRITERION = 'center-10um-0.01deg-v1'
+
+
+def navigation_tree(settings):
+    if settings.get('travel_policy') == 'adaptive':
+        return 'adaptive.xml'
+    options = settings.get('nav_tuning', {})
+    if (settings.get('navigation', {}).get('controller') == 'rpp'
+            and options.get('terminal_range_m') and options.get('rpp_center_budget')):
+        return 'continuous.xml'
+    return TREE_NAME
+
+
+def direct_arrival(settings, entry_distance):
+    """Only explicit docking tasks may move again after navigation succeeds."""
+    target = settings.get('comparison', {}).get('target', {})
+    return (settings.get('arrival_criterion') == ARRIVAL_CRITERION and not entry_distance
+            and 'station_map' not in target)
+
+
 def freeze(case, run_dir, hashes=None):
     from vehicle_core.nav_config import nav_parameters, navigation_selection, parameter_yaml, travel_policy
     case.settings['navigation'] = navigation_selection(case.settings, case.model)
+    require(case.settings['navigation']['controller'] != 'graceful',
+            'Graceful 暂仅支持二维单车点到点预演，正式试验请切换控制器')
     case.settings['travel_policy'] = travel_policy(case.model, case.settings)
     if case.settings.get('comparison',{}).get('adaptive_entry'):
         from vehicle_core.live_bay import options
         case.settings['comparison']['entry_options'] = options(case)
     params = parameter_yaml(nav_parameters(case))
-    tree_file = 'adaptive.xml' if case.settings['travel_policy'] == 'adaptive' else TREE_NAME
+    tree_file = navigation_tree(case.settings)
     tree = (Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / tree_file).read_text()
     require(len(str(run_dir / 'io.sock').encode()) < 100, 'choose a shorter absolute run path for the Unix socket')
     if hashes is None:
@@ -558,6 +580,8 @@ def freeze(case, run_dir, hashes=None):
             hashes[path] = digest(path)
     assets = {name: hashes[path] for name,path in case.assets.items()}
     case.settings.update({name: str(path) for name, path in case.assets.items()})
+    # Version the evidence contract, not the planner's internal goal checker.
+    case.settings['arrival_criterion'] = ARRIVAL_CRITERION
     case.settings['vehicle_model'] = case.model.snapshot()
     run_dir.mkdir(mode=0o700)
     write_json(run_dir / CASE_NAME, case.settings)

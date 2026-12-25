@@ -90,7 +90,7 @@ class Fleet(BaseModel):
         jobs = []
         for i,(job,(draft,vehicle,nav)) in enumerate(zip(self.jobs,rows,strict=True)):
             route = routes[i] if routes else None
-            jobs.append(dict(job.model_dump(),vehicle=vehicle,navigation=nav,nav_tuning=draft.nav_tuning,
+            jobs.append(dict(job.model_dump(),vehicle=vehicle,navigation=nav,nav_tuning=draft.nav_tuning if route else draft.model_copy(update={'stops': []}).navigation_options(),
                              route=route.model_dump(mode="json") if route else None))
         robots = prepare_jobs(path,raw,stations,jobs,target,folder=folder,auto=self.auto,
                               zones={f"Z{i}":z.model_dump(mode="json") for i,z in enumerate(self.zones)},

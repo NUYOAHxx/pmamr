@@ -1,6 +1,16 @@
 """Jazzy parameter bindings. Bounds are editor limits, not vehicle calibration."""
 # owner, ROS suffix, label, unit, reference, bounds, step, effect
 EXTRA = {
+    'graceful_speed_mps': ('graceful', 'v_linear_max', '巡航速度上限', 'm/s', .5, (.01, 3.), .01,
+                           '不超过车辆前进上限，车辆限幅会在参数核对中标明。'),
+    'graceful_yaw_rps': ('graceful', 'v_angular_max', '转向角速度上限', 'rad/s', 1., (.01, 5.), .01,
+                         '降低可减缓转向，过低可能无法跟踪弯道。'),
+    'graceful_slowdown_m': ('graceful', 'slowdown_radius', '减速半径', 'm', 1.5, (.01, 3.), .01,
+                            '增大会更早减速接近目标。'),
+    'graceful_min_m': ('graceful', 'min_lookahead', '最小前视距离', 'm', .25, (.01, 2.), .01,
+                       '影响近距离跟踪，不能大于最大前视距离。'),
+    'graceful_max_m': ('graceful', 'max_lookahead', '最大前视距离', 'm', 1., (.01, 4.), .01,
+                       '前视越远转弯越平滑，但可能提前切弯。'),
     'navfn_final_heading': ('navfn', 'use_final_approach_orientation', '终点朝向', '', 0, (0, 1), 1,
                             '按末段切线到达会改变路径末端朝向；有对接姿态要求时优先保持目标朝向。'),
     'smac_iterations': ('smac', 'max_iterations', '搜索迭代上限', '次', 1000000, (100, 5000000), 1,
@@ -23,17 +33,19 @@ EXTRA = {
                                '提高偏离参考路径的代价，过高可能限制局部绕障。'),
     'mppi_path_angle_weight': ('mppi', 'PathAngleCritic.cost_weight', '路径航向权重', '×', 2.2, (.1, 100), .1,
                                '提高候选轨迹朝向路径前方的倾向，与路径对齐共同影响转弯。'),
+    'mppi_prefer_forward_weight': ('mppi', 'PreferForwardCritic.cost_weight', '前向偏好权重', '×', 5., (.1, 100), .1,
+                                   '鼓励前进轨迹，减少无必要的倒车；倒车需求高时可降低。'),
     'mppi_temperature': ('mppi', 'temperature', '采样温度', '', .3, (.01, 2), .01,
                          '较低时更偏向低代价轨迹，较高时混合更多候选控制。'),
     'mppi_gamma': ('mppi', 'gamma', '控制代价系数', '', .015, (.001, 1), .001,
                    '调节控制序列与采样扰动相关的代价；应结合采样标准差评估。'),
     'mppi_iterations': ('mppi', 'iteration_count', '每周期优化次数', '次', 1, (1, 5), 1,
                         '计算量随优化次数、轨迹数量和预测步数增加；检查控制周期是否超时。'),
-    'rpp_rotate_speed': ('rpp', 'rotate_to_heading_angular_vel', '对正角速度上限', 'rad/s', 1., (.01, 3.), .01,
+    'rpp_rotate_speed': ('rpp', 'rotate_to_heading_angular_vel', '对正角速度上限', 'rad/s', 1.8, (.01, 3.), .01,
                          '原生转向时的角速度，受底盘能力限制。允许倒车时不启用原地对正。'),
     'rpp_rotate_accel': ('rpp', 'max_angular_accel', '对正角加速度', 'rad/s²', 3.2, (.05, 3.2), .01,
                          '过大会加重末段摆动，过小会延长转向和占道时间。'),
-    'rpp_rotate_angle': ('rpp', 'rotate_to_heading_min_angle', '路径对正触发角', 'rad', 1.05, (.01, 3.14), .01,
+    'rpp_rotate_angle': ('rpp', 'rotate_to_heading_min_angle', '路径对正触发角', 'rad', .785, (.01, 3.14), .01,
                          '减小可更早原地转向，也可能在微小偏差下反复切换。'),
     'rpp_curve_radius_m': ('rpp', 'regulated_linear_scaling_min_radius', '曲率减速半径', 'm', .9, (.05, 5), .01,
                            '转弯半径低于此值时减速；增大会让更多弯道触发减速。'),
@@ -94,5 +106,5 @@ for axis in ('vx', 'vy', 'yaw'):
 for key, critic in [('obstacle','ObstacleFootprint'), ('path_align','PathAlign'), ('goal_align','GoalAlign'),
                     ('path_dist','PathDist'), ('goal_dist','GoalDist'), ('rotate','RotateToGoal')]:
     BINDINGS['dwb_'+key+'_scale'] = (CONTROL+critic+'.scale', '放大该项在轨迹总代价中的占比，不改变碰撞合法性检查。')
-for key, critic in [('goal','GoalCritic'), ('path_follow','PathFollowCritic')]:
+for key, critic in [('goal','GoalCritic'), ('path_follow','PathFollowCritic'), ('prefer_forward','PreferForwardCritic')]:
     BINDINGS['mppi_'+key+'_weight'] = (CONTROL+critic+'.cost_weight', '提高该项对候选轨迹的影响，需与其他评分项共同评估。')

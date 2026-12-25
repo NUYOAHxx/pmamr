@@ -498,14 +498,6 @@ export function Fleet({
         ) : (
           <p>尚未设置退让位。若需要车辆在会车受阻时主动驶离通道，请在「场景与任务」中放置退让位。</p>
         )}
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={draft.low_rtf}
-            onChange={(e) => edit({ low_rtf: e.target.checked })}
-          />
-          全队共用低实时率模式
-        </label>
         <label>
           <input type="checkbox" checked={auto} onChange={(e) => toggle(e.target.checked)} />
           自动分析通道

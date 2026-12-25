@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { useNavigationPreview } from './NavigationPreview'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, download, message } from './api'
-import { Download, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react'
+import { Download, Pause, Play, ChevronDown, ChevronUp, SkipBack, SkipForward, X } from 'lucide-react'
 import PlanCanvas, { type Mark, type PathLine } from './PlanCanvas'
 import type { AssemblyData } from './VehicleStage'
 import type { Scene } from './api'
 import './engineering.css'
-import type { Props } from './Workspace'
+import { controllerLabel, plannerLabel, type Props } from './Workspace'
 
 const scenes: Record<string, string> = {
   project: '项目预演',
@@ -16,19 +17,31 @@ const scenes: Record<string, string> = {
   detour: '绕障',
   all: '全部四种工况',
 }
+function dockingLabel(
+  model: string,
+  controller: string,
+  active: boolean,
+  tuning?: Record<string, number>,
+) {
+  if (!active) return '原生 Nav2'
+  if (controller === 'nmpc') return 'NMPC / 位姿 PD + 舵轮控制'
+  if (['mecanum', 'orthogonal_omni', 'dual_steer'].includes(model)) return '三轴位姿 PD'
+  return tuning?.terminal_range_m ? '非线性位姿控制' : '连续末段控制'
+}
+const terminalOn = (model: string, controller: string, tuning?: Record<string, number>) =>
+  controller === 'nmpc' || Number(tuning?.terminal_range_m ?? 0) > 0
 function RunAlert({ text }: { text: string }) {
   const raw = text.trim()
   const lines = raw.split('\n')
-  let head = lines[0]
-  if (lines.length > 1 || /Traceback|File "|\.py", line|", line \d+/.test(head)) {
-    const cut = head.search(/Traceback|File "|\.py", line|", line \d+/)
-    if (cut > 0) head = head.slice(0, cut)
-    head = head
-      .replace(/[\w./-]+$/, '')
-      .replace(/[：:]\s*$/, '')
-      .trim()
-  }
-  const detail = raw.length > head.length + 4
+  const lifecycle = raw.match(/(Timeout|No service): (?:\/[^\s/]+\/)?(\w+)\/(change_state|get_state)/)
+  const robot = raw.match(/_robot0*(\d+)\//)?.[1]
+  const server = lifecycle?.[2]
+  const title = server === 'planner_server' ? '规划器' : server === 'controller_server' ? '控制器' : server
+  const head = lifecycle
+    ? `${robot ? `车 ${robot} · ` : ''}${title}${lifecycle[1] === 'Timeout' ? '启动超时' : '服务不可用'}，未取得轨迹。`
+    : ([...lines].reverse().find((line) => /^\w+(Error|Exception): /.test(line)) ??
+      lines[0].replace(/：\^+$/, ''))
+  const detail = raw !== head
   return (
     <div className="runAlert" role="alert">
       <strong>{head}</strong>
@@ -55,8 +68,26 @@ type Live = {
   distance: number
   monitor?: [number, string]
 }
-type Trace = Live & { members?: Trace[]; samples: Line; precision?: { samples: Line } }
+type Trace = Live & { members?: Trace[]; samples: Line; precision?: { samples: Line }; steering?: Line; steering_columns?: string[] }
+export const chassis: Record<string, string> = {
+  differential: '差速',
+  mecanum: '麦克纳姆',
+  orthogonal_omni: '正交全向',
+  dual_steer: '双舵轮',
+}
+function poseText(p: number[]) {
+  return `${+p[0].toFixed(6)}, ${+p[1].toFixed(6)} m · ${+((p[2] * 180) / Math.PI).toFixed(5)}°`
+}
 type ProjectMap = {
+  preflight?: { label: string; status: 'ok' | 'warning' | 'error'; message: string }[]
+  static_clearance_m?: number
+  center?: number[]
+  settings?: {
+    navigation: { planner: string; controller: string }
+    nav_tuning?: Record<string, number>
+    controllers?: { FollowPath?: { plugin?: string; terminal_range?: number; terminal_lateral?: boolean } }
+  }
+  study?: { hz: number; controller: { v_linear_max: number }; sample_gap_m: number }
   reservations?: Record<string, { after: string[]; bay: number[] | null }>
   members?: {
     start: number[]
@@ -66,8 +97,11 @@ type ProjectMap = {
     controller: string
     planner: string
     goal_mm: number
+    terminal?: boolean
   }[]
   entries?: { gate: number[]; preferred_mm: number; back_m: number; lateral_m: number }[]
+  station_flags?: boolean[]
+  precision_stop?: boolean | null
   disturbance?: { sigma_mm: number; delay_ms: number; loss_pct: number } | null
   key: string
   model: string
@@ -104,6 +138,9 @@ type Job = {
     scene: string
     station?: string
     scan_stats?: { input: number; dropped: number; published: number }
+    readback_status?: string
+    navigation_readback?: { status: string }
+    final_segment_sampled?: boolean
     observation?: string
     yaw_error_rad?: number
     native_target_passed?: boolean
@@ -153,7 +190,7 @@ function ProjectViewport({
   const [focus, locate] = useState(0),
     [reset, home] = useState(0),
     [follow, track] = useState(false)
-  const [assets, setAssets] = useState<{ key: string; scene: Scene; assembly: AssemblyData }>()
+  const [assets, setAssets] = useState<{ key: string; scene: Scene; assemblies: AssemblyData[] }>()
   const key = JSON.stringify([
     draft.source,
     draft.layout,
@@ -162,6 +199,7 @@ function ProjectViewport({
     draft.size,
     draft.structure,
     draft.vendor,
+    map.members ? draft.fleet_plan?.profiles : null,
     current ? 'current' : map.key,
   ])
   const [failed, fail] = useState('')
@@ -170,14 +208,25 @@ function ProjectViewport({
     fail('')
     Promise.all([
       api<Scene>('scene/' + draft.source, draft.layout ?? null, ctrl.signal),
-      api<AssemblyData>('assembly/parts', draft, ctrl.signal),
+      current
+        ? Promise.all(
+            (map.members ?? [null]).map((_, i) => {
+              const profile = map.members && draft.fleet_plan?.profiles?.[i]
+              return api<AssemblyData>(
+                'assembly/parts',
+                profile ? { ...draft, ...profile } : draft,
+                ctrl.signal,
+              )
+            }),
+          )
+        : Promise.resolve([]),
       draft.anchors
         ? api<{ ok: boolean; transform: number[] }>('registration', draft.anchors, ctrl.signal)
         : undefined,
     ])
-      .then(([scene, assembly, fit]) => {
+      .then(([scene, assemblies, fit]) => {
         if (fit) scene.map_from_world = fit.ok ? fit.transform : undefined
-        if (!ctrl.signal.aborted) setAssets({ key, scene, assembly })
+        if (!ctrl.signal.aborted) setAssets({ key, scene, assemblies })
       })
       .catch(() => {
         if (!ctrl.signal.aborted) {
@@ -206,12 +255,12 @@ function ProjectViewport({
     }),
     [key, loaded, map.image],
   )
-  const assembly = map.members ? undefined : loaded?.assembly
+  const assembly = loaded?.assemblies[0]
   const path = trace ? trace.samples.slice(0, frame + 1).map((r) => [r[1], r[2]]) : (live?.xy ?? [])
   const fine = trace?.precision?.samples.slice(0, Math.max(0, frame + 1 - trace.samples.length)) ?? []
   const base =
     fine.at(-1) ?? (path.length ? [...path.at(-1)!, trace?.samples[frame]?.[3] ?? live?.yaw ?? 0] : null)
-  const [cx, cy] = assembly?.center ?? [0, 0],
+  const [cx, cy] = map.center ?? assembly?.center ?? [0, 0],
     a = base?.[2] ?? 0
   const pose = base
     ? [base[0] + cx * Math.cos(a) - cy * Math.sin(a), base[1] + cx * Math.sin(a) + cy * Math.cos(a), a]
@@ -244,18 +293,25 @@ function ProjectViewport({
       const samples = peer?.samples.filter((row) => row[0] <= elapsed)
       const route = samples?.map((row) => row.slice(1, 3)) ?? streaming?.xy ?? []
       const a = samples?.at(-1)?.[3] ?? streaming?.yaw ?? m.start[2]
-      const [x, y] = route.at(-1) ?? m.start
-      const [bx, by, w, h] = m.box
-      const dx = bx - (route.length ? 0 : m.center[0]),
-        dy = by - (route.length ? 0 : m.center[1])
-      const pose = [x + dx * Math.cos(a) - dy * Math.sin(a), y + dx * Math.sin(a) + dy * Math.cos(a), a]
+      const [, , w, h] = m.box
+      const assembly = loaded?.assemblies[i]
+      const [ecx, ecy] = m.center ?? assembly?.center ?? [0, 0]
+      const last = route.at(-1)
+      const pose = last
+        ? [
+            last[0] + ecx * Math.cos(a) - ecy * Math.sin(a),
+            last[1] + ecx * Math.sin(a) + ecy * Math.cos(a),
+            a,
+          ]
+        : [m.start[0], m.start[1], m.start[2] ?? a]
       marks.push(
         {
           layer: 'car',
           key: i ? 'vehicle' + i : 'vehicle',
           title: `车 ${i + 1}`,
           pose,
-          zone: [w, h],
+          zone: assembly ? undefined : [w, h],
+          assembly,
           color,
           locked: true,
         },
@@ -263,6 +319,7 @@ function ProjectViewport({
           layer: 'goal',
           key: 'goal' + i,
           title: `终点 ${i + 1}`,
+          assembly,
           pose: map.stops[i][1],
           color,
           locked: true,
@@ -287,12 +344,16 @@ function ProjectViewport({
   useEffect(() => {
     if (follow) locate((n) => n + 1)
   }, [follow, pose[0], pose[1]])
+  // 场景工程的「精细」/「场景模型」偏好直读 localStorage（页签切换会重渲染，读到最新值）。
+  const sceneFine = localStorage.getItem('mrp.sceneFine') === '1'
+  const sceneModel = localStorage.getItem('mrp.sceneUsd') !== '0'
   return (
     <div className="rehearsalViewport">
       <PlanCanvas
         scene={scene}
         matrix={scene.map_from_world}
         flat={flat}
+        fine={sceneFine}
         marks={marks}
         lines={lines}
         active="vehicle"
@@ -308,7 +369,7 @@ function ProjectViewport({
         layers={{
           map: true,
           solids: true,
-          usd: !!loaded,
+          usd: sceneModel && !!loaded,
           labels: true,
           envelope: true,
           stop: true,
@@ -605,6 +666,22 @@ function Replay({
         </div>
       </div>
       <SpeedPlot samples={trace.samples} frame={Math.min(frame, n - 1)} seek={seek} />
+      {(() => {
+        const rows = trace.steering ?? []
+        if (!rows.length) return null
+        const elapsed = trace.samples[Math.min(frame, n - 1)]?.[0] ?? 0
+        const steer = rows.reduce((last, row) => (row[0] <= elapsed ? row : last), rows[0])
+        const mode = ['NMPC', '末段精调', '巡航回退'][Math.round(steer[7] ?? 0)] ?? 'NMPC'
+        const deg = (v: number) => `${(v * 180 / Math.PI).toFixed(1)}°`
+        return (
+          <div className="steeringReadout" data-mode={Math.round(steer[7] ?? 0)}>
+            <span><small>舵轮模式</small><b>{mode}</b></span>
+            <span><small>舵角 1 / 2</small><b>{deg(steer[1])} / {deg(steer[2])}</b></span>
+            <span><small>目标 1 / 2</small><b>{deg(steer[3])} / {deg(steer[4])}</b></span>
+            <span><small>轮速 1 / 2</small><b>{steer[5]?.toFixed(2) ?? '—'} / {steer[6]?.toFixed(2) ?? '—'} rad/s</b></span>
+          </div>
+        )
+      })()}
       {frame < n ? (
         <div className="replayReadout">
           <span>
@@ -639,12 +716,24 @@ function Replay({
     </div>
   )
 }
+function carLabel(id: string) {
+  return id.replace(/^robot0*(\d+)$/, '车 $1')
+}
 function failureHint(text: string) {
+  if (/Simulator missed heartbeat/.test(text)) return '二维仿真心跳超时'
   if (/static clearance/i.test(text)) return '未满足项目静态净距'
+  const peer = /^Fleet stopped: (robot\d+):/.exec(text)
+  if (peer) return `${carLabel(peer[1])} 失败，本车联停`
+  if (text.startsWith('Fleet stopped: ')) return '车队保护停止，请查看技术详情'
+  if (text === 'Navigation success not confirmed') return '未收到 Nav2 成功状态'
+  if (text.startsWith('Traffic reservation timeout')) return '等待通行许可超时'
+  if (/Final centre|precision outside center band/i.test(text)) return '到位误差超过 0.01 mm 或 0.01°'
+  if (/compute_path_to_pose: 207/.test(text)) return '全局规划超时（207），尚未开始跟踪'
+  if (/navigate_to_pose: 208/.test(text)) return '规划器未找到有效路径（208）'
   return text.startsWith('follow_path: 105 ')
-    ? '跟踪无进展'
+    ? '跟踪无进展（105）'
     : text.startsWith('follow_path: 104 ')
-      ? '等待有效控制超时'
+      ? '等待有效控制超时（104）'
       : text.startsWith('compute_path_to_pose:')
         ? '全局规划失败'
         : text.startsWith('Simulator missed')
@@ -657,21 +746,59 @@ function failureHint(text: string) {
 }
 
 export default function PlanarLab({
-  draft: d,
+  draft: source,
+  edit,
   template,
   visible = true,
   projectMode = false,
   flat = true,
   toggleFlat,
   runSlot,
+  memberIndex = -1,
+  scope,
+  setScope,
+  previewResult,
+  configPanel,
 }: Props & {
   visible?: boolean
   projectMode?: boolean
   flat?: boolean
   toggleFlat?: (flat: boolean) => void
   runSlot?: HTMLElement | null
+  memberIndex?: number
+  scope?: 'one' | 'fleet'
+  setScope?: (scope: 'one' | 'fleet') => void
+  previewResult?: ReturnType<typeof useNavigationPreview>
+  configPanel?: ReactNode
 }) {
   const [stress, setStress] = useState(false)
+  const [tab, openTab] = useState('检查与结果')
+  const [expanded, expand] = useState(false)
+  const solo = scope === 'one' ? memberIndex : -1
+  const fleet = source.mode === 'fleet' ? source.fleet_plan : null
+  const jobs = fleet?.jobs
+  const canIsolate =
+    !!fleet && !fleet.auto && !fleet.zones?.length && !fleet.supply && !fleet.routes?.some(Boolean)
+  const singleRun = canIsolate && !!jobs?.[solo]
+  const d = useMemo<Props['draft']>(() => {
+    if (!singleRun || !fleet) return source
+    const job = fleet.jobs[solo]
+    return {
+      ...source,
+      ...fleet.profiles?.[solo],
+      mode: 'single',
+      fleet_plan: null,
+      start: job.slice(0, 3),
+      goal: job.slice(3, 6),
+      missing_start: fleet.missing_starts?.includes(solo),
+      missing_goal: fleet.missing_goals?.includes(solo),
+      route: null,
+      single_goal: true,
+      stops: [],
+      entry_mm: null,
+    }
+  }, [source, singleRun, fleet, solo])
+  const model = d.model === 'original' ? template.original : d.model
   const [preview, load] = useState<{
     stress: boolean
     input: Props['draft']
@@ -679,14 +806,14 @@ export default function PlanarLab({
     error?: string
   }>()
   const fresh = preview?.input === d && preview.stress === stress
-  const map = preview?.map
+  const map = fresh ? preview?.map : undefined
 
   useEffect(() => {
     if (!projectMode || !visible || fresh) return
     const c = new AbortController()
     const id = setTimeout(
       () =>
-        api<ProjectMap>('planar/preview?stress=' + stress, d, c.signal)
+        api<ProjectMap>(`planar/preview?stress=${stress}`, d, c.signal)
           .then((map) => {
             if (!c.signal.aborted) load({ stress, input: d, map })
           })
@@ -711,7 +838,6 @@ export default function PlanarLab({
     [error, warn] = useState(''),
     [busy, wait] = useState(false),
     [trace, plot] = useState<Trace>()
-  const model = d.model === 'original' ? template.original : d.model
   const active = job?.state === 'running' || job?.state === 'stopping'
   const panel = useRef<HTMLDivElement>(null)
   const replayRequest = useRef(0)
@@ -738,7 +864,7 @@ export default function PlanarLab({
       } catch (e) {
         if (!c.signal.aborted) warn(message(e))
       } finally {
-        if (!c.signal.aborted) timer = window.setTimeout(poll, active ? 450 : 2000)
+        if (!c.signal.aborted) timer = window.setTimeout(poll, active ? 250 : 2000)
       }
     }
     void poll()
@@ -756,7 +882,9 @@ export default function PlanarLab({
   async function run(stop: boolean) {
     replayRequest.current++
     wait(true)
+    expand(false)
     warn('')
+    openTab('检查与结果')
     view('')
     plot(undefined)
     try {
@@ -777,7 +905,6 @@ export default function PlanarLab({
                   controller: d.controller,
                   use_candidate: candidate,
                   motion: candidate || d.model === 'original' ? {} : { ...d.motion, forward: d.speed },
-                  low_rtf: !candidate && d.low_rtf,
                   overrides: candidate ? {} : (d.nav_tuning ?? {}),
                 },
         ),
@@ -791,147 +918,235 @@ export default function PlanarLab({
   const [frame, seek] = useState(0)
   const live = shown?.state === 'running' ? shown.live : undefined
   const resultFailed = !!shown?.rows.some((r) => r.failures.length)
-  const runHeader = map ? (
+  const routeMap = shown?.project ?? map
+  const historical = !!shown?.project && (!!past || shown.project.key !== map?.key)
+  const review = previewResult?.data?.review
+  const warnings = previewResult?.data?.safety?.warnings ?? []
+  const alerts = review ? warnings.length + review.changes.length + Object.keys(review.inactive).length : 0
+  const inputError = (fresh && preview?.error) || previewResult?.error
+  const preflight = map?.preflight ?? []
+  const preflightErrors = preflight.filter((item) => item.status === 'error')
+  const preflightWarnings = preflight.filter((item) => item.status === 'warning')
+  const ready = !!map && !inputError && !preflightErrors.length && !!previewResult?.data
+  const automaticPrecision = !!map && (!!map.entries?.length || !!map.station_flags?.some(Boolean))
+  const precisionOn = d.precision_stop ?? automaticPrecision
+  const precisionLocked = !map || active || busy || historical
+  const precisionReason = !map
+    ? '地图载入中'
+    : historical
+      ? '历史回放为只读快照'
+      : active
+        ? '预演运行中'
+        : busy
+          ? '正在启动预演'
+          : ''
+  const activeRows = shown?.rows.length ?? 0
+  const runStatus = active
+    ? `运行中 · ${activeRows}/${shown?.planned ?? '—'} 段`
+    : historical
+      ? ''
+      : !map
+        ? '载入地图'
+        : inputError
+          ? '输入待处理'
+          : previewResult?.error
+            ? '参数生成失败'
+            : !previewResult?.data
+              ? '参数核对中'
+              : preflightErrors.length
+                ? '预检未通过'
+                : busy
+                  ? '正在启动'
+                  : '已就绪'
+  const runStatusTone = active
+    ? 'running'
+    : historical
+      ? 'idle'
+      : !map || inputError || previewResult?.error || !previewResult?.data || preflightErrors.length || busy
+        ? 'wait'
+        : 'ready'
+  const activeModel = routeMap?.model ?? shown?.spec.model ?? model
+  const activeController =
+    routeMap?.settings?.navigation.controller ?? shown?.spec.controller ?? d.controller
+  const activeTuning = routeMap?.settings?.nav_tuning
+  const activeTerminal =
+    activeController === 'nmpc' ||
+    Number(routeMap?.settings?.controllers?.FollowPath?.terminal_range ?? 0) > 0 ||
+    terminalOn(activeModel, activeController, activeTuning)
+  const activeDocking = dockingLabel(activeModel, activeController, activeTerminal, activeTuning)
+  const runHeader = (
     <div ref={panel} className="runHeader">
-      <strong>
-        {shown?.project && shown.project.key !== map.key
-          ? '历史回放'
-          : active
-            ? '预演运行中'
-            : map.continuous
-              ? '顺序巡回'
-              : '项目预演'}{' '}
-        · {map.stops.length} {map.members ? '辆同步' : '段'}
-      </strong>
-      {active ? (
-        <button disabled={busy} onClick={() => run(true)}>
-          终止当前批次
-        </button>
-      ) : (
-        <button className="primary" disabled={!fresh || active || busy} onClick={() => run(false)}>
-          {fresh ? '启动项目预演' : '更新输入中…'}
+      {canIsolate && (
+        <div className="scopeSwitch" aria-label="预演范围">
+          {(['fleet', 'one'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              disabled={active || busy}
+              aria-pressed={value === (singleRun ? 'one' : 'fleet')}
+              onClick={() => {
+                setScope?.(value)
+                view('')
+                openTab('检查与结果')
+              }}
+            >
+              {value === 'fleet' ? '全队' : `仅车 ${memberIndex + 1}`}
+            </button>
+          ))}
+        </div>
+      )}
+      {historical && (
+        <button
+          onClick={() => {
+            view('')
+            plot(undefined)
+            openTab('检查与结果')
+          }}
+        >
+          退出回放
         </button>
       )}
+      {runStatus && (
+        <span className="runReadiness" data-tone={runStatusTone} role="status" aria-live="polite">
+          <i aria-hidden="true" />
+          {runStatus}
+        </span>
+      )}
+      {!map?.members && (
+        <label
+          className={`runPrecision${precisionOn ? ' is-on' : ''}${precisionLocked ? ' is-locked' : ''}`}
+          aria-label={`到站精停：${precisionOn ? '开启' : '关闭'}`}
+          title={
+            precisionReason ||
+            '到站后是否追加低速精停对正；修改会随当前项目草稿保存并按新预演输入重新核对'
+          }
+        >
+          <input
+            type="checkbox"
+            checked={precisionOn}
+            disabled={precisionLocked}
+            onChange={(e) => {
+              edit({ precision_stop: e.target.checked })
+              view('')
+              plot(undefined)
+            }}
+          />
+          <span>
+            <b>到站精停</b>
+            <em>{precisionOn ? '开启' : '关闭'}</em>
+          </span>
+        </label>
+      )}
+      {active ? (
+        <button disabled={busy} onClick={() => run(true)}>
+          终止预演
+        </button>
+      ) : (
+        !historical && (
+          <button
+            className="primary"
+            disabled={!ready || busy}
+            title={
+              ready
+                ? `按当前策略${precisionOn ? '（开启到站精停）' : '（关闭到站精停）'}启动项目预演`
+                : runStatus
+            }
+            onClick={() => run(false)}
+          >
+            <Play size={14} fill="currentColor" />
+            {busy ? '正在启动…' : '启动预演'}
+          </button>
+        )
+      )}
     </div>
-  ) : null
+  )
+  const rows = shown?.rows ?? []
+  const readback = rows.filter(
+    (r) => (r.readback_status ?? r.navigation_readback?.status) === 'matched',
+  ).length
+  const outcome =
+    shown?.state === 'finished'
+      ? rows.length === shown.planned && !resultFailed
+        ? '通过'
+        : '未通过'
+      : shown && names[shown.state]
+  const modelNav = routeMap?.settings?.navigation
+  const isWaiting = (r: Job['rows'][number], i: number) =>
+    !!shown?.project?.members?.[i] &&
+    r.traffic?.length === 0 &&
+    r.failures.some((f) => f.startsWith('Fleet stopped:') || f.startsWith('Traffic reservation timeout'))
+  const measurement = (r: Job['rows'][number], i: number) =>
+    isWaiting(r, i) ? undefined : r.precision?.center_error_m != null ? r.precision : r.navigation_outcome
+  const measured = rows.map(measurement)
+  const positions = measured.flatMap((m) => (m?.center_error_m == null ? [] : [m.center_error_m * 1000]))
+  const angles = measured.flatMap((m) =>
+    m?.yaw_error_rad == null ? [] : [(Math.abs(m.yaw_error_rad) * 180) / Math.PI],
+  )
+  const firstFailure = rows
+    .flatMap((r) => r.failures)
+    .find((f) => !f.startsWith('Fleet stopped:') && f !== 'Navigation success not confirmed')
+  async function replay(index: number) {
+    if (!shown) return
+    const token = ++replayRequest.current
+    try {
+      const data = await api<Trace>(`planar/trace/${shown.id}/${index}`)
+      if (token !== replayRequest.current) return
+      seek(Math.max(0, data.samples.length + (data.precision?.samples.length ?? 0) - 1))
+      plot(data)
+      if (projectMode) {
+        expand(false)
+        openTab('回放')
+      }
+    } catch (err) {
+      if (token === replayRequest.current) warn(message(err))
+    }
+  }
+  useEffect(() => {
+    if (tab === '回放' && !trace) openTab('检查与结果')
+  }, [tab, trace])
+  const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0
+  }, [tab, shown?.id, inputError])
+  useEffect(() => {
+    if (inputError || error) openTab('检查与结果')
+  }, [inputError, error])
+  useEffect(() => {
+    view('')
+    plot(undefined)
+    warn('')
+    openTab('检查与结果')
+  }, [memberIndex, source.source])
   return (
     <>
       {projectMode ? (
         <>
-          {map ? (
-            <>
-              {runSlot ? createPortal(runHeader, runSlot) : null}
-              <ProjectViewport
-                map={shown?.project ?? map}
-                draft={d}
-                current={!shown?.project || shown.project.key === map.key}
-                flat={flat}
-                toggle={toggleFlat!}
-                live={live}
-                trace={trace}
-                frame={frame}
-              />
-              {trace ? (
-                <Replay
-                  frame={frame}
-                  seek={seek}
+          {runSlot ? createPortal(runHeader, runSlot) : runHeader}
+          <div className="navMapStage" hidden={expanded}>
+            {routeMap ? (
+              <>
+                <ProjectViewport
+                  map={routeMap}
+                  draft={d}
+                  current={!historical}
+                  flat={flat}
+                  toggle={toggleFlat!}
+                  live={live}
                   trace={trace}
-                  map={shown?.project ?? map}
-                  onClose={() => plot(undefined)}
+                  frame={frame}
                 />
-              ) : (
-                live && (
-                  <p>
-                    {live.members ? '车 1 · ' : ''}
-                    {live.speed.toFixed(3)} m/s · 剩余 {live.distance.toFixed(3)} m · 最近保护状态{' '}
-                    {live.monitor?.[1] || '—'}
+                {!trace && live && (
+                  <p className="mapHud">
+                    <span>{live.members ? '车 1' : activeController.toUpperCase()}</span>
+                    {live.speed.toFixed(3)} m/s · 剩余 {live.distance.toFixed(3)} m · 保护状态{' '}
+                    {live.monitor?.[1] || '—'} · {activeDocking}
                   </p>
-                )
-              )}
-              {map.members ? (
-                <>
-                  <p>同步导航 · 冲突路段按优先级预约，退让仅使用项目指定位置。</p>
-                  {Object.entries(map.reservations ?? {}).map(
-                    ([id, rule]) =>
-                      rule.after.length > 0 && (
-                        <small key={id}>
-                          {id} {rule.bay && `先前往退让位 (${rule.bay.slice(0, 2).join(', ')})，`}等待{' '}
-                          {rule.after
-                            .map((t) => t.replace(':clear', ' 退让停稳').replace(':arrived', ' 到达停稳'))
-                            .join('、')}{' '}
-                          后通行
-                        </small>
-                      ),
-                  )}
-                  {map.members.map((m, i) => (
-                    <p key={i}>
-                      车 {i + 1} · {m.model} · {m.planner} / {m.controller} · 收敛半径 {m.goal_mm} mm
-                    </p>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <div className="trialFacts">
-                    <span>
-                      <small>
-                        地图 · {map.width} × {map.height}
-                      </small>
-                      {map.resolution * 1000} mm / 格
-                    </span>
-                    <span>
-                      <small>车身 · 前进上限</small>
-                      {d.model === 'original' ? '原车' : d.size.join(' × ') + ' mm'} · {map.forward} m/s
-                    </span>
-                    <span>
-                      <small>
-                        {map.continuous ? '顺序巡回' : '逐段复位'} · {map.stops.length}{' '}
-                        {map.members ? '辆同步' : '段'}
-                      </small>
-                      原生目标 0.01 mm · 0.01°
-                    </span>
-                  </div>
-                  <p className="runRoute">
-                    <strong>路线</strong>
-                    <span className="runStop">
-                      <small>起点</small>
-                      {map.start
-                        .slice(0, 2)
-                        .map((v) => v.toFixed(2))
-                        .join(', ')}{' '}
-                      m
-                    </span>
-                    {map.stops.map(([name, pose], i) => (
-                      <span className="runStopWrap" key={i}>
-                        <i>→</i>
-                        <span className="runStop">
-                          <small>{name}</small>
-                          {pose
-                            .slice(0, 2)
-                            .map((v) => v.toFixed(2))
-                            .join(', ')}{' '}
-                          m
-                        </span>
-                      </span>
-                    ))}
-                  </p>
-                </>
-              )}
-              {map.entries?.map((e, i) => (
-                <p className="runEntryNote" key={i}>
-                  {map.stops[i][0]} · 期望后退 {e.preferred_mm} mm → 接管点纵向 {Math.round(e.back_m * 1000)}{' '}
-                  mm · 横移 {Math.round(e.lateral_m * 1000)}{' '}
-                  mm。橙色标记为接管中心，预演至切入停稳，不含退出。
-                </p>
-              ))}
-            </>
-          ) : preview?.input === d && preview.error ? (
-            <RunAlert text={preview.error} />
-          ) : (
-            <p>正在校验车辆、地图与任务…</p>
-          )}
-          {active && job?.project?.key !== map?.key && (
-            <p role="alert">有其他配置的批次正在运行，不能作为当前项目结果。</p>
-          )}
+                )}
+              </>
+            ) : (
+              <div className="mapEmpty">{inputError ? '请先处理下方检查项' : '正在载入地图…'}</div>
+            )}
+          </div>
         </>
       ) : (
         <>
@@ -941,12 +1156,14 @@ export default function PlanarLab({
           </h3>
           <p>
             {candidate
-              ? '使用参考底盘默认运动能力和矩阵候选参数，不使用草稿或低实时率。'
-              : `当前草稿 · 前进上限 ${d.speed} m/s · ${d.low_rtf ? '低实时率' : '正常实时率'} · ${Object.keys(d.nav_tuning ?? {}).length} 项导航覆盖（含保留项）`}
+              ? '使用参考底盘默认运动能力和矩阵候选参数，不使用草稿参数。'
+              : `当前草稿 · 前进上限 ${d.speed} m/s · ${Object.keys(d.nav_tuning ?? {}).length} 项导航覆盖（含保留项）`}
           </p>
           <p>
             使用标准车身和地图，不含自定义尺寸与载荷。
-            {candidate || mm !== null ? '按选定半径测试，强制检查停速。' : '沿用草稿到达半径和停速判据。'}
+            {candidate || mm !== null
+              ? '本次覆盖 Nav2 位置半径并检查停速，不修改草稿或原生精度标准。'
+              : '沿用草稿到达半径和停速判据。'}
           </p>
           <fieldset
             disabled={active || busy}
@@ -978,7 +1195,7 @@ export default function PlanarLab({
               </select>
             </label>
             <label>
-              目标容差
+              Nav2 收敛半径
               <select
                 value={mm ?? (candidate ? 50 : 'draft')}
                 onChange={(e) => limit(e.target.value === 'draft' ? null : +e.target.value)}
@@ -1001,7 +1218,7 @@ export default function PlanarLab({
             </label>
             <label>
               <input type="checkbox" checked={precision} onChange={(e) => fine(e.target.checked)} />
-              接管后精停 · 理想反馈
+              导航成功后额外精停 · 理想反馈
             </label>
           </fieldset>
           <button
@@ -1013,273 +1230,628 @@ export default function PlanarLab({
           </button>
         </>
       )}
-      {projectMode && (
-        <details className="runLimits">
-          <summary>仿真假设与雷达扰动{stress ? ' · 已开启' : ''}</summary>
-          <p>占据地图与理想定位，不模拟动态障碍或三维传感器，不代替现场验收。</p>
-          {projectMode && (
-            <label>
-              <input
-                type="checkbox"
-                disabled={active || busy}
-                checked={stress}
-                onChange={(e) => {
-                  setStress(e.target.checked)
-                  view('')
+      <div className={projectMode ? 'navDock' : undefined} data-expanded={expanded || undefined}>
+        {projectMode && (
+          <div className="dockBar">
+            {[
+              '检查与结果',
+              '任务路线',
+              '参数核对',
+              '历史记录',
+              ...(trace || rows.length === 1 ? ['回放'] : []),
+            ].map((label) => (
+              <button
+                key={label}
+                aria-pressed={tab === label}
+                onClick={() => {
+                  if (label === '回放') {
+                    if (!trace) void replay(0)
+                    return
+                  }
+                  replayRequest.current++
                   plot(undefined)
+                  openTab(label)
                 }}
-              />{' '}
-              雷达压力测试 · 10 mm 标准差 / 延迟 100 ms / 丢帧 5%（实验假设，单独记录）
-            </label>
-          )}
-        </details>
-      )}
-      {active && (!projectMode || !map) && (
-        <button disabled={busy} onClick={() => run(true)}>
-          终止当前批次
-        </button>
-      )}
-      {error && <RunAlert text={error} />}
-      <div className="runHistory">
-        <label className="runHistoryPick">
-          <span>批次记录</span>
-          <select
-            value={past}
-            onChange={(e) => {
-              view(e.target.value)
-              plot(undefined)
-            }}
-          >
-            <option value="">当前批次</option>
-            {records.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.project?.disturbance ? '压力 · ' : ''}
-                {h.id.slice(0, 8)} ·{' '}
-                {h.project?.members ? `${h.planned} 车同步` : `${h.spec.model} / ${h.spec.controller}`} ·{' '}
-                {h.rows.length}/{h.planned}
-              </option>
+              >
+                {label}
+                {label === '参数核对' && alerts > 0 && <b>{alerts}</b>}
+              </button>
             ))}
-          </select>
-        </label>
-        {shown?.spec && (
-          <button
-            className="runDownload"
-            title="下载批次记录"
-            onClick={() => download(new Blob([JSON.stringify(shown)]), 'planar-run.json')}
-          >
-            <Download />
-            下载批次记录
-          </button>
-        )}
-      </div>
-      {shown?.spec && (
-        <section className="runResult" data-failed={resultFailed || undefined}>
-          {projectMode && shown.project?.key !== map?.key && (
-            <p role="alert">历史输入与当前项目不同，下方结果仅供回看。</p>
-          )}
-          <div className="runResultHead">
-            <div className="runResultTitle">
-              <span className="runResultDot" aria-hidden="true" />
-              <div>
-                <h3>
-                  {names[shown.state]} · {shown.rows.length}/{shown.planned} · {scenes[shown.scene]}
-                </h3>
-                <p>
-                  {shown.project?.members
-                    ? shown.project.reservations
-                      ? '多车同步 · 路段预约'
-                      : '多车同步 · 独立导航'
-                    : `${shown.spec.model} · ${shown.spec.planner} / ${shown.spec.controller}`}
-                </p>
-              </div>
-            </div>
-            <div className="runMetaChips">
-              {shown.project?.members ? (
-                <span>按各车独立配置</span>
-              ) : (
-                <>
-                  <span>{shown.spec.tolerance_mm} mm 容差</span>
-                  <span>{shown.spec.use_candidate ? '矩阵候选' : '草稿快照'}</span>
-                  {shown.motion && <span>前进 {shown.motion.forward} m/s</span>}
-                  {shown.motion && <span>加速度 {shown.motion.linear_accel} m/s²</span>}
-                  {shown.spec.precision && shown.motion && <span>精停 {shown.motion.fine_speed} m/s</span>}
-                </>
-              )}
-            </div>
+            <button
+              className="dockToggle"
+              aria-label={expanded ? '恢复地图' : '展开底部面板'}
+              onClick={() => expand(!expanded)}
+            >
+              <span>{expanded ? '收起' : '展开'}</span>
+              {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+            </button>
           </div>
-          {shown.error && <RunAlert text={shown.error} />}
-          {projectMode && fresh && shown.project?.key === map?.key && shown.state === 'finished' && (
-            <p className="runOutcome" role="status">
-              {shown.rows.length === shown.planned && shown.rows.every((r) => !r.failures.length)
-                ? shown.project?.disturbance
-                  ? '压力测试通过，仅用于敏感性分析。'
-                  : '已通过各自配置的任务判据。原生精度另见下表。'
-                : '预演未通过，请查看失败段并调整策略。'}
+        )}
+        <div ref={panelRef} className={projectMode ? 'dockBody' : undefined}>
+          {projectMode && tab === '回放' && trace && (
+            <Replay frame={frame} seek={seek} trace={trace} map={routeMap} onClose={() => plot(undefined)} />
+          )}
+          {projectMode && historical && tab !== '回放' && (
+            <p className="pastNotice">
+              历史回放 · {shown?.id.slice(0, 8)}
+              {shown?.project?.key !== map?.key && ' · 与当前草稿不同'}。右侧只编辑当前车辆。
             </p>
           )}
-          {!projectMode && (
-            <>
-              {trace ? (
-                <Replay
-                  frame={frame}
-                  seek={seek}
-                  key={JSON.stringify([trace.goal, trace.samples.length, trace.samples.at(-1)?.[0]])}
-                  trace={trace}
-                  map={shown.project}
-                  onClose={() => plot(undefined)}
-                />
-              ) : (
-                live && (
+          {projectMode &&
+            tab === '任务路线' &&
+            (routeMap ? (
+              <>
+                {routeMap.members ? (
                   <>
-                    {!projectMode && <MapView data={live} />}
                     <p>
-                      {live.members ? '车 1 · ' : ''}
-                      {live.speed.toFixed(3)} m/s · 剩余 {live.distance.toFixed(3)} m · 最近保护状态{' '}
-                      {live.monitor?.[1] || '—'}
+                      {Object.values(routeMap.reservations ?? {}).some((rule) => rule.after.length > 0)
+                        ? '多车共用地图，以下车辆需等待通行。'
+                        : '各车独立导航，无需等待通行。'}
+                    </p>
+                    {Object.entries(routeMap.reservations ?? {}).map(
+                      ([id, rule]) =>
+                        rule.after.length > 0 && (
+                          <small key={id}>
+                            {carLabel(id)} {rule.bay && `先前往退让位 (${rule.bay.slice(0, 2).join(', ')})，`}
+                            等待{' '}
+                            {rule.after
+                              .map((t) => {
+                                const [peer, event] = t.split(':')
+                                return (
+                                  carLabel(peer) +
+                                  (event === 'clear' ? ' 在退让位停稳' : ' 到达终点并通过验收')
+                                )
+                              })
+                              .join('、')}
+                            后通行
+                          </small>
+                        ),
+                    )}
+                    {routeMap.members.map((m, i) => (
+                      <div key={i} className="routeInfo">
+                        车 {i + 1} · {chassis[m.model] ?? m.model} ·{' '}
+                        {plannerLabel(m.planner, m.model, m.controller)} / {controllerLabel(m.controller)}
+                        {' · '}
+                        {dockingLabel(m.model, m.controller, !!m.terminal)} · Nav2 参考点收敛半径 {m.goal_mm}{' '}
+                        mm
+                        <p>
+                          起点 {poseText(m.start)} → 终点 {poseText(routeMap.stops[i][1])}
+                        </p>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    <div className="routeInfo">
+                      <strong>
+                        {chassis[routeMap.model] ?? routeMap.model} ·{' '}
+                        {routeMap.settings
+                          ? `${plannerLabel(routeMap.settings.navigation.planner, routeMap.model, routeMap.settings.navigation.controller)} / ${controllerLabel(routeMap.settings.navigation.controller)}`
+                          : '项目策略'}
+                      </strong>
+                      {' · '}最终位置容差 {+routeMap.goal_mm.toFixed(3)} mm{' · '}精确对接 {activeDocking}
+                      {routeMap.study && (
+                        <details>
+                          <summary>
+                            运行参数 · {routeMap.study.controller.v_linear_max} m/s · {routeMap.study.hz} Hz ·
+                            不横移
+                          </summary>
+                          <p>
+                            原生 Nav2 控制器。在规划路径末段长度足够时，补一个距终点{' '}
+                            {+(routeMap.study.sample_gap_m * 1000).toFixed(6)} mm
+                            的采样点，不改目标，不追加精停。仅二维理想里程计实验。
+                          </p>
+                          <pre>{JSON.stringify({ ...routeMap.settings, ...routeMap.study }, null, 2)}</pre>
+                        </details>
+                      )}
+                    </div>
+                    <div className="strategyChain" aria-label="策略链路">
+                      <span>
+                        <small>全局规划</small>
+                        <b>
+                          {plannerLabel(
+                            routeMap.settings?.navigation.planner ?? d.planner,
+                            routeMap.model,
+                            activeController,
+                          )}
+                        </b>
+                      </span>
+                      <i>→</i>
+                      <span>
+                        <small>局部控制</small>
+                        <b>{controllerLabel(activeController)}</b>
+                      </span>
+                      <i>→</i>
+                      <span data-on={activeTerminal || undefined}>
+                        <small>精确对接</small>
+                        <b>{activeDocking}</b>
+                      </span>
+                    </div>
+                    <p className="runRoute">
+                      <strong>路线</strong>
+                      <span className="runStop">
+                        <small>起点</small>
+                        {poseText(routeMap.start)}
+                      </span>
+                      {routeMap.stops.map(([name, pose], i) => (
+                        <span className="runStopWrap" key={i}>
+                          <i>→</i>
+                          <span className="runStop">
+                            <small>{name}</small>
+                            {poseText(pose)}
+                          </span>
+                        </span>
+                      ))}
                     </p>
                   </>
-                )
+                )}
+                {routeMap.entries?.map((e, i) => (
+                  <p className="runEntryNote" key={i}>
+                    {routeMap.stops[i][0]} · 期望后退 {e.preferred_mm} mm → 接管点纵向{' '}
+                    {Math.round(e.back_m * 1000)} mm · 横移 {Math.round(e.lateral_m * 1000)}{' '}
+                    mm。橙色标记为接管中心，预演至切入停稳，不含退出。
+                  </p>
+                ))}
+                {projectMode && (
+                  <details className="runLimits" open>
+                    <summary>仿真假设与雷达扰动{stress ? ' · 已开启' : ''}</summary>
+                    <p>
+                      占据地图与理想定位；导航与到站精停统一按当前最终位置容差核对。
+                      {precisionOn
+                        ? '当前开启到站精停：导航停稳后追加低速对正并验收。'
+                        : '当前关闭到站精停：只核对导航到达，不追加对正阶段。'}
+                    </p>
+                    {projectMode && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          disabled={active || busy || historical}
+                          checked={stress}
+                          onChange={(e) => {
+                            setStress(e.target.checked)
+                            view('')
+                            plot(undefined)
+                          }}
+                        />{' '}
+                        雷达压力测试 · 10 mm 标准差 / 延迟 100 ms / 丢帧 5%（实验假设，单独记录）
+                      </label>
+                    )}
+                  </details>
+                )}
+              </>
+            ) : (
+              <p>{inputError || '正在核对任务…'}</p>
+            ))}
+          {projectMode && tab === '参数核对' && (
+            <div className="navPreview">
+              <strong>{memberIndex >= 0 ? `车 ${memberIndex + 1} · ` : ''}当前策略</strong>
+              {configPanel}
+            </div>
+          )}
+          {(!projectMode || tab === '历史记录') && (
+            <>
+              <div className="runHistory">
+                <label className="runHistoryPick">
+                  <span>批次记录</span>
+                  <select
+                    disabled={active || busy}
+                    value={past}
+                    onChange={(e) => {
+                      view(e.target.value)
+                      openTab('检查与结果')
+                      plot(undefined)
+                    }}
+                  >
+                    <option value="">当前批次</option>
+                    {records.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.project?.disturbance ? '压力 · ' : ''}
+                        {h.id.slice(0, 8)} ·{' '}
+                        {h.project?.members
+                          ? `${h.planned} 辆车`
+                          : `${chassis[h.spec.model] ?? h.spec.model} / ${controllerLabel(h.spec.controller)}`}{' '}
+                        · 轨迹 {h.rows.length}/{h.planned}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {shown?.spec && (
+                  <button
+                    className="runDownload"
+                    title="下载批次记录"
+                    onClick={() => download(new Blob([JSON.stringify(shown)]), 'planar-run.json')}
+                  >
+                    <Download />
+                    下载批次记录
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {(!projectMode || tab === '检查与结果') && (
+            <>
+              {projectMode && (
+                <>
+                  <div className="runModeBar">
+                    <div className="runModeLead">
+                      <strong>
+                        {routeMap?.members
+                          ? `${routeMap.members.length} 车共同预演`
+                          : `${plannerLabel(routeMap?.settings?.navigation.planner ?? d.planner, activeModel, activeController)} / ${controllerLabel(activeController)}`}
+                      </strong>
+                      <small>
+                        精确对接 · {activeDocking}
+                        {routeMap?.members ? ' · 按各车配置' : ''}
+                      </small>
+                    </div>
+                    <span className={`runModeChip${precisionOn ? ' on' : ''}`}>
+                      到站精停 {precisionOn ? '开启' : '关闭'}
+                    </span>
+                    <button type="button" onClick={() => openTab('参数核对')}>
+                      核对参数 →
+                    </button>
+                  </div>
+                  {!historical && preflight.length > 0 && (preflightErrors.length > 0 || preflightWarnings.length > 0) && (
+                    <div className="preflightBox" data-tone={preflightErrors.length ? 'error' : 'warning'} role="status">
+                      {[...preflightErrors, ...preflightWarnings].map((item) => (
+                        <p key={`${item.label}-${item.status}`}>{item.message}</p>
+                      ))}
+                    </div>
+                  )}
+                  {!historical && inputError && <RunAlert text={inputError} />}
+                  {active && job?.project?.key !== map?.key && (
+                    <p role="alert">另一个配置正在运行，当前项目尚未启动。</p>
+                  )}
+                  {shown?.error && <RunAlert text={shown.error} />}
+                  <div className="checkStrip" role="status">
+                    {rows.length ? (
+                      <>
+                        <div>
+                          <span>{rows.length > 1 ? '最大' : ''}中心误差</span>
+                          <strong>
+                            {positions.length ? `${Math.max(...positions).toFixed(5)} mm` : '未测量'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>{rows.length > 1 ? '最大' : ''}航向误差</span>
+                          <strong>{angles.length ? `${Math.max(...angles).toFixed(5)}°` : '未测量'}</strong>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <span>地图与任务</span>
+                          <strong>
+                            {historical
+                              ? '历史快照'
+                              : inputError
+                                ? '需处理'
+                                : active
+                                  ? `运行中 · ${activeRows}/${shown?.planned ?? '—'}`
+                                  : ready
+                                    ? '已就绪'
+                                    : '核对中…'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>静态净距要求</span>
+                          <strong>
+                            {routeMap?.static_clearance_m != null
+                              ? `${+(routeMap.static_clearance_m * 1000).toFixed(3)} mm`
+                              : '—'}
+                          </strong>
+                        </div>
+                      </>
+                    )}
+                    <div>
+                      <span>Nav2 读回</span>
+                      <strong>
+                        {!rows.length
+                          ? shown
+                            ? active
+                              ? '核对中…'
+                              : '无记录'
+                            : '待运行'
+                          : rows.every((r) => !r.readback_status && !r.navigation_readback)
+                            ? '无记录'
+                            : `${readback}/${rows.length} 一致`}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>任务判定</span>
+                      <strong data-failed={resultFailed || !!shown?.error || undefined}>
+                        {outcome || '未运行'}
+                      </strong>
+                    </div>
+                  </div>
+                  {firstFailure && <p role="alert">{failureHint(firstFailure)} · 失败时显示末帧误差</p>}
+                  {shown?.project && !shown.error && !firstFailure && (
+                    <p className="checkCaption">
+                      {shown.state === 'finished' &&
+                        `${historical ? '批次' : '最近记录'} ${shown.id.slice(0, 8)} · `}
+                      {shown.project.members
+                        ? `全队 · ${shown.planned} 辆车`
+                        : `${plannerLabel(shown.spec.planner, shown.spec.model, shown.spec.controller)} / ${controllerLabel(shown.spec.controller)}`}{' '}
+                      · 轨迹 {rows.length}/{shown.planned} · 通过{' '}
+                      {rows.filter((r) => !r.failures.length).length}/{shown.planned}
+                      {shown.project.disturbance && ' · 雷达压力测试'}
+                      {shown.project.study &&
+                        (rows[0]?.final_segment_sampled ? ' · 已补采样点' : ' · 末段按需采样')}
+                    </p>
+                  )}
+                  {!shown && !inputError && (
+                    <p className="checkCaption">
+                      {singleRun ? `仅车 ${memberIndex + 1} · ` : ''}
+                      {routeMap?.members
+                        ? `${routeMap.members.length} 辆车 · 共享地图`
+                        : modelNav &&
+                          `${plannerLabel(modelNav.planner, routeMap!.model, modelNav.controller)} / ${controllerLabel(modelNav.controller)}`}{' '}
+                      {!routeMap?.members && `· 精确对接 ${activeDocking}`} · 车身中心 ≤ 0.01 mm，航向 ≤ 0.01°
+                      {stress && ' · 雷达扰动开启'}
+                    </p>
+                  )}
+                  {!historical && !!alerts && (
+                    <button className="checkWarning" onClick={() => openTab('参数核对')}>
+                      {memberIndex >= 0 ? `车 ${memberIndex + 1} · ` : ''}
+                      {[
+                        warnings.length && `${warnings.length} 条安全提示`,
+                        review!.changes.length && `${review!.changes.length} 项限幅`,
+                        Object.keys(review!.inactive).length &&
+                          `${Object.keys(review!.inactive).length} 项未启用`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      ，查看参数核对 →
+                    </button>
+                  )}
+                </>
+              )}
+              {active && !projectMode && (
+                <button disabled={busy} onClick={() => run(true)}>
+                  终止当前批次
+                </button>
+              )}
+              {error && <RunAlert text={error} />}
+              {shown?.spec && (
+                <section className="runResult" data-failed={resultFailed || undefined}>
+                  {!projectMode && (
+                    <>
+                      <div className="runResultHead">
+                        <div className="runResultTitle">
+                          <span className="runResultDot" aria-hidden="true" />
+                          <div>
+                            <h3>
+                              {names[shown.state]} · {scenes[shown.scene]} · 轨迹 {shown.rows.length}/
+                              {shown.planned}
+                              {shown.rows.length > 0 &&
+                                ` · 通过 ${shown.rows.filter((r) => !r.failures.length).length}/${shown.planned}`}
+                            </h3>
+                            <p>
+                              {shown.project?.members
+                                ? Object.values(shown.project.reservations ?? {}).some(
+                                    (rule) => rule.after.length > 0,
+                                  )
+                                  ? '多车预演 · 路段预约'
+                                  : '多车预演 · 独立导航'
+                                : `${chassis[shown.spec.model] ?? shown.spec.model} · ${plannerLabel(shown.spec.planner, shown.spec.model, shown.spec.controller)} / ${controllerLabel(shown.spec.controller)}`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="runMetaChips">
+                          {shown.project?.members ? (
+                            <span>按各车独立配置</span>
+                          ) : (
+                            <>
+                              <span>
+                                Nav2 参考点收敛半径 {shown.project?.goal_mm ?? shown.spec.tolerance_mm} mm
+                              </span>
+                              <span>
+                                {shown.project?.study
+                                  ? 'Graceful · 末段按需采样'
+                                  : shown.spec.use_candidate
+                                    ? '矩阵候选'
+                                    : '草稿快照'}
+                              </span>
+                              {shown.motion && (
+                                <span>
+                                  前进上限{' '}
+                                  {shown.project?.study?.controller.v_linear_max ?? shown.motion.forward} m/s
+                                </span>
+                              )}
+                              {shown.motion && <span>加速度 {shown.motion.linear_accel} m/s²</span>}
+                              {shown.spec.precision && shown.motion && (
+                                <span>精停 {shown.motion.fine_speed} m/s</span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {shown.error && <RunAlert text={shown.error} />}
+                    </>
+                  )}
+                  {!projectMode && (
+                    <>
+                      {trace ? (
+                        <Replay
+                          frame={frame}
+                          seek={seek}
+                          key={JSON.stringify([trace.goal, trace.samples.length, trace.samples.at(-1)?.[0]])}
+                          trace={trace}
+                          map={shown.project}
+                          onClose={() => plot(undefined)}
+                        />
+                      ) : (
+                        live && (
+                          <>
+                            {!projectMode && <MapView data={live} />}
+                            <p>
+                              {live.members ? '车 1 · ' : ''}
+                              {live.speed.toFixed(3)} m/s · 剩余 {live.distance.toFixed(3)} m · 最近保护状态{' '}
+                              {live.monitor?.[1] || '—'}
+                            </p>
+                          </>
+                        )
+                      )}
+                    </>
+                  )}
+                  {rows.length > 0 && (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>轨迹回放</th>
+                          <th>到位误差</th>
+                          <th>角度误差</th>
+                          <th>判定</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {shown.rows.map((r, i) => {
+                          const member = shown.project?.members?.[i]
+                          const waiting = isWaiting(r, i)
+                          const measured = measurement(r, i)
+                          return (
+                            <tr key={i} className={r.failures.length ? 'runFailed' : 'runPassed'}>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="runTraceBtn"
+                                  title="回放该段轨迹（不会重新运行）"
+                                  aria-label={member ? `回放车 ${i + 1} 轨迹` : `回放第 ${i + 1} 段轨迹`}
+                                  onClick={() => {
+                                    void replay(i)
+                                  }}
+                                >
+                                  <Play />
+                                  <span>
+                                    {member
+                                      ? `车 ${i + 1} · ${plannerLabel(member.planner, member.model)} / ${member.controller.toUpperCase()}`
+                                      : `${i + 1} · ${r.station ?? scenes[r.scene]}`}
+                                  </span>
+                                </button>
+                              </td>
+                              <td className="runErrorCell">
+                                {measured?.center_error_m != null ? (
+                                  <strong>{(measured.center_error_m * 1000).toFixed(5)} mm</strong>
+                                ) : (
+                                  <span className="runEmpty">未测量</span>
+                                )}
+                              </td>
+                              <td className="runPrecisionCell">
+                                {measured?.yaw_error_rad != null ? (
+                                  <strong>
+                                    {((Math.abs(measured.yaw_error_rad) * 180) / Math.PI).toFixed(5)}°
+                                  </strong>
+                                ) : (
+                                  <span className="runEmpty">未测量</span>
+                                )}
+                              </td>
+                              <td className="runVerdictCell">
+                                <div className="runVerdict">
+                                  <span
+                                    className={r.failures.length ? 'verdictBadge fail' : 'verdictBadge pass'}
+                                  >
+                                    {r.failures.length
+                                      ? waiting
+                                        ? '等待通行 · 未出发'
+                                        : '未通过'
+                                      : r.precision?.corrected
+                                        ? '任务通过 · 已额外修正'
+                                        : '任务通过'}
+                                  </span>
+                                  {r.failures
+                                    .filter(
+                                      (f) =>
+                                        r.failures.length === 1 || f !== 'Navigation success not confirmed',
+                                    )
+                                    .map((f, k) => (
+                                      <span className="runReasonShort" key={k}>
+                                        {failureHint(f)}
+                                      </span>
+                                    ))}
+                                </div>
+                                {r.precision?.center_error_m != null && r.navigation_outcome && (
+                                  <small>
+                                    导航结束：{(r.navigation_outcome.center_error_m * 1000).toFixed(5)} mm /{' '}
+                                    {((Math.abs(r.navigation_outcome.yaw_error_rad) * 180) / Math.PI).toFixed(
+                                      5,
+                                    )}
+                                    °
+                                  </small>
+                                )}
+                                {!r.navigation_passed && measured && <small>导航失败，误差为末帧值。</small>}
+                                {!waiting && r.native_target_passed != null && (
+                                  <small className="runObs">
+                                    {member?.terminal || r.navigation_outcome?.terminal_active
+                                      ? `精确对接 · ${dockingLabel(member?.model ?? shown.spec.model, member?.controller ?? shown.spec.controller, true)}`
+                                      : `${r.final_segment_sampled ? 'Nav2 + 路径加密' : '原生'} 0.01 mm / 0.01°：${r.native_target_passed ? '达标' : '未达标'}`}
+                                  </small>
+                                )}
+                                {r.precision?.gate_error_m != null && (
+                                  <small>导航目标是切入接管点，不是工位终点。</small>
+                                )}
+                                {r.traffic && r.traffic.length > 0 && (
+                                  <small>
+                                    {r.traffic
+                                      .map(
+                                        (t) =>
+                                          `${t.event === 'clear' ? '退让停稳' : t.event === 'start' ? '获准通行' : '到达停稳'} ${t.seconds.toFixed(2)} s`,
+                                      )
+                                      .join(' → ')}
+                                  </small>
+                                )}
+                                {r.peer_beams != null && (
+                                  <small>其他车辆回波 · {r.peer_beams} 束（扰动前）</small>
+                                )}
+                                {r.observation && (
+                                  <small className="runObs">
+                                    {(
+                                      {
+                                        'controller near zero at last sample': '末帧控制器接近零',
+                                        'output stale or missing': '末帧输出缺失或过期',
+                                        'smoother near zero at last sample': '末帧平滑器接近零',
+                                        'output near zero at last sample': '末帧输出接近零',
+                                      } as Record<string, string>
+                                    )[r.observation] ?? r.observation}
+                                  </small>
+                                )}
+                                {r.scan_stats && (
+                                  <div className="runScan">
+                                    <small>
+                                      雷达发布 {r.scan_stats.published} / {r.scan_stats.input} · 丢弃{' '}
+                                      {r.scan_stats.dropped}
+                                    </small>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                  {resultFailed && (
+                    <div className="runDiagnostics">
+                      {shown.rows.map(
+                        (r, i) =>
+                          r.failures.length > 0 && (
+                            <details key={i} className="reasonDetail">
+                              <summary>
+                                第 {i + 1} 段 · {r.station ?? scenes[r.scene]} · 技术详情
+                              </summary>
+                              {r.failures.map((f, k) => (
+                                <code key={k}>{f}</code>
+                              ))}
+                            </details>
+                          ),
+                      )}
+                    </div>
+                  )}
+                </section>
               )}
             </>
           )}
-          <table>
-            <thead>
-              <tr>
-                <th>轨迹回放</th>
-                <th>到位误差</th>
-                <th>角度误差</th>
-                <th>判定</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.rows.map((r, i) => {
-                const measured = r.navigation_outcome
-                const member = shown.project?.members?.[i]
-                return (
-                  <tr key={i} className={r.failures.length ? 'runFailed' : 'runPassed'}>
-                    <td>
-                      <button
-                        type="button"
-                        className="runTraceBtn"
-                        title="回放该段轨迹（不会重新运行）"
-                        aria-label={member ? `回放车 ${i + 1} 同步轨迹` : `回放第 ${i + 1} 段轨迹`}
-                        onClick={() => {
-                          const token = ++replayRequest.current
-                          api<Trace>(`planar/trace/${shown.id}/${i}`)
-                            .then((t) => {
-                              if (token === replayRequest.current) {
-                                seek(Math.max(0, t.samples.length + (t.precision?.samples.length ?? 0) - 1))
-                                plot(t)
-                                if (projectMode) document.querySelector('.runCanvas')?.scrollTo({ top: 0 })
-                              }
-                            })
-                            .catch((e) => warn(message(e)))
-                        }}
-                      >
-                        <Play />
-                        <span>
-                          {member
-                            ? `车 ${i + 1} · ${member.controller.toUpperCase()}`
-                            : `${i + 1} · ${r.station ?? scenes[r.scene]}`}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="runErrorCell">
-                      {measured?.center_error_m != null ? (
-                        <strong>{(measured.center_error_m * 1000).toFixed(5)} mm</strong>
-                      ) : (
-                        <span className="runEmpty">未测量</span>
-                      )}
-                    </td>
-                    <td className="runPrecisionCell">
-                      {measured?.yaw_error_rad != null ? (
-                        <strong>{((Math.abs(measured.yaw_error_rad) * 180) / Math.PI).toFixed(4)}°</strong>
-                      ) : (
-                        <span className="runEmpty">未测量</span>
-                      )}
-                    </td>
-                    <td className="runVerdictCell">
-                      <div className="runVerdict">
-                        <span className={r.failures.length ? 'verdictBadge fail' : 'verdictBadge pass'}>
-                          {r.failures.length
-                            ? '未通过'
-                            : r.precision?.corrected
-                              ? '任务通过 · 已额外修正'
-                              : '任务通过'}
-                        </span>
-                        {r.failures.map((f, k) => (
-                          <span className="runReasonShort" key={k}>
-                            {failureHint(f)}
-                          </span>
-                        ))}
-                      </div>
-                      {!r.navigation_passed && measured && <small>导航失败，误差为末帧值。</small>}
-                      {r.native_target_passed != null && (
-                        <small className="runObs">
-                          {r.navigation_outcome?.terminal_active
-                            ? '实验末段，非原生'
-                            : `原生 0.01 mm / 0.01°：${r.native_target_passed ? '达标' : '未达标'}`}
-                        </small>
-                      )}
-                      {r.precision?.gate_error_m != null && (
-                        <small>导航目标是切入接管点，不是工位终点。</small>
-                      )}
-                      {r.traffic && r.traffic.length > 0 && (
-                        <small>
-                          {r.traffic
-                            .map(
-                              (t) =>
-                                `${t.event === 'clear' ? '退让停稳' : t.event === 'start' ? '获准通行' : '到达停稳'} ${t.seconds.toFixed(2)} s`,
-                            )
-                            .join(' → ')}
-                        </small>
-                      )}
-                      {r.peer_beams != null && <small>其他车辆回波 · {r.peer_beams} 束（扰动前）</small>}
-                      {r.observation && (
-                        <small className="runObs">
-                          {(
-                            {
-                              'controller near zero at last sample': '末帧控制器接近零',
-                              'output stale or missing': '末帧输出缺失或过期',
-                              'smoother near zero at last sample': '末帧平滑器接近零',
-                              'output near zero at last sample': '末帧输出接近零',
-                            } as Record<string, string>
-                          )[r.observation] ?? r.observation}
-                        </small>
-                      )}
-                      {r.scan_stats && (
-                        <div className="runScan">
-                          <small>
-                            雷达发布 {r.scan_stats.published} / {r.scan_stats.input} · 丢弃{' '}
-                            {r.scan_stats.dropped}
-                          </small>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          {resultFailed && (
-            <div className="runDiagnostics">
-              {shown.rows.map(
-                (r, i) =>
-                  r.failures.length > 0 && (
-                    <details key={i} className="reasonDetail">
-                      <summary>
-                        第 {i + 1} 段 · {r.station ?? scenes[r.scene]} · 技术详情
-                      </summary>
-                      {r.failures.map((f, k) => (
-                        <code key={k}>{f}</code>
-                      ))}
-                    </details>
-                  ),
-              )}
-            </div>
-          )}
-        </section>
-      )}
+        </div>
+      </div>
     </>
   )
 }
@@ -1312,7 +1884,7 @@ export function RehearsalStatus({ draft }: { draft: Props['draft'] }) {
           last.rows.length === last.planned &&
           last.rows.every((r) => !r.failures.length)
         tell(
-          `${last.id.slice(0, 8)} · ${ok ? `任务判据通过 · 原生精度达标 ${last.rows.filter((r) => r.native_target_passed).length}/${last.planned}，仅代表二维预演` : '未通过或未完成，建议返回检查'} · ${last.rows.length}/${last.planned} 段`,
+          `${last.id.slice(0, 8)} · ${ok ? `任务判据通过 · ${last.project?.study ? '路径采样到位' : '到位精度达标'} ${last.rows.filter((r) => !r.failures.length).length}/${last.planned}，仅代表二维预演` : '未通过或未完成，建议返回检查'} · ${last.rows.length}/${last.planned} 段`,
         )
       } catch {
         tell('无法读取预演记录。')

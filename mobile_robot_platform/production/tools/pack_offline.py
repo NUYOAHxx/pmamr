@@ -9,9 +9,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = 'studio/Start Studio.command'
-EXECUTABLES = (LAUNCHER, 'start_kit.sh', 'start_station.sh')
+EXECUTABLES = (LAUNCHER, 'start_kit.sh', 'start_station.sh', 'start_studio.sh')
 PATTERNS = (
-    'start_kit.sh','start_station.sh','studio/requirements.txt','exts/mrp.fullkit/fonts/cjk_region.txt',
+    'start_kit.sh','start_station.sh','start_studio.sh','studio/requirements.txt','exts/mrp.fullkit/fonts/cjk_region.txt',
     'tools/planar*.py','tools/nav2_planar.py','tools/plot_planar.py','tools/check_nav2_jazzy.py',
     'tools/compare_nav2_catalog.py','tools/NAV2_JAZZY_CHECK.md','configs/fab-site.course.json',
     'DEPLOY_NAV.md',
@@ -28,11 +28,14 @@ PATTERNS = (
     'tools/sim2real_examples.py', 'tools/stations_from_scene.py', *('scenes/FAB/'+f for f in (
         'FAB.usda','FAB.png','FAB.yaml','course.json','six.json','faces.json','middle.svg','sizes.json','scan.json','plan.svg','fit.csv','layout.json')),
     'configs/*.example.json', 'configs/nav2/*.json', 'configs/nav2/*.xml', 'configs/nav2/*/*.yaml',
+    'configs/nav2/lattice/*/output.json',
     'vehicle_core/*.py', 'evaluation/*.py', 'isaac_runtime/*.py', 'tests/test_*.py',
     'exts/mrp.fullkit/config/extension.toml', 'exts/mrp.fullkit/mrp_fullkit/*.py',
     'tests/fixtures/course.unit.json', 'tests/fixtures/map.yaml', 'tests/fixtures/map.pgm',
     'tests/fixtures/parse-only.usda', 'ros2_ws/src/mrp_bringup/package.xml',
     'ros2_ws/src/mrp_terminal/*.xml', 'ros2_ws/src/mrp_terminal/CMakeLists.txt', 'ros2_ws/src/mrp_terminal/*.cpp',
+    'ros2_ws/src/mrp_terminal/*.hpp',
+    'studio/frontend/scripts/*.mjs',
     'ros2_ws/src/mrp_bringup/setup.py', 'ros2_ws/src/mrp_bringup/setup.cfg',
     'ros2_ws/src/mrp_bringup/launch/*.launch.py', 'ros2_ws/src/mrp_bringup/mrp_bringup/*.py',
     'ros2_ws/src/mrp_bringup/resource/mrp_bringup', 'ros2_ws/src/mrp_bringup/rviz/*.rviz',
@@ -76,7 +79,7 @@ def unpack():
         manifest = "".join(hashlib.sha256((root/name).read_bytes()).hexdigest()+"  "+name+"\n" for name in names)
         if hashlib.sha256(manifest.encode()).hexdigest() != MANIFEST:
             sys.exit("Invalid extracted contents")
-        for name in ('studio/Start Studio.command', 'start_kit.sh', 'start_station.sh'):
+        for name in ('studio/Start Studio.command', 'start_kit.sh', 'start_station.sh', 'start_studio.sh'):
             if (root/name).is_file():
                 (root/name).chmod(0o755)
         (root/"SHA256SUMS").write_bytes(manifest.encode())

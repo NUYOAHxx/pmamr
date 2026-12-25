@@ -210,7 +210,7 @@ article:has(.engineering) {
 }
 .planInspector .poseRow {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 .poseRow input {
@@ -895,7 +895,7 @@ article:has(.engineering) {
 }
 .planInspector .poseRow {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 .planInspector .poseRow label {
@@ -914,6 +914,9 @@ article:has(.engineering) {
     background-color 150ms,
     border-color 150ms,
     box-shadow 150ms;
+}
+.planInspector .poseRow label:last-child {
+  grid-column: 1 / -1;
 }
 .planInspector .poseRow label:focus-within {
   background: #fff;
@@ -1014,7 +1017,8 @@ article:has(.engineering) {
   width: 286px;
   padding: 6px;
 }
-.libraryList {
+/* 仅弹层内的车辆库列表限高；Projects 首页同名 .libraryList 不受限 */
+.planBar .toolMenu .libraryList {
   display: grid;
   gap: 3px;
   max-height: 320px;
@@ -2252,4 +2256,18 @@ article:has(.engineering) {
   .planBarToggles .toolMenu.overflowMenu summary {
     width: 32px;
   }
+}
+/* 删除按钮保留动作文字，避免两个垃圾桶无法区分 */
+.studioShell .planBar > button.dangerAction {
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 4px 8px !important;
+  gap: 4px !important;
+  font-size: 11.5px !important;
+  font-weight: 620 !important;
+  white-space: nowrap;
+}
+.studioShell .planBar > button.dangerAction svg {
+  width: 13px !important;
+  height: 13px !important;
 }

@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import tempfile
+from math import radians
 import time
 import unittest
 from pathlib import Path
@@ -39,6 +40,17 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def save(self, draft):
         return (await self.client.post("/api/projects", json=draft)).raise_for_status().json()
+
+    async def test_template_exposes_vehicle_strategy_catalog(self):
+        catalog = self.setup["templates"][0]["strategy_catalog"]
+        differential = catalog["differential"]
+        default = next(entry for entry in differential if entry.get("default"))
+        self.assertEqual(default["name"], "State Lattice Diff + MPPI DiffDrive")
+        self.assertTrue(any(entry["controller"] == "rpp" for entry in differential))
+        mecanum = catalog["mecanum"]
+        self.assertFalse(any(entry["controller"] == "rpp" for entry in mecanum))
+        graceful = next(entry for entry in mecanum if entry["controller"] == "graceful")
+        self.assertEqual(graceful["nav_tuning"], {"travel_mode": 2})
 
     async def test_vehicle_check_ignores_route_and_validates_physics(self):
         from vehicle_core.physics import DEFAULTS
@@ -641,7 +653,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.post('/api/'+path,json=d)).status_code,422)
         d['nav_tuning']=dict(mark_range_m=6,local_publish_hz=7,collision_horizon_s=3)
         preview=(await self.client.post('/api/navigation-preview',json=d)).raise_for_status().json()
-        self.assertEqual(preview['costmaps']['local']['publish_frequency'],2)
+        self.assertEqual(preview['costmaps']['local']['publish_frequency'],7)
         self.assertEqual(preview['monitor']['FootprintApproach']['time_before_collision'],3)
 
     async def test_policy_history_and_recalculation(self):
@@ -854,12 +866,13 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(controller['terminal_position_gain'], .6)
         self.assertEqual(controller['terminal_heading_gain'], 3.5)
         self.assertGreater(slow['review']['convergence']['seconds'], 12.)
-        self.assertLess((await check(dict(opts,progress_radius_m=.02)))['review']['convergence']['seconds'], 12.)
+        self.assertLess((await check(dict(opts,progress_radius_m=.01)))['review']['convergence']['seconds'], 12.)
         native = await check(dict(opts,terminal_range_m=0))
         self.assertIn('terminal_position_gain', native['review']['inactive'])
         self.assertNotIn('terminal_heading_gain',native['controllers']['FollowPath'])
         self.assertIsNone(native['review']['convergence'])
         draft['model'] = 'mecanum'
+        draft['controller'] = 'nmpc'
         self.assertEqual((await self.client.post('/api/navigation-preview',json=draft)).status_code,422)
 
     def test_fleet_replay_requires_common_ticks_even_if_one_robot_finishes_first(self):
@@ -884,6 +897,15 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data['members'][1]['goal_mm'], .01)
         self.assertAlmostEqual(data['members'][0]['box'][2], .84)
         self.assertAlmostEqual(data['members'][0]['box'][3], .51)
+        hybrid = dict(first, planner='smac', controller='rpp', nav_tuning={})
+        grid = dict(hybrid, planner='smac2d')
+        pair = (await preview(profiles=[hybrid, grid])).raise_for_status().json()
+        self.assertEqual([m['planner'] for m in pair['members']], ['smac', 'smac2d'])
+        self.assertNotEqual(pair['key'], (await preview(profiles=[hybrid, hybrid])).json()['key'])
+        plugin = dict(hybrid, nav_tuning=dict(goal_stopped=1, terminal_range_m=.85))
+        terminal = (await preview(profiles=[grid, plugin])).raise_for_status().json()
+        self.assertFalse(terminal['members'][0]['terminal'])
+        self.assertTrue(terminal['members'][1]['terminal'])
         second['speed'] = .55
         self.assertNotEqual((await preview()).json()['key'], data['key'])
         rejected = await self.client.post('/api/planar/project', json=dict(draft=draft, key=data['key']))
@@ -912,6 +934,11 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                        traffic=[dict(event=e,seconds=t) for e,t in events]) for k,events in
                   [('robot01',[('start',2),('arrived',3)]),('robot02',[('clear',1),('start',4),('arrived',5)])]]
         verify_reservations(traces,plan)
+        # Nav2 may have succeeded while the centre missed the independent target.
+        failed = dict(traces[1], failures=['Final centre outside target'])
+        with self.assertRaisesRegex(ValueError, 'reservation sequence'):
+            verify_reservations([traces[0],failed], plan)
+        verify_reservations([traces[0],dict(failed, traffic=failed['traffic'][:-1])], plan)
         traces[0]['traffic'][0]['seconds'] = .5
         with self.assertRaisesRegex(ValueError,'corridor release'):
             verify_reservations(traces,plan)
@@ -919,6 +946,23 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         flow = (await preview(cross)).raise_for_status().json()['reservations']
         self.assertEqual(flow['robot01']['after'],['robot02:arrived'])
         self.assertEqual(flow['robot02']['after'],[])
+
+    async def test_native_smac_2d_uses_grid_search_on_differential(self):
+        self.assertNotIn('continuous_turn', self.setup['templates'][0])
+        opts = dict(smac_cost=3., smac_iterations=4321, reverse_penalty=7., hybrid_forward=0)
+        for planner, hybrid in [('smac2d',False), ('smac',True)]:
+            data = (await self.client.post('/api/navigation-preview', json=dict(self.draft,
+                model='differential', planner=planner, controller='rpp', nav_tuning=opts))).raise_for_status().json()
+            plan = data['planner']
+            self.assertEqual(plan['plugin'], 'nav2_smac_planner::SmacPlanner'+('Hybrid' if hybrid else '2D'))
+            self.assertEqual(plan['max_iterations'],4321)
+            self.assertEqual(plan['cost_penalty' if hybrid else 'cost_travel_multiplier'],3.)
+            self.assertEqual('minimum_turning_radius' in plan, hybrid)
+            self.assertEqual('reverse_penalty' in plan, hybrid)
+            follow = data['controllers']['FollowPath']
+            self.assertIn('RegulatedPurePursuitController', follow['plugin'])
+            self.assertEqual(follow['allow_reversing'],hybrid)
+            self.assertEqual(follow['use_rotate_to_heading'],not hybrid)
 
     async def test_rpp_native_turn_budget(self):
         template = self.setup['templates'][0]
@@ -932,7 +976,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data['control_hz'],100.)
         self.assertEqual(data['controllers']['FollowPath']['max_angular_accel'], .32)
         self.assertTrue(all(w['generated'] for w in data['review']['writes']))
-        for patch in (dict(goal_stopped=0),dict(smoothing_hz=30),dict(terminal_range_m=.5)):
+        for patch in (dict(goal_stopped=0),dict(smoothing_hz=30),dict(terminal_range_m=.00001)):
             self.assertEqual((await preview(**patch)).status_code,422)
         self.assertEqual((await preview(rpp_center_budget=0)).json()['goal']['xy_goal_tolerance'],.00001)
 
@@ -1024,7 +1068,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                                                    ('differential', 'smac', 'rpp', True),
                                                    ('differential', 'smac', 'rpp', False),
                                                    ('mecanum', 'smac', 'mppi', False),
-                                                   ('mecanum', 'smac', 'dwb', False)]:
+                                                   ('mecanum', 'smac', 'dwb', False),
+                                                   ('mecanum', 'smac', 'graceful', False),
+                                                   ('dual_steer', 'lattice', 'nmpc', False)]:
             profile = editor_profile(MODELS[model])
             opts = {k: profile[k] for k in NAV_FIELDS if k in profile}
             opts.update({k: v[0] for k,v in SAFETY_FIELDS.items()})
@@ -1033,11 +1079,20 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             base = dict(self.draft, model=model, planner=planner, controller=controller, nav_tuning={})
             safety = (await self.client.post('/api/navigation-safety', json=base)).raise_for_status().json()
             opts.update(safety['defaults'])
+            if controller == 'graceful':
+                opts['travel_mode'] = 2
             if model == 'differential':
                 opts.pop('vy_samples', None)
+            if model in ('differential', 'dual_steer') and controller != 'graceful':
                 opts['terminal_range_m'] = .85
             if not fixed:
                 opts.pop('rpp_lookahead_m', None)
+            if controller != 'nmpc':
+                for key in [k for k in opts if k.startswith('terminal_nmpc') or k == 'terminal_fine_switch']:
+                    opts.pop(key)
+            if not MODELS[model].holonomic or not opts.get('terminal_range_m'):
+                opts.pop('terminal_lateral_speed', None)
+                opts.pop('terminal_lateral_gain', None)
             draft = dict(self.draft, model=model, planner=planner, controller=controller, nav_tuning=opts)
             res = await self.client.post('/api/navigation-preview', json=draft)
             self.assertEqual(res.status_code, 200, res.text[:500])
@@ -1061,11 +1116,90 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         writes = {row['key']:row['generated'] for row in audit['writes']}
         self.assertEqual(set(writes), {'rpp_lookahead_m','rpp_speed_mps'})
         self.assertEqual(writes['rpp_speed_mps'], {'controller_server.FollowPath.desired_linear_vel': .4})
-        self.assertEqual(changes['local_publish_hz']['actual'], 2)
+        self.assertNotIn('local_publish_hz', changes)
         draft.update(controller='mppi')
         audit = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()['review']
-        self.assertEqual(audit['changes'][0]['actual'], 512)
+        self.assertNotIn('batch_size', [c['key'] for c in audit['changes']])
         self.assertNotIn('batch_size', audit['inactive'])
+
+    def test_graceful_recomputes_offset_centre_over_the_full_hold(self):
+        from studio.planar import verify_graceful
+        packet = dict(settings={'planar_profile':'graceful-v1', 'nav_tuning':{'minimum_turning_radius':1.3}},
+                      target=[1., 2., 0.], vehicle={'model':'differential'})
+        observed = {'controller_server.FollowPath.plugin':'nav2_graceful_controller::GracefulController',
+                    'planner_server.GridBased.plugin':'nav2_smac_planner::SmacPlannerHybrid',
+                    'planner_server.GridBased.minimum_turning_radius':1.3}
+        trace = dict(planar_profile='graceful-v1', navigation_readback=dict(status='matched', observed=observed),
+                     native_target_passed=True, execution='planner_controller',
+                     elapsed_s=0., at_success=dict(x=1.12,y=2.),
+                     samples=[[i/10, 1.12, 2., 0., 0., 0., 0.] for i in range(6)])
+        verify_graceful(trace, packet, True)
+        for column, value in [(0,.48), (1,1.), (3,.001), (4,.02), (6,.01)]:
+            bad = [row.copy() for row in trace['samples']]
+            bad[1][column] = value
+            with self.assertRaises(ValueError):
+                verify_graceful(dict(trace, samples=bad), packet, True)
+        # A perfect settled pose cannot rescue a miss at action completion.
+        late = dict(trace, at_success=dict(x=1., y=2.), samples=[[-.1, 1., 2., 0., 0., 0., 0.], *trace['samples']], elapsed_s=-.1)
+        with self.assertRaisesRegex(ValueError, '导航动作返回'):
+            verify_graceful(late, packet, True)
+        observed['planner_server.GridBased.plugin'] = 'nav2_smac_planner::SmacPlanner2D'
+        with self.assertRaises(ValueError):
+            verify_graceful(trace, packet, True)
+
+    async def test_graceful_rehearsal_is_explicit_and_preserves_vehicle_and_target(self):
+        for model in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
+            d = dict(self.draft, model=model, controller='dwb', planner='navfn', single_goal=True,
+                     speed=.24, stops=[], entry_mm=None, low_rtf=True, nav_tuning={'yaw_samples': 41})
+            regular = (await self.client.post('/api/planar/preview', json=d)).raise_for_status().json()
+            from vehicle_core.model import MODELS
+            from vehicle_core.nav_config import graceful_profile
+            d.update(graceful_profile(MODELS[model]))
+            run = (await self.client.post('/api/planar/preview', json=d)).raise_for_status().json()
+            preview = (await self.client.post('/api/navigation-preview', json=d)).raise_for_status().json()
+            self.assertEqual(preview['goal'], run['study']['checker'])
+            self.assertEqual(preview['controllers']['FollowPath'], run['study']['controller'])
+            self.assertFalse(preview['review']['inactive'])
+            self.assertNotIn('study', regular)
+            self.assertNotEqual(regular['key'], run['key'])
+            self.assertEqual((run['model'], run['start'], run['stops']), (model, d['start'], regular['stops']))
+            self.assertEqual(run['settings']['navigation'], {'planner':'smac','controller':'graceful'})
+            opts = run['settings']['nav_tuning']
+            self.assertEqual(opts.get('minimum_turning_radius', .30), .30)
+            self.assertEqual(opts['goal_xy_m'], .00001)
+            self.assertEqual(opts['goal_yaw_rad'], radians(.01))
+            self.assertFalse(opts.get('terminal_range_m'))
+            self.assertFalse(run['settings']['low_rtf'])
+            self.assertNotIn('yaw_samples', opts)
+            self.assertEqual(run['study']['controller']['v_linear_max'], .24)
+            self.assertEqual(run['study']['controller']['v_linear_min'], .1)
+            self.assertEqual(run['study']['controller']['slowdown_radius'], 1.5)
+            self.assertEqual(run['study']['controller']['prefer_final_rotation'], True)
+            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .00001)
+            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], radians(.01))
+            self.assertEqual(run['study']['hz'], 20.)
+            self.assertEqual(opts.get('travel_mode'), 2 if model in ('mecanum','orthogonal_omni','dual_steer') else None)
+            mismatch = await self.client.post('/api/planar/project', json=dict(key=regular['key'], draft=d))
+            self.assertEqual(mismatch.status_code, 409)
+            d['nav_tuning'].update(graceful_speed_mps=.19, minimum_turning_radius=1.12)
+            edited = (await self.client.post('/api/planar/preview', json=d)).raise_for_status().json()
+            self.assertNotEqual(edited['key'], run['key'])
+            self.assertEqual(edited['study']['controller']['v_linear_max'], .19)
+            self.assertEqual(edited['settings']['nav_tuning']['minimum_turning_radius'], 1.12)
+        for invalid in [dict(mode='fleet'), dict(entry_mm=100)]:
+            response = await self.client.post('/api/planar/preview', json=dict(d, **invalid))
+            self.assertEqual(response.status_code, 422)
+
+    async def test_retired_low_rtf_does_not_change_new_project_trials(self):
+        for saved in [True, False]:
+            draft = dict(self.draft, model='differential', planner='navfn', controller='dwb',
+                         low_rtf=saved, nav_tuning=dict(yaw_samples=41, vx_samples=25))
+            data = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            self.assertEqual(data['controllers']['FollowPath']['vtheta_samples'], 41)
+            self.assertEqual(data['controllers']['FollowPath']['vx_samples'], 25)
+            project = await self.save(draft)
+            run = (await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")).raise_for_status().json()
+            self.assertIn('vtheta_samples: 41', (Path(run['path'])/'nav2.yaml').read_text())
 
     async def test_navigation_preview_reports_caps_and_overrides(self):
         for controller, values, expected in [
@@ -1079,8 +1213,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             ('dwb', {'dwb_path_forward_m': .14, 'dwb_goal_forward_m': .13, 'dwb_slowing': 4},
              {'PathAlign.forward_point_distance': .14, 'GoalAlign.forward_point_distance': .13,
               'RotateToGoal.slowing_factor': 4.0}),
-            ('rpp', {'rpp_min_m': .25, 'rpp_max_m': .85}, {'min_lookahead_dist': .25, 'max_lookahead_dist': .85, 'desired_linear_vel': .8}),
-            ('mppi', {'mppi_vx_std': .18, 'mppi_wz_std': .31, 'batch_size': 1200}, {'vx_std': .18, 'wz_std': .31, 'batch_size': 512}),
+            ('rpp', {'rpp_min_m': .25, 'rpp_max_m': .85}, {'min_lookahead_dist': .25, 'max_lookahead_dist': .85, 'desired_linear_vel': .5}),
+            ('mppi', {'mppi_vx_std': .18, 'mppi_wz_std': .31, 'batch_size': 1200}, {'vx_std': .18, 'wz_std': .31, 'batch_size': 1200}),
             ('dwb', {'dwb_linear_step_m': .02, 'dwb_angular_step_rad': .04}, {'linear_granularity': .02, 'angular_granularity': .04}),
         ]:
             draft = dict(self.draft, speed=1.2, controller=controller, low_rtf=True, nav_tuning=values)
@@ -1096,7 +1230,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_smac_rpp_editor_matches_prepared_run(self):
         template = self.setup['templates'][0]
         profile = template['profiles']['differential']
-        self.assertEqual((profile['smac_tolerance'], profile['max_planning_time']), (.02, 5))
+        self.assertEqual((profile['smac_tolerance'], profile['max_planning_time']), (.02, 4))
         self.assertIn('rpp_time_s', template['nav_limits'])
         values = dict(rpp_time_s=1.8, rpp_speed_mps=.23, reverse_penalty=3.5, minimum_turning_radius=.42)
         project = await self.save(dict(self.draft, planner='smac', controller='rpp', nav_tuning=values))

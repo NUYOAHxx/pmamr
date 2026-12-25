@@ -1,7 +1,11 @@
 {
   "model": "dual_steer",
   "progress_timeout_s": 18,
-  "dwb_samples": [17, 9, 19],
-  "dwb_sim_time_s": 2,
-  "mppi_time_steps": 44
+  "dwb_samples": [
+    20,
+    5,
+    20
+  ],
+  "dwb_sim_time_s": 1.7,
+  "mppi_time_steps": 56
 }

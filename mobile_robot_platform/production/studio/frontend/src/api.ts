@@ -133,12 +133,12 @@ export type Draft = {
   goal: number[]
   planner: string
   controller: string
-  low_rtf: boolean
   layout?: Layout | null
   anchors?: Pair[] | null
   stops?: Stop[]
   station_repeats?: number
   entry_mm?: number | null
+  precision_stop?: boolean | null
 }
 export type Project = { id: string; revision: number; draft: Draft }
 export type NavField = {
@@ -153,8 +153,20 @@ export type NavField = {
   step: number
   sweep: boolean
 }
+export type StrategyOption = {
+  planner: string
+  controller: string
+  name: string
+  role: 'recommended' | 'baseline' | 'alternative' | 'experimental'
+  note: string
+  docking?: string
+  default?: boolean
+  nav_tuning?: Record<string, number>
+}
 export type Template = {
   nav_fields: Record<string, NavField>
+  base_strategies: Record<string, Pick<Draft, 'planner' | 'controller' | 'nav_tuning'>>
+  strategy_catalog?: Record<string, StrategyOption[]>
   native_target: Record<string, number>
   native_rpp_turn: Record<string, number>
   native_rpp_straight: Record<string, number>

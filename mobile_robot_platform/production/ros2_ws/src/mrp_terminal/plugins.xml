@@ -1,5 +1,14 @@
 <library path="mrp_terminal">
   <class type="mrp_terminal::Controller" base_class_type="nav2_core::Controller">
-    <description>Differential drive path follower with terminal pose tracking.</description>
+    <description>Differential drive path follower with terminal nonlinear pose tracking.</description>
+  </class>
+  <class type="mrp_terminal::OmniController" base_class_type="nav2_core::Controller">
+    <description>Holonomic path follower with three-axis terminal pose PD.</description>
+  </class>
+  <class type="mrp_terminal::NmpcController" base_class_type="nav2_core::Controller">
+    <description>Dual-steer sampling nonlinear MPC over steering-angle/rate state with terminal pose refinement. Publishes terminal_steer_targets as [steer1, steer2, wheel_speed1, wheel_speed2].</description>
+  </class>
+  <class type="mrp_terminal::LatticePlanner" base_class_type="nav2_core::GlobalPlanner">
+    <description>Nav2 State Lattice planner wrapper that appends the requested exact goal pose for high-precision docking.</description>
   </class>
 </library>

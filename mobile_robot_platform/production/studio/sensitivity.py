@@ -213,11 +213,12 @@ def _groups(fd, rows):
         except (ValueError, TypeError, KeyError, ArithmeticError):
             excluded += 1
     groups = []
+    axes = {b[0] for b, e in buckets.items() if len({v['value'] for v, _ in e}) >= 2}  # 有 ≥2 取值的才是扫动轴；草稿常量（如闸门）不算
     for (key, _, fixed, label), entries in buckets.items():
         variants = [v for v, _ in entries]
         if len({v['value'] for v in variants}) >= 2:
             group = _compare(key, label, variants, len({s for _, s in entries}) == 1)
-            group['fixed'] = dict(fixed)
+            group['fixed'] = dict(kv for kv in fixed if kv[0] in axes)
             groups.append(group)
     joint = []
     for (_,label), records in cohorts.items():
