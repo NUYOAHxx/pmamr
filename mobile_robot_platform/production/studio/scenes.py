@@ -207,7 +207,7 @@ def targets(stops, raw, synthetic, layout):
     return entries(result, stations=True)
 
 
-def station_cases(path, raw, specs, approach):
+def station_cases(path, raw, specs, approach, *, planar=False):
     model = load_model(raw["vehicle"])
     grids = {}
     for spec in specs:
@@ -221,6 +221,6 @@ def station_cases(path, raw, specs, approach):
             )
             settings["goal_center_map"] = target_center(model, spec)
             settings["comparison"] = {"target": spec, "variant": "studio", "repeat": 1, **approach}
-            yield load_case(path, settings, grids=grids)
+            yield load_case(path, settings, grids=grids, planar=planar)
         except ValueError as exc:
             raise ValueError(f"{spec['id']}：{exc}") from exc

@@ -14,7 +14,7 @@ class Workspace(IsolatedAsyncioTestCase):
         tmp=tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(tmp.cleanup)
         home = await to_thread(Path(tmp.name).resolve)
-        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs')),
+        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs', [FAB])),
                                      base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})
         self.addAsyncCleanup(self.client.aclose)
         self.d=(await self.client.get('/api/start')).json()['templates'][0]['draft']

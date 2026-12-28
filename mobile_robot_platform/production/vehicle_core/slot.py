@@ -68,6 +68,8 @@ def clear_peers(model, goal, gate, turn, parked, gap):
         dx,dy = (b.x-a.x)/n,(b.y-a.y)/n
         return all(free(model.base(Pose(a.x+dx*(i+.5),a.y+dy*(i+.5),a.yaw)),hypot(dx,dy)/2)
                    for i in range(n))
+    if turn is None:
+        return translation(goal, gate)
     pivot,end = departure(model,gate,turn)
     radius = max(hypot(*p) for p in model.footprint)
     base = model.base(gate)
@@ -123,6 +125,69 @@ def search(grid, model, goal, preferred, margin, start, capture, parked=(), gap=
     if feasible:
         raise ValueError(f'blocked relative sweep: no turn and reverse departure among {feasible} clear entries')
     raise ValueError(f'entry footprint is not map-free or cannot align after {attempts} candidates')
+
+
+def search_free(grid, model, goal, preferred_mm, margin, start, capture, *, automatic, depart,
+                parked=(), gap=.01):
+    """Freeze a straight centre-line insertion and, only if needed, its reverse exit."""
+    from vehicle_core.drive import steer_targets
+
+    def reachable(cmd):
+        return not model.steering or all(steer_targets(model, cmd, [0.] * len(model.wheels)))
+
+    def swept(back):
+        return grid.footprint_free(entry(goal, back/2), model, margin+.003, longitudinal=back/2)
+
+    if not reachable(Twist(1.)) or (depart and not reachable(Twist(-1.))):
+        raise ValueError('舵轮无法完成工位直线进退')
+    if not grid.footprint_free(goal, model, margin+.003):
+        raise ValueError('工位终点缺少切入跟踪余量')
+
+    def ingress(mm):
+        back = mm / 1000
+        gate = entry(goal, back)
+        if (hypot(start.x-gate.x, start.y-gate.y) <= capture
+                or hypot(start.x-goal.x, start.y-goal.y) <= back + capture
+                or not grid.footprint_free(gate, model, margin+.004) or not swept(back)
+                or (parked and not clear_peers(model, goal, gate, None, parked, gap))):
+            return None
+        return dict(strategy='normal', back_m=back, lateral_m=0.,
+                    gate=[gate.x, gate.y, gate.yaw], preferred_mm=preferred_mm)
+
+    # Prefer the shortest safe automatic stroke. An explicit preference can
+    # shrink, but never put a gate behind the start of a short navigation leg.
+    distances = range(80, preferred_mm+1, 10) if automatic else range(preferred_mm, 79, -10)
+    for mm in distances:
+        plan = ingress(mm)
+        if plan:
+            break
+    else:
+        raise ValueError('进站直线净距或接管前导航距离不足')
+    if not depart:
+        return plan
+
+    turns = [angle for angle in (pi/2, -pi/2, pi/4, -pi/4, pi/6, -pi/6)
+             if reachable(Twist(w=angle))]
+
+    def exit_at(distance):
+        swivel = entry(goal, distance)
+        for turn in turns:
+            if (turn_clear(grid, model, swivel, turn, margin+.004)
+                    and (not parked or clear_peers(model, goal, swivel, turn, parked, gap))):
+                return dict(exit_gate=[swivel.x, swivel.y, swivel.yaw], turn_rad=turn)
+
+    # A clear pivot beyond an obstacle is unreachable. Test the whole reverse
+    # stroke, including the section between the entry gate and the pivot.
+    for sw_mm in (mm, *range((mm//50+1)*50, 4001, 50)):
+        if not swept(sw_mm / 1000):
+            break
+        if exit_plan := exit_at(sw_mm / 1000):
+            return plan | exit_plan
+    # A shorter custom stroke can leave room to turn before a rear wall.
+    for shorter in range(mm-10, 79, -10):
+        if (candidate := ingress(shorter)) and (exit_plan := exit_at(shorter / 1000)):
+            return candidate | exit_plan
+    raise ValueError('来路轴线 4 m 内无满足全程净距的退站摆尾点')
 
 
 def straight(model, center, target, phase, slope=0., *, xy_tolerance=None):

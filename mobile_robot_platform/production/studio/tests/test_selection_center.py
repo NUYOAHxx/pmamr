@@ -5,6 +5,7 @@ from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 import httpx
 from studio.server import create_app
+from studio.projects import FAB
 from vehicle_core.course import read_json, write_json
 from vehicle_core.fleet import load_fleet
 from vehicle_core.experiments import comparison_grid, capacity_cases
@@ -66,7 +67,7 @@ class CapacityAPI(IsolatedAsyncioTestCase):
         self.addCleanup(temp.cleanup)
         self.home = await to_thread(Path(temp.name).resolve)
         self.runs=self.home/'runs'
-        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.home,self.runs)),
+        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.home,self.runs, [FAB])),
                     base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})
         self.addAsyncCleanup(self.client.aclose)
         d=(await self.client.get('/api/start')).json()['templates'][0]['draft']

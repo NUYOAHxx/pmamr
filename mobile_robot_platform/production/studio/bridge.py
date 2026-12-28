@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import logging
 import os
 import socket
 import tempfile
@@ -161,8 +162,6 @@ class KitBridge:
                     self.timeline.stop()
             except Exception:
                 # Cleanup of ros.request and halt evidence must continue even if Kit is shutting down.
-                import logging
-
                 logging.getLogger(__name__).exception("Studio timeline stop failed")
 
     def observe(self, run):
@@ -423,6 +422,7 @@ class KitBridge:
             "bench": controlled and getattr(self, "bench", False),
             "started": controlled and self.started,
             "online": True,
+            "ros_domain_id": os.environ.get("ROS_DOMAIN_ID") or None,
             "session": self.session,
             "token": self.token,
             "run": self.name,
@@ -457,7 +457,8 @@ class KitBridge:
 
     def _attach(self, folder):
         p = self.panel
-        require((folder / "dynamics.json").is_file() or station(self.parent)["online"], "请检查导航服务心跳")
+        if not (folder / "dynamics.json").is_file():
+            require_station(station(self.parent))
         p._attach(folder)  # Existing path verifies stage, creates locks and issues ros.request.
         require(p._run is not None, p._status.text)
         self.bench = (folder / "dynamics.json").is_file()
@@ -476,8 +477,8 @@ class KitBridge:
         if action in ("open", "setup", "attach"):
             folder = self._available(name)
             if action != "attach":
-                if action == "setup":
-                    require((folder / "dynamics.json").is_file() or station(self.parent)["online"], "请检查导航服务心跳")
+                if action == "setup" and not (folder / "dynamics.json").is_file():
+                    require_station(station(self.parent))
                 target = first_case(folder).assets["usd"]
                 if action == "setup":
                     stage = self.context.get_stage()
@@ -530,10 +531,9 @@ class KitBridge:
                 not self.started and self.timeline.is_stopped() and not getattr(self.owned, "steps", 0),
                 "时间线不是初始停止状态",
             )
-            require(
-                (getattr(self, "bench", False) or station(self.parent)["online"]) and not (self.parent / name / "halt.json").exists(),
-                "站点不可用或已中止",
-            )
+            require(not (self.parent / name / "halt.json").exists(), "站点不可用或已中止")
+            if not getattr(self, "bench", False):
+                require_station(station(self.parent))
             self.timeline.play()
             self.started = True
         elif action in ("pause_after", "resume"):
@@ -546,6 +546,28 @@ class KitBridge:
             raise ValueError("未知动作")
 
 
+def _domain_check(remote):
+    # Studio and Kit each check their own environment. Never infer a launcher default.
+    local = os.environ.get("ROS_DOMAIN_ID")
+    if remote in (None, "") or not local:
+        missing = "导航服务心跳" if remote in (None, "") else "本进程"
+        return "unknown", f"{missing}未提供域，未核验 ROS_DOMAIN_ID"
+    for label, value in (("本进程", local), ("导航服务", remote)):
+        if type(value) not in (str, int) or not str(value).isascii() or not str(value).isdigit():
+            return "invalid", f"{label} ROS_DOMAIN_ID 格式无效"
+    if local.lstrip("0") != str(remote).lstrip("0"):
+        return "mismatch", f"ROS_DOMAIN_ID 不一致（本进程 {local}，导航服务 {remote}）"
+    return "matched", f"ROS_DOMAIN_ID 一致（{local}）"
+
+
+def require_station(info):
+    require(info["online"], info["reason"])
+    status, reason = _domain_check(info.get("ros_domain_id"))
+    require(status in ("matched", "unknown"), reason)
+    if status == "unknown":
+        logging.getLogger(__name__).warning(reason)
+
+
 def station(parent):
     heartbeat = parent / ".mrp-station.json"
     result = {
@@ -553,6 +575,8 @@ def station(parent):
         "socket_ok": len(str(destination(parent) / "io.sock").encode()) < 100,
         "online": False,
         "reason": "未检测到导航服务心跳",
+        "ros_domain_id": None,
+        "domain_status": "unknown",
         "packages": [],
     }
     if heartbeat.is_symlink() or not heartbeat.is_file():
@@ -564,9 +588,13 @@ def station(parent):
         elif not abs(time.time() - data["time"]) < 6:
             result["reason"] = "导航服务心跳过期，请检查服务状态或时钟"
         elif isinstance(data["packages"], list) and all(isinstance(p, str) for p in data["packages"]):
+            domain = data.get("ros_domain_id")
+            status, reason = _domain_check(domain)
             result.update(
-                online=True,
-                reason="已收到 Jazzy导航服务心跳",
+                online=status in ("matched", "unknown"),
+                reason="已收到 Jazzy 导航服务心跳，" + reason,
+                ros_domain_id=domain,
+                domain_status=status,
                 packages=data["packages"],
                 rviz=data.get("rviz") is True,
                 rviz_control=data.get("rviz_control") is True,

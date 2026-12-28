@@ -630,7 +630,7 @@ function App() {
     { id: 11, detail: queueSummary },
   ]
   const inTrials = trialItems.some(item => item.id === page)
-  const compatible = setup.api_version === 31
+  const compatible = setup.api_version === 32
   async function open(d: Draft, p?: Project, target = 1) {
     if (p && p.id === project?.id && (dirty || survey)) {
       nav(target)

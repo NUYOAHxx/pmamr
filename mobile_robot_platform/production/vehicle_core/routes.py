@@ -47,7 +47,7 @@ def compile_visits(path, raw, plan, robots, routes, jobs, root, zones=None, auto
                     if edge not in checked:
                         settings = dict(raw, **robot)
                         settings.update(start_center_map=previous, goal_center_map=goal, comparison=comparison)
-                        case = course.load_case(path, settings, grids=grids)
+                        case = course.load_case(path, settings, grids=grids, planar=root is None)
                         first = first or case
                         checked.add(edge)
                     if stations.get(label) is spec:

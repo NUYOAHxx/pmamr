@@ -154,6 +154,7 @@ def heartbeat(parent,rviz,stop):
     while not stop.is_set():
         write_json(parent/'.mrp-station.json',dict(time=time.time(),parent=str(parent),
             ros=os.environ.get('ROS_DISTRO'),packages=packages,session=os.environ.get('MRP_STATION_SESSION'),
+            ros_domain_id=os.environ.get('ROS_DOMAIN_ID') or None,
             rviz=rviz_enabled(parent,rviz),rviz_control=True,
             display=bool(os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY'))))
         stop.wait(2)

@@ -24,8 +24,10 @@ try:
     client.request("GET", "/api/start", headers={"x-mrp-studio": "1"})
     response = client.getresponse()
     data = json.load(response) if response.status == 200 else None
-    if not (isinstance(data, dict) and isinstance(data.get("api_version"), int)
-            and isinstance(data.get("templates"), list) and isinstance(data.get("projects"), list)):
+    if not (isinstance(data, dict) and data.get("api_version") == 32
+            and isinstance(data.get("templates"), list) and data["templates"]
+            and isinstance(data["templates"][0], dict) and data["templates"][0].get("site") is True
+            and isinstance(data.get("projects"), list)):
         sys.exit(1)
 except (OSError, http.client.HTTPException, ValueError):
     sys.exit(1)
@@ -33,7 +35,7 @@ PY
 }
 
 if systemctl --user is-active --quiet mrp-studio; then
-    studio_ready || { echo "已有 Studio 单元，但接口未就绪" >&2; exit 1; }
+    studio_ready || { echo "已有 Studio 单元，请检查接口版本 32 和现场地图，更新后重启服务" >&2; exit 1; }
     echo "已有 Studio 在跑，接口正常"
     exit 0
 fi

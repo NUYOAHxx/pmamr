@@ -19,7 +19,7 @@ SOURCES = ('vehicle_core/*.py', 'tools/planar*.py', 'tools/nav2_planar.py', 'too
            'ros2_ws/src/mrp_terminal/*.cpp', 'ros2_ws/src/mrp_terminal/*.hpp',
            'ros2_ws/src/mrp_terminal/*.xml', 'ros2_ws/src/mrp_terminal/CMakeLists.txt',
            'configs/nav2/lattice/*/output.json')
-CHECKS = ('studio.tests.test_direction', 'studio.tests.test_station_matrix',
+CHECKS = ('studio.tests.test_site_map', 'studio.tests.test_direction', 'studio.tests.test_station_matrix',
           'studio.tests.test_point_matrix', 'studio.tests.test_tuning_lab',
           'studio.tests.test_planar_evidence', 'studio.tests.test_api.ApiTests.test_fab_25mm_point_goals')
 

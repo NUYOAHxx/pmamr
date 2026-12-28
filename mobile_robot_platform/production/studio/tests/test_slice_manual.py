@@ -93,7 +93,7 @@ class SceneTest(unittest.TestCase):
             if model == 'carter':
                 continue
             strategy = next(s for s in station_strategies(v) if s['default'])
-            draft = station_draft(self.store,model,strategy,route=True,opening=65,gap=150,options={},names=station_names())
+            draft = station_draft(self.store,model,strategy,route=True,opening=65,gap=150,options={},names=station_names('fab'))
             draft.layout = d.layout
             draft.start = d.start
             summary, packet, _ = compile_project(self.store,draft)
@@ -793,10 +793,11 @@ class SliceApiTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             home = await to_thread(Path(tmp).resolve)
-            transport = httpx.ASGITransport(app=create_app(home, home/'runs'))
+            transport = httpx.ASGITransport(app=create_app(home, home/'runs', [FAB]))
             async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1',
                                         headers={'X-MRP-Studio': '1'}) as client:
-                src = (await client.get('/api/start')).json()['templates'][0]['draft']['source']
+                before = (await client.get('/api/start')).json()['templates']
+                src = next(t['draft']['source'] for t in before if t['synthetic'])
                 ready, release = Event(), Event()
                 def pause(*args):
                     prepare_map(*args)
@@ -815,12 +816,12 @@ class SliceApiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await task).status_code, 499)
                 self.assertFalse((await client.post(url, json={})).json()['pending'])
                 self.assertEqual(list((home/'slices').iterdir()), [])
-                self.assertEqual(len((await client.get('/api/start')).json()['templates']), 1)
+                self.assertEqual((await client.get('/api/start')).json()['templates'], before)
 
     async def test_cut_archive_reload_sample_and_drive(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = await to_thread(Path(tmp).resolve)
-            client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs')),
+            client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs', [FAB])),
                 base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})
             async with client:
                 async def post(endpoint,data):

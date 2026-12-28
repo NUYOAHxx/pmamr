@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import re
+import tempfile
 
 from studio.nav_review import preview_values, generated_values
 from tools.check_studio_nav import generated
@@ -75,19 +76,35 @@ def bindings(row):
     return result
 
 
+def point_poses(scene, site):
+    """Return the historical or site point in metres and degrees, without CLI aliases."""
+    from .point_matrix import GOALS, point_start
+    if (scene not in ('site', 'fab') or site not in GOALS
+            or site.startswith('site-') != (scene == 'site')):
+        raise ValueError(f'Wrong target for scene {scene}: {site}')
+    return point_start(scene, site), GOALS[site]
+
+
 def verify_trial(path, trace, row):
     """Check the recorded switch, target and verdict against the original sampled motion."""
-    from .planar_evidence import verify_arrival_samples
-    from .point_matrix import GOALS, measurement as summarize
+    from .planar_evidence import verify_arrival_samples, verify_start_pose
+    from .point_matrix import measurement as summarize
     from tools.planar_matrix import result
 
     precision = row['mode'] == 'on'
-    goal = GOALS[row['site']]
+    scene = row.get('scene', 'fab')
+    start, goal = point_poses(scene, row['site'])
     model = MODELS[row['model']]
+    if ('start' in row or scene == 'site') and tuple(row.get('start') or ()) != start:
+        raise ValueError(f'Wrong start for {scene}: {path.name}')
+    if 'start_base' in trace or scene == 'site':
+        origin = model.base(Pose(start[0], start[1], math.radians(start[2])))
+        verify_start_pose(trace.get('start_base'), [origin.x, origin.y, origin.yaw])
     target = [goal[0], goal[1], math.radians(goal[2])]
     actual = model.center(Pose(*trace['goal']))
     entry = row.get('entry')
-    if trace.get('entry') != entry or (entry and (not precision or trace.get('destination') != target)):
+    if (trace.get('entry') != entry or (entry and not precision)
+            or (entry or scene == 'site' or 'destination' in trace) and trace.get('destination') != target):
         raise ValueError(f'Wrong point handoff or destination: {path.name}')
     navigation_target = entry['gate'] if entry else target
     if (row['mode'] not in ('on', 'off') or row['requested_precision'] is not precision
@@ -133,9 +150,36 @@ def records(folder):
             yield row, params, inherited, trace
 
 
+def batch_records(directory, settings):
+    """Bind new site traces to the compiled grid as well as the declared file hashes.
+
+    Synthetic archives can predate both layout recording and the current compiler.
+    They retain their original project keys and never use the site compiler.
+    """
+    from .point_matrix import prepare
+    from .precision_matrix import check_record
+    from .projects import Projects, SITE
+
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Projects(Path(tmp), Path(tmp)/'runs', [SITE]) if settings.get('scene') == 'site' else None
+        for row, data, inherited, trace in records(directory):
+            check_record(settings, row)
+            verify_trial(directory/row['trace'], trace, row)
+            if store is not None:
+                strategy = dict(planner=row['planner'], controller=row['controller'],
+                                nav_tuning=row['preset'], precision_stop=row['preset_precision'])
+                packet, _ = prepare(store, row['model'], strategy, row['site'], row['mode'])
+                if (packet['key'] != row['key'] or packet.get('entry') != row.get('entry')
+                        or packet['settings']['nav_tuning'] != row['tuning']):
+                    raise ValueError('Site project snapshot mismatch: '+row['trace'])
+            yield row, data, inherited
+
+
 def measurement(row, batch, params):
     prefix = 'controller_server.goal_checker.'
+    start, goal = point_poses(row.get('scene', 'fab'), row['site'])
     return {**{k:row[k] for k in ('model','planner','controller','mode','site')}, 'batch':batch,
+            'start':encode(start), 'goal':encode(goal),
             'arrival_profile': row.get('arrival_profile') or 'strict',
             **{k:row[k] for k in ('name','planner_plugin','controller_plugin','cruise_plugin','preset_precision',
                 'passed','nav2_action_succeeded','navigation_passed','strict_navigation_passed','terminal_active',
@@ -157,15 +201,23 @@ def write(path, rows):
 
 
 def export(folder, defaults, destination, retry=None):
+    from .precision_matrix import batch_scene, cases
+    settings = json.loads((folder/'settings.json').read_text())
+    scene = batch_scene(settings)
+    batches = [('first', folder, settings)]
+    if retry:
+        repeated = json.loads((retry/'settings.json').read_text())
+        if (batch_scene(repeated) != scene or repeated.get('layout') != settings.get('layout')
+                or repeated.get('map_hashes') != settings.get('map_hashes')):
+            raise ValueError('Retry scene, layout or map hashes differ from the first batch')
+        batches.append(('serial', retry, repeated))
     probes = [json.loads(line) for line in defaults.read_text().splitlines()]
     snapshots, results, params, seen = {}, [], [], set()
     inventory = []
     first = {}
-    for batch, directory in [('first', folder), ('serial', retry)]:
-        if not directory:
-            continue
-        for row, data, inherited, trace in records(directory):
-            verify_trial(directory/row['trace'], trace, row)
+    for batch, directory, config in batches:
+        before = len(results)
+        for row, data, inherited in batch_records(directory, config):
             combo = tuple(row[k] for k in ('model','planner','controller','mode'))
             ident = (combo, row['site'], batch)
             if ident in seen:
@@ -199,19 +251,22 @@ def export(folder, defaults, destination, retry=None):
                     path=path, observed=encode(value), jazzy_omitted=default, comparison=kind, origin=origin,
                     keys=','.join(fields), labels='、'.join(NAV_FIELDS[k]['label'] for k in fields),
                     requested=encode({k: row['tuning'][k] for k in fields}) if fields else ''))
-    settings = json.loads((folder/'settings.json').read_text())
-    from .precision_matrix import cases
+        if len(results) - before != config['total']:
+            raise ValueError(f'Incomplete {batch} batch')
     expected = {((model, s['planner'], s['controller'], mode), site)
                 for model, s, site, mode in cases(settings['site']) if settings.get('mode') in (None, mode)}
     if len(first) != settings['total'] or set(first) != expected:
         raise ValueError('not all requested first runs have a trace')
     if not inventory:
         raise ValueError('no declared parameter inventory in the supplied traces')
-    # A historical batch without a recorded layout remains viewable on its own.
-    # Cross-batch comparisons require an exact layout match in precision_view.
-    if settings.get('layout'):
-        for item in results:
-            item['layout'] = encode(settings['layout'])
+    # A copied parameter table must not silently supply another map's readbacks.
+    metadata = {'scene': scene}
+    for field in ('layout', 'map_hashes'):
+        if settings.get(field) is not None:
+            metadata[field] = encode(settings[field])
+    for table in (results, params, inventory):
+        for item in table:
+            item.update(metadata)
     destination.mkdir(exist_ok=True, parents=True)
     write(destination/'precision-gt25.csv',sorted(results,key=lambda r:tuple(r[k] for k in ('model','planner','controller','site','mode','batch'))))
     write(destination/'precision-parameters-gt25.csv',sorted(params,key=lambda r:tuple(r.values())[:5]))
@@ -388,7 +443,6 @@ def slice_records(store, source, folder):
 def export_slices(source, folders, destination):
     """Copy the three map inputs into a private project; never modify the user's saved project."""
     import shutil
-    import tempfile
     from .projects import Projects
     if len({f.name for f in folders}) != len(folders):
         raise ValueError('Use distinct batch names')

@@ -1,23 +1,23 @@
 {
   "auto_zones": false,
-  "course": "warehouse.json",
+  "course": "fab-site.course.json",
   "shared_start": {
-    "center_map": [null, null, null],
+    "center_map": [3.0, 6.0, 0.0],
     "interval_s": 5.0,
     "min_distance_m": 2.0,
     "rule": "any"
   },
   "zones": {},
   "robots": [
-    {"robot": "robot01", "vehicle": {"model": "differential"}, "parking_center_map": [null, null, null],
+    {"robot": "robot01", "vehicle": {"model": "differential"}, "parking_center_map": [1.5, 6.0, 0.0],
      "navigation": {"planner": "navfn", "controller": "dwb"}},
-    {"robot": "robot02", "vehicle": {"model": "mecanum"}, "parking_center_map": [null, null, null],
+    {"robot": "robot02", "vehicle": {"model": "mecanum"}, "parking_center_map": [1.5, 7.15, 0.0],
      "navigation": {"planner": "smac", "controller": "mppi"}}
   ],
   "tasks": [
-    {"id": "deliver_a", "goal_center_map": [null, null, null], "priority": 20,
+    {"id": "deliver_a", "goal_center_map": [9.0, 6.0, 0.0], "priority": 20,
      "eligible": ["robot01"], "resources": []},
-    {"id": "deliver_b", "goal_center_map": [null, null, null], "priority": 10,
+    {"id": "deliver_b", "goal_center_map": [9.0, 7.15, 0.0], "priority": 10,
      "eligible": ["robot02"], "resources": []}
   ]
 }

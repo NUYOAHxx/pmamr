@@ -1,18 +1,18 @@
 {
-  "course": "warehouse.json",
+  "course": "fab-site.course.json",
   "repeats": 1,
   "variants": [
     {"id": "diff_840", "vehicle": {"model": "differential"}, "dimensions_mm": [840,510,612], "linked": true}
   ],
   "targets": [
-    {"id": "P01", "goal_center_map": [null,null,null]},
-    {"id": "P02", "goal_center_map": [null,null,null]},
-    {"id": "P03", "goal_center_map": [null,null,null]},
-    {"id": "P04", "goal_center_map": [null,null,null]},
-    {"id": "P05", "goal_center_map": [null,null,null]},
-    {"id": "P06", "goal_center_map": [null,null,null]},
-    {"id": "P07", "goal_center_map": [null,null,null]},
-    {"id": "P08", "goal_center_map": [null,null,null]},
-    {"id": "P09", "goal_center_map": [null,null,null]}
+    {"id": "P01", "goal_center_map": [5.0,6.0,0.0]},
+    {"id": "P02", "goal_center_map": [9.0,6.0,0.0]},
+    {"id": "P03", "goal_center_map": [13.0,6.0,0.0]},
+    {"id": "P04", "goal_center_map": [17.0,6.0,0.0]},
+    {"id": "P05", "goal_center_map": [21.0,6.0,0.0]},
+    {"id": "P06", "goal_center_map": [25.0,6.0,0.0]},
+    {"id": "P07", "goal_center_map": [19.0,7.0,0.0]},
+    {"id": "P08", "goal_center_map": [14.0,7.0,0.0]},
+    {"id": "P09", "goal_center_map": [10.0,7.0,0.0]}
   ]
 }

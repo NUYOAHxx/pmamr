@@ -40,7 +40,7 @@ class SupplierAPI(unittest.IsolatedAsyncioTestCase):
     async def test_physics_snapshot_without_model(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             home = await to_thread(Path(tmp).resolve)
-            app = create_app(home,home/"runs")
+            app = create_app(home,home/"runs", [FAB])
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                     base_url="http://127.0.0.1",headers={"X-MRP-Studio":"1"}) as c:
                 template = (await c.get("/api/start")).json()["templates"][0]["draft"]

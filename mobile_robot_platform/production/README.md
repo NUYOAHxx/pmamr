@@ -1,6 +1,10 @@
 # 移动机器人单车与多车导航验收
 
-**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [分片复制包](dist/production-parts.zip) · [总索引](dist/production-parts/00-index.txt) · [部署 ZIP](dist/production-offline.zip) · [整份 TXT](dist/production-copy.txt) · [多车实测与复核](docs/studio/fleet-audit.md) · [逐车数据](docs/studio/fleet-audit-gt25.csv) · [单车组合对照](docs/studio/navigation-audit.md)
+**默认地图**　[现场配置](configs/fab-site.course.json)使用 [fab_map_true.yaml](maps/fab_map_true.yaml) 和 [配套 PGM](maps/fab_map_true.pgm)，1502 × 974 格，25 mm/格。新建单车从 (1.5, 6) 前往 (5, 6)，双车从 [fleet.example.json](configs/fleet.example.json) 读取。现场 USD 另配，未安装时仍可二维预演。正式试验须核实 USD、碰撞体和配准。旧三机台场景保留为可选历史示例。
+
+**本次核验**　[地图迁移与补丁审查](docs/studio/site-map-review.md) · [新图逐车数据](docs/studio/site-fleet-gt25.csv) · [多车原始证据](dist/fleet-evidence-site25.zip) · [系统缺口和验收条件](docs/studio/readiness-review.md)
+
+**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [分片复制包](dist/production-parts.zip) · [总索引](dist/production-parts/00-index.txt) · [部署 ZIP](dist/production-offline.zip) · [整份 TXT](dist/production-copy.txt) · [历史合成场多车实测与复核](docs/studio/fleet-audit.md) · [逐车数据](docs/studio/fleet-audit-gt25.csv) · [历史单车组合对照](docs/studio/navigation-audit.md)
 
 **内网只能粘贴文本时**，发送端下载 [production-parts.zip](dist/production-parts.zip) 并[核对 SHA-256](dist/production-parts.zip.sha256)，解压后打开 offline_copy.html，选择同目录的索引及全部分片。默认每次最多复制 512 KiB 数据。内网只需保存两份文本。
 
@@ -52,7 +56,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 **自动选型**见 [筛选、载荷与报告](GUIDE.md#selection)。使用 [选型模板](configs/selection.example.json) 扫描车体尺寸、货物和 Nav2 组合。先执行 `vehicle_core.batch screen` 预筛，再用 `only` 选择少量组合做正式批测。HTML 可叠加各车实际轨迹，CSV 记录全程扫掠净距、最危险位置、实时率和指令延迟。没有完整仿真验收的组合不参与实测推荐。
 
-**内网 RTF 约 5% 时**，建议先在 warehouse.json 顶层显式设置 `"low_rtf": true`，重新 prepare 并关闭 RViz 和原生采集。参阅[低 RTF 与连续任务](GUIDE.md#p3)，特别注意导航指令的现实时间上限变更。
+**内网 RTF 约 5% 时**，现场模板已在顶层设置 `"low_rtf": true`，重新 prepare 并关闭 RViz 和原生采集。参阅[低 RTF 与连续任务](GUIDE.md#p3)，特别注意导航指令的现实时间上限变更。
 
 **连续多工位任务**使用 [mission 模板](configs/mission.example.json)，支持分轮派单、插单、已审核避让点和首轮错峰出发。另有可选 RGB / RTX 点云记录及独立 [PhysX 轮胎实验](configs/dynamics.example.json)。它们都需要目标机验证，轮速回放不计入闭环验收。
 
@@ -64,13 +68,13 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 ## 正式输入
 
-复制 [course.example.json](configs/course.example.json) 到目标机的试验配置路径并填写全部值。准备程序会拒绝缺字段、空路径、不可读资产、无效地图、缺配准或缺覆盖配置。相对路径相对于配置文件解析，地图 YAML 中的 `image` 相对于地图 YAML 解析，且必须指向 `map_image`（或旧 `map_pgm`）指定的同一张图片。`tests/fixtures/` 只用于本机测试。
+默认使用 [fab-site.course.json](configs/fab-site.course.json)。换场地时复制 [course.example.json](configs/course.example.json) 到试验配置路径并填写全部值。准备程序会拒绝缺字段、空路径、不可读资产、无效地图、缺配准或缺覆盖配置。相对路径相对于配置文件解析，地图 YAML 中的 `image` 相对于地图 YAML 解析，且必须指向 `map_image`（或 `map_pgm`）指定的同一张图片。`tests/fixtures/` 只用于本机测试。
 
 | 配置 | 填写与验证 |
 | --- | --- |
 | `usd`、`physics_scene_prim`、`floor_z_m` | 本地、已审阅的正式 USD 及所有依赖。场景为 Z-up，单位为米，包含一个指定的 `PhysicsScene`。`floor_z_m` 是统一地坪的 USD 世界 Z。碰撞场景须静态、完全加载、无刚体运动或可执行 OmniGraph。实例化碰撞几何需先在正式输入的交付件中展开。 |
 | `floor_clearance_m` | 默认 0.01 m，可设 0–0.02 m。主包络从地坪上方 10 mm 起算，底部薄层继续查非地面障碍。车辆和包络顶面高度不变。只排除已审核的独立地面碰撞体。 |
-| `map_yaml`、`map_image` | Jazzy 静态 trinary 地图，使用平铺 YAML 字段、三元内联 `origin`，图片支持 8 位 PGM 或不透明灰度 PNG（含 RGB/RGBA 存储的灰度 PNG）。旧 PGM 配置仍可只用 `map_pgm`，与 `map_image` 互斥。地图栅格的 `origin` 偏航为零，坐标配准的旋转由下一项提供。起终点完整矩形足迹均须落在自由栅格内。 |
+| `map_yaml`、`map_image` | Jazzy 静态 trinary 地图，使用平铺 YAML 字段、三元内联 `origin`，图片支持 8 位 PGM 或不透明灰度 PNG（含 RGB/RGBA 存储的灰度 PNG）。随包 PGM 使用 `map_pgm`，与 `map_image` 互斥。地图栅格的 `origin` 偏航为零，坐标配准的旋转由下一项提供。起终点完整矩形足迹均须落在自由栅格内。 |
 | `map_from_world`、`registration_anchors` | `[x, y, yaw]` 把 USD 世界平面坐标旋转后平移到 `map`。提供至少三处非共线、有独立实测地图坐标的 USD 锚点 prim。运行时逐点读取 USD 世界坐标并检查残差 ≤2 mm。锚点需要覆盖路线所在区域。 |
 | `start_center_map`、`goal_center_map` | `[x, y, yaw]` 为几何中心的 `map` 位姿，长度单位米，角度单位弧度。间距大于 0.20 m。Nav2 和精停从同一个车型模型换算 `base_link` 目标。 |
 | `coverage.review`、`floor_colliders`、`obstacle_roots`、`nonblocking_visual_roots` | 填写可追溯的场景覆盖审核记录。地坪使用碰撞 prim 的精确路径，只从车体碰撞查询中排除已审核地坪。其余启用的 collider 都归属障碍组，所有可见几何都须明确归类。对高度范围内的阻挡物，检查可见网格具有碰撞 API 或有同组代理包住其盒边界。只将确认可穿过或不影响车体的装饰归入非阻挡视觉组。 |
@@ -78,17 +82,17 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 ### 正式场景地图与本地测试地图
 
-默认 `map_source` 为 `site`。内网直接使用已有的整场静态地图和 USD。固定机台、墙和立柱沿用地图的占用栅格，USD 用于三维场景、射线和碰撞检查。程序不会重新切片、叠加或写回地图。若缺少现场输入，准备失败。仅在本地测试官方 Small Warehouse 时改用 `"map_source": "carter_test"`，保留两个地图字段为 null，设置 `ISAAC_ROS_WORKSPACES` 后读取并核对官方 5.1.0 地图。车型和地图独立，Carter 也可使用现场地图。
+默认 `map_source` 为 `site`。内网直接使用随包整场静态地图和另配的同版 USD。固定机台、墙和立柱沿用地图的占用栅格，USD 用于三维场景、射线和碰撞检查。程序不会重新切片、叠加或写回地图。若缺少现场输入，正式准备失败。仅在本地测试官方 Small Warehouse 时改用 `"map_source": "carter_test"`，保留两个地图字段为 null，设置 `ISAAC_ROS_WORKSPACES` 后读取并核对官方 5.1.0 地图。车型和地图独立，Carter 也可使用现场地图。
 
 下面是内网配置片段。按共享挂载目录修改路径。
 
 ```json
 {
   "map_source": "site",
-  "usd": "/work/mrp/input/factory.usd",
-  "map_yaml": "/work/mrp/input/factory.yaml",
-  "map_image": "/work/mrp/input/factory.png",
-  "clearance_m": {"static": 0.01, "vehicle": 0.05}
+  "usd": "/work/mrp/production/assets/pm_demo_ze_v6_mrp.usd",
+  "map_yaml": "/work/mrp/production/maps/fab_map_true.yaml",
+  "map_pgm": "/work/mrp/production/maps/fab_map_true.pgm",
+  "clearance_m": {"static": 0.10, "vehicle": 0.05}
 }
 ```
 
@@ -112,7 +116,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 | [dual_steer](configs/nav2/dual_steer.json) | 0.506 / 0.506 | 17 / 1 / 19 | 2.0 | 44 |
 | [carter](configs/nav2/carter.json) | 0.652 / 0.652 | 21 / 1 / 23 | 1.7 | 40 |
 
-默认取控制原点到加上静态余量后最远包络角点的距离，按毫米向上取整。包含轮组、载荷、偏置。默认差速车前端 525 mm，半宽 255 mm，静态余量 10 mm，计算为 598 mm。可在单车任务顶层填 `"inflation_m": {"local": 0.6, "global": 0.7}`，省略的一侧仍自动计算。膨胀代价不代表允许接触距离。局部窗口至少 5 米，随外廓、制动距离及预测时域增大。更新后重新 prepare 才会生成新的任务快照。
+默认取控制原点到加上静态余量后最远包络角点的距离，按毫米向上取整。包含轮组、载荷、偏置。现场默认差速车从轮轴到最远端 540 mm，半宽 255 mm，静态余量 100 mm，计算为 732 mm。可在单车任务顶层填 `"inflation_m": {"local": 0.6, "global": 0.7}`，省略的一侧仍自动计算。膨胀代价不代表允许接触距离。局部窗口至少 5 米，随外廓、制动距离及预测时域增大。更新后重新 prepare 才会生成新的任务快照。
 
 Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名单生成一套显示项，各车发布 map 坐标下的 `/<实例名>/vehicle_model`，最多每仿真秒更新 10 次。车顶彩条标出前端。Views 中选择 `Vehicle 3D` 跟随选中的车辆，或保留俯视地图。每辆车的模型及误差、规划、轨迹和预测均可单独开关。station 管理的 RViz 跨兼容任务保留。直接 launch 的 RViz 随该组结束退出。
 
@@ -141,7 +145,7 @@ Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名
 
 ## 选择 Nav2 规划器和控制器
 
-二维预演选型先看 [49 组精停开关对照](docs/studio/point-arrival-gt25.html) 和 [切片随机点、失败诊断与性能复核](docs/studio/point-arrival-gt25.md)。下方 YAML 用于正式任务配置，面板还提供二维专用控制器和实验参数。
+历史合成场与切片选型参考 [49 组精停开关对照](docs/studio/point-arrival-gt25.html) 和 [切片随机点、失败诊断与性能复核](docs/studio/point-arrival-gt25.md)。下方 YAML 用于正式任务配置，面板还提供二维专用控制器和实验参数。
 
 [configs/nav2/](configs/nav2/) 下的五个车型目录提供 39 份完整的 Jazzy Nav2 参数文件，命名为 `<车型>/<规划器>_<控制器>.yaml`。例如 [麦克纳姆 Smac 2D + MPPI](configs/nav2/mecanum/smac_mppi.yaml)、[差速 NavFn + DWB](configs/nav2/differential/navfn_dwb.yaml) 和 [Carter Smac Hybrid + RPP](configs/nav2/carter/smac_rpp.yaml)。这些文件适用于默认车型尺寸和 `robot01` 命名空间，可作为公用 `navigation_launch.py` 的 `params_file`，共享地图、时钟、TF、传感器及控制桥仍由本项目提供。
 
@@ -218,7 +222,7 @@ python3 -B -m vehicle_core.course --case "$CASE" --run "$RUN"
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd "$MRP/ros2_ws"
-colcon build --base-paths src --packages-select mrp_bringup
+colcon build --base-paths src --packages-select mrp_bringup mrp_terminal
 source install/setup.bash
 export ROS_DOMAIN_ID=42
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST

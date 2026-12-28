@@ -1,5 +1,5 @@
 {
-  "course": "warehouse.json",
+  "course": "fab-site.course.json",
   "site_search": {
     "base_vehicles": {
       "differential": {"model":"differential","overrides":{}},

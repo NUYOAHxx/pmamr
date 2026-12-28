@@ -17,9 +17,12 @@ button:hover,button[aria-pressed=true]{background:var(--accent,#e0f2f5);color:va
 .param{grid-template-columns:minmax(112px,1.6fr) repeat(3,minmax(42px,.57fr));overflow-wrap:anywhere;gap:6px}.param span{min-width:0;text-align:right}.param span:first-child{text-align:left}.param small{font-size:11px}
 </style>
 <h2>单点停车 · 精停开关对照</h2>
-<p>二维 GT，25 mm 栅格，100 mm 静态外扩。起点 (7.485, 1.6)，空旷点 (5, 2.5)，近障点 (6.6, 3.6)，目标朝向均为 120°。每格首轮一次，串行复测单列。</p>
+<p><strong id="scene"></strong> · 二维 GT，25 mm 栅格，100 mm 静态外扩。</p>
+<p id="poses"></p>
+<p>坐标按车身中心计算，单位为米。每格首轮一次，串行复测单列。</p>
+<details id="map" hidden><summary>地图文件与 SHA-256</summary><code id="hashes" style="white-space:pre-wrap"></code></details>
 <div class="filters">
-<select id="batch" aria-label="布局"></select><select id="model" aria-label="底盘"><option value="">全部底盘</option></select>
+<select id="batch" aria-label="试验批次"></select><select id="model" aria-label="底盘"><option value="">全部底盘</option></select>
 <select id="controller" aria-label="控制器"><option value="">全部控制器</option></select>
 <select id="filter" aria-label="结果"><option value="all">全部结果</option><option value="direct">关闭也两点通过</option><option value="help">开启才两点通过</option><option value="failed">开启仍有失败</option></select>
 <select id="reason" aria-label="失败原因"><option value="">全部原因</option></select>
@@ -34,17 +37,24 @@ const {batches,catalog}=/*EVIDENCE*/
 const $=id=>document.getElementById(id)
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const ok=s=>['通过','停稳','修正'].includes(s)
-const kinds=['openoff','openon','nearoff','nearon'], titles=['空旷 · 关闭','空旷 · 开启','近障 · 关闭','近障 · 开启']
+const titles=['空旷 · 关闭','空旷 · 开启','近障 · 关闭','近障 · 开启']
+const keys=batch=>batch.sites.flatMap(s=>[s+'off',s+'on'])
+const pose=([x,y,angle])=>'('+x+', '+y+')，朝向 '+angle+'°'
 const all=batches.flatMap(b=>b.groups)
 let selected
-batches.forEach((b,i)=>$('batch').add(new Option(b.name,i)))
+batches.forEach((b,i)=>$('batch').add(new Option('批次 · '+b.name,i)))
 for(const id of ['model','controller'])for(const s of new Set(all.map(r=>r[id])))$(id).add(new Option(id==='controller'?s.toUpperCase():s,s))
-for(const s of new Set(all.flatMap(r=>kinds.map(k=>r.runs[k+'first'][0]))))if(!ok(s))$('reason').add(new Option(s,s))
-function passed(r,mode){return ['open','near'].every(s=>ok(r.runs[s+mode+'first'][0]))}
+for(const s of new Set(batches.flatMap(b=>b.groups.flatMap(r=>keys(b).map(k=>r.runs[k+'first'][0])))))if(!ok(s))$('reason').add(new Option(s,s))
 function render(){
   const batch=batches[$('batch').selectedIndex]
+  const kinds=keys(batch)
+  const passed=(r,mode)=>batch.sites.every(s=>ok(r.runs[s+mode+'first'][0]))
+  $('scene').textContent=batch.label
+  $('poses').textContent='起点 '+pose(batch.start)+'。空旷点 '+pose(batch.goals[0])+'。近障点 '+pose(batch.goals[1])+'。'
+  $('map').hidden=!batch.map_hashes
+  $('hashes').textContent=Object.entries(batch.map_hashes||{}).map(([path,hash])=>path+'  '+hash).join('\n')
   $('limits').textContent=batch.off_profile==='point-3mm-v1'
-    ? '关精停 ≤ 3 mm / 3°，开精停 ≤ 0.01 mm / 0.01°。同布局分批实测，开启列沿用原严格验收批次。'
+    ? '关精停 ≤ 3 mm / 3°，开精停 ≤ 0.01 mm / 0.01°。'+(batch.updated_off?'同图分批实测，开启列沿用原严格验收批次。':'')
     : '两种模式均要求 ≤ 0.01 mm / 0.01°。'
   const rows=batch.groups.filter(r=>
     ['model','controller'].every(id=>!$(id).value||r[id]===$(id).value)&&
@@ -59,6 +69,7 @@ function render(){
 function details(){
   const r=selected
   if(!r){$('detail').replaceChildren();return}
+  const kinds=keys(batches[$('batch').selectedIndex])
   const line=(k,v)=>`<div class="line"><span>${k}</span><span>${v}</span></div>`
   const pair=(v,a)=>v.slice(a,a+2).map(n=>n==null?'—':+n.toFixed(6)).join(' / ')
   const cards=kinds.map((k,i)=>{

@@ -136,6 +136,8 @@ def precision_steps(field, model, pose, *, allow_side=True, hold=.5, initial=Non
     from vehicle_core.model import Pose, STOP, wrap
     goal = Pose(*field.goal)
     entry = getattr(field, 'entry', None)
+    station = getattr(field, 'station', True)
+    free_gate = bool(entry and not station and entry.get('strategy') == 'normal')
     gate_error = None
     if entry and entry.get('strategy') in ('corridor-v1', 'turn-v1'):
         # Nav2 approached the destination axle along the corridor. Measure its
@@ -144,21 +146,24 @@ def precision_steps(field, model, pose, *, allow_side=True, hold=.5, initial=Non
         gate_error = hypot(center.x-entry['gate'][0], center.y-entry['gate'][1])
         goal = model.base(field.destination)
         entry = None
-    controller = PrecisionApproach(model, goal, gate=bool(entry), station=getattr(field, 'station', True),
-                                   free_pivot=bool(entry and entry.get('strategy') == 'point_axis'
-                                                   and model.name == 'differential'),
-                                   allow_side=allow_side, pose_free=getattr(field, 'pose_free', None))
+    pose_free = getattr(field, 'pose_free', None)
+    # A free stop can correct lateral error at a map-checked pivot without
+    # reserving the fixed backoff of an equipment face.
+    free_pivot = bool(entry and model.name == 'differential' and
+                      (entry.get('strategy') == 'point_axis' or (free_gate and pose_free)))
+    controller = PrecisionApproach(model, goal, gate=bool(entry), station=station,
+                                   free_pivot=free_pivot, allow_side=allow_side, pose_free=pose_free)
     state = initial if initial is not None else Actuation.stopped(model)
-    joined = bool(entry and state.twist == STOP and aligned_insertion(field, model, pose))
     limit_xy, limit_yaw = tolerance or (NATIVE_TARGET['goal_xy_m'], NATIVE_TARGET['goal_yaw_rad'])
-    initial_error = model.center(goal).inverse().compose(model.center(pose))
-    arrived = (not entry and hasattr(field, 'destination') and state.twist == STOP
+    initial_error = (field.destination if free_gate else model.center(goal)).inverse().compose(model.center(pose))
+    arrived = ((not entry or free_gate) and hasattr(field, 'destination') and state.twist == STOP
                and hypot(initial_error.x, initial_error.y) <= min(limit_xy, FINE_XY_M)
                and abs(initial_error.yaw) <= min(limit_yaw, FINE_YAW_RAD))
+    joined = bool(entry and not arrived and state.twist == STOP and aligned_insertion(field, model, pose))
     curve = None if joined or arrived else smooth_approach(field, model, pose, state)
     curve_steps = []
     insertion_start = None
-    if curve and entry:
+    if entry and (curve or arrived):
         center = model.center(pose)
         gate_error = hypot(center.x-entry['gate'][0], center.y-entry['gate'][1])
         goal = model.base(field.destination)
@@ -302,9 +307,10 @@ def departure_trial(field, model, fine, hold=.5, *, on_step=None):
     from vehicle_core.drive import Actuation, motion_step
     from vehicle_core.model import Pose, STOP
     from vehicle_core.slot import departure, rotate, straight
-    if not fine['passed'] or fine['hold_s'] < hold or not field.entry:
+    if not fine['passed'] or fine['hold_s'] < hold or not field.entry or not field.entry.get('turn_rad'):
         raise ValueError('departure requires a settled insertion')
-    gate = Pose(*field.entry['gate'])
+    # Both gates are centres. Use the same frozen pivot for prediction and execution.
+    gate = Pose(*field.entry.get('exit_gate', field.entry['gate']))
     turn = field.entry['turn_rad']
     slope = -field.entry['lateral_m'] / field.entry['back_m']
     pivot, end = departure(model, gate, turn)
@@ -318,7 +324,13 @@ def departure_trial(field, model, fine, hold=.5, *, on_step=None):
                     reverse_m=reverse, final_base=[pose.x, pose.y, pose.yaw], final_steers=list(state.steers))
     for phase, target in (('exit', gate), ('turn', pivot), ('depart', end)):
         quiet = 0
-        for step in range(round(60 / DT)):
+        limit = 60.
+        if phase == 'exit' and 'exit_gate' in field.entry:
+            # A 4 m reverse at 50 mm/s alone takes 80 s. Retain the same
+            # settling allowance as insertion, without changing speed or hold.
+            distance = hypot(gate.x-field.destination.x, gate.y-field.destination.y)
+            limit = max(limit, distance / min(model.fine_speed, model.reverse) + 15)
+        for step in range(round(limit / DT)):
             try:
                 if phase == 'turn':
                     cmd = rotate(model, pose, model.base(pivot), turn)

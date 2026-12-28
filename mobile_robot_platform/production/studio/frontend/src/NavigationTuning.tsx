@@ -3,6 +3,8 @@ import { api, message, models, type Draft, type Template } from './api'
 import { controllerLabel, plannerLabel } from './Workspace'
 import './navigationTuning.css'
 
+const scenes = { site: 'FAB 现场 · fab_map_true', fab: '历史对照 · FAB 三机台合成场' }
+type Scene = keyof typeof scenes
 type Run = {
   stage: 'screen' | 'validation'
   changes: Record<string, number>
@@ -30,12 +32,12 @@ type Lab = {
   state: 'idle' | 'running' | 'stopping' | 'finished' | 'error' | 'cancelled'
   catalog: Record<string, Record<string, string[]>>
   heading: string[]
-  request?: { profile: Draft; fields: string[]; mode: string; repeat: number; joint?: boolean; robust?: boolean }
+  request?: { profile: Draft; scene?: Scene; fields: string[]; mode: string; repeat: number; joint?: boolean; robust?: boolean }
   current?: Run
   rows: Run[]
   error?: string
   summary?: {
-    decision: string; regressions: string[]; error?: string
+    scene?: Scene; decision: string; regressions: string[]; error?: string
     recommended?: Record<string, number>
     baseline?: Record<string, number>
     selected: number | null
@@ -58,7 +60,7 @@ const scores: Record<string, string> = {
 }
 const siteLabel = (site: string) => {
   const [id, condition] = site.split('@')
-  return (sites[id] ?? id) + (condition === 'stress' ? '（扰动）' : '')
+  return (sites[id.replace(/^site-/, '')] ?? id) + (condition === 'stress' ? '（扰动）' : '')
 }
 const stage = (r: Run) => `${r.stage === 'screen' ? '初筛' : '复核'} · ${siteLabel(r.site)}${r.stress ? '（扰动）' : ''} · 第 ${r.repeat} 轮`
 const fmt = (v?: number | null) => v == null ? '—' : Number(v.toFixed(5))
@@ -86,6 +88,7 @@ export function NavigationTuning({ draft: d, template: t }: { draft: Draft; temp
   const [lab, setLab] = useState<Lab>()
   const [error, fail] = useState('')
   const [pending, wait] = useState(false)
+  const [scene, setScene] = useState<Scene>('site')
   const [choice, choose] = useState('')
   const [extra, setExtra] = useState<string[]>([])
   const [repeat, times] = useState(2)
@@ -135,15 +138,19 @@ export function NavigationTuning({ draft: d, template: t }: { draft: Draft; temp
     try {
       const data = await api<Lab>(`navigation-tuning${stop ? '/stop' : ''}`, stop ? {} : {
         profile: { model, size, speed, motion, structure, planner, controller },
-        fields: targets, repeat, joint: paired, robust, mode: direct ? 'direct' : 'strategy',
+        scene, fields: targets, repeat, joint: paired, robust, mode: direct ? 'direct' : 'strategy',
       })
       setLab(data)
     } catch (err) { fail(message(err)) } finally { wait(false) }
   }
   return <div className="navScreening">
-    <h4>自动调参 · FAB 单点对照</h4>
+    <h4>自动调参 · 单点对照</h4>
     <p>使用所选车的尺寸、载荷与运动上限，按当前组合的单点预设建立基线。固定 25 mm 栅格、100 mm 净距和严格停车验收。项目地图、工位和手动覆盖不参与，不会写回项目。</p>
     {!active && lab && (unsupported ? <p role="status">请选用支持二维单点预演的自研底盘和组合。</p> : <>
+      <label>对照地图<select value={scene} onChange={e => setScene(e.target.value as Scene)}>
+        <option value="site">{scenes.site}</option>
+        <option value="fab">{scenes.fab}</option>
+      </select></label>
       <label>筛选参数<select value={field} onChange={e => { choose(e.target.value); setExtra([]); setJoint(false) }}>
         {fields.map(k => <option key={k} value={k}>{t.nav_fields[k].label}</option>)}
       </select></label>
@@ -180,6 +187,7 @@ export function NavigationTuning({ draft: d, template: t }: { draft: Draft; temp
     {error && <p role="alert">{error}</p>}
     {p && request && lab && <div className="screenResult">
       <b>{active ? '正在调参' : '最近一次调参'} · {models[p.model]} · {plannerLabel(p.planner, p.model, p.controller)} + {controllerLabel(p.controller)}</b>
+      <p>对照地图 · {scenes[summary?.scene ?? request.scene ?? 'fab']}</p>
       <p>{p.size.join(' × ')} mm · {request.fields.map(label).join('、')} · {request.mode === 'direct' ? '关闭追加精停和可选末段' : '单点预设'}{request.joint && ' · 含联合变化'}{request.robust && ' · 含扰动复核'}</p>
       <div role="status">{lab.state === 'stopping' ? '正在停止…' : active ? (lab.current ? stage(lab.current) : '正在准备基线…') :
         lab.state === 'cancelled' ? '已停止，未给出建议' : lab.error || (summary && verdict[summary.decision])}

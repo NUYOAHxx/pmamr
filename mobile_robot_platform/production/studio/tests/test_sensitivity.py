@@ -9,6 +9,7 @@ import httpx
 
 from studio.sensitivity import analyze
 from studio.server import create_app
+from studio.projects import FAB
 from vehicle_core.course import digest, write_json
 
 
@@ -126,7 +127,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_frozen_studio_sweep(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
             home = await to_thread(Path(tmp).resolve)
-            app = create_app(home, home / 'runs')
+            app = create_app(home, home / 'runs', [FAB])
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1',
                                          headers={'X-MRP-Studio': '1'}) as client:
                 draft = (await client.get('/api/start')).raise_for_status().json()['templates'][0]['draft']

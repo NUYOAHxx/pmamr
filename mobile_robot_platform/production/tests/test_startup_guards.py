@@ -107,7 +107,9 @@ class StartupGuards(unittest.TestCase):
         with patch('http.client.HTTPConnection') as connect, patch.object(sys, 'argv', ['-', '8603']):
             client = connect.return_value
             for payload, valid in [(b'<html>', False), (b'{}', False),
-                                   (b'{"api_version":31,"templates":[],"projects":[]}', True)]:
+                                   (b'{"api_version":31,"templates":[{"site":true}],"projects":[]}', False),
+                                   (b'{"api_version":32,"templates":[],"projects":[]}', False),
+                                   (b'{"api_version":32,"templates":[{"site":true}],"projects":[]}', True)]:
                 response = io.BytesIO(payload)
                 response.status = 200
                 client.getresponse.return_value = response

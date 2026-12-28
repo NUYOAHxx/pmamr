@@ -7,7 +7,38 @@ from tools.planar_matrix import verify_graceful_arrival
 from vehicle_core.course import DT
 from vehicle_core.direction import DirectionCheck, first_conflict
 from vehicle_core.model import Pose, STOP, Twist, load_model, wrap
-from vehicle_core.nav_config import POINT_ARRIVAL, within_target
+from vehicle_core.nav_config import POINT_ARRIVAL, lattice_filepath, navigation_identity, within_target
+
+
+def verify_fleet_readback(trace, member, model):
+    """Rebuild the launched nodes from observed values, never today's presets."""
+    audit = trace.get('navigation_readback')
+    if not isinstance(audit, dict):
+        raise ValueError('缺少车队 Nav2 读回')
+    keys, observed = audit.get('generated_keys'), audit.get('observed')
+    if (audit.get('status') != 'matched' or any(audit.get(k) for k in ('errors', 'missing', 'differences'))
+            or not isinstance(keys, list) or not keys or not isinstance(observed, dict)
+            or audit.get('checked') != len(keys) or not all(isinstance(k, str) and k in observed for k in keys)
+            or len(set(keys)) != len(keys) or trace.get('tuning') != member['settings']['nav_tuning']):
+        raise ValueError('车队 Nav2 读回缺失、重复或与调参不符')
+    groups, checker = {}, {}
+    for key in keys:
+        node, _, field = key.partition('.')
+        if not node or not field or isinstance(observed[key], dict):
+            raise ValueError('车队 Nav2 读回字段无效')
+        groups.setdefault(node, {'ros__parameters': {}})['ros__parameters'][field] = observed[key]
+        if key.startswith('controller_server.goal_checker.'):
+            checker[field.removeprefix('goal_checker.')] = observed[key]
+    # The 2-D worker runs the planning and tracking actions directly.
+    expected = {k: v for k, v in member['navigation_identity'].items()
+                if k not in ('bt_navigator', 'smoother_server', 'behavior_server')}
+    if 'planner_server' not in groups or not checker or checker != trace.get('checker'):
+        raise ValueError('车队到位判据与 Nav2 读回不符')
+    path = groups['planner_server']['ros__parameters'].get('GridBased.lattice_filepath')
+    if path is not None and path not in [lattice_filepath(model, mm/1000) for mm in (10, 25, 50)]:
+        raise ValueError('车队读回的运动基元路径无效')
+    if navigation_identity(model, groups, trace['namespace']) != expected:
+        raise ValueError('车队 Nav2 实际读回与冻结配置不符')
 
 
 def verify_graceful(trace, packet, passed):

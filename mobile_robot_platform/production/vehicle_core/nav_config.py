@@ -791,10 +791,12 @@ def vehicle_profile(model, settings=None):
     return profile
 
 
-def safety_configuration(model, settings, profile):
+def safety_configuration(model, settings, profile, *, resolution=None):
     from vehicle_core.course import DT
     options = tuning(settings)
     defaults = {k:v[0] for k,v in SAFETY_FIELDS.items()}
+    if resolution is not None:
+        defaults['local_resolution_m'] = resolution
     defaults.update({k:profile[k] for k in MAP_LIMITS})
     values = {k:options.get(k,v) for k,v in defaults.items()}
     padding = settings.get('clearance_m', {}).get('static', .01)
@@ -1017,11 +1019,12 @@ def graceful_profile(model):
         raise ValueError('此底盘尚无 Graceful 预演模板')
     # Keep the FAB experiment explicit. Selecting only the plugin retains its defaults.
     options = dict(goal_xy_m=.000005, goal_yaw_rad=.00004, goal_stopped=1, goal_linear_mps=.000001,
-                   smoothing_hz=100., local_resolution_m=.01, progress_radius_m=.01, progress_timeout_s=15.,
-                   hybrid_forward=1, max_planning_time=12.,
+                   smoothing_hz=100., local_resolution_m=.01, progress_radius_m=.001, progress_timeout_s=90.,
+                   hybrid_forward=1, max_planning_time=30.,
                    graceful_min_m=.15, graceful_max_m=.55, graceful_slowdown_m=.32, graceful_yaw_rps=.8,
                    graceful_min_yaw=.000001, graceful_rotation_scale=2., graceful_initial_yaw=.42,
-                   graceful_final_rotation=0, graceful_control_hz=50.)
+                   # Prefer a final in-place turn. Explicit project overrides still win.
+                   graceful_final_rotation=1, graceful_control_hz=50.)
     if model.name == 'differential':
         # An integer-degree target must be representable without changing the path endpoint.
         options.update(angle_quantization_bins=360, graceful_max_m=.45, graceful_slowdown_m=.18)
@@ -1094,7 +1097,7 @@ def nav_parameters(case):
         if values.get('graceful_min_m', .25) > values.get('graceful_max_m', 1.0):
             raise ValueError('Graceful 最小前视距离不能大于最大前视距离')
     profile = vehicle_profile(model, case.settings)
-    safety = safety_configuration(model, case.settings, profile)
+    safety = safety_configuration(model, case.settings, profile, resolution=resolution)
     if safety['errors']:
         raise ValueError('；'.join(safety['errors']))
     limits = safety['effective']
@@ -1195,7 +1198,9 @@ def nav_parameters(case):
                                  'plugin': 'nav2_bt_navigator::NavigateToPoseNavigator'}),
         'controller_server': node(
             controller_frequency=20.0, enable_stamped_cmd_vel=True, odom_topic='odom',
-            costmap_update_timeout=0.3, failure_tolerance=0.3, use_realtime_priority=False,
+            # Jazzy retries NoValidControl with zero commands. Downstream speed
+            # limiting and the progress check have separate timing contracts.
+            costmap_update_timeout=0.3, failure_tolerance=4.0, use_realtime_priority=False,
             min_x_velocity_threshold=0.0001, min_y_velocity_threshold=0.001, min_theta_velocity_threshold=0.0001,
             progress_checker_plugins=['progress_checker'], goal_checker_plugins=['goal_checker'],
             controller_plugins=['FollowPath'], progress_checker={

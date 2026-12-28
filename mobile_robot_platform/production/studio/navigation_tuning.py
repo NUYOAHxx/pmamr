@@ -1,4 +1,4 @@
-"""Screen single-factor or paired candidates on FAB GT and challenge on unseen goals.
+"""Screen single-factor or paired candidates and challenge on unseen goals on the same map.
 
 The catalog strategy, vehicle, safety limits and arrival criteria are held fixed.
 Only the experiment directory is written. A recommendation is never applied to a project.
@@ -14,8 +14,8 @@ from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S
 from vehicle_core.nav_config import arrival_limits
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import NAV_FIELDS, point_strategies, uses_smac_hybrid
-from .point_matrix import trial, vehicle_options
-from .projects import FAB, Projects
+from .point_matrix import SCENES, add_scene_argument, point_id, point_source, trial, vehicle_options
+from .projects import Projects
 
 
 # Direct scalar bindings only. Never search safety, goal tolerances, stop time,
@@ -30,6 +30,7 @@ FIELDS = {
     'nmpc': ('terminal_nmpc_lookahead', 'terminal_fine_switch'),
 }
 HEADING = ('mppi_axis_weight', 'dwb_axis_scale')
+HEADING_SITES = {point_id(scene, site) for scene in SCENES for site in ('aisle', 'return')}
 
 
 def fields_for(base, model):
@@ -44,13 +45,14 @@ def fields_for(base, model):
     return fields
 
 
-def sites(model, heading, faces_forward):
+def sites(model, heading, faces_forward, scene='site'):
     if heading:
-        return ('aisle',), ('return', 'side', 'reverse', 'near')
-    challenge = ('near', 'diagonal')
-    if model.holonomic and faces_forward:
-        challenge += ('return', 'side', 'reverse')
-    return ('open', 'turn'), challenge
+        screen, challenge = ('aisle',), ('return', 'side', 'reverse', 'near')
+    else:
+        screen, challenge = ('open', 'turn'), ('near', 'diagonal')
+        if model.holonomic and faces_forward:
+            challenge += ('return', 'side', 'reverse')
+    return tuple(point_id(scene, s) for s in screen), tuple(point_id(scene, s) for s in challenge)
 
 
 def candidates(base, model, field, baseline, values=None):
@@ -152,7 +154,7 @@ def admissible(row):
     xy, yaw = arrival_limits(None if row.get('precision_started') else row.get('arrival_profile'))
     if row['final']['center_mm'] > xy*1000 or row['final']['yaw_deg'] > math.degrees(yaw):
         return False
-    if row['site'] in ('aisle', 'return'):
+    if row['site'] in HEADING_SITES:
         a = row.get('aisle') or {}
         if not row.get('axis_critic') or not a.get('traversed') or not a.get('distance_m', 0.) >= 5. or not all(
                 isinstance(a.get(k), (float, int)) and math.isfinite(a[k]) for k in
@@ -170,7 +172,7 @@ def metrics(rows):
                   total_s=max(r['elapsed_s'] + (r.get('precision_s') or 0.) for r in rows),
                   intervention_s=max(r['intervention_s'] for r in rows),
                   reverse_m=max(r['translation']['reverse_m'] for r in rows))
-    lanes = [r['aisle'] for r in rows if r['site'] in ('aisle', 'return')]
+    lanes = [r['aisle'] for r in rows if r['site'] in HEADING_SITES]
     if lanes:
         result.update(off_heading=1.-min(a['forward_within_5deg'] for a in lanes),
                       **{k: max(a[k] for a in lanes) for k in
@@ -244,11 +246,12 @@ def decision(summary):
 
 def run(args, base, vehicle, store, *, progress=None, on_worker=None):
     model = MODELS[args.model]
+    scene, _ = point_source(store, getattr(args, 'scene', None))
     heading = args.fields[0] in HEADING
-    screen, validation = sites(model, heading, not base['nav_tuning'].get('travel_mode'))
+    screen, validation = sites(model, heading, not base['nav_tuning'].get('travel_mode'), scene)
     joint, robust = getattr(args, 'joint', False), getattr(args, 'robust', False)
     summary = dict(model=args.model, planner=args.planner, controller=args.controller, mode=args.mode,
-                   joint=joint, robust=robust,
+                   scene=scene, joint=joint, robust=robust,
                    vehicle=vehicle, repeat=args.repeat, screen=screen, validation=validation,
                    candidates=[], selected=None, recommended=None, validation_passed=False)
     with (args.out/'results.jsonl').open('x') as log:
@@ -260,9 +263,9 @@ def run(args, base, vehicle, store, *, progress=None, on_worker=None):
             for n in range(1, args.repeat+1):
                 for site, stress in ((s, v) for s in goals for v in variants):
                     if progress:
-                        progress(dict(stage=stage, candidate=index, changes=changes, site=site, repeat=n, stress=stress))
+                        progress(dict(stage=stage, candidate=index, changes=changes, scene=scene, site=site, repeat=n, stress=stress))
                     key, row = trial(store, args.model, strategy, site, args.mode, vehicle, n, folder,
-                                     args.domain, on_worker=on_worker, stress=stress)
+                                     args.domain, on_worker=on_worker, stress=stress, scene=scene)
                     path = folder/(key+'.json')
                     row.update(stage=stage, candidate=index, changes=changes, trace_path=str(path.relative_to(args.out)))
                     audit_trial(row, json.loads(path.read_text()) if path.exists() else {}, args.fields, changes,
@@ -316,6 +319,7 @@ def run(args, base, vehicle, store, *, progress=None, on_worker=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_scene_argument(parser)
     parser.add_argument('--model', choices=tuple(k for k in MODELS if k != 'carter'), required=True)
     parser.add_argument('--planner', choices=('navfn', 'smac', 'smac2d', 'lattice'), default='navfn')
     parser.add_argument('--controller', choices=FIELDS, required=True)
@@ -351,7 +355,7 @@ def main():
         parser.error(str(exc))
     args.out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
-        summary = run(args, base, vehicle, Projects(Path(tmp), Path(tmp)/'runs', [FAB]))
+        summary = run(args, base, vehicle, Projects(Path(tmp), Path(tmp)/'runs', [SCENES[args.scene]]))
     summary['decision'], summary['regressions'] = decision(summary)
     (args.out/'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False)+'\n')
     return int(not summary['validation_passed'])

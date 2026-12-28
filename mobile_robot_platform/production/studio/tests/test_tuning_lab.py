@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from studio.navigation_tuning import better_candidate, decision, site_regressions
 from studio.planar import Lab, Trial
+from studio.projects import FAB, SITE
 from studio.tuning_lab import Screening, TuningLab
 
 
@@ -40,10 +41,26 @@ class TuningTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 Screening(profile={**self.profile, **change}, fields=self.fields).inputs()
         with TestClient(self.app) as api:
+            self.assertEqual(api.post('/api/navigation-tuning', json={
+                'profile': self.profile, 'fields': self.fields, 'scene': 'arbitrary'}).status_code, 422)
             self.assertEqual(api.post('/api/navigation-tuning', json={**self.request.model_dump(mode='json'),
                                                                      'domain': 17}).status_code, 422)
             self.assertEqual(api.get('/api/navigation-tuning').json()['state'], 'idle')
         self.assertFalse(self.lab.root.exists())
+
+    def test_request_selects_isolated_store_and_persists_actual_scene(self):
+        with TestClient(self.app) as api, patch('studio.tuning_lab.run', return_value={
+                'error': 'no readback', 'selected': None}) as run:
+            for options, scene, path in [({}, 'site', SITE), ({'scene': 'fab'}, 'fab', FAB)]:
+                result = api.post('/api/navigation-tuning', json={
+                    'profile': self.profile, 'fields': self.fields, **options})
+                self.assertEqual(result.status_code, 200)
+                self.planar.thread.join(4)
+                args, _, _, store = run.call_args.args
+                self.assertEqual(args.scene, scene)
+                self.assertEqual([p for p, _ in store.sources.values()], [path])
+                saved = json.loads((self.lab.root/'latest.json').read_text())
+                self.assertEqual(saved['request']['scene'], scene)
 
     def test_paired_screen_adds_only_cartesian_neighbors_and_keeps_original(self):
         from studio.navigation_tuning import variations
@@ -109,6 +126,11 @@ class TuningTests(unittest.TestCase):
             restored = TuningLab(FastAPI(), Lab(self.home))
             self.assertEqual(restored.get(), self.lab.get())
             self.assertIsNone(restored.lab.thread)
+            latest = self.lab.root / 'latest.json'
+            legacy = json.loads(latest.read_text())
+            legacy['request'].pop('scene')
+            latest.write_text(json.dumps(legacy))
+            self.assertEqual(TuningLab(FastAPI(), Lab(self.home)).get()['request']['scene'], 'fab')
             for invalid in ['{', '[]', json.dumps(dict(self.lab.get(), state='running'))]:
                 (self.lab.root / 'latest.json').write_text(invalid)
                 self.assertEqual(TuningLab(FastAPI(), Lab(self.home)).get()['state'], 'idle')

@@ -97,6 +97,49 @@ def compile_fleet(store, draft, stress):
     return summary, payload, first
 
 
+def _route_entries(case, path, raw, draft, visits, preferred):
+    """Use centre poses throughout. Only the worker converts Nav2 goals to base poses."""
+    from vehicle_core.course import FINE_CAPTURE_M
+    from vehicle_core.slot import departure, search_free
+    from vehicle_core.traffic import parked_vehicles
+
+    gaps = case.settings['clearance_m']
+    parked = [m.envelope_pose(base) for m, base in parked_vehicles(case.settings).values()]
+    start = case.start
+    entries = []
+    for i, visit in enumerate(visits):
+        target = visit['comparison']['target']
+        goal = Pose(*visit['goal_center_map'])
+        depart = i + 1 < len(visits)
+        # The compiler appends a synthetic home visit to *each* cycle. Its
+        # display name and coordinates can also belong to a user-defined stop.
+        home = draft.route.return_home and (i+1) % (len(draft.route.ids)+1) == 0
+        if home:
+            entry = None
+        elif 'station_map' in target:
+            dock = next(scenes.station_cases(path, raw, [target], dict(
+                adaptive_entry=True, entry_distance_m=preferred / 1000), planar=True))
+            entry = dict(dock.settings['comparison']['entry_plan'],
+                         gate=[dock.nav_goal.x, dock.nav_goal.y, dock.nav_goal.yaw],
+                         preferred_mm=preferred)
+        else:
+            try:
+                entry = search_free(case.planning_grid, case.model, goal, preferred, gaps['static'],
+                                    start, FINE_CAPTURE_M, automatic=draft.entry_mm is None,
+                                    depart=depart, parked=parked, gap=gaps['vehicle'])
+            except ValueError as exc:
+                raise ValueError(f'第 {i+1} 站 {target["id"]}：{exc}') from exc
+        entries.append(entry)
+        # Only a nominal start for gate selection. The next path is planned
+        # from the measured stop's simulated departure, then checked at exit.
+        if depart and entry:
+            swivel = Pose(*entry.get('exit_gate', entry['gate']))
+            _, start = departure(case.model, swivel, entry['turn_rad'])
+        else:
+            start = goal
+    return entries
+
+
 def compile_project(store, draft, *, stress=False, study=False, fleet_member=False, _fixed_pivot_replay=False,
                     _legacy_precision_replay=False, _axis_v1_replay=False):
     if study:
@@ -126,8 +169,6 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
     if draft.vehicle_source == 'supplier' or draft.design_physics is not None:
         raise ValueError('二维预演不能复现厂商资产或关节动力学，请使用 Isaac Sim 验证。')
     with tempfile.TemporaryDirectory() as tmp:
-        # A precision stop at a machine includes an approach and a safe exit.
-        # Ordinary free waypoints in the same tour keep their point targets.
         preferred = draft.station_entry_mm()
         path, raw, plan = store.settings(draft, Path(tmp)/'preview')
         if preferred and not draft.route:
@@ -145,31 +186,26 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
             case, _ = routes.single(path, raw, draft, plan, None, visits=visits)
             station_flags = ['station_map' in v['comparison']['target'] for v in visits]
             stops = [(v['comparison']['target']['id'], v['goal_center_map']) for v in visits]
-            if preferred and any(station_flags):
-                # Reuse the exact station search (including exit sweep) in visit order.
-                # Free points and the optional return home have no insertion.
-                for visit, station in zip(visits, station_flags, strict=True):
-                    if not station:
-                        entries.append(None)
-                        continue
-                    target = visit['comparison']['target']
-                    dock = next(scenes.station_cases(path, raw, [target], dict(
-                        adaptive_entry=True, entry_distance_m=preferred / 1000)))
-                    entries.append(dict(dock.settings['comparison']['entry_plan'],
-                                        gate=[dock.nav_goal.x, dock.nav_goal.y, dock.nav_goal.yaw],
-                                        preferred_mm=preferred))
+            if preferred:
+                entries = _route_entries(case, path, raw, draft, visits, preferred)
         elif plan:
             targets = plan.pop('targets')
             if len(targets)*draft.station_repeats > 40:
                 raise ValueError('单批项目预演最多 40 段，请减少工位或重复次数')
-            cases = list(scenes.station_cases(path, raw, targets, plan))
+            if preferred and draft.entry_mm is None and any('goal_center_map' in t for t in targets):
+                # Automatic machine entry must not force independent free
+                # points through the same gate. Explicit batch settings apply to all.
+                cases = [next(scenes.station_cases(path, raw, [t], plan if 'station_map' in t else {}, planar=True))
+                         for t in targets]
+            else:
+                cases = list(scenes.station_cases(path, raw, targets, plan, planar=True))
             case = cases[0]
             station_flags = ['station_map' in c.settings['comparison']['target']
                              for c in cases for _ in range(draft.station_repeats)]
             if plan.get('adaptive_entry'):
                 entries = [dict(c.settings['comparison']['entry_plan'],
                                 gate=[c.nav_goal.x,c.nav_goal.y,c.nav_goal.yaw],
-                                preferred_mm=preferred)
+                                preferred_mm=preferred) if 'entry_plan' in c.settings['comparison'] else None
                            for c in cases for _ in range(draft.station_repeats)]
             stops = [(c.settings['comparison']['target']['id'], c.settings['goal_center_map'])
                      for c in cases for _ in range(draft.station_repeats)]

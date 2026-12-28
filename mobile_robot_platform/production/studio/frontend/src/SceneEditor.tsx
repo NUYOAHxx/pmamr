@@ -479,6 +479,12 @@ export default function SceneEditor({
   )
   const stopPanel = (idx: number, index: (i: number) => void, center?: number[]) => {
     const stop = stops[idx]
+    const single = (d.mode ?? 'single') === 'single'
+    const route = single ? d.route : null
+    const activeStops = route ? stops.filter((s) => route.ids.includes(s.id)) : stops
+    const entryEnabled = stop && d.mode !== 'fleet' &&
+      (route ? route.ids.includes(stop.id) : (!single || !d.single_goal)) &&
+      activeStops.every((s) => !!s.goal_center_map || (s.side ?? 'front') === 'front')
     const referenced = (id: string) =>
       d.fleet_plan?.standby === id ||
       d.route?.ids.includes(id) ||
@@ -603,7 +609,6 @@ export default function SceneEditor({
                           gap_mm: stop.gap_mm,
                           goal_center_map: center!,
                         }),
-                        entry_mm: null,
                       })
                   }}
                 >
@@ -657,7 +662,7 @@ export default function SceneEditor({
                           const side = e.target.value
                           edit({
                             stops: replace(stops, idx, { ...stop, side, interface: null }),
-                            entry_mm: null,
+                            ...(entryEnabled && side !== 'front' ? { entry_mm: null } : {}),
                           })
                         }}
                       >
@@ -676,25 +681,38 @@ export default function SceneEditor({
                 <Numeric label="车体包络至机台面 mm" value={stop.gap_mm} set={(gap_mm) => updateStop({ gap_mm })} />
                 <StationGap gap={stop.gap_mm} clearance={(d.static_clearance_m ?? t.clearance) * 1000} />
                 {fit}
+              </>
+            )}
+            {entryEnabled ? (
+              <>
                 <label className="toggle">
                   <input
                     type="checkbox"
-                    disabled={stops.some((v) => !!v.goal_center_map || v.side !== 'front')}
-                    checked={!!d.entry_mm}
+                    checked={d.entry_mm != null}
                     onChange={(e) => edit(e.target.checked ? { entry_mm: 250, precision_stop: true } : { entry_mm: null })}
                   />
-                  自定义首选切入距离（同时开启到站精停）
+                  自定义首选切入距离（全项目共用，同时开启到站精停）
                 </label>
-                <p className="help">二维预演开启到站精停后，机台工位自动检查切入与退站空间。默认从 250 mm 开始搜索，实际距离由车辆包络和障碍决定。</p>
-                {d.entry_mm && (
+                <p className="help">
+                  {stop.goal_center_map && route && '二维精停巡回按车头方向直线进站，自动从 80 mm 起找最短可行距离，上限 250 mm。单独指定一站时默认直达。中途站另查倒车和转向空间，末站停留，返回起点直接导航。'}
+                  {stop.goal_center_map && !route && '逐站复位时自由点默认直达。自定义后与机台工位共用切入和退站空间检查，每趟从起点出发，到站停留。'}
+                  {!stop.goal_center_map && '二维预演开启到站精停后，前侧机台工位默认从 250 mm 开始检查切入和退站空间。'}
+                  自定义距离为 80–600 mm，步长 10 mm，空间不足时会尝试缩短。
+                </p>
+                {d.entry_mm != null && (
                   <Numeric
                     label="首选切入距离 mm"
                     step={10}
+                    bounds={[80, 600]}
                     value={d.entry_mm}
                     set={(entry_mm) => edit({ entry_mm })}
                   />
                 )}
               </>
+            ) : (
+              <p className="help">
+                请在工位任务中选择当前工位。自定义切入距离要求所选机台均为前侧停靠，车队不使用该设置。
+              </p>
             )}
           </>
         )}

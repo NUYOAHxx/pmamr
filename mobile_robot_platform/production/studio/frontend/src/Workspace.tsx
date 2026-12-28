@@ -268,8 +268,9 @@ export function isolatedJob(source: Draft, index: number): Draft | undefined {
 }
 
 function stationGoal(d: Draft) {
-  return (d.mode ?? 'single') === 'single' && (!!d.route || !d.single_goal) &&
-    !!d.stops?.some(s => !s.goal_center_map && (!d.route || d.route.ids.includes(s.id)))
+  if ((d.mode ?? 'single') !== 'single' || !d.stops?.length || (d.single_goal && !d.route)) return false
+  const tour = d.route && (d.route.ids.length > 1 || d.route.return_home || d.route.cycles > 1)
+  return !!(d.entry_mm || tour || d.stops.some(s => !s.goal_center_map && (!d.route || d.route.ids.includes(s.id))))
 }
 
 export function navigationStrategies(t: Template, d: Draft, model: string, fleetRadius?: number) {
@@ -558,7 +559,7 @@ export function NavigationChoices({ draft: d, edit, template: t, precisionSlot, 
         ))}
       </div>
       {stationEntry && <p className="strategyNote">
-        机台工位先检查进出空间，再低速入位。巡回时先规划下一段，规划成功才退站。
+        先检查进出空间，再低速入位。自由点巡回自动切入最多 250 mm，空间不足会缩短或提示冲突。先规划下一段，规划成功才退站。
       </p>}
       {gate && precision && !stationEntry && <p className="strategyNote">
         当前项目沿用旧版工位设置，直接导航至站点。重新开启到站精停可检查切入和退站空间。
@@ -573,7 +574,7 @@ export function NavigationChoices({ draft: d, edit, template: t, precisionSlot, 
           {showSamples && (
             <p className="strategyPresetLegend">
               {gate ? '精停开启 · 按一次巡回完成的站数排序，未执行站计入六站总数。' : `精停${precision ? '开启' : '关闭'} · 按历史四个目标的通过数排序（固定两点、切片两点）。`}
-              仅供对照历史预设。运行版本和自动交接参数可能不同。
+              历史合成场和切片样本仅供对照，不能代表当前地图的成功率。
             </p>
           )}
           {gate && !precision && <p className="strategyPresetLegend">六站巡回样本仅适用于开启精停的工位任务。</p>}

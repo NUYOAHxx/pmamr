@@ -313,7 +313,7 @@ class UsdApi(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as folder:
             home = Path(folder)
             root = FAB.parent / "FAB.usda"
-            app = create_app(home, home / "runs", usd_files=[root])
+            app = create_app(home, home / "runs", [FAB], usd_files=[root])
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://localhost",

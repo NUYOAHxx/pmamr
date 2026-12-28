@@ -30,7 +30,7 @@ from .host_usage import HostUsage
 from .bridge import ENDPOINT, rpc, run_folder, station
 from .preflight import check_navigation, inspect_run
 from .history import list_runs, read_run
-from .projects import FAB, ROOT, Draft, Projects, PresetSave
+from .projects import FAB, ROOT, SITE, Draft, Projects, PresetSave
 
 WEB = Path(__file__).parent / "frontend/dist"
 
@@ -71,7 +71,10 @@ class RvizSetting(BaseModel):
 
 
 def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, launcher=None):
-    store = Projects(home, runs, [FAB, *courses])
+    store = Projects(home, runs, [*courses, SITE, FAB])
+    # A broken bundled map must not silently select the historical demo.
+    site_key = next(key for key, (path, _) in store.sources.items() if path == SITE)
+    store.grid(site_key, image=False)
     engine = Engine(store, launcher)
     roots = [store.runs, *(p.resolve(strict=True) for p in archives)]
     sample = ROOT / "dist/FAB-p01"
@@ -157,13 +160,15 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
             try:
                 templates.append(store.template(key))
             except (ValueError, KeyError, OSError, TypeError, AttributeError) as e:
+                if key == site_key:
+                    raise ValueError(f"默认现场地图不可用，请检查 {SITE.name} 和 maps 目录。{e}") from e
                 warnings.append(f"{store.sources[key][0].name}：{e}")
 
         def paths(items):
             return [str(Path(p).expanduser().resolve()) for p in items]
 
         return {
-            "api_version": 31,
+            "api_version": 32,
             "templates": templates,
             "projects": store.list(),
             "trash": store.list(True),
@@ -419,7 +424,9 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     def scene(key: str, layout: scenes.Layout | None = None):
         path, raw = store.source(key)
         grid, image = store.grid(key, layout)
-        return {"map_from_world": raw.get("map_from_world"), "floor": raw.get("floor_z_m",0), **scenes.scene_info(path == FAB, raw, layout), **map_info(key, grid, image)}
+        return {"map_from_world": raw.get("map_from_world"), "floor": raw.get("floor_z_m",0),
+                "map_only": path == SITE and not (path.parent / raw["usd"]).is_file(),
+                **scenes.scene_info(path == FAB, raw, layout), **map_info(key, grid, image)}
 
     @app.get("/api/map/{key}")
     def grid_image(key: str):

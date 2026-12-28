@@ -12,8 +12,8 @@ from vehicle_core.direction import first_conflict
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import point_strategies
 from .planar import Trial, project_leg
-from .point_matrix import measurement, run
-from .projects import Draft, FAB, Projects
+from .point_matrix import SCENES, add_scene_argument, measurement, point_source, run
+from .projects import Draft, Projects
 from .rehearsal import compile_project
 
 
@@ -31,12 +31,16 @@ def prepare(store, detour, reverse, wall, stress):
     strategy = next(s for s in point_strategies(MODELS['mecanum'])
                     if s['planner'] == 'navfn' and s['controller'] == 'mppi')
     sx, x, yaw = (12., 3., math.pi) if reverse else (3., 12., 0.)
-    bounds = [6., 0., 9., 7.] if wall else [6., 1.3, 9., 1.9]
-    draft = Draft.model_validate(dict(name='FAB 单向绕行', source=next(iter(store.sources)),
+    scene, source = point_source(store)
+    y = 6.5 if scene == 'site' else 1.6
+    limits = (-6.475, 17.875) if scene == 'site' else (0., 7.)
+    lower, upper = limits if wall else (y-.3, y+.3)
+    bounds = [6., lower, 9., upper]
+    draft = Draft.model_validate(dict(name='单向绕行 · '+scene, source=source,
         model='mecanum', vehicle_source='design', size=[840., 510., 612.], speed=1.2,
         static_clearance_m=.1, layout=dict(grid_mm=25, opening_deg=60., aisle_mm=3200,
-            machine_spacing_mm=1200, offsets=[[0., 0., 0.]] * 3),
-        start=[sx, 1.6, yaw], goal=[x, 1.6, yaw], single_goal=True,
+            machine_spacing_mm=1200, offsets=[[0., 0., 0.]] * 3) if scene == 'fab' else None,
+        start=[sx, y, yaw], goal=[x, y, yaw], single_goal=True,
         planner='navfn', controller='mppi', precision_stop=True,
         nav_tuning=dict(strategy['nav_tuning'], local_resolution_m=.025),
         direction_checks=[dict(axis='x', sign=1, bounds=bounds)],
@@ -68,6 +72,7 @@ def outcome(row, trace):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_scene_argument(parser)
     parser.add_argument('--domain', type=int, default=78)
     parser.add_argument('--repeat', type=int, default=1)
     parser.add_argument('--out', type=Path, required=True)
@@ -77,11 +82,11 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     failed = 0
     with tempfile.TemporaryDirectory() as tmp, (args.out/'results.jsonl').open('x') as output:
-        store = Projects(Path(tmp), Path(tmp)/'runs', [FAB])
+        store = Projects(Path(tmp), Path(tmp)/'runs', [SCENES[args.scene]])
         for repeat in range(1, args.repeat+1):
             for name, *options, expected in CASES:
                 path = args.out / f'{name}-{repeat}.json'
-                record = dict(case=name, repeat=repeat, expected=expected, actual='failed', passed=False)
+                record = dict(scene=args.scene, case=name, repeat=repeat, expected=expected, actual='failed', passed=False)
                 try:
                     packet, spec = prepare(store, *options)
                     record.update(key=packet['key'], rules=packet['direction_checks'])

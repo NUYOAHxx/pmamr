@@ -29,7 +29,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             raw[key] = str(FAB.parent / raw[key])
         raw["vehicle"]["overrides"] = {"forward": 0.65}
         self.other.write_text(json.dumps(raw))
-        self.app = create_app(self.home, self.runs, [self.other])
+        self.app = create_app(self.home, self.runs, [FAB, self.other])
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app),
             base_url="http://127.0.0.1",
@@ -1514,6 +1514,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run['planner']['minimum_turning_radius'], preview['inventory']['turn']['auto'])
             self.assertEqual(opts['goal_xy_m'], .000005)
             self.assertEqual(opts['goal_yaw_rad'], 4e-05)
+            self.assertEqual(opts['progress_radius_m'], .001)
+            self.assertEqual(opts['progress_timeout_s'], 90.)
+            self.assertEqual(run['planner']['max_planning_time'], 30.)
             self.assertFalse(opts.get('terminal_range_m'))
             self.assertFalse(run['settings']['low_rtf'])
             self.assertNotIn('yaw_samples', opts)
@@ -1521,7 +1524,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run['study']['controller']['v_linear_min'], .000001)
             self.assertEqual(run['study']['controller']['slowdown_radius'], .18 if model == 'differential' else .32)
             self.assertEqual(run['study']['controller']['max_lookahead'], .45 if model == 'differential' else .55)
-            self.assertEqual(run['study']['controller']['prefer_final_rotation'], False)
+            self.assertIs(run['study']['controller']['prefer_final_rotation'], True)
             self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .000005)
             self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], 4e-05)
             self.assertEqual(run['study']['hz'], 50.)

@@ -1,8 +1,11 @@
 """Check the evidence boundaries before publishing paired trial results."""
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from studio.point_matrix import BatchCapacity
 from studio.precision_matrix import cases
@@ -10,10 +13,169 @@ from studio.precision_report import canonical, records, source, verify_trial
 from studio.precision_view import outcome
 
 
+class FixedReportTests(unittest.TestCase):
+    """Run the real compiler, summary, trace checks and export with a failed worker fixture."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.defaults = self.root/'defaults.jsonl'
+        self.defaults.write_text(json.dumps(dict(planner='navfn', controller='dwb', supplied=[], defaults={})))
+        one_strategy = patch('studio.precision_matrix.cases', side_effect=lambda sites: (
+            (m, s, site, mode) for m, s, site, mode in cases(sites)
+            if (m, s['planner'], s['controller']) == ('differential', 'navfn', 'dwb')))
+        one_strategy.start()
+        self.addCleanup(one_strategy.stop)
+
+    @staticmethod
+    def worker(path, packet, spec, domain, **kwargs):
+        from tools.planar_matrix import result
+        from vehicle_core.model import load_model, Pose
+        model = load_model(packet['vehicle'])
+        def base(point):
+            p = model.base(Pose(*point))
+            return [p.x, p.y, p.yaw]
+        params = {'planner_server.GridBased.plugin': 'nav2_navfn_planner::NavfnPlanner',
+                  'controller_server.FollowPath.plugin': 'dwb_core::DWBLocalPlanner',
+                  'controller_server.goal_checker.xy_goal_tolerance': spec.overrides['goal_xy_m'],
+                  'controller_server.goal_checker.yaw_goal_tolerance': spec.overrides['goal_yaw_rad']}
+        trace = dict(scene='project', project_key=packet['key'], model=spec.model,
+                     planner=spec.planner, controller=spec.controller, tuning=spec.overrides,
+                     start_base=base(packet['start']), destination=packet['target'], goal=base(packet['target']),
+                     final_error_m=1., yaw_error_rad=0., failures=['timeout'], navigation_passed=False,
+                     navigation_readback=dict(status='matched', checked=len(params), generated_keys=list(params),
+                                              observed={**params, 'map.topic': '/map'}),
+                     arrival_profile=packet.get('arrival_profile'))
+        path.write_text(json.dumps(trace))
+        return result(path, 1, 'project', spec.planner, spec.controller, spec.overrides,
+                      model=spec.model, precision=spec.precision)
+
+    def batch(self, name, *flags):
+        from studio.precision_matrix import main
+        out = self.root/name
+        args = ['precision_matrix', '--jobs', '1', '--out', str(out), *flags]
+        with patch('sys.argv', args), patch('studio.point_matrix.run', self.worker), redirect_stdout(StringIO()):
+            self.assertEqual(main(), 1)
+        return out
+
+    def test_site_matrix_to_csv_and_offline_view_with_retry(self):
+        from studio.precision_report import export
+        from studio.precision_view import read, render
+        folder = self.batch('first')
+        retry = self.batch('serial', '--retry', str(folder), '--retry-mode', 'on')
+        out = self.root/'report'
+        self.assertEqual(export(folder, self.defaults, out, retry), (6, 8, 2))
+        hashes = json.loads((folder/'settings.json').read_text())['map_hashes']
+        for suffix in ('', '-parameters', '-inherited'):
+            for row in read(out, suffix):
+                self.assertEqual(row['scene'], 'site')
+                self.assertEqual(json.loads(row['map_hashes']), hashes)
+                self.assertFalse(row.get('layout'))
+        page = out/'report.html'
+        render([('trial', out)], page)
+        html = page.read_text()
+        data = json.loads(html.split('const {batches,catalog}=')[1].splitlines()[0])['batches'][0]
+        self.assertEqual(data['sites'], ['site-open', 'site-near'])
+        self.assertEqual(data['start'], [1.5, 6., 0.])
+        self.assertEqual(data['goals'], [[5., 6., 0.], [7.5, 7.05, 90.]])
+        self.assertEqual(data['map_hashes'], hashes)
+        self.assertIn('site-nearonserial', data['groups'][0]['runs'])
+        self.assertNotIn('7.485', html)
+
+    def test_no_relabelling_settings_rows_or_frozen_keys(self):
+        from studio.precision_report import export
+        folder = self.batch('site')
+        old = self.batch('legacy', '--scene', 'fab')
+        out = self.root/'report'
+        with self.assertRaisesRegex(ValueError, 'Retry scene'):
+            export(folder, self.defaults, out, old)
+        settings = folder/'settings.json'
+        saved = json.loads(settings.read_text())
+        for change in (dict(scene='fab'), dict(site=['open', 'near']), dict(layout={'grid_mm': 25}),
+                       dict(map_hashes=None), dict(map_hashes={**saved['map_hashes'], 'fab_map_true.yaml': 'a'*64})):
+            settings.write_text(json.dumps(saved | change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                export(folder, self.defaults, out)
+        settings.write_text(json.dumps(saved))
+        log = folder/'domain-65.jsonl'
+        row, *rest = log.read_text().splitlines()
+        first = json.loads(row)
+        for change in (dict(scene='fab'), dict(site='open'), dict(start=[7.485, 1.6, 90.]),
+                       dict(map_hashes={}), dict(goal=[5., 2.5, 120.])):
+            log.write_text('\n'.join([json.dumps(first | change), *rest]))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                export(folder, self.defaults, out)
+        # Matching keys between trace and row alone cannot bind the map.
+        first['key'] = json.loads((old/'domain-65.jsonl').read_text().splitlines()[0])['key']
+        log.write_text('\n'.join([json.dumps(first), *rest]))
+        path = folder/first['trace']
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), project_key=first['key'])))
+        with self.assertRaisesRegex(ValueError, 'snapshot'):
+            export(folder, self.defaults, out)
+        self.assertFalse(out.exists())
+
+    def test_split_switches_need_same_map_in_all_three_tables(self):
+        from studio.precision_report import export, write
+        from studio.precision_view import dataset, read, render
+        first, update, old = (self.root/name for name in ('site-csv', 'off-csv', 'fab-csv'))
+        export(self.batch('on', '--mode', 'on'), self.defaults, first)
+        export(self.batch('off', '--mode', 'off'), self.defaults, update)
+        export(self.batch('fab', '--scene', 'fab'), self.defaults, old)
+        paired = dataset('pair', first, {}, update)
+        self.assertEqual((paired['scene'], paired['off_profile']), ('site', 'point-3mm-v1'))
+        with self.assertRaisesRegex(ValueError, 'scene'):
+            dataset('pair', old, {}, update)
+        for suffix in ('', '-parameters', '-inherited'):
+            rows = list(read(update, suffix))
+            file = update/f'precision{suffix}-gt25.csv'
+            hashes = json.loads(rows[0]['map_hashes'])
+            for field in hashes:
+                wrong = dict(rows[0], map_hashes=json.dumps({**hashes, field: '1'*64}))
+                write(file, [wrong, *rows[1:]])
+                with self.subTest(suffix=suffix, file=field), self.assertRaisesRegex(ValueError, 'hashes'):
+                    dataset('pair', first, {}, update)
+            write(file, [r for r in read(old, suffix) if r['mode'] == 'off'])
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, 'scene'):
+                dataset('pair', first, {}, update)
+            write(file, rows)
+        render([('pair', first)], self.root/'paired.html', update)
+        self.assertTrue((self.root/'paired.html').is_file())
+
+    def test_historical_csv_without_scene_never_becomes_site_evidence(self):
+        from studio.precision_report import export, write
+        from studio.precision_view import dataset, read, render
+        out = self.root/'old'
+        export(self.batch('fab', '--scene', 'fab'), self.defaults, out)
+        for suffix in ('', '-parameters', '-inherited'):
+            rows = [{k: v for k, v in r.items() if k not in ('scene', 'layout', 'start', 'goal')}
+                    for r in read(out, suffix)]
+            write(out/f'precision{suffix}-gt25.csv', rows)
+        batch = dataset('site', out, {})
+        self.assertEqual(batch['scene'], 'fab')
+        self.assertIn('合成', batch['label'])
+        self.assertEqual(batch['start'], (7.485, 1.6, 90.))
+        self.assertEqual(batch['goals'], [(5., 2.5, 120.), (6.6, 3.6, 120.)])
+        current = self.root/'current'
+        export(self.batch('site'), self.defaults, current)
+        with self.assertRaisesRegex(ValueError, 'separate reports'):
+            render([('one', out), ('two', current)], self.root/'mixed.html')
+        rows = list(read(out))
+        for change in (dict(site='site-open'), dict(scene='site'), dict(goal='[5,6,0]')):
+            write(out/'precision-gt25.csv', [dict(rows[0], **change), *rows[1:]])
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                dataset('pair', out, {})
+
+
 class EvidenceTests(unittest.TestCase):
+    def test_frozen_viewer_pairs_match_the_trial_catalog(self):
+        from studio.precision_report import point_poses
+        from studio.precision_view import PAIRS
+        for scene, (start, goals) in PAIRS.items():
+            for site, goal in goals.items():
+                self.assertEqual(point_poses(scene, site), (start, goal))
+
     def test_slice_seed_groups_and_exportable_combinations(self):
         from contextlib import redirect_stderr
-        from io import StringIO
         from studio.slice_matrix import parse_args
         base = ['--source', 'unused', '--out', 'unused', '--case', 'differential/smac/graceful']
         self.assertEqual(parse_args(base)[0].seed, [80, 81, 82])
@@ -119,7 +281,6 @@ class EvidenceTests(unittest.TestCase):
 
     def test_current_view_uses_measured_off_rows_and_strict_on_rows(self):
         from studio.precision_view import paired_rows
-        from unittest.mock import patch
         old = [dict(mode='on'), dict(mode='off')]
         current = [dict(mode='off', arrival_profile='point-3mm-v1')]
         with patch('studio.precision_view.read', side_effect=[old, current]):
@@ -130,7 +291,6 @@ class EvidenceTests(unittest.TestCase):
 
     def test_combining_measurements_requires_same_layout_and_plugins(self):
         from studio.precision_view import dataset, METRICS
-        from unittest.mock import patch
         row = dict(mode='on', model='differential', planner='navfn', controller='dwb', preset='{}',
                    layout='{"grid_mm":25}', name='NavFn + DWB', batch='first', site='open',
                    planner_plugin='NavFn', controller_plugin='DWB', cruise_plugin='',
@@ -171,7 +331,6 @@ class EvidenceTests(unittest.TestCase):
 
     def test_export_rejects_wrong_switch_target_verdict_and_missing_stop_evidence(self):
         import math
-        from unittest.mock import patch
         from vehicle_core.model import MODELS, Pose
         model = MODELS['differential']
         goal = model.base(Pose(5., 2.5, math.radians(120)))

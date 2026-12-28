@@ -1,15 +1,66 @@
+import base64
+import io
+import json
 import math
+import zlib
+from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from studio.point_matrix import measurement, prepare, vehicle_options
-from studio.projects import Draft, Projects, FAB
+from studio.point_matrix import GOALS, main, measurement, prepare, trial, vehicle_options
+from studio.projects import Draft, Projects, FAB, SITE
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import point_strategies, strategy_catalog, tuning
 
 
 class PointStrategies(unittest.TestCase):
+    def test_default_uses_site_pixels_even_with_fab_first(self):
+        from vehicle_core.course import load_grid
+        maps = SITE.parents[1] / 'maps'
+        grid = load_grid(maps/'fab_map_true.yaml', maps/'fab_map_true.pgm')
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Projects(Path(tmp), Path(tmp)/'runs', [FAB, SITE])
+            strategy = next(s for s in point_strategies(MODELS['mecanum']) if s['point_default'])
+            with patch('studio.point_matrix.new_fab_layout', side_effect=AssertionError):
+                packet, spec = prepare(store, 'mecanum', strategy, 'open', 'strategy')
+            self.assertEqual(packet['start'], [1.5, 6., 0.])
+            self.assertEqual(packet['target'], [5., 6., 0.])
+            self.assertEqual(packet['origin'], grid.origin)
+            self.assertEqual(packet['resolution'], .025)
+            self.assertEqual(spec.overrides['local_resolution_m'], .025)
+            self.assertEqual(zlib.decompress(base64.b64decode(packet['cells'])), grid.data)
+            old, _ = prepare(store, 'mecanum', strategy, 'open', 'strategy', scene='fab')
+            self.assertEqual(old['target'], [5., 2.5, math.radians(120)])
+            self.assertNotEqual(old['key'], packet['key'])
+            with self.assertRaises(ValueError):
+                prepare(store, 'mecanum', strategy, 'site-open', 'strategy', scene='fab')
+
+    def test_point_cli_records_distinct_sites_and_preserves_fab_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for scene, flags, site in [('site', [], 'site-open'), ('fab', ['--scene', 'fab'], 'open')]:
+                out = Path(tmp)/scene
+                args = ['point_matrix', '--out', str(out), '--model', 'mecanum', '--planner', 'smac',
+                        '--controller', 'mppi', '--check', *flags]
+                with patch('sys.argv', args), redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(), 0)
+                rows = list(map(json.loads, (out/'results.jsonl').read_text().splitlines()))
+                self.assertEqual([r['site'] for r in rows], [site, site.replace('open', 'near')])
+                for row in rows:
+                    self.assertEqual(row['scene'], scene)
+                    self.assertEqual(tuple(row['goal']), GOALS[row['site']])
+                    self.assertTrue(row['preflight'])
+            store = Projects(Path(tmp), Path(tmp)/'runs', [FAB])
+            strategy = next(s for s in point_strategies(MODELS['mecanum'])
+                            if s['planner'] == 'smac' and s['controller'] == 'mppi')
+            key, row = trial(store, 'mecanum', strategy, 'near', 'strategy', {}, 1, Path(tmp), 85, check=True)
+            self.assertEqual(key, 'mecanum-smac-mppi-strategy-near-1')
+            self.assertEqual(row['key'], rows[1]['key'])
+            self.assertEqual(row['goal'], (6.6, 3.6, 120.))
+            with self.assertRaises(ValueError):
+                prepare(store, 'mecanum', strategy, 'open', 'strategy', scene='site')
+
     def test_tuning_uses_only_effective_fields_on_all_point_strategies(self):
         from studio.navigation_tuning import candidates, fields_for
         from tools.check_studio_nav import generated
@@ -97,6 +148,9 @@ class PointStrategies(unittest.TestCase):
         self.assertEqual(site_regressions({'turn': before}, {'turn': long_reverse}), {'turn': ['reverse_m']})
         self.assertEqual(before['center_mm'], 12.)
         self.assertEqual(before['total_s'], 30.)
+        for site in ('site-aisle', 'site-return'):
+            self.assertEqual(metrics([dict(row, site=site)]), before)
+            self.assertIsNone(metrics([dict(row, site=site, aisle=None)]))
         improved = dict(before, center_mm=6.)
         self.assertTrue(improvement(before, improved))
         self.assertFalse(improvement(before, dict(improved, yaw_deg=4.)))
@@ -156,13 +210,30 @@ class PointStrategies(unittest.TestCase):
             self.assertEqual(before, strategy_catalog(model))
 
     def test_studio_compares_only_the_matching_task_and_precision_mode(self):
-        from studio.strategy_evidence import with_samples
-        from vehicle_core.nav_config import station_strategies
+        from studio.strategy_evidence import point_samples, with_samples
+        from vehicle_core.nav_config import graceful_profile, station_strategies
+
+        # These totals belong to the recorded FAB presets. Check the live
+        # Graceful presets separately before reconstructing the historical ones.
+        for name, model in MODELS.items():
+            for item in with_samples(name, point_strategies(model)):
+                if item['controller'] == 'graceful':
+                    sample = point_samples()[name, item['planner'], 'graceful']
+                    for mode in ('on', 'off'):
+                        self.assertEqual(mode in item['evidence'], item['nav_tuning'] == sample[mode, 'preset'])
+
+        def recorded_graceful(model):
+            preset = graceful_profile(model)
+            preset['nav_tuning'].update(progress_radius_m=.01, progress_timeout_s=15.,
+                                        max_planning_time=12., graceful_final_rotation=0)
+            return preset
+
         points = []
         tours = []
-        for name, model in MODELS.items():
-            points.extend(with_samples(name, point_strategies(model)))
-            tours.extend(with_samples(name, station_strategies(model), station=True))
+        with patch('vehicle_core.nav_config.graceful_profile', recorded_graceful):
+            for name, model in MODELS.items():
+                points.extend(with_samples(name, point_strategies(model)))
+                tours.extend(with_samples(name, station_strategies(model), station=True))
         self.assertEqual(len(points), 49)
         for mode, expected in [('on', 100), ('off', 37)]:
             matched = [item['evidence'][mode] for item in points if mode in item['evidence']]

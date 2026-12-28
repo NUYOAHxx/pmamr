@@ -1,6 +1,6 @@
 {
   "auto_zones": false,
-  "course": "course.example.json",
+  "course": "fab-site.course.json",
   "zones": {},
   "robots": [
     {
@@ -8,11 +8,7 @@
       "vehicle": {
         "model": "differential"
       },
-      "start_center_map": [
-        null,
-        null,
-        null
-      ],
+      "start_center_map": [1.5, 6.0, 0.0],
       "navigation": {
         "planner": "smac",
         "controller": "mppi"
@@ -23,11 +19,7 @@
       "vehicle": {
         "model": "mecanum"
       },
-      "start_center_map": [
-        null,
-        null,
-        null
-      ],
+      "start_center_map": [6.0, 6.0, 0.0],
       "navigation": {
         "planner": "smac",
         "controller": "mppi"
@@ -38,11 +30,7 @@
       "vehicle": {
         "model": "orthogonal_omni"
       },
-      "start_center_map": [
-        null,
-        null,
-        null
-      ],
+      "start_center_map": [10.5, 6.0, 0.0],
       "navigation": {
         "planner": "smac",
         "controller": "mppi"
@@ -53,11 +41,7 @@
       "vehicle": {
         "model": "dual_steer"
       },
-      "start_center_map": [
-        null,
-        null,
-        null
-      ],
+      "start_center_map": [15.0, 6.0, 0.0],
       "navigation": {
         "planner": "smac",
         "controller": "mppi"
@@ -114,11 +98,7 @@
           }
         }
       },
-      "start_center_map": [
-        null,
-        null,
-        null
-      ],
+      "start_center_map": [19.5, 6.0, 0.0],
       "navigation": {
         "planner": "navfn",
         "controller": "dwb"
@@ -128,11 +108,7 @@
   "tasks": [
     {
       "id": "delivery_1",
-      "goal_center_map": [
-        null,
-        null,
-        null
-      ],
+      "goal_center_map": [3.5, 6.0, 0.0],
       "priority": 5,
       "eligible": [
         "robot01"
@@ -141,11 +117,7 @@
     },
     {
       "id": "delivery_2",
-      "goal_center_map": [
-        null,
-        null,
-        null
-      ],
+      "goal_center_map": [8.0, 6.0, 0.0],
       "priority": 4,
       "eligible": [
         "robot02"
@@ -154,11 +126,7 @@
     },
     {
       "id": "delivery_3",
-      "goal_center_map": [
-        null,
-        null,
-        null
-      ],
+      "goal_center_map": [12.5, 6.0, 0.0],
       "priority": 3,
       "eligible": [
         "robot03"
@@ -167,11 +135,7 @@
     },
     {
       "id": "delivery_4",
-      "goal_center_map": [
-        null,
-        null,
-        null
-      ],
+      "goal_center_map": [17.0, 6.0, 0.0],
       "priority": 2,
       "eligible": [
         "robot04"
@@ -180,11 +144,7 @@
     },
     {
       "id": "delivery_5",
-      "goal_center_map": [
-        null,
-        null,
-        null
-      ],
+      "goal_center_map": [21.5, 6.0, 0.0],
       "priority": 1,
       "eligible": [
         "robot05"

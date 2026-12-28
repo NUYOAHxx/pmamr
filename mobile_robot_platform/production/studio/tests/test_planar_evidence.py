@@ -10,6 +10,7 @@ from unittest.mock import patch
 import httpx
 
 from studio.server import create_app
+from studio.projects import FAB
 from studio.planar_evidence import verify_graceful
 from tools.nav2_planar import configure_travel
 from tools import planar_matrix as matrix
@@ -457,7 +458,7 @@ class GracefulProject(unittest.IsolatedAsyncioTestCase):
     async def test_station_and_continuous_route_use_direct_goals(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            app = create_app(home, home/'runs')
+            app = create_app(home, home/'runs', [FAB])
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1',
                                          headers={'X-MRP-Studio': '1'}) as client:
                 draft = (await client.get('/api/start')).raise_for_status().json()['templates'][0]['draft']

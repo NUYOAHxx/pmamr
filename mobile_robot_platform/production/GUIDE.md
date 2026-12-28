@@ -1,5 +1,9 @@
 # 移动机器人仿真平台 · 新手与内网迁移手册
 
+**先在随包地图验证**　打开 Studio 新建项目，选择默认的 FAB 现场 · fab_map_true · 25 mm。单车初始航向 0°，起点 (1.5, 6)，终点 (5, 6)。多车示例预置差速、麦克纳姆各一辆，全队精停默认关闭。先核对地图、车辆和导航参数，再按需要开启精停。直接运行二维预演无需 USD。完整接入按 [内网部署](DEPLOY_NAV.md) 操作。当前已知失败和样本边界见[现场地图核验](docs/studio/site-map-review.md)。
+
+**切换场景**　新建、自动调参和单点、方向、六站批测默认使用现场图。单点、六站和方向批测可显式传 `--scene fab` 对照历史合成场。下文三机台几何、杆间隙、六面及十二面样例只对该合成场有效。现场设备位置须由使用方核对。
+
 [Full Kit 工作台操作手册](WORKBENCH.md) · 任务编辑、连续测试恢复、三维筛选和选型报告。
 
 **现场尺寸搜索**　请先读 [内网搜索、细筛、闭环复核与重测](SITE_SEARCH.md)。可直接引用已有仓库配置和九点文件，也可填写 [现场模板](configs/site-scan.example.json)。下方 FAB 仅用于离线示例。
@@ -205,7 +209,7 @@ production/
 | `configs/nav2/dual_steer.json` | 双舵轮的进展时限和预测窗口 |
 | `configs/nav2/carter.json` | 官方车型对照参数 |
 
-同名子目录合计 24 份完整 YAML。每份都是默认尺寸、默认车名 robot01 的一套完整 Nav2 节点参数。下面每个文件名都相对于对应车型目录。
+同名子目录合计 39 份完整 YAML。每份都是默认尺寸、默认车名 robot01 的一套完整 Nav2 节点参数。下面每个文件名都相对于对应车型目录。
 
 | 文件名 | 车型范围 | 功能 |
 | --- | --- | --- |
@@ -215,6 +219,9 @@ production/
 | `smac_dwb.yaml` | 全部五款 | Smac 路径与 DWB |
 | `smac_mppi.yaml` | 全部五款 | Smac 路径与 MPPI |
 | `smac_rpp.yaml` | 差速、Carter | Smac Hybrid 的前进路径与 RPP |
+| `lattice_dwb.yaml`、`lattice_mppi.yaml` | 全部五款 | 与默认 25 mm 图匹配的运动基元 |
+| `lattice_rpp.yaml` | 差速、Carter | 基元规划与纯追踪 |
+| `navfn_nmpc.yaml`、`smac_nmpc.yaml`、`lattice_nmpc.yaml` | 双舵轮 | NMPC 和 MPPI 巡航，需 mrp_terminal |
 
 Smac 在差速和 Carter 使用 Hybrid，其余使用 2D。MPPI 按车型选 DiffDrive 或 Omni。双舵轮在执行层仍受舵角和舵速限制。修改车型 JSON 或参数生成器后重新导出。正式任务按当前车名和尺寸重新生成，仅读取运行目录里的冻结文件，直接修改导出物不会改变任务。
 
@@ -241,7 +248,7 @@ Smac 在差速和 Carter 使用 Hybrid，其余使用 2D。MPPI 按车型选 Dif
 | `vehicle_core/visual.py` | Sim 与 RViz 共用的车体、车轮、滚子、舵轮支座几何 |
 | `vehicle_core/carter.py` | Carter 几何与资产哈希、控制映射和审计校验 |
 | `vehicle_core/nav_config.py` | 将车型、足迹、限速和插件组合生成为 ROS 参数 |
-| `vehicle_core/export_nav2.py` | 生成或校验 24 份默认参数文件 |
+| `vehicle_core/export_nav2.py` | 生成或校验 39 份默认参数文件 |
 | `exts/mrp.fullkit/config/extension.toml` | Kit 扩展声明、模块与依赖 |
 | `exts/mrp.fullkit/mrp_fullkit/__init__.py` | 扩展窗口、绑定当前 Stage、临时图层、物理回调和退出 |
 | `isaac_runtime/hosted.py` | 接入、预热、物理时钟核对、断流保护和退出记录 |
@@ -275,7 +282,7 @@ Smac 在差速和 Carter 使用 Hybrid，其余使用 2D。MPPI 按车型选 Dif
 | `tests/test_variants.py` | 全向正逆解、双舵限位、换向与车型切换 |
 | `tests/test_carter.py` | 官方车型标定、错误输入拒绝及证据 |
 | `tests/test_map_rviz.py` | 地图加载、官方地图哈希与只读 RViz |
-| `tests/test_nav_selection.py` | 插件组合与 24 份导出参数一致性 |
+| `tests/test_nav_selection.py` | 插件组合与 39 份导出参数一致性 |
 | `tests/test_visual_profiles.py` | 参数加载、几何、轮角与显示连接 |
 | `tests/test_obstacles.py` | 三层扫描投影、重规划行为树与隔离 |
 | `tests/test_fleet.py` | 分配、优先级、跟车、预测、同步复算、真实本机 socket 和替代场景 |
@@ -380,7 +387,7 @@ cd "$MRP"
 1. 若使用 ZIP，拷贝本次提供的压缩包和同名 SHA256 校验文件。在内网 Linux 上先校验，再解压到新目录。包内为 `production/`。已用分片或整份 TXT 解包时跳过此步。
 2. 另行通过获准渠道准备 Isaac Sim 5.1.0、可用 GPU 驱动、ROS 2 Jazzy、colcon、ament、RViz2 和 Nav2。安装包、依赖缓存和许可按内网规范准备。压缩包只含项目代码与模板。
 3. 提前在离线环境验证 Isaac 可以启动并打开所需 USD。准备场景引用的所有 sublayer、材质、纹理、模型和扩展缓存。Carter 还需官方 Nova Carter USD 与完整依赖，不能只拷最外层 USD。
-4. 内网直接使用现场整场地图。PNG 要求准备程序、ROS Python 和 Isaac Python 三端都能导入 Pillow。使用 PGM 可省去这项依赖。仅本地测试 Carter 地图需要官方工作区。
+4. 默认随包提供 maps/fab_map_true.yaml 和 maps/fab_map_true.pgm。现场 USD 另配。PNG 要求准备程序、ROS Python 和 Isaac Python 三端都能导入 Pillow。使用 PGM 可省去这项依赖。仅本地测试 Carter 地图需要官方工作区。
 5. 请勿复制原机器的 build、install、log、试验目录、Git 凭证或本地 Python 虚拟环境。不要把 Windows 路径、macOS 卷名或云资产 URL 填进 Linux 正式配置。
 
 ```bash
@@ -433,7 +440,7 @@ do
   ros2 pkg prefix "$package" || echo "缺少 $package"
 done
 cd "$MRP/ros2_ws"
-colcon build --base-paths src --packages-select mrp_bringup
+colcon build --base-paths src --packages-select mrp_bringup mrp_terminal
 source install/setup.bash
 ros2 launch mrp_bringup single_course.launch.py --show-args
 ```
@@ -444,13 +451,22 @@ ros2 launch mrp_bringup single_course.launch.py --show-args
 
 ```bash
 mkdir -p "$INPUT"
-cp -n "$MRP/configs/course.example.json" "$INPUT/warehouse.json"
+# 配置移到输入目录后，将资产路径改为正式共享挂载下的绝对路径
+python3 - "$MRP" "$INPUT/warehouse.json" <<'PYTHON'
+import json, pathlib, sys
+root, path = map(pathlib.Path, sys.argv[1:])
+data = json.loads((root / 'configs/fab-site.course.json').read_text())
+for key in ('usd', 'map_yaml', 'map_pgm'):
+    data[key] = str((root / 'configs' / data[key]).resolve(strict=True))
+with path.open('x') as out:
+    print(json.dumps(data, ensure_ascii=False, indent=2), file=out)
+PYTHON
 cp -n "$MRP/configs/fleet.example.json" "$INPUT/two.json"
 ```
 
 打开 `warehouse.json`，按 [正式输入表](README.md#正式输入) 填写。JSON 不接受注释。以下每一项都需要现场确认。
 
-1. 保留 `map_source` 为 site，填写 `usd`、`map_yaml` 和 `map_image`。选择现场已切好的整场导航 YAML 和它的 image 指向的 PNG。若有多个切片，请选已经合成的整图，程序不拼接瓦片。地图应包含固定机台且不包含会移动的车。启动前会核对 /map 栅格与输入文件，现场必须自行核实设备布局。仅本地测试官方仓库时用 carter_test，详见 README。
+1. 保留 `map_source` 为 site，核对 `usd`、`map_yaml` 和 `map_pgm`。配套 PGM 与 YAML 同目录，使用 PNG 时以 `map_image` 替换 `map_pgm`。若有多个切片，请选已经合成的整图，程序不拼接瓦片。地图应包含固定机台且不包含会移动的车。启动前会核对 /map 栅格与输入文件，现场必须自行核实设备布局。仅本地测试官方仓库时用 carter_test，详见 README。
 2. `physics_scene_prim` 指向场景中已有的 PhysicsScene。确认米制、Z 轴向上、统一地坪高度。导航中的正 X 是车头，正 Y 向左，正偏航为逆时针。
 3. `map_from_world` 为世界到地图的平移和转角。选择至少三个不共线且覆盖行驶区域的测量锚点，填写 prim 和地图 XY。不能仅凭截图假定全部为零。
 4. `coverage` 填写地面碰撞体、障碍根节点、允许穿过的视觉对象、审核说明、空区和阻挡区重叠探针、射线命中区间。不得为了启动而排除未知障碍。存在动态车辆以外的活动物体或运行中编辑静态场景时会触发拒绝或锁停。
@@ -482,7 +498,7 @@ python3 -B -m vehicle_core.course --case "$INPUT/warehouse.json" --run "$RUN"
 
 ### 5.3 两车、五车与九车
 
-编辑 `two.json`，将 `course` 改为 `warehouse.json`。车队文件中的 course 路径相对车队文件。场景、地图和 Carter USD 相对公共 course 文件解析，建议用目标机绝对路径。车队复用公共场景，同时覆盖每台车的车型、起点、目标及可选导航组合。每台车有自己的完整 Nav2 文件。五车型从 `configs/fleet.five.example.json` 入手，先填写 Carter 的本地绝对路径。
+包内模板默认相对引用 fab-site.course.json。若复制到输入目录，把 two.json、shared.json、nine.json、mission 和其他批测副本的 `course` 都改为同目录的 `warehouse.json` 或共享绝对路径。车队文件中的 course 路径相对车队文件。场景、地图和 Carter USD 相对公共 course 文件解析，建议用目标机绝对路径。车队复用公共场景，同时覆盖每台车的车型、起点、目标及可选导航组合。每台车有自己的完整 Nav2 文件。五车型从 `configs/fleet.five.example.json` 入手，先填写 Carter 的本地绝对路径。
 
 | 字段 | 如何选择 |
 | --- | --- |
@@ -567,7 +583,7 @@ python3 -B -m vehicle_core.fleet --config "$INPUT/shared.json" --run "$RUN"
 保留 Full Kit 原有工作区和正式 USD。MRP Monitor 尝试停靠左侧，MRP Full Kit 停靠右侧，中间仍为 Kit 视口。视口名与布局受安装环境影响，自动停靠失败时可拖动面板标题停靠。RViz 是由容器打开的独立窗口，需要容器能访问宿主机的图形会话。可把两个程序并排放到两个屏幕，扩展不会强制调整系统窗口。
 
 1. 从新版 TXT 解到新目录，按 4.3 **重新构建** mrp_bringup，确保 Kit 扩展和容器使用同一版代码。避免叠加旧的 install 和重复 ROS 域。单车和批次共用一个只允许测试人员写入的共享父目录。以下示例是 /work/mrp/runs，RUN 必须是该目录的直接子目录。
-2. 复制 configs/batch.nine.example.json 至现场输入目录并命名为 nine.json。同目录放已填写现场 USD、静态地图、配准、覆盖、起点等的 warehouse.json。填写 P01 至 P09 的 [x 米, y 米, 偏航弧度]，不要沿用其他地图上的坐标。每趟从同一个起点复位。建议首次只保留两个实际可达的目标。
+2. 复制 configs/batch.nine.example.json 至现场输入目录并命名为 nine.json。同目录放已填写现场 USD、静态地图、配准、覆盖、起点等的 warehouse.json。逐点核对预置 P01 至 P09 的 [x 米, y 米, 偏航弧度]，不要沿用其他地图上的坐标。每趟从同一个起点复位。建议首次只保留两个实际可达的目标。
 3. 在容器内执行一次下列命令，保持运行。无图形会话可给最后一条加 --rviz false。不要再启动另一个 batch ros 或单独的 launch。
 
 ```bash
@@ -617,7 +633,7 @@ python3 -B -m vehicle_core.station --runs /work/mrp/runs
 
 **先预览一辆。** 按上节启用扩展，时间线保持 Stop。选择底盘、长宽高（毫米）、车身几何中心世界 X/Y、地坪世界 Z（米）和朝向（度）。点 Preview / update 查看临时模型、橙色包络和青色原地旋转范围。Remove preview 或 Attach 都会清除预览。预览不运行碰撞验证。默认联动轮位、控制原点到中心的偏置及扫描高度，轮径、轮宽与速度限值保持原值。关闭联动后请自行确认安装空间。Carter 固定使用已标定资产，只能在批次中提供完整 vehicle 配置，不可加 dimensions_mm。
 
-**再准备批次。** 先按单车步骤填好共享目录中的 warehouse.json，保留现场 USD、PNG/YAML、配准、起点、审核路径和探针。复制模板到同目录的新文件，填完所有 null 并替换示意机台路径。也可在面板输入尚不存在的 compare.json 绝对路径，使用 Append preview size 和 Add map target 分别追加车型和中心目标。面板的目标输入使用地图 X/Y（米）和朝向（度）。写入 JSON 时转换为弧度。
+**再准备批次。** 先按单车步骤填好共享目录中的 warehouse.json，保留现场 USD、PGM/YAML、配准、起点、审核路径和探针。复制模板到同目录的新文件，填完所有 null 并替换示意机台路径。也可在面板输入尚不存在的 compare.json 绝对路径，使用 Append preview size 和 Add map target 分别追加车型和中心目标。面板的目标输入使用地图 X/Y（米）和朝向（度）。写入 JSON 时转换为弧度。
 
 ```bash
 cd "$MRP"

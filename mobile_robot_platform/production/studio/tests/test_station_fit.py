@@ -21,7 +21,7 @@ class StationFitTests(unittest.TestCase):
     def draft(self, name):
         strategy = next(s for s in station_strategies(MODELS[name]) if s['default'])
         return station_draft(self.store, name, strategy, route=True, opening=60,
-                             gap=120, options={}, names=station_names())
+                             gap=120, options={}, names=station_names('fab'))
 
     def test_only_suggest_plans_that_compile_against_the_unchanged_limits(self):
         for name in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):

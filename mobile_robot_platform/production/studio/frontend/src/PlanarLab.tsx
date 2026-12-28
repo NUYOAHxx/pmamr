@@ -1894,7 +1894,7 @@ export default function PlanarLab({
   useEffect(() => onPrecisionLock?.(precisionLocked), [onPrecisionLock, precisionLocked])
   const precisionReason = historical ? '历史回放为只读快照' : precisionLocked ? '正在运行' :
     wholeFleet ? '仅影响全队预演。开启后，各车导航达标即独立精停。开关两种状态的最终验收要求相同。' :
-    '开启后，导航停稳再低速对正。机台工位会检查切入和退站空间。'
+    '开启后，导航停稳再低速对正。机台工位和自由点巡回会检查切入和退站空间。'
   const activeRows = shown?.rows.length ?? 0
   const directionBlocked = !active && shown?.rows.some(r => r.direction_audit?.violation)
   const runStatus = active

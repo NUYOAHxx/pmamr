@@ -587,12 +587,10 @@ export default function Engineering({
     } else if (action === 'stop') {
       warn('')
       if (stops.length >= 24) return warn('最多设置 24 个工位')
-      if (d.entry_mm && !confirm('自由点不支持机台切入，添加后会清除切入距离，继续吗？')) return
       let n = 1
       while (stops.some((s) => s.id === 'S' + n)) n++
       edit({
         stops: [...stops, { id: 'S' + n, goal_center_map: [x, y, p[2] ?? 0], gap_mm: 120, side: 'front' }],
-        entry_mm: null,
       })
       if (!repeatPlacement || active !== 'stations' || stops.length >= 23) pick('stop' + stops.length)
     } else if (action === 'goal' || action === 'start') {

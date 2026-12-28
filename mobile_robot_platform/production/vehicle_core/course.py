@@ -23,6 +23,7 @@ FEEDBACK_TIMEOUT = 0.75
 COMMAND_TIMEOUT = 0.5
 SETTLED_SECONDS = 0.5
 FINE_CAPTURE_M = 0.20
+SITE = Path(__file__).resolve().parents[1] / 'configs/fab-site.course.json'
 
 
 def require(condition, message):
@@ -370,7 +371,8 @@ def supplier_file(spec):
     return path
 
 
-def load_case(path, settings=None, *, grids=None):
+def load_case(path, settings=None, *, grids=None, planar=False):
+    """Check a formal course. Only the bundled site's 2D preview may lack its USD."""
     if settings is None:
         settings = read_json(path)
     require(settings['mode'] == 'production', 'formal inputs must explicitly set mode=production')
@@ -381,7 +383,11 @@ def load_case(path, settings=None, *, grids=None):
     require(0 <= hold <= 0.2, 'reversal confirmation must be in [0, 0.2] seconds')
     settings['reversal_confirm_s'] = hold
     require(isinstance(robot, str) and re.fullmatch('[a-z][a-z0-9_]*', robot), 'invalid robot namespace')
-    assets = {'usd': asset(path.parent, settings['usd'], ('.usd', '.usda', '.usdc'))}
+    if planar and path.resolve() == SITE and not (path.parent / settings['usd']).is_file():
+        require('height_profile' not in settings, '高度分层需要现场 USD')
+        assets = {}
+    else:
+        assets = {'usd': asset(path.parent, settings['usd'], ('.usd', '.usda', '.usdc'))}
     assets.update(map_assets(settings, path.parent))
     pair = (assets['map_yaml'], assets.get('map_image', assets.get('map_pgm')))
     if grids is None:
@@ -550,8 +556,11 @@ def load_case(path, settings=None, *, grids=None):
             and (adaptive or 'entry_plan' not in comp), 'invalid entry policy')
     if 'entry_distance_m' in comp:
         distance = finite(comp['entry_distance_m'],'entry_distance_m')
-        require('fleet' not in settings and target.get('side')=='front',
-                'entry requires an independent front station')
+        # A centre target already defines the axis. Only an explicitly requested
+        # adaptive insertion may use it, with the same sweep as a front station.
+        require('fleet' not in settings and (target.get('side') == 'front'
+                or (adaptive and 'goal_center_map' in target)),
+                'entry requires an independent front station or adaptive centre goal')
         if adaptive:
             from vehicle_core.slot import search
             from vehicle_core.nav_config import travel_policy
@@ -604,10 +613,11 @@ def direct_arrival(settings, entry_distance):
 
 
 def freeze(case, run_dir, hashes=None):
+    require('usd' in case.assets, '二维预演不能作为正式试验，请安装并核对现场 USD')
     from vehicle_core.nav_config import nav_parameters, navigation_selection, parameter_yaml, travel_policy
     case.settings['navigation'] = navigation_selection(case.settings, case.model)
     require(case.settings['navigation']['controller'] != 'graceful',
-            'Graceful 暂仅支持二维单车点到点预演，正式试验请切换控制器')
+            'Graceful 暂仅支持二维预演，正式试验请切换控制器')
     case.settings['travel_policy'] = travel_policy(case.model, case.settings)
     if case.settings.get('comparison',{}).get('adaptive_entry'):
         from vehicle_core.live_bay import options

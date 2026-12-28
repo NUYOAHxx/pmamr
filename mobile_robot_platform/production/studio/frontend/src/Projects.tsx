@@ -60,7 +60,7 @@ export default function Projects({
   navigate: (page: number, mode?: Draft['mode']) => void
   view: () => void
 }) {
-  const [key, pick] = useState(draft.source),
+  const [key, pick] = useState(setup.templates.find(t => t.site)?.draft.source ?? draft.source),
     [name, type] = useState(''),
     [trash, toggle] = useState(false),
     [q, search] = useState('')
@@ -240,8 +240,10 @@ export default function Projects({
             </label>
           </div>
           <p className="homeNote">
-            {template.synthetic
-              ? '新建 FAB 采用 25 mm 栅格、65° 开口和 150 mm 停靠间距。改动尺寸后请重新核对工位。'
+            {template.site
+              ? '使用 fab_map_true 现场栅格，支持单车和多车二维预演。' + (template.map_only ? '正式仿真需补齐现场 USD。' : '正式仿真前请核对配准和碰撞体。')
+              : template.synthetic
+              ? '历史合成场景，采用 25 mm 栅格、65° 开口和 150 mm 停靠间距。'
               : template.slice ? '使用已生成的高度带地图，支持单车二维试驾和单点预演。' : '沿用现场项目的地图与配准，不修改源文件。'}
           </p>
           <div className="homeLaunch">
@@ -253,10 +255,13 @@ export default function Projects({
               <strong>单车测试项目</strong>
               <span>从车辆设计开始，配置场景、路线与试验。</span>
             </button>
-            <button className="launch" disabled={!!template.slice} onClick={() => create({ ...(template.new_project ?? template.draft), name: label }, 1, true)}>
+            <button className="launch" disabled={!!template.slice} onClick={() => create({
+              ...(template.new_project ?? template.draft), name: label,
+              ...(template.new_fleet ? {mode: 'fleet', fleet_plan: template.new_fleet} : {}),
+            }, 1, true)}>
               <Factory />
               <strong>多车测试项目</strong>
-              <span>配置首辆车，再到场景添加车辆并分配任务。</span>
+              <span>{template.new_fleet ? '已配置差速和麦克纳姆两车，可在场景中调整任务。' : '配置首辆车，再到场景添加车辆并分配任务。'}</span>
             </button>
             <button className="launch" onClick={view}>
               <Box />

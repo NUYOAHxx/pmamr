@@ -119,7 +119,7 @@ export default function PlanCanvas(props: Props) {
   const [sceneInfo, inform] = useState('')
   const [fallback, useRaster] = useState(false)
   const { scene: s, matrix, layers } = props
-  const showUsd = !props.flat && !s.defaults && layers.usd
+  const showUsd = !props.flat && !s.defaults && !s.map_only && layers.usd
   useEffect(() => {
     const el = host.current!,
       ctrl = new AbortController()
@@ -370,7 +370,7 @@ export default function PlanCanvas(props: Props) {
         mat.opacity = flat && layers.map ? (current.current.active === 'equipment' ? 0.25 : 0) : 0.9
         m.children[0].visible = !flat || !layers.map
       }
-      frame.visible = !flat && !s.defaults && layers.usd
+      frame.visible = !flat && !s.defaults && !s.map_only && layers.usd
       updateLod()
       if (!frame.visible) {
         if (usdState === 'failed') usdState = 'idle'

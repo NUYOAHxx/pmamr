@@ -4,7 +4,7 @@ import { ListChecks, ClipboardCheck, Download, RefreshCw } from 'lucide-react'
 import './acceptance.css'
 
 const scenarios = [
-  ['chassis', '四底盘导航', '4 趟 · 同一起点到 P01A'],
+  ['chassis', '四底盘导航', '4 趟 · 同一起点和目标'],
   ['physical', '自建 PhysX 机构', '4 趟 · 实测关节与车体反馈'],
   ['docking', '重复切入与退出', '12 趟 · 每种底盘 3 次，申请切入 200 mm'],
   ['patrol', '双舵轮巡回', '6 段 · A → B → 起点，连续 2 圈'],
@@ -18,7 +18,7 @@ type Trial = { name: string; status: string; packages: string[]; count?: number;
 type Review = Round & {
   passed: boolean
   audited: string | null
-  control: { passed: boolean; checks: { action: string; model: string; passed: boolean; reason?: string }[] }
+  control: { scene?: string; passed: boolean; checks: { action: string; model: string; passed: boolean; reason?: string }[] }
   manual: Manual[]
   runs: Record<string, Trial>
   history: { scenario: string; name: string }[]
@@ -149,7 +149,7 @@ export default function Validation({
           </button>
         </div>
       </div>
-      <p>使用独立 FAB 示例，不更改当前项目。创建轮次会检查运动学。准备试验后仍需在仿真运行页逐项确认启动。</p>
+      <p>{data && data.control.scene !== 'fab_map_true' ? '历史轮次使用 FAB 合成场景。' : '现场验收使用 fab_map_true 和配套 USD。切入试验采用自由停车点，机台对接需另验。'}创建轮次只检查运动学。准备后仍需在仿真运行页逐项启动。</p>
       {busy && <p role="status">{busy}…</p>}
       {error && (
         <p role="alert" className="alert">

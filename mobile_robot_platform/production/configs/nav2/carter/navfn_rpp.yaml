@@ -17,7 +17,7 @@ controller_server:
     enable_stamped_cmd_vel: true
     odom_topic: "odom"
     costmap_update_timeout: 0.3
-    failure_tolerance: 0.3
+    failure_tolerance: 4.0
     use_realtime_priority: false
     min_x_velocity_threshold: 0.0001
     min_y_velocity_threshold: 0.001
@@ -68,10 +68,10 @@ local_costmap:
       robot_base_frame: "robot01/base_link"
       update_frequency: 10.0
       publish_frequency: 5.0
-      resolution: 0.05
+      resolution: 0.025
       transform_tolerance: 0.3
       footprint: "[[-0.587710591, -0.249498708], [0.14012544699999996, -0.249498708], [0.14012544699999996, 0.249498708], [-0.587710591, 0.249498708]]"
-      footprint_padding: 0.01
+      footprint_padding: 0.1
       track_unknown_space: false
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       always_send_full_costmap: true
@@ -98,7 +98,7 @@ local_costmap:
           raytrace_max_range: 5.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.652
+        inflation_radius: 0.772
         cost_scaling_factor: 3.0
       rolling_window: true
       width: 7
@@ -111,10 +111,10 @@ global_costmap:
       robot_base_frame: "robot01/base_link"
       update_frequency: 3.0
       publish_frequency: 2.0
-      resolution: 0.05
+      resolution: 0.025
       transform_tolerance: 0.3
       footprint: "[[-0.587710591, -0.249498708], [0.14012544699999996, -0.249498708], [0.14012544699999996, 0.249498708], [-0.587710591, 0.249498708]]"
-      footprint_padding: 0.01
+      footprint_padding: 0.1
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       always_send_full_costmap: true
@@ -141,7 +141,7 @@ global_costmap:
           raytrace_max_range: 5.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.652
+        inflation_radius: 0.772
         cost_scaling_factor: 3.0
 planner_server:
   ros__parameters:

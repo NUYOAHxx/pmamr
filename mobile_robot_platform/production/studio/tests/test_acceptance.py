@@ -5,6 +5,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 import httpx
 from studio.server import create_app
+from studio.projects import FAB
 from vehicle_core.course import write_json,read_json
 
 
@@ -14,7 +15,7 @@ class Acceptance(IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         self.home = await to_thread(Path(tmp.name).resolve)
         self.runs=self.home/'runs'
-        self.c=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.home,self.runs)),
+        self.c=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.home,self.runs, [FAB])),
                                 base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})
         self.addAsyncCleanup(self.c.aclose)
         self.url='/api/acceptance/'+(await self.c.post('/api/acceptance')).raise_for_status().json()['id']

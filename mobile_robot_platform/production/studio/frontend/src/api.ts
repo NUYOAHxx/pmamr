@@ -21,6 +21,7 @@ export type Stop = {
   side?: string
 }
 export type Scene = Grid & {
+  map_only?: boolean
   map_from_world?: number[]
   floor: number
   defaults: Layout | null
@@ -190,7 +191,10 @@ export type StrategyOption = {
   }
 }
 export type Template = {
+  site?: boolean
+  map_only?: boolean
   new_project?: Draft | null
+  new_fleet?: Draft['fleet_plan']
   slice?: { name:string; origin:number[]; width:number; height:number; unit:number; up:string; objects:number; triangles:number; config:{geometry:'collision'|'combined'; grid_mm:number; floor_m:number; bottom_m:number; top_m:number}; free:number; occupied:number; unknown:number; bounds_used:string[] } | null
   nav_fields: Record<string, NavField>
   base_strategies: Record<string, Pick<Draft, 'planner' | 'controller' | 'nav_tuning'>>

@@ -53,7 +53,7 @@ def coverage(raw, model):
 
 def point_case(path, raw):
     if raw.get('mode') != 'slice':
-        return course.load_case(path, raw)
+        return course.load_case(path, raw, planar=True)
     files = course.map_assets(raw, path.parent)
     model = load_model(raw['vehicle'])
     coverage(raw, model)

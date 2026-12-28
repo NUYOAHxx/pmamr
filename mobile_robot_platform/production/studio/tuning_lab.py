@@ -1,4 +1,4 @@
-"""Studio access to the same isolated FAB screening runs as the CLI."""
+"""Studio access to the same isolated point screening runs as the CLI."""
 import json
 from pathlib import Path
 import tempfile
@@ -14,7 +14,8 @@ from vehicle_core.model import MODELS
 from vehicle_core.nav_config import point_strategies
 from . import mechanics
 from .navigation_tuning import HEADING, decision, fields_for, run
-from .projects import FAB, Projects, VehicleProfile
+from .point_matrix import SCENES
+from .projects import Projects, VehicleProfile
 
 
 class Screening(BaseModel):
@@ -25,6 +26,7 @@ class Screening(BaseModel):
     robust: bool = Field(default=False, strict=True)
     repeat: int = Field(default=2, ge=1, le=3, strict=True)
     mode: Literal['strategy', 'direct'] = 'strategy'
+    scene: Literal['site', 'fab'] = 'site'
 
     def inputs(self):
         p = self.profile
@@ -59,6 +61,8 @@ class TuningLab:
                 saved = json.loads(latest.read_text())
                 if (saved.get('state') in ('finished', 'cancelled', 'error') and
                         isinstance(saved.get('rows'), list) and saved.get('request', {}).get('fields')):
+                    # Reports saved before scene selection ran on synthetic FAB.
+                    saved['request'].setdefault('scene', (saved.get('summary') or {}).get('scene', 'fab'))
                     self.state = saved
             except (AttributeError, OSError, ValueError):
                 pass
@@ -83,7 +87,7 @@ class TuningLab:
             out = self.root / uuid4().hex
             out.mkdir(parents=True, mode=0o700)
             args = SimpleNamespace(model=p.model, controller=p.controller, planner=p.planner,
-                                   repeat=request.repeat, mode=request.mode, fields=request.fields,
+                                   scene=request.scene, repeat=request.repeat, mode=request.mode, fields=request.fields,
                                    joint=request.joint, robust=request.robust, values=None, domain=87, out=out)
             self.state = dict(state='running', id=out.name, request=request.model_dump(mode='json'), rows=[])
             self.cancel.clear()
@@ -114,7 +118,7 @@ class TuningLab:
                 self.state['current'] = row
                 return
             self.worker = None
-            record = {k: row.get(k) for k in ('stage', 'candidate', 'site', 'repeat', 'changes',
+            record = {k: row.get(k) for k in ('stage', 'candidate', 'scene', 'site', 'repeat', 'changes',
                        'eligible', 'observed', 'navigation', 'final', 'elapsed_s', 'precision_s', 'stress', 'drive_response',
                        'intervention_s', 'failures', 'aisle')}
             self.state['rows'].append(record)
@@ -122,7 +126,7 @@ class TuningLab:
     def execute(self, args, strategy, vehicle):
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                store = Projects(Path(tmp), Path(tmp) / 'runs', [FAB])
+                store = Projects(Path(tmp), Path(tmp) / 'runs', [SCENES[args.scene]])
                 summary = run(args, strategy, vehicle, store, progress=self.progress, on_worker=self.attach)
             summary['decision'], summary['regressions'] = decision(summary)
             (args.out / 'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')

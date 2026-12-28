@@ -1,0 +1,13 @@
+controller,station,result,readback,gate_mm,closest_base_mm,precision,center_mm,yaw_deg,hold_s,used_preplan,departure_planned,departed,failure,skipped_after,project_key
+mppi,P01,failed,matched,80.0,63.20958,False,,,,False,False,False,"follow_path: 105 status=6  {'cmd_vel_nav': 434, 'cmd_vel_smoothed': 656, 'cmd_vel': 656} x=5.038472512284483 | Navigation success not confirmed",,9b1c5fc2af595415c3db2fa6637504981158ef93ebb58f50268b02d8e4d5624b
+mppi,P02,skipped,,,,,,,,,,,,P01,9b1c5fc2af595415c3db2fa6637504981158ef93ebb58f50268b02d8e4d5624b
+mppi,P03,skipped,,,,,,,,,,,,P01,9b1c5fc2af595415c3db2fa6637504981158ef93ebb58f50268b02d8e4d5624b
+mppi,P04,skipped,,,,,,,,,,,,P01,9b1c5fc2af595415c3db2fa6637504981158ef93ebb58f50268b02d8e4d5624b
+mppi,P05,skipped,,,,,,,,,,,,P01,9b1c5fc2af595415c3db2fa6637504981158ef93ebb58f50268b02d8e4d5624b
+mppi,P06,skipped,,,,,,,,,,,,P01,9b1c5fc2af595415c3db2fa6637504981158ef93ebb58f50268b02d8e4d5624b
+rpp,P01,passed,matched,80.0,45.28569,True,0.004887958955284776,6.792256201082182e-05,0.5,False,True,True,,,298a52e739d2ba15091ef56c67fb03b5d43ae97f43d46a2e27a868e8b11fc85f
+rpp,P02,passed,matched,80.0,44.3411,True,0.0049903896849205955,6.780503681168503e-05,0.5,True,True,True,,,298a52e739d2ba15091ef56c67fb03b5d43ae97f43d46a2e27a868e8b11fc85f
+rpp,P03,passed,matched,80.0,44.3376,True,0.005026501156170972,8.078247917960463e-05,0.5,True,True,True,,,298a52e739d2ba15091ef56c67fb03b5d43ae97f43d46a2e27a868e8b11fc85f
+rpp,P04,passed,matched,80.0,43.86307,True,0.004977468586941021,6.673090941184281e-05,0.5,True,True,True,,,298a52e739d2ba15091ef56c67fb03b5d43ae97f43d46a2e27a868e8b11fc85f
+rpp,P05,passed,matched,80.0,45.37021,True,0.004947862241503036,7.360046418237331e-05,0.5,True,True,True,,,298a52e739d2ba15091ef56c67fb03b5d43ae97f43d46a2e27a868e8b11fc85f
+rpp,P06,passed,matched,80.0,45.2472,True,0.004957373275095724,4.771717885706478e-05,0.5,True,False,False,,,298a52e739d2ba15091ef56c67fb03b5d43ae97f43d46a2e27a868e8b11fc85f

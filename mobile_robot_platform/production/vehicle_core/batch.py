@@ -6,13 +6,14 @@ from html import escape
 from io import StringIO
 import json
 from math import degrees, hypot
+from os.path import relpath
 from pathlib import Path
 import re
 from shutil import copyfile
 import subprocess
 import time
 
-from vehicle_core.course import (CASE_NAME, PARAMS_NAME, TREE_NAME, digest, freeze, load_case,
+from vehicle_core.course import (SITE, CASE_NAME, PARAMS_NAME, TREE_NAME, digest, freeze, load_case,
                                  read_json, require, verify_run, write_json, write_text)
 from vehicle_core.model import load_model, recorded_model
 from vehicle_core.workbench import dimensions, sized_vehicle, target_center, resolve_station
@@ -44,7 +45,8 @@ def append_entry(config, key, entry):
     else:
         require(config.suffix == '.json' and config.name not in ('warehouse.json','batch.json'),
                 'choose a new comparison JSON, e.g. compare.json')
-        data = dict(course='warehouse.json', variants=[], targets=[])
+        source = 'warehouse.json' if (config.parent/'warehouse.json').is_file() else relpath(SITE, config.parent.resolve())
+        data = dict(course=source, variants=[], targets=[])
     if key == 'variants':
         sized_vehicle(entry['vehicle'], entry['dimensions_mm'], entry['linked'])
         require(not ('load' in entry['vehicle'] and 'loads' in data),

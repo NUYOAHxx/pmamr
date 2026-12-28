@@ -183,7 +183,7 @@ try {
         if (${fleetScope}) {
           Object.assign(draft, {mode:'fleet', precision_stop:false, controller:'dwb',planner:'navfn',
             model:'differential', speed:.6, size:[840,510,612], motion:{}, nav_tuning:{}, fleet_plan:{
-              jobs:[[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]],auto:false,zones:[],bays:[],
+              jobs:[[3,6,0,5,6,0,2],[9,6,0,11,6,0,1]],auto:false,zones:[],bays:[],
               profiles:['differential','mecanum'].map(model=>({model,planner:'navfn',controller:'dwb',
                 speed:.6,size:[840,510,612],motion:{},nav_tuning:{}}))}})
         }
@@ -420,7 +420,7 @@ try {
       console.log('Preset comparison, cancel and restore checked')
     }
     if (process.argv.includes('--hybrid-approach')) {
-      // An unsaved new FAB draft. Check the parameters returned by the real
+      // An unsaved site draft. Check the parameters returned by the real
       // compiler as well as the labels. Never launch ROS or write a project.
       await drawPair(12, 'near')
       const toggle = "document.querySelector('.runPrecision input')"

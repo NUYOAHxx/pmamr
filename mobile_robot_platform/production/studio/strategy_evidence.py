@@ -55,7 +55,7 @@ def with_samples(model, options, *, station=False):
             tour = tours().get(identity)
             if tour and json.loads(tour['preset']) == item['nav_tuning']:
                 item['evidence'] = dict(basis='六工位连续巡回', passed=int(tour['passed']), total=6,
-                    detail=f"FAB {tour['version']} · 通过 {tour['passed']} 站，失败 {tour['failed']} 站，未执行 {tour['skipped']} 站"
+                    detail=f"历史合成 FAB {tour['version']} · 通过 {tour['passed']} 站，失败 {tour['failed']} 站，未执行 {tour['skipped']} 站"
                            + (' · 另有心跳超时记录' if tour['interrupted'] else ''))
             continue
         sample = point_samples().get(identity, {})
@@ -67,6 +67,6 @@ def with_samples(model, options, *, station=False):
                 fixed = sum(sample[mode, site] for site in sites[:2])
                 sliced = sum(sample[mode, site] for site in sites[2:])
                 evidence[mode] = dict(passed=fixed+sliced, total=4,
-                    detail=f'历史首轮 · FAB 固定目标 {fixed}/2，USD 切片 {sliced}/2')
+                    detail=f'历史首轮 · 合成 FAB 固定目标 {fixed}/2，USD 切片 {sliced}/2')
         item['evidence'] = evidence
     return options

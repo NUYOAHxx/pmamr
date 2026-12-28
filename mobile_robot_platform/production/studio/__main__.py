@@ -9,6 +9,7 @@ from pathlib import Path
 import uvicorn
 
 from .server import WEB, create_app
+from .projects import SITE
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,7 +23,7 @@ def default_usd():
 
 
 DEFAULT_USD = default_usd()
-DEFAULT_COURSE = Path(__file__).resolve().parents[1] / "configs/fab-site.course.json"
+DEFAULT_COURSE = SITE
 
 
 def scene_paths(values, default):
@@ -51,7 +52,7 @@ def main():
     cli.add_argument("--dev", action="store_true", help="使用前端源码，热更新，不生成部署文件")
     args = cli.parse_args()
     args.usd = scene_paths(args.usd, DEFAULT_USD)
-    args.course = scene_paths(args.course, DEFAULT_COURSE)
+    args.course = scene_paths([DEFAULT_COURSE, *args.course], DEFAULT_COURSE)
     if not args.dev and not (WEB / "index.html").is_file():
         cli.error("请先在 studio/frontend 执行 npm ci 和 npm run build，或安装已构建的离线前端。")
     home = args.home.expanduser().resolve()

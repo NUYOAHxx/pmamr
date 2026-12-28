@@ -8,6 +8,7 @@ import httpx
 from pxr import Usd, UsdGeom, UsdPhysics as P
 from isaac_runtime.joint_drive import JointDrive
 from studio.server import create_app
+from studio.projects import FAB
 from vehicle_core.course import verify_run
 from vehicle_core.drive import Actuation,actuate
 from vehicle_core.model import Twist,MODELS
@@ -20,7 +21,7 @@ class DynamicChassis(IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         home = await to_thread(Path(tmp.name).resolve)
         self.runs=home/'runs'
-        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,self.runs)),
+        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,self.runs, [FAB])),
                                       headers={'X-MRP-Studio':'1'},base_url='http://127.0.0.1')
         self.addAsyncCleanup(self.client.aclose)
         self.draft=(await self.client.get('/api/start')).json()['templates'][0]['draft']

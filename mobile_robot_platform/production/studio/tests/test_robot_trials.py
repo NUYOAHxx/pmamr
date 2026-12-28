@@ -53,7 +53,7 @@ class RobotTrials(unittest.IsolatedAsyncioTestCase):
         self.runs=home/"runs"
         self.source=home/"robot.usda"
         self.source.write_bytes(SAMPLE.read_bytes())
-        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,self.runs)),
+        self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,self.runs, [FAB])),
                                      headers={"X-MRP-Studio":"1"},base_url="http://127.0.0.1")
         self.addAsyncCleanup(self.client.aclose)
         with patch("studio.robot_trials.choose",return_value=self.source):
@@ -75,7 +75,7 @@ class RobotTrials(unittest.IsolatedAsyncioTestCase):
         draft["robot_plan"].update(drive=True,rows=[["DriveLeft","1"],["DriveRight","1"]],duration="1")
         draft["speed"]=.85
         project=(await self.client.post("/api/projects",json=draft)).raise_for_status().json()
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.runs.parent,self.runs)),
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.runs.parent,self.runs, [FAB])),
                 headers={"X-MRP-Studio":"1"},base_url="http://127.0.0.1") as c:
             saved=(await c.get("/api/start")).json()["projects"][0]["draft"]
             self.assertEqual(saved["robot_plan"],project["draft"]["robot_plan"])

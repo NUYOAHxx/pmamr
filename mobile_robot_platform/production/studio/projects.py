@@ -27,6 +27,7 @@ from .vendor import Product
 
 ROOT = Path(__file__).resolve().parents[1]
 FAB = ROOT / "scenes/FAB/course.json"
+SITE = course.SITE
 
 
 class NavigationSweep(BaseModel):
@@ -174,11 +175,16 @@ class Draft(VehicleProfile):
     static_clearance_m: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
 
     def rehearsal_scope(self):
-        """Single-point path options belong to the solo design, never to a fleet job."""
-        if self.mode != 'fleet':
-            return self
-        return self.model_copy(update=dict(hybrid_approach=None, align_before_goal=False,
-                                           straighten_pivot=False, link_grid_goal=False, precision_stop=False))
+        """Keep inactive point and station options in the draft only."""
+        if self.mode == 'fleet' or (self.mode == 'single' and self.route):
+            options = dict(hybrid_approach=None, align_before_goal=False,
+                           straighten_pivot=False, link_grid_goal=False)
+            if self.mode == 'fleet':
+                options.update(precision_stop=False, entry_mm=None)
+            return self.model_copy(update=options)
+        if self.mode == 'single' and self.entry_mm and not self.station_entry_mm():
+            return self.model_copy(update=dict(entry_mm=None))
+        return self
 
     def arrival_profile(self):
         # Gates, station insertions and fleet jobs keep their original contracts.
@@ -189,12 +195,16 @@ class Draft(VehicleProfile):
 
     def station_entry_mm(self):
         """Preferred approach length. The swept-footprint search chooses the safe gate."""
-        if self.mode != 'single' or (self.single_goal and not self.route):
+        if self.mode != 'single' or not self.stops or (self.single_goal and not self.route):
             return None
         if self.entry_mm is not None:
             return self.entry_mm
-        if self.precision_stop and any(s.goal_center_map is None and
-                                       (not self.route or s.id in self.route.ids) for s in self.stops):
+        # A single free destination has no departure. On a tour this is the
+        # search ceiling for free stops and the preferred stroke for machines.
+        machine = any(s.goal_center_map is None and
+                      (not self.route or s.id in self.route.ids) for s in self.stops)
+        tour = self.route and (len(self.route.ids) > 1 or self.route.return_home or self.route.cycles > 1)
+        if self.precision_stop and (machine or tour):
             return 250
         return None
 
@@ -275,7 +285,7 @@ class Draft(VehicleProfile):
             # The project values remain untouched when the option is switched off.
             if (options.get('angle_quantization_bins') != 360 or options.get('hybrid_forward') != 1
                     or options.get('goal_xy_m') != .000005 or options.get('goal_yaw_rad') != .00004
-                    or options.get('graceful_final_rotation') != 0
+                    or options.get('graceful_final_rotation') != 1
                     or any(options.get(k) for k in ('path_xy_reserve_m', 'path_yaw_reserve_rad',
                                                     'terminal_range_m', 'rpp_center_budget'))):
                 raise ValueError('进场实验需要差速单点推荐的原始交接和朝向参数，请先恢复推荐参数')
@@ -314,6 +324,20 @@ class Draft(VehicleProfile):
     def retire_budget_override(cls, value: bool) -> bool:
         # Accept saved v1 drafts without silently capping a new run's Nav2 parameters.
         return False
+
+
+def site_fleet_plan(template, *, precision=False):
+    """Bind the shipped two-robot example to this template, in declared order."""
+    recipe = course.read_json(SITE.parent / 'fleet.example.json')
+    course.require((SITE.parent / recipe['course']).resolve() == SITE, '车队示例与现场地图不一致')
+    jobs, profiles = [], []
+    for robot, task in zip(recipe['robots'], recipe['tasks'], strict=True):
+        course.require(robot['robot'] in task['eligible'], '车队示例与任务分配不匹配')
+        jobs.append([*robot['start_center_map'], *task['goal_center_map'], task['priority']])
+        profiles.append(VehicleProfile(model=robot['vehicle']['model'], size=template.size,
+                                       speed=template.speed, **robot['navigation']))
+    return FleetDraft(jobs=jobs, profiles=profiles, precision_stop=precision,
+                      auto=False, zones=[], dispatch='async')
 
 
 class PresetSave(BaseModel):
@@ -435,19 +459,22 @@ class Projects:
         except (OSError, ValueError) as exc:
             raise ValueError(f"场景地图不可用：{exc}") from exc
         usd = (path.parent / raw["usd"]).resolve()
-        course.require(usd.is_file(), "场景文件缺失")
+        is_site = path == SITE
+        course.require(is_site or usd.is_file(), "场景文件缺失")
         v = load_model(raw["vehicle"])
         nav = navigation_selection(raw, v)
         is_fab = path == FAB
-        name = "FAB · 三机台验证场" if is_fab else f"{path.parent.name} / {path.stem}"
+        name = "历史示例 · FAB 三机台合成场" if is_fab else f"{path.parent.name} / {path.stem}"
+        if is_site:
+            name = "FAB 现场 · fab_map_true · 25 mm"
         sliced = raw.get('mode') == 'slice'
         if sliced:
             name = f"切片 · {usd.name[:45]} · {raw['slice']['config']['grid_mm']} mm · {key[-6:]}"
         draft = Draft(
             name=name,
-            single_goal=sliced, missing_start=raw.get('missing_start', False), missing_goal=raw.get('missing_goal', False),
+            single_goal=sliced or is_site, missing_start=raw.get('missing_start', False), missing_goal=raw.get('missing_goal', False),
             source=key,
-            model=v.name if is_fab or sliced else "original",
+            model=v.name if is_fab or is_site or sliced else "original",
             size=[840, 510, 612] if is_fab else [d * 1000 for d in (v.length, v.width, v.height)],
             speed=v.forward,
             start=raw["start_center_map"],
@@ -470,12 +497,15 @@ class Projects:
                 goal=tuple(target_center(model, faces[0]))))
         return {
             "new_project": new_project,
+            "new_fleet": site_fleet_plan(draft) if is_site else None,
             "name": name,
             "draft": draft,
             "original": v.name,
             "physics_defaults": DEFAULTS,
             "usd": str(usd),
             "synthetic": is_fab,
+            "site": is_site,
+            "map_only": is_site and not usd.is_file(),
             "slice": raw.get('slice'),
             "nav_limits": TUNING_LIMITS, "nav_fields": NAV_FIELDS, "direct_approach": DIRECT_APPROACH, "native_target": NATIVE_TARGET,
             "native_rpp_straight": NATIVE_RPP_STRAIGHT, "native_rpp_turn": NATIVE_RPP_TURN,
@@ -704,8 +734,7 @@ class Projects:
 
         def safety_report():
             from vehicle_core.nav_config import safety_configuration
-            safety = safety_configuration(model, settings, vehicle_profile(model, settings))
-            safety['defaults']['local_resolution_m'] = grid.resolution
+            safety = safety_configuration(model, settings, vehicle_profile(model, settings), resolution=grid.resolution)
             return safety
 
         if safety_only:
@@ -774,7 +803,10 @@ class Projects:
         issues = []
         try:
             path, raw = self.source(draft.source)
-            course.require((path.parent/raw["usd"]).is_file(), "场景文件缺失")
+            if path == SITE and not (path.parent/raw["usd"]).is_file():
+                issues.append("可使用二维预演。正式仿真还需 assets/pm_demo_ze_v6_mrp.usd")
+            else:
+                course.require((path.parent/raw["usd"]).is_file(), "场景文件缺失")
             self.grid(draft.source, draft.layout)
         except (OSError, ValueError, KeyError):
             issues.append("场景配置、根文件或地图不可用，请核对场景资源")
@@ -803,7 +835,7 @@ class Projects:
                 case, stations = single(path, raw, draft, plan, None)
             elif plan:
                 specs = plan.pop("targets")
-                for case in scenes.station_cases(path, raw, specs, plan):
+                for case in scenes.station_cases(path, raw, specs, plan, planar=True):
                     gate = case.nav_goal
                     comp = case.settings["comparison"]
                     stations.append(

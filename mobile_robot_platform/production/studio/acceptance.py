@@ -14,7 +14,8 @@ from evaluation.standard_motion import run as motion
 from vehicle_core.course import require
 from .history import read_run
 from .preflight import inspect_run
-from .validation import prepare
+from .validation import prepare, validation_map
+from .projects import FAB, SITE
 
 SCENARIOS = ('chassis','physical','docking','patrol','async','shared','traffic')
 CHECKS = (
@@ -60,7 +61,8 @@ def mount(app, store):
     def create():
         key=uuid4().hex
         with closing(connect()) as db,db:
-            db.execute('INSERT INTO acceptance_rounds VALUES (?,?,?)',(key,now(),json.dumps(motion())))
+            scene = 'fab_map_true' if validation_map(store) == SITE else 'synthetic'
+            db.execute('INSERT INTO acceptance_rounds VALUES (?,?,?)',(key,now(),json.dumps(dict(motion(), scene=scene))))
         return {'id':key}
 
     @app.get('/api/acceptance')
@@ -86,12 +88,14 @@ def mount(app, store):
     def generate(key:str,scenario:str):
         require(scenario in (*SCENARIOS,'all'),'未知标准试验')
         with preparing, closing(connect()) as db:
-            check(db,key)
+            _, saved = check(db,key)
+            # Rounds predating this field are always synthetic.
+            scene = SITE if json.loads(saved).get('scene') == 'fab_map_true' else FAB
             for kind in SCENARIOS if scenario=='all' else [scenario]:
                 if scenario=='all' and db.execute('SELECT 1 FROM acceptance_runs WHERE group_id=? AND scenario=?',
                                                  (key,kind)).fetchone():
                     continue
-                name=prepare(store,kind)
+                name=prepare(store,kind,scene=scene)
                 root=store.runs/name
                 inputs=snapshot(root)
                 with db:

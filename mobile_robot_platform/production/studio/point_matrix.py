@@ -1,4 +1,4 @@
-"""Repeatable Studio FAB point trials on an isolated ROS domain, without editing saved projects.
+"""Repeatable Studio point trials on an isolated ROS domain, without editing saved projects.
 
 MRP_PLANAR_CONTAINER=nav-jazzy-check-01 MRP_PLANAR_ROOT=/check python -m studio.point_matrix \
     --out /tmp/fab-1 --model mecanum --planner smac --controller graceful --mode direct strategy
@@ -19,19 +19,62 @@ from vehicle_core.model import MODELS
 from vehicle_core.nav_config import point_strategies
 from .planar import Trial, command, project_leg
 from .planar_evidence import verify_project_trace
-from .projects import Draft, FAB, Projects
+from .projects import Draft, FAB, SITE, Projects
 from .rehearsal import compile_project
 from .scenes import new_fab_layout
 
 
-# Two unobstructed straight runs along the main FAB aisle. Start transverse to
-# the lane or facing away from travel. Short docking probes keep the same start.
+SCENES = {'site': SITE, 'fab': FAB}
+
+# Poses here and in the evidence index use degrees. precision_report resolves
+# targets by site ID alone, so the unprefixed IDs must keep their FAB geometry.
 AISLES = {'aisle': ((2., 1.6, 90.), (12.8, 1.6, 0.)),
           'return': ((12.8, 1.6, 0.), (2., 1.6, 180.)),
-          'aligned': ((2., 1.6, 0.), (12.8, 1.6, 0.))}
+          'aligned': ((2., 1.6, 0.), (12.8, 1.6, 0.)),
+          # The middle half of this clear stretch on fab_map_true is 5.5 m.
+          'site-aisle': ((1.5, 6., 90.), (12.5, 6., 0.)),
+          'site-return': ((12.5, 6., 0.), (1.5, 6., 180.)),
+          'site-aligned': ((1.5, 6., 0.), (12.5, 6., 0.))}
 GOALS = {'open': (5., 2.5, 120.), 'near': (6.6, 3.6, 120.), 'turn': (5., 2.5, 97.),
          'reverse': (7.485, .9, 90.), 'side': (6.485, 1.6, 90.), 'diagonal': (6.485, 2.6, 90.),
+         'site-open': (5., 6., 0.), 'site-near': (7.5, 7.05, 90.), 'site-turn': (5., 6., 90.),
+         'site-reverse': (.5, 6., 0.), 'site-side': (1.5, 7., 0.), 'site-diagonal': (2.5, 7., 0.),
          **{name: ends[1] for name, ends in AISLES.items()}}
+
+
+def add_scene_argument(parser):
+    parser.add_argument('--scene', choices=SCENES, default='site',
+                        help='site: fab_map_true (default), fab: historical synthetic FAB')
+
+
+def point_source(store, scene=None):
+    sources = {path: key for key, (path, _) in store.sources.items()}
+    if scene is None:
+        scene = 'site' if SITE in sources else 'fab'
+    if scene not in SCENES or SCENES[scene] not in sources:
+        raise ValueError(f'Point trial scene not loaded: {scene}')
+    return scene, sources[SCENES[scene]]
+
+
+def point_id(scene, site):
+    if scene == 'site' and not site.startswith('site-'):
+        site = 'site-' + site
+    if scene not in SCENES or site not in GOALS or (scene == 'site') != site.startswith('site-'):
+        raise ValueError(f'Invalid point {site} for scene {scene}')
+    return site
+
+
+def selected_sites(scene, sites):
+    ids = [point_id(scene, site) for site in sites or ('open', 'near')]
+    if len(set(ids)) != len(ids):
+        raise ValueError('select each point only once')
+    return ids
+
+
+def point_start(scene, site):
+    if site in AISLES:
+        return AISLES[site][0]
+    return (1.5, 6., 0.) if scene == 'site' else (7.485, 1.6, 90.)
 
 
 def vehicle_options(vehicle):
@@ -42,9 +85,11 @@ def vehicle_options(vehicle):
     return dict({'size': [840., 510., 612.], 'speed': 1.2}, **vehicle)
 
 
-def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False):
+def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, scene=None):
+    scene, source = point_source(store, scene)
+    site = point_id(scene, site)
     x, y, degrees = GOALS[site]
-    sx, sy, heading = AISLES[site][0] if site in AISLES else (7.485, 1.6, 90.)
+    sx, sy, heading = point_start(scene, site)
     planner, controller = strategy['planner'], strategy['controller']
     # on/off vary only the user-facing switch. Keep embedded controller stages
     # and let Draft resolve phase-specific goal tolerances just as Studio does.
@@ -54,9 +99,9 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False):
         # Compare controllers without either the optional continuous adapter or post-stop correction.
         # NMPC itself still contains a low-speed alignment stage.
         options = {k: v for k, v in options.items() if not k.startswith('terminal_')}
-    draft = Draft.model_validate(dict(name='FAB GT 25 mm', source=next(iter(store.sources)),
+    draft = Draft.model_validate(dict(name='fab_map_true 25 mm' if scene == 'site' else 'FAB GT 25 mm', source=source,
         model=model, vehicle_source='design', **vehicle_options({} if vehicle is None else vehicle),
-        static_clearance_m=.1, layout=new_fab_layout(),
+        static_clearance_m=.1, layout=new_fab_layout() if scene == 'fab' else None,
         start=[sx, sy, math.radians(heading)], goal=[x, y, math.radians(degrees)], single_goal=True,
         planner=planner, controller=controller, nav_tuning=options, precision_stop=precision))
     if stress:
@@ -64,6 +109,8 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False):
         view, packet, _ = compile_project(store, draft, stress=True)
     else:
         view, packet, _ = compile_project(store, draft)
+    if packet['resolution'] != .025:
+        raise ValueError('Point trials require a 25 mm map')
     if any(check['status'] != 'ok' for check in view['preflight']):
         raise ValueError(str(view['preflight']))
     packet = project_leg(packet, view['key'], 0)
@@ -182,15 +229,18 @@ class BatchCapacity:
 
 
 def trial(store, name, strategy, site, mode, vehicle, repeat, out, domain, *, check=False, on_worker=None, stress=False,
-          capacity=None):
+          capacity=None, scene=None):
+    scene, _ = point_source(store, scene)
+    site = point_id(scene, site)
     row = dict(model=name, planner=strategy['planner'], controller=strategy['controller'],
-               mode=mode, site=site, goal=GOALS[site], repeat=repeat, vehicle=vehicle)
+               mode=mode, scene=scene, site=site, start=point_start(scene, site), goal=GOALS[site],
+               repeat=repeat, vehicle=vehicle)
     key = '-'.join([name, row['planner'], row['controller'], mode, site, str(repeat)])
     if stress:
         key += '-stress'
         row['stress'] = True
     try:
-        packet, spec = prepare(store, name, strategy, site, mode, vehicle=vehicle, stress=stress)
+        packet, spec = prepare(store, name, strategy, site, mode, vehicle=vehicle, stress=stress, scene=scene)
         row.update(requested_precision=spec.precision, key=packet['key'], tuning=spec.overrides)
         if packet.get('entry'):
             row['entry'] = packet['entry']
@@ -216,12 +266,13 @@ def trial(store, name, strategy, site, mode, vehicle, repeat, out, domain, *, ch
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_scene_argument(parser)
     parser.add_argument('--out', type=Path, required=True, help='new evidence directory')
     parser.add_argument('--domain', type=int, default=85, help='unused ROS domain, separate from Studio (87)')
     parser.add_argument('--model', nargs='+', choices=MODELS, default=list(MODELS))
     parser.add_argument('--planner', nargs='+', choices=('navfn', 'lattice', 'smac', 'smac2d'))
     parser.add_argument('--controller', nargs='+', choices=('dwb', 'mppi', 'rpp', 'graceful', 'nmpc'))
-    parser.add_argument('--site', nargs='+', choices=GOALS, default=['open', 'near'])
+    parser.add_argument('--site', nargs='+', choices=GOALS)
     parser.add_argument('--mode', nargs='+', choices=('direct', 'strategy', 'on', 'off'), default=['strategy'])
     parser.add_argument('--travel-mode', type=int, choices=(0, 1),
                         help='compare forward-facing straights (0) and full omni (1) for holonomic drives')
@@ -232,6 +283,7 @@ def main():
     parser.add_argument('--check', action='store_true', help='compile and preflight only')
     args = parser.parse_args()
     try:
+        args.site = selected_sites(args.scene, args.site)
         vehicle = vehicle_options(args.vehicle)
     except ValueError as exc:
         parser.error(str(exc))
@@ -255,7 +307,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     failed = 0
     with tempfile.TemporaryDirectory() as tmp, (args.out/'results.jsonl').open('x') as stream:
-        store = Projects(Path(tmp), Path(tmp)/'runs', [FAB])
+        store = Projects(Path(tmp), Path(tmp)/'runs', [SCENES[args.scene]])
         for repeat in range(1, args.repeat + 1):
             for name, strategy in cases:
                 for mode in args.mode:

@@ -135,7 +135,7 @@ def fleet_rows(path, code, payload, key):
         raise ValueError('Fleet snapshot mismatch')
     verify_fleet_ticks(packet['members'])
     if payload.get('fleet_protocol') == 2:
-        from .planar_evidence import verify_fleet_precision
+        from .planar_evidence import verify_fleet_precision, verify_fleet_readback
         from tools.planar_routes import verify_routes
         for trace in packet['members']:
             if type(trace.get('peer_brakes')) is not int or trace['peer_brakes'] < 0:
@@ -167,6 +167,8 @@ def fleet_rows(path, code, payload, key):
                 or trace.get('static_clearance_m') != config['clearance_m']['static']):
             raise ValueError(f'{name}: fleet member mismatch')
         namespaces.add(namespace)
+        if payload.get('fleet_protocol') == 2:
+            verify_fleet_readback(trace, member, model)
         verify_guard(trace, member, model, not trace.get('failures'))
         dest = path.parent/f'{i+1}-project.json'
         with dest.open('x') as out:

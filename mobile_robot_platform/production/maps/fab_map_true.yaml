@@ -1,0 +1,10 @@
+# 由 USD 车高带切片直接重建（export_slice_tris.py + rasterize_map.py），
+# 高度带见 export_slice_tris 调用参数（默认 BAND_NAV，当前定版 0.05-1.0m），
+# 含封闭区填充，替代 OccupancyMapGenerator 的 0.05-1.5m 产物。
+image: fab_map_true.pgm
+mode: trinary
+resolution: 0.025
+origin: [-6.475, -6.475, 0.0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

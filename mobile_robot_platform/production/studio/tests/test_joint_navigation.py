@@ -28,7 +28,7 @@ class JointNavigation(IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(tmp.cleanup)
         home = await to_thread(Path(tmp.name).resolve)
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs')),
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs', [FAB])),
                                       headers={'X-MRP-Studio':'1'},base_url='http://127.0.0.1')
         self.addAsyncCleanup(self.client.aclose)
         with patch('studio.robot_trials.choose',return_value=SAMPLE):

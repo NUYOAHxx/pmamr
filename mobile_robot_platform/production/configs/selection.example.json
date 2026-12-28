@@ -1,5 +1,5 @@
 {
-  "course": "warehouse.json",
+  "course": "fab-site.course.json",
   "repeats": 1,
   "scan": {
     "models": ["differential", "mecanum", "orthogonal_omni", "dual_steer"],
@@ -21,8 +21,7 @@
     "controllers": ["dwb", "mppi", "rpp"]
   },
   "targets": [
-    {"id": "P01", "goal_center_map": [null, null, null]},
-    {"id": "P02", "station_map": [null, null, null], "side": "front",
-     "gap_mm": 100, "machine_root": "/World/Line/Press"}
+    {"id": "P01", "goal_center_map": [5.0, 6.0, 0.0]},
+    {"id": "P02", "goal_center_map": [9.0, 7.0, 0.0]}
   ]
 }

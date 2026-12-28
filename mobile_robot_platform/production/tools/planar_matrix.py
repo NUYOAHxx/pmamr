@@ -9,7 +9,7 @@ import signal
 import subprocess
 import sys
 
-from tools.planar_field import FIELDS, trial_model
+from tools.planar_field import FIELDS, HEARTBEAT_S, PROJECT_HOLD_S, trial_model
 from vehicle_core.model import Pose, load_model
 from vehicle_core.nav_config import (DEFAULT_PLANNERS, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, POINT_ARRIVAL,
                                      is_official_controller, native_arrival, planner_parameters, within_target)
@@ -210,7 +210,8 @@ def runtime_evidence(trace, passed):
     axis_critic = any(name.startswith('MrpAxis') for name in observed.get('controller_server.FollowPath.critics', []))
     native = (strict and 'travel_changes' not in trace and 'grid_link' not in trace and not trace.get('peer_brakes')
               and not (trace.get('navigation_guard') or {}).get('limited') and not trace.get('approach_path')
-              and 'pivot_chord' not in trace and 'controller_turn' not in trace and not axis_critic
+              and 'pivot_chord' not in trace and 'controller_turn' not in trace
+              and 'heading_correction' not in trace and not axis_critic
               and not trace.get('drive_response') and not (trace.get('direction_audit') or {}).get('rerouted') and not trace.get('speed_limited_steps') and not trace.get('final_segment_sampled') and
               not planner.startswith('mrp_terminal::') and is_official_controller(plugin))
     def costmap_values(scope):
@@ -231,6 +232,8 @@ def runtime_evidence(trace, passed):
                 final_segment_sampled=trace.get('final_segment_sampled', False))
     if trace.get('approach_path'):
         data['approach_run_in_m'] = trace['approach_path']['run_in_m']
+    if 'heading_correction' in trace:
+        data['heading_correction'] = trace['heading_correction']
     if trace.get('plan') and trace.get('goal'):
         # Both are in map coordinates at the Nav2 base reference, including station gates.
         endpoint = trace.get('planner_endpoint_m') or trace['plan'][-1][:2]
@@ -263,8 +266,8 @@ def settled_failures(base_error, yaw_error, outcome, controller, checker, option
     xy = options.get('goal_xy_m', checker['xy_goal_tolerance'])
     yaw = options.get('goal_yaw_rad', checker['yaw_goal_tolerance'])
     # With a reserve, Nav2 checks the path end more tightly than the original goal.
-    base_xy = xy if options.get('path_xy_reserve_m') else checker['xy_goal_tolerance']
-    base_yaw = yaw if options.get('path_yaw_reserve_rad') else checker['yaw_goal_tolerance']
+    base_xy = xy if options.get('path_xy_reserve_m') else min(xy, checker['xy_goal_tolerance'])
+    base_yaw = yaw if options.get('path_yaw_reserve_rad') else min(yaw, checker['yaw_goal_tolerance'])
     failures = []
     if not (0 <= base_error <= base_xy and abs(yaw_error) <= base_yaw):
         failures.append('settled pose outside tolerance')
@@ -287,11 +290,65 @@ def settled_failures(base_error, yaw_error, outcome, controller, checker, option
     return failures
 
 
-def acceptance_failure(trace, evidence):
+def handoff_failures(trace):
+    """Recheck the same project stop before insertion and during offline replay."""
+    if (trace.get('failures') or trace.get('navigation_passed') is not True
+            or trace.get('takeover_m') is not None or trace.get('clearance_failure')
+            or trace.get('arrival_profile')):
+        return ['Navigation failed or incompatible with precision handoff']
+    samples, cols = trace.get('samples') or [], trace.get('columns') or []
+    commands = trace.get('commands') or {}
+    if any(not commands.get(topic, 0) > 0 for topic in ('cmd_vel_nav', 'cmd_vel_smoothed', 'cmd_vel')):
+        return ['Incomplete velocity chain before precision handoff']
+    success, settle = trace.get('elapsed_s'), trace.get('settle_s')
+    goal, at = trace.get('goal') or [], trace.get('at_success') or {}
+    if (not samples or len(goal) != 3 or cols[:6] != ['seconds', 'x', 'y', 'yaw', 'v', 'w']
+            or 'vy' not in cols or trace.get('hold_s') != PROJECT_HOLD_S
+            or any(type(t) not in (float, int) or not 0 <= t < math.inf for t in (success, settle))):
+        return ['Missing project handoff or stop evidence']
+    lateral = cols.index('vy')
+    output = [cols.index(key) for key in ('output_v', 'output_w') if key in cols]
+    if (any(len(s) != len(cols) or not all(math.isfinite(s[i]) for i in (0, 1, 2, 3, 4, 5, lateral))
+            for s in samples) or any(not 0 < b[0]-a[0] <= HEARTBEAT_S for a,b in pairwise(samples))):
+        return ['Invalid project handoff samples or heartbeat']
+    action = next((s for s in reversed(samples) if s[0] <= success), None)
+    if (not action or success-action[0] > HEARTBEAT_S
+            or action[1:4] != [at.get(k) for k in ('x', 'y', 'yaw')]):
+        return ['Missing pose at navigation action success']
+    last = samples[-1]
+    stopped = [s for s in samples if s[0] >= success+settle-1e-8]
+    if (not stopped or last[0]-stopped[0][0] < PROJECT_HOLD_S-1e-8
+            or any(s[4] or s[5] or s[lateral] or any(s[k] != 0. for k in output)
+                   or s[1:4] != last[1:4] for s in stopped)):
+        return ['No sustained stop before precision handoff']
+    # Never let the final correction, coasting or a capture radius rescue a miss.
+    for pose in (action, last):
+        failures = settled_failures(math.dist(pose[1:3], goal[:2]), math.remainder(pose[3]-goal[2], math.tau),
+                                    trace['navigation_outcome'], trace['controller'], trace['checker'],
+                                    trace['tuning'], handoff=True)
+        if failures:
+            return failures
+    if 'precision' in trace and trace['precision'].get('start_base') != last[1:4]:
+        return ['Precision did not start at the settled navigation pose']
+    return []
+
+
+def acceptance_failure(trace, evidence, *, before_precision=False):
     """Apply project limits independently of any relaxed Nav2 goal checker."""
     modes = evidence.get('steering_modes')
     if modes is not None and not (modes['nmpc'] or modes['fine']):
         return 'Missing NMPC or fine-mode telemetry'
+    if any(k in trace for k in ('planner_path', 'heading_correction', 'control_endpoint')):
+        try:
+            verify_path_endpoint(trace)
+        except ValueError as exc:
+            return str(exc)
+    if before_precision:
+        if not evidence['plugins_matched']:
+            return 'Runtime planner/controller plugin readback missing or inconsistent'
+        if trace['scene'] == 'project':
+            return next(iter(handoff_failures(trace)), None)
+        return None
     if trace['scene'] == 'project':
         final = trace.get('precision', trace.get('navigation_outcome')) or {}
         profile = trace.get('arrival_profile')
@@ -310,11 +367,75 @@ def point_handoff(record):
     return not record.get('station') and (not entry or entry.get('strategy') in ('point_axis', 'corridor-v1', 'turn-v1'))
 
 
+def hybrid_heading(packet, endpoint, goal):
+    """Resolve only a half-bin yaw error at a single-vehicle Hybrid goal or gate."""
+    settings = packet['settings']
+    nav, options = settings['navigation'], settings['nav_tuning']
+    if ('members' in packet or settings.get('planar_profile') != 'graceful-v1'
+            or (nav['planner'], nav['controller']) != ('smac', 'graceful')
+            or options.get('graceful_final_rotation') != 1 or options.get('hybrid_forward') != 1
+            or options.get('angle_quantization_bins') != 360
+            or options.get('path_yaw_reserve_rad') or options.get('path_xy_reserve_m')
+            or any(packet.get(k) for k in ('controller_turn', 'link_grid_goal', 'straighten_pivot'))):
+        return None
+    x, y, z, w = endpoint
+    yaw = math.atan2(2*w*z, 1-2*z*z)
+    residual = abs(math.remainder(goal[2]-yaw, math.tau))
+    # Use the explicit controller turn's 0.5 mm axle limit. Neither an approximate
+    # fallback endpoint nor an arbitrary heading mismatch is quantization.
+    if (not 1e-6 < residual <= math.radians(.5) + 1e-6
+            or abs(math.remainder(yaw, math.radians(1.))) > 1e-6
+            or math.hypot(x-goal[0], y-goal[1]) > .0005):
+        return None
+    return dict(planner_yaw_rad=yaw, control_yaw_rad=goal[2])
+
+
+def verify_path_endpoint(trace):
+    """Compare the raw planner pose, actual FollowPath end and allowed changes."""
+    raw, control = trace.get('planner_path') or [], trace.get('control_endpoint') or []
+    plan = trace.get('plan') or []
+    if (len(raw) < 2 or len(raw[-1]) != 4 or len(control) != 3 or not plan
+            or plan[-1] != control[:2] or not all(map(math.isfinite, [*raw[-1], *control]))):
+        raise ValueError('缺少规划或跟踪路径终点')
+    x, y, z, w = raw[-1]
+    yaw = math.atan2(2*w*z, 1-2*z*z)
+    def same_angle(a, b):
+        return isinstance(a, (int, float)) and abs(math.remainder(a-b, math.tau)) <= 1e-10
+    if (trace.get('planner_endpoint_m') != [x, y] or abs(math.hypot(z, w)-1.) > 1e-5
+            or not same_angle(trace.get('planner_endpoint_yaw_rad'), yaw)):
+        raise ValueError('原始规划路径与终点记录不符')
+    note = trace.get('heading_correction')
+    if note:
+        observed = (trace.get('navigation_readback') or {}).get('observed', {})
+        settings = dict(navigation=trace, nav_tuning=trace['tuning'], planar_profile=trace.get('planar_profile'))
+        expected = hybrid_heading(dict(settings=settings), raw[-1], trace['goal'])
+        if (not expected or any(trace.get(k) is not None for k in ('reservation', 'controller_turn', 'grid_link', 'pivot_chord'))
+                or trace.get('native_target_passed') or not same_angle(note.get('planner_yaw_rad'), yaw)
+                or not same_angle(note.get('control_yaw_rad'), expected['control_yaw_rad'])
+                or observed.get('controller_server.FollowPath.prefer_final_rotation') is not True
+                or observed.get('planner_server.GridBased.angle_quantization_bins') != 360):
+            raise ValueError('末端航向修正与原始路径或预设不符')
+    if 'grid_link' not in trace and control[:2] != [x, y]:
+        raise ValueError('跟踪路径擅自移动了规划终点')
+    target_yaw = trace['goal'][2] if note or trace.get('controller_turn') or 'grid_link' in trace else yaw
+    if not same_angle(control[2], target_yaw):
+        raise ValueError('跟踪终点航向与规划或修正记录不符')
+
+
 def verify_graceful_arrival(trace, packet):
     """Remeasure the action pose, the zero-speed window and any separate insertion."""
     model = load_model(packet['vehicle'])
     entry = packet.get('entry')
     target = Pose(*(entry['gate'] if entry else packet['target']))
+    base = model.base(target)
+    if any(k in trace for k in ('planner_path', 'heading_correction', 'control_endpoint')):
+        verify_path_endpoint(trace)
+        if packet.get('incoming_plan') and trace['planner_path'] != packet['incoming_plan']['path']:
+            raise ValueError('跟踪前的原始路径与退站前规划不符')
+        if trace.get('heading_correction'):
+            expected = hybrid_heading(packet, trace['planner_path'][-1], [base.x, base.y, base.yaw])
+            if not expected or abs(math.remainder(trace['goal'][2]-base.yaw, math.tau)) > 1e-10:
+                raise ValueError('末端航向修正与冻结任务不符')
     samples = trace['samples']
     navigation = trace.get('strict_navigation_passed', trace.get('native_target_passed'))
     precision = packet.get('precision_stop') and ('members' not in packet or packet.get('fleet_protocol') == 2)
@@ -331,7 +452,6 @@ def verify_graceful_arrival(trace, packet):
         if staged and goal is None:
             # Validate the action against its declared base-frame handoff,
             # then independently check the final centre at full precision.
-            base = model.base(target)
             tuning = packet['settings']['nav_tuning']
             return (math.hypot(x-base.x, y-base.y) <= tuning.get('goal_xy_m', NATIVE_TARGET['goal_xy_m'])
                     and abs(math.remainder(yaw-base.yaw, math.tau)) <= tuning.get('goal_yaw_rad', NATIVE_TARGET['goal_yaw_rad']))
@@ -414,7 +534,9 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
                 failures.append('Missing or invalid precision evidence')
         if not failures and (trace.get('hold_s') != .5 or not trace['samples']):
             failures.append('Incomplete stop or pose outside matrix tolerance')
-        if not failures and scene == 'project' and (independent or point_handoff(trace)) and (
+        if not failures and independent and precision:
+            failures.extend(handoff_failures(trace))
+        elif not failures and scene == 'project' and (independent or point_handoff(trace)) and (
                 precision or trace.get('arrival_profile') == POINT_ARRIVAL):
             last = trace['samples'][-1]
             goal = trace.get('goal') or []
@@ -471,7 +593,7 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
                    execution=trace.get('execution'), hold_s=trace.get('hold_s'), takeover_m=trace.get('takeover_m'),
                    peak_speed_mps=max((math.hypot(sample[4], sample[13] if len(sample) > 13 else 0.)
                                        for sample in samples if len(sample) > 4), default=None))
-    except (KeyError, TypeError, ValueError, OSError) as exc:
+    except (KeyError, TypeError, ValueError, IndexError, OSError) as exc:
         row['failures'] = [str(exc)]
     return row
 
