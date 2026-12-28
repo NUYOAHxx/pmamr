@@ -1,8 +1,14 @@
 # 移动机器人单车与多车导航验收
 
-**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [ZIP](dist/production-offline.zip) · [UTF-8 复制包](dist/production-copy.txt) · [离线复制页](tools/offline_copy.html) · [多车实测与复核](docs/studio/fleet-audit.md) · [逐车数据](docs/studio/fleet-audit-gt25.csv) · [单车组合对照](docs/studio/navigation-audit.md)
+**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [分片复制包](dist/production-parts.zip) · [总索引](dist/production-parts/00-index.txt) · [部署 ZIP](dist/production-offline.zip) · [整份 TXT](dist/production-copy.txt) · [多车实测与复核](docs/studio/fleet-audit.md) · [逐车数据](docs/studio/fleet-audit-gt25.csv) · [单车组合对照](docs/studio/navigation-audit.md)
 
-当前版本以 dist 根目录的同名文件及其 .sha256 为准。带日期的子目录和旧补丁保留供历史比对。部署包内不再嵌套 dist 目录。
+**内网只能粘贴文本时**，发送端下载 [production-parts.zip](dist/production-parts.zip) 并[核对 SHA-256](dist/production-parts.zip.sha256)，解压后打开 offline_copy.html，选择同目录的索引及全部分片。默认每次最多复制 512 KiB 数据。内网只需保存两份文本。
+
+1. 先复制索引为 `00-index.txt`，用 `sha256sum 00-index.txt` 核对[发布清单](dist/production-parts/SHA256SUMS)。
+2. 将页面复制的带编号数据块逐次追加到同目录的 `inbox.txt`。运行 `python3 -I 00-index.txt --check`，缺片或坏片可以补贴。
+3. 运行 `python3 -I 00-index.txt ./production`，然后执行 `cd production && sha256sum -c SHA256SUMS`。使用新的目标目录。
+
+当前分片目录为 dist/production-parts。[发布文件清单](dist/production-files.csv)列出每个分片、索引、复制页及各个包的字节数和摘要。旧版补丁和带日期的子目录保留供历史比对。部署包内不嵌套 dist 目录。
 
 **系统架构与工程实践报告**（基线 `3f6dffc`）　[详细系统说明](docs/architecture/README.md) · [可编辑汇报稿 PPTX](docs/architecture/MRP-Studio-Briefing.pptx) · [传阅版 PDF](docs/architecture/MRP-Studio-Briefing.pdf) · [试验数据摘录](docs/architecture/trial-summary.csv)
 
@@ -36,7 +42,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 **内网使用 Full Kit 扩展。** 宿主配置 `MRP_USD` 和 `MRP_RUNS`，从 `production/exts` 启用 `mrp.fullkit`。同机容器启动新版 [station 服务](GUIDE.md#station)，共享相同绝对路径。按[分页工作台说明](WORKBENCH.md)选任务：Prepare + Attach 自动创建新目录，按 Play 发车；Stop 后 Repeat RUN 重测，Report 看图。手动模式请取消 Auto ROS。内网不用运行 `python.sh -m isaac_runtime.run`。
 
-只能复制文本时，使用 [手册第 4 节](GUIDE.md#4-内网迁移清单) 的单文件方式。发布端运行 `python3 -B tools/pack_offline.py --with-web --encoding base32768` 生成 `dist/production-copy.txt`。内网端只需一次粘贴，使用 Python 标准库还原。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
+发布端运行 `python3 -B tools/pack_offline.py --with-web --encoding base32768` 同步生成分片、整份 TXT 和部署 ZIP。只改分片大小、ASCII 模式、单文件备选见[手册第 4 节](GUIDE.md#4-内网迁移清单)。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
 
 目标环境为 Linux、Isaac Sim 5.1.0 和 ROS 2 Jazzy。可以单车运行，也可以让 2–9 台车在一个场景内各执行一项单点任务。每辆车独立使用 NavigateToPose 和精停控制器，GT 来自各车 USD 世界位姿。共享单一地图和时钟。车队上限是任务分配器的输入限制，实际并发能力需在目标机测量。
 

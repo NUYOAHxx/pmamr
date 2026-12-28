@@ -294,29 +294,44 @@ Smac 在差速和 Carter 使用 Hybrid，其余使用 2D。MPPI 按车型选 Dif
 
 ### 只允许复制文本时
 
-仅在获准通过剪贴板传输项目代码时使用。发布端在 production 根目录选择一种命令。两种方式都会生成 `production-offline.zip`、`production-copy.txt` 和各自的 `.sha256` 文件。默认输出到 dist，可用 `--output` 指定尚不存在的目录，也可加 `--with-web` 收入已构建的 Studio 页面。
+推荐使用 `dist/production-parts.zip`。这是给**外网发送端**的一次下载，内网只粘贴文本即可。内网使用 Python 3.9 或更新版本及标准库 lzma，接收和解包不需要浏览器、pip 或网络。
+
+#### 发送与接收
+
+1. 在发布机核对可信发布记录中的 `production-parts.zip.sha256`，解压后打开 `production-parts/offline_copy.html`。已有仓库时可直接打开 `dist/production-parts/offline_copy.html`。页面不上传或执行所选内容。只在允许通过剪贴板传输项目的环境使用。
+2. 点击选择文件，在同一 production-parts 目录全选，也可多选 `00-index.txt` 和全部 `part-*.txt`。页面按索引顺序检查各片、总字节数及完整 TXT 的 SHA-256。请把页面上显示的索引摘要与可信发布包的 `SHA256SUMS` 对照。摘要检查用于发现复制损坏，来源仍须可信。
+3. 在内网新建一个空目录。点「复制索引」，在内网编辑器中单独保存为 `00-index.txt`。使用 UTF-8 无 BOM、LF 行尾和一个末尾换行。索引列有各片文件名、顺序、UTF-8 字节数及 SHA-256，并内含标准库还原程序。运行前在该目录执行 `sha256sum 00-index.txt`，逐位核对索引摘要。不同就先修正保存方式或重贴索引。
+4. 新建同目录 `inbox.txt`。从第 1 片开始，每次点一次复制，把整块粘贴到文件末尾。保留自动附带的编号行。页面自动选择下一片，绿色仅表示已送到本机剪贴板。可点击编号重选，避免向终端直接粘贴数据。关闭自动格式化、字符替换和硬换行，按 UTF-8 保存。
+5. 可随时运行第一条检查命令。提示 Missing 表示缺片，Damaged 表示损坏。重新选择对应编号并追加到 inbox.txt 末尾，不用删除旧块。相同版本可乱序，重复的完整片只计一次。误混其他版本时，请将不同版本分开存放。全部通过后再执行还原。
 
 ```bash
-# 兼容原有 ASCII 渠道，默认 Base85
-python3 -B tools/pack_offline.py
-# 支持 Unicode 且限制字符数的渠道，使用 qntm Base32768
-python3 -B tools/pack_offline.py --encoding base32768 --output dist/base32768
+python3 -I 00-index.txt --check
+python3 -I 00-index.txt ./production
+cd production && sha256sum -c SHA256SUMS
 ```
 
-两种文本都内嵌 XZ 压缩数据和 Python 标准库解包器。Base32768 的载荷每字符承载 15 位，字符更少，UTF-8 字节数通常更多。按字节限额、会改写字符或仅支持 ASCII 的渠道优先选 Base85。打包范围排除 legacy、运行记录和官方资产。dist 默认不会进入 Git，发布时需单独选择生成的文件，改完代码后重新生成。
+接收目录内会生成逐字节一致的 `production-copy.txt`，再还原至新的 `production/`。已有不同的整包、已有解包目录均不会覆盖。只需合并时省略目标目录。换版本时新建空目录，另行保存 INPUT、RUN 和项目数据。解包后继续按[部署说明](DEPLOY_NAV.md)准备运行依赖并同步 Studio、ROS 容器和站点。
 
-1. 从可信发布版本下载 production-copy.txt、production-copy.txt.sha256 和[离线复制页](tools/offline_copy.html)。在本地浏览器打开 HTML，选择 TXT，核对摘要后点击「复制完整文本」，在下方粘贴检查。复制页不联网，也不执行所选文件。大文件直接打开 Raw 可能长时间排版，也可以使用关闭自动换行的纯文本编辑器全选复制。在内网编辑器新建 `~/mrp.py`，粘贴并保存为 UTF-8 纯文本，保留原换行和字符，关闭自动格式化。不要把内容粘贴进 shell。开头应为 `# MRP offline source bundle`，末行应为 `# END OF MRP BUNDLE`。Base32768 版末行没有换行符，Base85 版保留一个换行符。若剪贴板截断，可分段追加到同一文件。执行前用 `sha256sum "$HOME/mrp.py"` 对照可信发布端提供的 TXT 摘要，若不一致请重新核对或传输。内置校验检查载荷和解出文件，不能证明脚本来源。
-2. 在能同时访问项目和 Isaac 的 Linux 宿主机执行以下命令。Python 需要标准库 lzma。脚本只释放文件，目标目录必须不存在。若仅能在容器内编辑，请把 mrp.py 保存到双方已经共享的目录，在宿主机用其实际路径执行。
+#### 无法使用复制页时
+
+原始 `part-*.txt` 为自解包文件的连续切片，不含编号头。把索引与每片内容分别按原名保存到同一目录，直接运行上面的检查与还原命令。不要把没有编号头的原始分片粘贴到 inbox.txt。程序兼容数据片的 CRLF、文件开头 BOM 和末行换行变化，仍须通过原始分片和整包摘要。完整分片目录可以先运行 `sha256sum -c SHA256SUMS`，该文件也覆盖索引和 HTML。此原始字节检查不会自动修复换行。
+
+仍提供 `production-copy.txt` 单文件。仅在通道支持完整长度时，用复制页单选它，粘贴到 UTF-8 纯文本文件并保存。Base32768 版末尾无换行，Base85 版末尾保留一个换行符。先核对可信发布物中的 `production-copy.txt.sha256`，再运行 `python3 -I production-copy.txt ./production`。已获准直接传文件时也可用 `production-offline.zip`。三种还原方式选一种即可。
+
+#### 发布端重新打包或更改大小
+
+在 production 根目录执行。完整发布时先在 studio/frontend 运行 `npm ci` 和 `npm run build`。默认数据片上限为 512 KiB，含复制页加上的编号行。按 UTF-8 字节计数，在换行处分割，不切断字符。更小的上限意味着更多次粘贴，索引也会增长。实际长度和数量以本次索引为准。
 
 ```bash
-python3 -I "$HOME/mrp.py" "$HOME/mrp-deploy/production" &&
-cd "$HOME/mrp-deploy/production" &&
-sha256sum -c SHA256SUMS &&
-python3 -B -m unittest discover -s tests -q &&
-python3 -B -m vehicle_core.export_nav2 --check
+# 默认输出到 dist，生成 ZIP、单文件、分片目录、分片 ZIP 和摘要
+python3 -B tools/pack_offline.py --with-web --encoding base32768
+# 原件和同名 .sha256 在一起时，仅改分片大小，原件不变
+python3 -B tools/pack_offline.py --split-existing dist/production-copy.txt --part-kib 128 --output dist/small
+# 仅允许 ASCII 或会改写 Unicode 的通道
+python3 -B tools/pack_offline.py --with-web --encoding base85 --part-kib 256 --output dist/ascii
 ```
 
-3. 下次更新可改用新的版本目录，例如 `$HOME/mrp-deploy/v2/production`，同步更新两端 MRP，重新构建 ROS 包。现场配置放在独立的 INPUT，旧试验留在各自的 RUN。单文件与 ZIP 二选一，仍需准备下节列出的外部依赖。
+`--output` 要求新目录。分片目录中若有不属于本批的文件，请用新的输出目录，避免旧片混入。发布清单 `production-files.csv` 列出本次各文件的字节数与 SHA-256，不含清单自身及其摘要。默认编码为兼容旧工具的 Base85。两种编码都使用 XZ。Base32768 适合按字符计限，Base85 的 UTF-8 字节数通常更少。打包排除 legacy、运行记录及官方资产。dist 由发布者显式选取需要入库的内容。
 
 **发布端可选的浏览器验证**　先运行 `python3 -B tests/test_offline_copy.py` 检查小样编解码、损坏拒绝和解包保护。以下检查另需 Python Playwright 和独立的 Chromium Headless Shell，仅用于发布端。它使用临时配置及无头浏览器的内存剪贴板，不读写系统剪贴板。已有环境可直接指定 Python 解释器 `PY` 和浏览器可执行文件 `SHELL_BIN`，运行最后两条命令。以下为允许联网的发布机准备临时环境的示例。
 
@@ -328,11 +343,11 @@ PY="$CHECK/venv/bin/python"
 PLAYWRIGHT_BROWSERS_PATH="$CHECK/browser" "$PY" -m playwright install --only-shell chromium
 SHELL_BIN=$(find "$CHECK/browser" -type f \( -name chrome-headless-shell -o -name headless_shell \) -print -quit)
 "$PY" -B tests/test_offline_copy.py --browser "$SHELL_BIN"
-# 仅对自己生成且可信的 Base32768 输出目录运行，目录中须有上述四个文件
-"$PY" -B tests/test_offline_copy.py --browser "$SHELL_BIN" dist/base32768
+# 仅对自己生成且可信的完整发布目录运行，须包含 production-parts 子目录
+"$PY" -B tests/test_offline_copy.py --browser "$SHELL_BIN" dist
 ```
 
-不传目录时只生成两份小样文件作为输入。传目录时不重新打包，先核对两个外部摘要，再通过离线复制页复制、粘贴核对摘要，并粘贴到独立文本框逐字节比较。通过后用 `python -I` 在临时目录执行粘贴的脚本，检查清单并与 ZIP 逐文件比较。该测试不覆盖实际内网传输渠道的长度和编码限制。验证后可删除本次创建的临时环境。
+不传目录时只生成两份小样文件作为输入。传目录时不重新打包，先核对外部摘要，再通过复制页逐片复制到独立文本框。只用索引和 inbox.txt 还原并与原 TXT 及 ZIP 逐文件比对，另测整份 TXT 的复制和自解包。该测试不覆盖实际内网传输渠道的长度和编码限制。验证后可删除本次创建的临时环境。
 
 ### 同机宿主机 Isaac 与容器 Nav2
 
@@ -362,7 +377,7 @@ cd "$MRP"
 
 ### 4.1 拷贝哪些东西
 
-1. 若使用 ZIP，拷贝本次提供的压缩包和同名 SHA256 校验文件。在内网 Linux 上先校验，再解压到新目录。包内为 `production/`。单文件方式已解包时跳过此步。
+1. 若使用 ZIP，拷贝本次提供的压缩包和同名 SHA256 校验文件。在内网 Linux 上先校验，再解压到新目录。包内为 `production/`。已用分片或整份 TXT 解包时跳过此步。
 2. 另行通过获准渠道准备 Isaac Sim 5.1.0、可用 GPU 驱动、ROS 2 Jazzy、colcon、ament、RViz2 和 Nav2。安装包、依赖缓存和许可按内网规范准备。压缩包只含项目代码与模板。
 3. 提前在离线环境验证 Isaac 可以启动并打开所需 USD。准备场景引用的所有 sublayer、材质、纹理、模型和扩展缓存。Carter 还需官方 Nova Carter USD 与完整依赖，不能只拷最外层 USD。
 4. 内网直接使用现场整场地图。PNG 要求准备程序、ROS Python 和 Isaac Python 三端都能导入 Pillow。使用 PGM 可省去这项依赖。仅本地测试 Carter 地图需要官方工作区。

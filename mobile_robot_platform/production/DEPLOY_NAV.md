@@ -1,14 +1,28 @@
 # 内网部署：Studio 与二维导航试验场
 
-本包为程序源码、配置、预构建网页，不是系统镜像。提供 ZIP 和内容等价的自解包 TXT，二选一。不要覆盖旧工程或把旧 runs 目录混入新版本。离线主机需预置匹配的 Python 依赖、ROS 2 Jazzy / Nav2 插件；包内没有 wheels、容器镜像、字体、仿真器、外部 USD、现场地图或历史运行数据。
+本包包含程序源码、配置和预构建网页。离线主机需预置匹配的 Python 依赖、ROS 2 Jazzy 和 Nav2 插件。包内没有 wheels、容器镜像、字体、仿真器、外部 USD、现场地图或历史运行数据。不要覆盖旧工程或混入旧 runs 目录。
 
-## 当前发布物
+## 只能复制粘贴时
 
-使用仓库 production/dist 根目录的 production-offline.zip 或 production-copy.txt，各自带 .sha256。子目录为旧版本。复制包使用 XZ 和 Base32768，须保存为未经编辑的 UTF-8 纯文本。可下载[离线复制页](tools/offline_copy.html)到发布机，在本地浏览器选择 TXT，核对摘要、复制全文并粘贴检查。若编辑器自动添加末尾换行，外部摘要会不匹配。请先核对来源和摘要，再执行解包。复制步骤及 ASCII 备选见 [GUIDE.md](GUIDE.md#4-内网迁移清单)。多车原始记录单独保存在 fleet-evidence-gt25.zip，运行无需它。
+1. 在发送机核对 `dist/production-parts.zip.sha256`，解压 `dist/production-parts.zip`。这是复制工具和分片集合。无需把 ZIP 或 HTML 传入内网。也可直接使用仓库的 `dist/production-parts/`。
+2. 用浏览器打开其中的 `offline_copy.html`，选择同目录全部文件。待核对通过，先复制索引，在内网空目录保存为 `00-index.txt`，UTF-8 无 BOM、LF、一个末尾换行。先执行 `sha256sum 00-index.txt`，与可信的分片目录 SHA256SUMS 核对，匹配后再运行索引。
+3. 在内网创建 `inbox.txt`，每次用页面按钮复制一片，连编号追加粘贴到文件末尾。保存为 UTF-8 纯文本，不向 shell 粘贴数据。默认数据块不超过 512 KiB。内网只需 Python 3.9+ 和标准库 lzma。
+
+```bash
+python3 -I 00-index.txt --check
+# 缺片或坏片按提示补贴，再检查。全部通过后执行
+python3 -I 00-index.txt ./production
+```
+
+程序先按索引重建并核对 production-copy.txt，再解出 production 目录。也可按原名逐个保存原始分片后使用同样的命令。更小分片、ASCII 备选和重新打包见 [GUIDE.md](GUIDE.md#4-内网迁移清单)。
+
+## 其他传输方式
+
+完整 TXT 使用 XZ 和 Base32768。校验 `sha256sum -c production-copy.txt.sha256` 后执行 `python3 -I production-copy.txt ./production`。可以直接传文件时，校验 `sha256sum -c production-offline.zip.sha256` 后执行 `unzip production-offline.zip`。两种方式均需新目录。多车原始记录单独保存在 fleet-evidence-gt25.zip，运行无需它。
 
 ## 安装
 
-在新目录中校验 `sha256sum -c production-copy.txt.sha256` 后执行 `python3 -I production-copy.txt ./production`，或校验 ZIP 后 `unzip production-offline.zip`。进入 `production` 执行：
+任选一种方式还原完成后，进入 `production` 执行以下命令。
 
 ```bash
 sha256sum -c SHA256SUMS

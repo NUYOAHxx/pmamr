@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>MRP Studio · 内网复制</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#172e3e;background:#f1f5f6;font:15px/1.6 system-ui,sans-serif}
+main{max-width:920px;margin:44px auto;padding:0 20px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-weight:650;color:#106754;letter-spacing:.08em;font-size:13px}
+h1{font-size:30px;margin:14px 0 2px}
+h2{font-size:18px;margin:0}
+p{color:#496070;margin:6px 0 14px}
+section{background:white;padding:22px 24px;border:1px solid #d2dce1;border-radius:14px;margin:16px 0}
+button,input,textarea{font:inherit}
+input{max-width:100%}
+button{background:#096c59;color:white;border:1px solid transparent;border-radius:8px;padding:8px 16px;font-weight:600;cursor:pointer}
+button.alt{color:#125b50;background:#fff;border-color:#adcbc4}
+button:hover{filter:brightness(.94)}
+button:disabled{opacity:.48;cursor:default}
+code{display:block;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace;color:#274457}
+textarea{resize:none;height:52px;border:1px solid #9aaeba;width:100%;padding:12px;border-radius:8px}
+output{display:block;color:#116956;margin-top:8px;overflow-wrap:anywhere}
+[data-error=true]{color:#a72a20}
+#grid{display:grid;gap:7px;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));margin:18px 0}
+#grid button{border-color:#d5dfe4;background:#f5f7fa;color:#385063;padding:7px 2px;font-variant-numeric:tabular-nums}
+#grid button[data-sent=true]{background:#dff4ec;color:#075e4a;border-color:#9ed0c0}
+#grid button[aria-current=true]{outline:2px solid #096c59;outline-offset:1px}
+#transfer{padding:14px 16px;background:#f2f8f6;border-radius:9px;gap:10px}
+#piece{font:600 15px ui-monospace,monospace}
+small{color:#486377}
+summary{cursor:pointer;font-weight:600}
+details code{margin-top:10px;white-space:pre-wrap}
+[hidden]{display:none!important}
+@media(max-width:500px){main{padding:0 12px;margin:18px auto}section{padding:16px}h1{font-size:25px}}
+</style>
+<main>
+<header>MRP STUDIO <span>本地处理 · 不联网</span></header>
+<h1>分片复制到内网</h1>
+<p>内网端只需准备两个纯文本文件。先复制索引，再把各片追加到同一个文件。中断后可以按编号补贴。</p>
+<section>
+<h2><label for="source">1　选择发布文件</label></h2>
+<p>在解压后的 production-parts 目录内全选文件，或多选 00-index.txt 和全部 part-*.txt。也支持单独选择旧版 production-copy.txt。</p>
+<input id="source" type="file" multiple>
+<output id="load"></output>
+<div id="meta" hidden>
+<p id="size"></p>
+<code id="hash"></code>
+<code id="indexHash"></code>
+<small>请与可信发布记录核对摘要。浏览器不会执行所选文本。</small>
+</div>
+</section>
+<section id="send" hidden>
+<div id="parts" hidden>
+<div class="row"><h2>2　复制索引与数据</h2><small id="count"></small></div>
+<p>索引单独保存为 <b>00-index.txt</b>，使用 UTF-8、LF 和一个末尾换行。数据块逐次粘贴到 <b>inbox.txt</b> 末尾。不要粘贴到命令行。</p>
+<div id="grid" aria-label="选择索引或分片"></div>
+<div id="transfer" class="row">
+<div><span id="piece"></span><br><small id="measure"></small></div>
+<div class="row"><button id="again" class="alt" hidden>再复制上一项</button><button id="next">复制索引</button></div>
+</div>
+<small>绿底表示已复制到本机剪贴板。每次请先完成内网粘贴，再复制下一片。点击编号可重选。</small>
+</div>
+<div id="whole" hidden>
+<h2>2　复制单文件版</h2>
+<p>仅在通道允许完整长度时使用。粘贴到 UTF-8 纯文本编辑器，核对目标文件的 SHA-256 后再执行。</p>
+<button id="copy">复制完整文本</button>
+</div>
+<output id="status"></output>
+</section>
+<section id="instructions" hidden>
+<h2>3　在内网检查与还原</h2>
+<p>保存两个文件后，在同一目录运行。第一行的结果必须与上方索引摘要一致。缺片或坏片可直接补贴，再运行检查。</p>
+<code>sha256sum 00-index.txt</code>
+<code>python3 -I 00-index.txt --check</code>
+<code>python3 -I 00-index.txt ./production</code>
+<code>cd production &amp;&amp; sha256sum -c SHA256SUMS</code>
+</section>
+<section>
+<details open>
+<summary>可选 · 检查上一次复制</summary>
+<p>把刚复制的内容粘贴到这里，检查本机剪贴板是否截断。实际传输结果以内网检查为准。</p>
+<textarea id="check" readonly aria-label="核对刚复制的内容" placeholder="在这里按 Ctrl+V 或 ⌘V，不会显示正文"></textarea>
+<output id="result"></output>
+</details>
+</section>
+</main>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const source = el('source')
+const encoder = new TextEncoder()
+const decode = bytes => new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)
+let version = 0, items = [], current = 0, last = -1, sent = new Set(), busy = false
+function output(id, message, error=false) {
+  el(id).textContent = message
+  el(id).dataset.error = String(error)
+}
+async function digest(bytes) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
+}
+async function readParts(files) {
+  const index = await files.get('00-index.txt').arrayBuffer()
+  const guide = decode(index)
+  const total = Number(/^TOTAL = (\d+)$/m.exec(guide)?.[1])
+  const hash = /^EXPECTED = '([0-9a-f]{64})'$/m.exec(guide)?.[1]
+  const rows = Array.from(guide.matchAll(/^    \('(part-\d+\.txt)', (\d+), '([0-9a-f]{64})'\),$/gm))
+  if (!guide.startsWith('# MRP COPY INDEX v1') || !hash || !total || !rows.length)
+    throw Error('索引格式不正确，请检查 00-index.txt。')
+  const indexHash = await digest(index)
+  if (files.has('SHA256SUMS')) {
+    const sums = (await files.get('SHA256SUMS').text()).split(/\r?\n/)
+    if (!sums.includes(indexHash+'  00-index.txt')) throw Error('00-index.txt 与 SHA256SUMS 不符。')
+  }
+  const parts = [{name:'00-index.txt', text:guide, size:index.byteLength}]
+  const data = []
+  for (const [i, [,name,size,checksum]] of rows.entries()) {
+    const width = Math.max(4,String(rows.length).length)
+    if (name !== 'part-'+String(i+1).padStart(width,'0')+'.txt') throw Error('索引编号不连续。')
+    if (!files.has(name)) throw Error('缺少 '+name+'，请重新选择全部分片。')
+    const bytes = await files.get(name).arrayBuffer()
+    if (bytes.byteLength !== Number(size) || await digest(bytes) !== checksum)
+      throw Error(name+' 校验失败，请换用同一批次的原始文件。')
+    data.push(bytes)
+    // A leading newline allows a new block after a truncated or unterminated paste.
+    const text = '\n--MRP '+hash+' '+name+'--\n'+decode(bytes)+'\n'
+    parts.push({name,text,size:encoder.encode(text).length})
+  }
+  if (Array.from(files.keys()).filter(n=>/^part-.*\.txt$/.test(n)).length !== rows.length)
+    throw Error('存在索引以外的分片，请只选同一批次。')
+  const body = new Blob(data)
+  if (body.size !== total || await digest(await body.arrayBuffer()) !== hash)
+    throw Error('所有分片合并后的总摘要不符。')
+  return {parts,hash,indexHash,total}
+}
+function select(i) {
+  current = i
+  const item = items[i]
+  el('piece').textContent = item.name
+  el('measure').textContent = item.size.toLocaleString()+' 字节 · '+item.text.length.toLocaleString()+' 个 UTF-16 单元'
+  el('next').textContent = i ? '复制第 '+i+' 片' : '复制索引'
+  el('count').textContent = '已复制 '+(sent.size-Number(sent.has(0)))+' / '+(items.length-1)+' 片'
+  el('again').hidden = last < 0 || last === i
+  for (const [n,b] of Array.from(el('grid').children).entries()) {
+    b.dataset.sent = String(sent.has(n))
+    b.setAttribute('aria-current',String(n===i))
+  }
+}
+source.onchange = async () => {
+  const token = ++version
+  items = []
+  sent.clear()
+  last = -1
+  for (const id of ['send','instructions','meta','parts','whole']) el(id).hidden = true
+  for (const id of ['load','status','result','indexHash']) output(id,'')
+  el('grid').replaceChildren()
+  const files = new Map(Array.from(source.files,f=>[f.name,f]))
+  if (!files.size) return
+  output('load','正在核对文件…')
+  try {
+    if (files.size !== source.files.length) throw Error('发现同名文件，请只选择一个发布目录。')
+    if (files.has('00-index.txt')) {
+      const release = await readParts(files)
+      if (token !== version) return
+      items = release.parts
+      items.forEach(({name},i) => {
+        const b = document.createElement('button')
+        b.textContent = i ? String(i).padStart(2,'0') : '索引'
+        b.title = name
+        b.onclick = () => { if (!busy) select(i) }
+        el('grid').append(b)
+      })
+      output('size', (items.length-1)+' 片 · 完整文本 '+release.total.toLocaleString()+' 字节')
+      output('hash','整包 SHA-256 '+release.hash)
+      output('indexHash','索引 SHA-256 '+release.indexHash)
+      output('load','逐片校验和整包校验均通过。')
+      select(0)
+      el('parts').hidden = el('instructions').hidden = false
+    } else {
+      if (files.size !== 1) throw Error('请同时选择 00-index.txt 和全部数据分片。')
+      const file = source.files[0]
+      const bytes = await file.arrayBuffer()
+      const text = decode(bytes)
+      if (!text.startsWith('# MRP offline source bundle.') || !/# END OF MRP BUNDLE\n?$/.test(text))
+        throw Error('请选择完整的自解包 TXT 或索引和全部分片。')
+      const hash = await digest(bytes)
+      if (token !== version) return
+      items = [{name:file.name,text,size:bytes.byteLength}]
+      output('size',text.length.toLocaleString()+' 个 UTF-16 单元 · '+bytes.byteLength.toLocaleString()+' 字节')
+      output('hash',hash)
+      output('load','已读取单文件版。')
+      el('whole').hidden = false
+    }
+    el('send').hidden = el('meta').hidden = false
+  } catch (error) {
+    if (token === version) output('load',error.message,true)
+  }
+}
+async function transfer(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return } catch {}
+  }
+  let copied = false
+  const send = e => {
+    e.clipboardData.setData('text/plain',text)
+    e.preventDefault()
+    copied = true
+  }
+  document.addEventListener('copy',send,{once:true})
+  try { document.execCommand('copy') } finally { document.removeEventListener('copy',send) }
+  if (!copied) throw Error('浏览器不允许复制，请使用本地纯文本编辑器。')
+}
+async function copy(i) {
+  if (busy || !items[i]) return
+  busy = source.disabled = true
+  output('result','')
+  try {
+    await transfer(items[i].text)
+    last = i
+    sent.add(i)
+    let message = items[i].name+' 已复制到剪贴板。'
+    if (items.length>1) {
+      message += i ? '请追加到 inbox.txt。' : '请单独保存为 00-index.txt。'
+      if (sent.size===items.length) message += '全部内容已复制，请在内网核验。'
+      const next = items.findIndex((_,n)=>n>i && !sent.has(n))
+      const pending = next<0 ? items.findIndex((_,n)=>!sent.has(n)) : next
+      select(pending<0 ? i : pending)
+    }
+    output('status',message)
+  } catch (error) {
+    output('status',error.message,true)
+  } finally { busy = source.disabled = false }
+}
+el('copy').onclick = () => copy(0)
+el('next').onclick = () => copy(current)
+el('again').onclick = () => copy(last)
+el('check').onpaste = e => {
+  e.preventDefault()
+  if (last<0) return output('result','请先复制一个文件。',true)
+  const same = e.clipboardData.getData('text/plain') === items[last].text
+  output('result',same ? items[last].name+' 剪贴板内容一致。' : '内容不一致，请检查截断、编码和换行。',!same)
+}
+</script>
+</html>

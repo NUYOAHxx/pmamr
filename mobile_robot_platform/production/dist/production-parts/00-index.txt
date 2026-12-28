@@ -1,0 +1,126 @@
+# MRP COPY INDEX v1 - Python 3.9+ / UTF-8 / LF
+# Verify this index against the trusted SHA256SUMS before running it.
+# Each numbered file is a successive byte range of production-copy.txt.
+# Files: put this index and all part-*.txt in one empty directory.
+# Clipboard: save this index as 00-index.txt, then append the labeled blocks
+# from offline_copy.html to inbox.txt in the same directory. Any order is OK.
+# Check: python3 -I 00-index.txt --check
+# Repair: append a good copy of each missing or damaged part and check again.
+# Join only: python3 -I 00-index.txt
+# Join and unpack: python3 -I 00-index.txt ./production
+# Verify extracted files: (cd production && sha256sum -c SHA256SUMS)
+# Table in join order: filename, UTF-8 bytes, SHA-256 of original fragment.
+# 请先核对本索引的 SHA-256，再运行。每片是完整自解包文本中连续的一段。
+# 复制页发送的带编号内容可乱序追加到同目录 inbox.txt，缺片或坏片可直接补贴。
+# 也可把原始 part-*.txt 按原名放在索引旁。工具按下表顺序合并并核对总摘要。
+TOTAL = 13614749
+EXPECTED = 'c6e8e88549c4c69cd28a9f5227efbf5e7fdcb8a5126c8e2e4c56953966b9a328'
+PARTS = [
+    ('part-0001.txt', 523761, '62efe11e6fe833dee44dd76532c47d9ff695bc0592d87f39535db2b1757f9425'),
+    ('part-0002.txt', 524018, 'cea0b03403b4ecf7060f80738c9796071e531ed99e1834225456feda2e6e6256'),
+    ('part-0003.txt', 524050, '716030e99780abdada114aee8bef009dc424d97b033d8f2e001be9558cdf78f3'),
+    ('part-0004.txt', 523996, '1dec71325a772fdb2f4a85dc79d08ada52b466552346b63d3cacface3fae6e57'),
+    ('part-0005.txt', 523982, '39368d752f6951cc16076ae88a99ef95b640e0991a099fd804dfc86fe1c293f5'),
+    ('part-0006.txt', 524040, 'b3a54f2957db47e0c6237a8d8ba8727913be2b0e3cab61540db3472fe13e7704'),
+    ('part-0007.txt', 524013, '3d274f9cbb9273255e724bd37f762992259904c08783637ff386f07cbc6bbcbf'),
+    ('part-0008.txt', 524023, 'b0295eaa8e0bd47563e920f282bf77177c2ac4e7d661b7aaf0a0d824286961d7'),
+    ('part-0009.txt', 524072, 'd9fa01a7df45838823eb602cd9117a02f0293bdb0ee488b386be7e98fd4784cd'),
+    ('part-0010.txt', 523979, '136055b102c4e327b397ecae3a8de9a12e6868718e836101a4ab0f93d4515f56'),
+    ('part-0011.txt', 524062, '878daebc8a43c8ab21bb9060596995928910649a1fa9a516802b783e28b7fd89'),
+    ('part-0012.txt', 524042, '00b77142d28a672278059eccea07f6825e38d2e41fbebaed28ff928940c05233'),
+    ('part-0013.txt', 524030, 'f6c56b41b38151bd6c8fb3c3d2c6c2315395078aeaf6bbb2113b173095a7e54c'),
+    ('part-0014.txt', 524061, '4578fc796b03c86bb2845208604769e150b7514e4c0c8d98243e1b6acb8b9881'),
+    ('part-0015.txt', 523985, '7960a8f1c341f86e698168658f5aaca6a8200b229f13dc7a3368ce22e03713bb'),
+    ('part-0016.txt', 524091, '4251959034ad0e94081769080cb9b526fbef595b8505247bd44a7c9a29c727a3'),
+    ('part-0017.txt', 523966, '5bf7c8ad38a57564459cf006b29a2dcb5468a3221d6a0a240d1d62d7f173422b'),
+    ('part-0018.txt', 523978, 'd6717b498041e8434b293aa6ca197b4b6eb597023b801141593c39eb66cc3c66'),
+    ('part-0019.txt', 524040, '17bc568b67c8c6f0f6a80cc53b87a8f7e01f9c3f386f7335af801502f9577e17'),
+    ('part-0020.txt', 524023, '84adc24cc130e30366c154ad21911639f5fd3e667854c7f70d4fa5f2705c0859'),
+    ('part-0021.txt', 523991, 'a2339ec7d665d42d8c21c8b685fa3aa305f3b42366007e78d091acebca88c55c'),
+    ('part-0022.txt', 523986, 'b8bae171df5ad921427affe993f9a2093f43fa809c270cdd099cc002ed2b71d3'),
+    ('part-0023.txt', 523987, '71ff1aacc39ca64919273c8a95fa96ae70fc87444dcb00825e64d7b3a4dfe9f8'),
+    ('part-0024.txt', 524008, '125fc8e186c5c4848febaec5ec547cc06c89264c61193c28de48004d7298af2c'),
+    ('part-0025.txt', 524090, 'f3d3e3127a32b48909b0cbd47396e27d087a1f533c11504eb5c5ffe754c64fe1'),
+    ('part-0026.txt', 514475, 'f3d34a366cb1ce2786be5ee12fc8fa83de2502d500a47e91bf4145e2ee12333d'),
+]
+
+
+def restore_parts(parts, total, expected):
+    """This function is copied into 00-index.txt. Use only local stdlib imports."""
+    import argparse
+    from hashlib import sha256
+    from pathlib import Path
+    import re
+    import subprocess
+    import sys
+    from tempfile import TemporaryDirectory
+
+    parser = argparse.ArgumentParser(description='Verify and join MRP copy parts next to this index.')
+    parser.add_argument('--check', action='store_true', help='check only, write nothing')
+    parser.add_argument('destination', nargs='?', help='also extract into this new directory')
+    args = parser.parse_args()
+    if args.check and args.destination:
+        parser.error('Do not combine --check with a destination')
+    root = Path(__file__).resolve().parent
+    wanted = {name: (size, checksum) for name, size, checksum in parts}
+    good, bad = {}, set()
+
+    def accept(name, raw):
+        if name not in wanted:
+            sys.exit('Unknown part: ' + name)
+        size, checksum = wanted[name]
+        # Some editors convert LF to CRLF or add/drop a final line break.
+        # Normalize only transport artifacts and always verify the exact digest.
+        data = raw.removeprefix(b'\xef\xbb\xbf').replace(b'\r\n', b'\n')
+        if len(data) == size-1:
+            data += b'\n'
+        if len(data) >= size and not data[size:].strip(b'\n') and sha256(data[:size]).hexdigest() == checksum:
+            good[name] = data[:size]
+        else:
+            bad.add(name)
+
+    for path in sorted(root.glob('part-*.txt')):
+        accept(path.name, path.read_bytes())
+    inbox = root / 'inbox.txt'
+    if inbox.exists():
+        raw = inbox.read_bytes().replace(b'\r\n', b'\n')
+        markers = list(re.finditer(rb'(?m)^--MRP ([0-9a-f]{64}) (part-[0-9]+\.txt)--\n', raw))
+        if not markers and raw.strip():
+            sys.exit('No part headers in inbox.txt. Use the copy page or save individual part files.')
+        for i, marker in enumerate(markers):
+            if marker[1].decode() != expected:
+                sys.exit('Mixed releases in inbox.txt. Separate them before retrying.')
+            end = markers[i+1].start() if i+1 < len(markers) else len(raw)
+            accept(marker[2].decode(), raw[marker.end():end])
+    missing = wanted.keys() - good.keys() - bad
+    damaged = bad - good.keys()
+    if missing or damaged:
+        if missing:
+            print('Missing:', ', '.join(sorted(missing)), file=sys.stderr)
+        if damaged:
+            print('Damaged:', ', '.join(sorted(damaged)), file=sys.stderr)
+        sys.exit('Append these parts to inbox.txt or replace the named files, then retry.')
+    if bad:
+        print('Recovered from valid duplicate(s):', ', '.join(sorted(bad)))
+    body = b''.join(good[name] for name, _, _ in parts)
+    if len(body) != total or sha256(body).hexdigest() != expected:
+        sys.exit('Final SHA-256 mismatch. Check the index and release.')
+    print('Verified', len(parts), 'parts,', total, 'bytes, SHA-256', expected, flush=True)
+    if args.check:
+        return
+    output = root / 'production-copy.txt'
+    if output.exists() or output.is_symlink():
+        if output.is_symlink() or not output.is_file() or output.read_bytes() != body:
+            sys.exit('Refusing to overwrite ' + str(output))
+    else:
+        with TemporaryDirectory(dir=root) as tmp:
+            staged = Path(tmp) / output.name
+            staged.write_bytes(body)
+            staged.rename(output)
+    print('Ready:', output, flush=True)
+    if args.destination:
+        sys.exit(subprocess.call([sys.executable, '-I', str(output), args.destination]))
+
+
+if __name__ == '__main__':
+    restore_parts(PARTS, TOTAL, EXPECTED)
