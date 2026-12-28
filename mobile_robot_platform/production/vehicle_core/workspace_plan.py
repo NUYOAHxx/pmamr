@@ -22,7 +22,7 @@ def restrictions(grid, areas):
 
 def masked_cells(grid,areas):
     cells = bytearray(grid.data)
-    w,h = grid.width,grid.height
+    w = grid.width
     for x,y,u,v in restrictions(grid,areas):
         for j in range(y,v):
             cells[j*w+x:j*w+u] = bytes([101])*(u-x)
@@ -68,7 +68,7 @@ def inspect(grid, vehicles, stations, areas, gaps, bays=()):
         m = load_model(job['vehicle'])
         start = list(job['start'])
         notes = []
-        def check(p,label,issues):
+        def check(p, label, issues, m=m):
             pose = Pose(*p)
             box = m.envelope_pose(m.base(pose))
             if not grid.footprint_free(pose,m,gaps['static']):

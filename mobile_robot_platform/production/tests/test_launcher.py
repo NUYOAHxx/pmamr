@@ -41,7 +41,7 @@ class Launch(Files):
             command = model.twist([2,0,0,0,0,0])
             for _ in range(180):
                 state = actuate(model,state,command,1/60)
-                for wheel,rate in zip(model.wheels,state.rates):
+                for wheel,rate in zip(model.wheels,state.rates, strict=True):
                     self.assertLessEqual(abs(rate),wheel.max_rad_s)
             self.assertAlmostEqual(state.twist.v,1.2)
 

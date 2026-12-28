@@ -5,7 +5,7 @@
 __pycache__/
 *.pyc
 
-# 单文件离线包（发布物，不入库）
+# 本地打包输出。仅在发布时显式选择 dist 根目录的正式文件及摘要
 production-copy.txt
 
 # pytest 临时目录（运行时生成）
@@ -21,3 +21,6 @@ TONIGHT_REPORT.md
 
 # 合并残留不入库（用户定版 2026-12-17）
 /*.orig
+
+# 大体积场景 USD（2.6GB，与旧栈 assets 解耦后的本地副本，2026-12-25）
+/assets/*.usd

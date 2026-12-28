@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -17,7 +18,7 @@ class DynamicChassis(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp=tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(tmp.cleanup)
-        home=Path(tmp.name).resolve()
+        home = await to_thread(Path(tmp.name).resolve)
         self.runs=home/'runs'
         self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,self.runs)),
                                       headers={'X-MRP-Studio':'1'},base_url='http://127.0.0.1')
@@ -69,7 +70,7 @@ class DynamicChassis(IsolatedAsyncioTestCase):
     async def test_profile_and_grid(self):
         self.draft.update(design_physics=DEFAULTS,matrix_plan=dict(all=True,nav=True,axes=[[0,0,1]]*3))
         grid=(await self.client.post('/api/comparison-grid',json=self.draft)).raise_for_status().json()
-        self.assertEqual(len(grid['rows']),18)
+        self.assertEqual(len(grid['rows']),20)
         self.draft['design_physics']=dict(DEFAULTS,cargo_kg=20)
         self.assertEqual((await self.client.post('/api/check',json=self.draft)).status_code,422)
         self.draft['structure']=dict(model='differential',values=dict(loaded=True))

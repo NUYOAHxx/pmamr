@@ -3,7 +3,7 @@ import math
 import unittest
 
 from test_production import Files
-from vehicle_core.course import DT, load_case, prepare, read_json, verify_run, write_json
+from vehicle_core.course import DT, load_case, prepare, verify_run, write_json
 from vehicle_core.drive import Actuation, actuate, checked_step, contacts, fine_command, motion_step, target_heading
 from vehicle_core.model import MODEL, MODELS, STOP, Pose, Twist, load_model, wrap
 from vehicle_core.nav_config import nav_parameters, parameter_yaml
@@ -16,7 +16,7 @@ HOLONOMIC = (*FIXED_OMNI, 'dual_steer')
 
 class WheelKinematics(unittest.TestCase):
     def assert_twist(self, obtained, expected):
-        for value, goal in zip(obtained.vector, expected.vector):
+        for value, goal in zip(obtained.vector, expected.vector, strict=True):
             self.assertAlmostEqual(value, goal, places=8)
 
     def test_fixed_omni_pure_axes_sign_and_inverse_round_trip(self):
@@ -113,7 +113,7 @@ class DualSteering(unittest.TestCase):
             self.assertFalse(any(state.rates))
             self.assertEqual(expansion, 0)
             self.assertTrue(all(abs(b - a) <= DT * math.pi / 2 + 1e-12
-                                for a, b in zip(old_steers, state.steers)))
+                                for a, b in zip(old_steers, state.steers, strict=True)))
         pose, state, _ = motion_step(self.model, pose, state, demand, DT)
         self.assertGreater(pose.y, 0)
         self.assertTrue(all(abs(angle - math.pi / 2) < 1e-9 for angle in state.steers))
@@ -184,9 +184,9 @@ class DualSteering(unittest.TestCase):
         self.assertAlmostEqual(state.twist.vy / state.twist.v, demand.vy / demand.v)
         self.assertAlmostEqual(state.twist.w / state.twist.v, demand.w / demand.v)
         result = model.forward_map(state.rates, state.steers)
-        for actual, reconstructed in zip(state.twist.vector, result.vector):
+        for actual, reconstructed in zip(state.twist.vector, result.vector, strict=True):
             self.assertAlmostEqual(actual, reconstructed)
-        for wheel, rate, angle, vector in zip(model.wheels, state.rates, state.steers, contacts(model, result)):
+        for wheel, rate, angle, vector in zip(model.wheels, state.rates, state.steers, contacts(model, result), strict=True):
             speed = rate * wheel.radius * wheel.motor_sign
             self.assertAlmostEqual(vector[0], speed * math.cos(wheel.yaw + angle))
             self.assertAlmostEqual(vector[1], speed * math.sin(wheel.yaw + angle))
@@ -209,15 +209,11 @@ class VariantConfiguration(Files):
                 import xml.etree.ElementTree as ET
                 tree = ET.parse(run/'replan.xml')
                 selector = tree.find('.//ControllerSelector')
-                if case.model.holonomic:
-                    self.assertEqual(selector.get('default_controller'),'FollowPath')
-                    self.assertEqual(selector.get('selected_controller'),tree.find('.//FollowPath').get('controller_id'))
-                    self.assertEqual(selector.get('topic_name'),'travel_controller')
-                else:
-                    self.assertIsNone(selector)
-                self.assertEqual(dwb['max_vel_y'], 0.)
-                self.assertEqual(dwb['min_vel_y'], 0.)
-                self.assertEqual(dwb['vy_samples'], 1)
+                self.assertIsNone(selector)
+                self.assertEqual('MrpAxis' in dwb['critics'], case.model.holonomic)
+                self.assertEqual(dwb['max_vel_y'], case.model.lateral)
+                self.assertEqual(dwb['min_vel_y'], -case.model.lateral)
+                self.assertEqual(dwb['vy_samples'] > 1, case.model.holonomic)
                 self.assertEqual(configured['planner_server']['ros__parameters']['GridBased']['use_astar'], case.model.holonomic)
                 self.assertEqual(configured['velocity_smoother']['ros__parameters']['max_velocity'][1], case.model.lateral)
                 footprint = configured['local_costmap']['local_costmap']['ros__parameters']['footprint']

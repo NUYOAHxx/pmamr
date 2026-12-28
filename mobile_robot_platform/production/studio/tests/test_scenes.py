@@ -20,7 +20,7 @@ class RegistrationTests(unittest.TestCase):
     def test_rotated_fit_uses_world_to_map(self):
         result = registration(anchors())
         self.assertTrue(result["ok"])
-        for value, expected in zip(result["transform"], [2.0, 3.0, math.pi / 2]):
+        for value, expected in zip(result["transform"], [2.0, 3.0, math.pi / 2], strict=True):
             self.assertAlmostEqual(value, expected)
         self.assertLess(max(result["errors"]), 1e-9)
 
@@ -122,7 +122,7 @@ class Scenes(unittest.TestCase):
         root = self.freeze()
         rows = read_json(root / "batch.json")
         self.assertEqual(len(rows), 2)
-        for row, info in zip(rows, expected):
+        for row, info in zip(rows, expected, strict=True):
             case = verify_run(root / row["run"])
             self.assertEqual(case.settings["comparison"]["target"], info["target"])
             self.assertEqual(case.nav_goal, Pose(*info["gate"]))

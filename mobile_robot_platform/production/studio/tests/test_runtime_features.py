@@ -122,7 +122,7 @@ class Runtime(unittest.TestCase):
                 raw.unlink()
             with patch('studio.native_views.monotonic', return_value=1e12):
                 views.expire(stage)
-        for product, anno in zip(products, annotators):
+        for product, anno in zip(products, annotators, strict=True):
             anno.detach.assert_called_once_with([product.path])
             product.destroy.assert_called_once()
         with self.assertRaises(ValueError):
@@ -132,7 +132,7 @@ class Runtime(unittest.TestCase):
 class RuntimeApi(unittest.IsolatedAsyncioTestCase):
     async def test_camera_and_timeline_http(self):
         with TemporaryDirectory(dir='/tmp') as tmp:
-            home = Path(tmp).resolve()
+            home = await asyncio.to_thread(Path(tmp).resolve)
             runs = home/'runs'
             app = create_app(home,runs)
             root = runs/'fleet'
@@ -161,7 +161,7 @@ class RuntimeApi(unittest.IsolatedAsyncioTestCase):
 
     async def test_persisted_queue_api_and_worker(self):
         with TemporaryDirectory(dir='/tmp') as tmp:
-            home = Path(tmp).resolve()
+            home = await asyncio.to_thread(Path(tmp).resolve)
             runs = home/'runs'
             app = create_app(home,runs)
             for name in ('one','two'):

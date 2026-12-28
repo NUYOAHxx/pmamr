@@ -60,7 +60,7 @@ def clamp(value, lo, hi):
 def solve(rows, values):
     """Least-squares body twist from the rolling constraints; fail on deficient rank."""
     matrix = [[sum(row[i] * row[j] for row in rows) for j in range(3)] +
-              [sum(row[i] * value for row, value in zip(rows, values))] for i in range(3)]
+              [sum(row[i] * value for row, value in zip(rows, values, strict=True))] for i in range(3)]
     for i in range(3):
         pivot = max(range(i, 3), key=lambda j: abs(matrix[j][i]))
         matrix[i], matrix[pivot] = matrix[pivot], matrix[i]
@@ -71,7 +71,7 @@ def solve(rows, values):
         for j in range(3):
             if j != i:
                 scale = matrix[j][i]
-                matrix[j] = [entry - scale * ref for entry, ref in zip(matrix[j], matrix[i])]
+                matrix[j] = [entry - scale * ref for entry, ref in zip(matrix[j], matrix[i], strict=True)]
     return tuple(row[3] for row in matrix)
 
 
@@ -306,13 +306,13 @@ class Vehicle:
         """Fixed-wheel inverse: row⋅body twist / R, with signed motor polarity."""
         if self.steering:
             raise ValueError('steering inverse requires a wheel angle state')
-        return tuple(sum(v * gain for v, gain in zip(twist.vector, row)) * wheel.motor_sign / wheel.radius
-                     for wheel, row in zip(self.wheels, self.fixed_rows()))
+        return tuple(sum(v * gain for v, gain in zip(twist.vector, row, strict=True)) * wheel.motor_sign / wheel.radius
+                     for wheel, row in zip(self.wheels, self.fixed_rows(), strict=True))
 
     def forward_map(self, rates, angles):
         if len(rates) != len(self.wheels) or len(angles) != len(self.wheels):
             raise ValueError('wheel feedback count does not match the vehicle')
-        speeds = [rate * wheel.radius * wheel.motor_sign for rate, wheel in zip(rates, self.wheels)]
+        speeds = [rate * wheel.radius * wheel.motor_sign for rate, wheel in zip(rates, self.wheels, strict=True)]
         if not self.holonomic:
             a, b = self.wheels
             turn = (speeds[1] - speeds[0]) / (a.y - b.y)
@@ -320,7 +320,7 @@ class Vehicle:
         if not self.steering:
             return Twist.from_vector(solve(list(self.fixed_rows()), speeds))
         rows, observations = [], []
-        for wheel, speed, steering in zip(self.wheels, speeds, angles):
+        for wheel, speed, steering in zip(self.wheels, speeds, angles, strict=True):
             yaw = wheel.yaw + steering
             rows.extend(((1, 0, -wheel.y), (0, 1, wheel.x)))
             observations.extend((cos(yaw) * speed, sin(yaw) * speed))

@@ -1,4 +1,5 @@
 """Compare executed body motion with independent wheel odometry, in SI units."""
+from itertools import pairwise
 from math import hypot
 from vehicle_core.drive import measured_drive
 from vehicle_core.telemetry import percentile
@@ -9,7 +10,7 @@ def diagnostics(samples, model):
     # Targets written after step N apply to the following physical interval.
     errors, slip, yaw, lateral, lag = [], [], [], [], []
     peaks = {w.name:0. for w in model.wheels}
-    for before,row in zip(samples,samples[1:]):
+    for before,row in pairwise(samples):
         if row['reset'] or before['phase'] not in ('nav','nav_stop','fine','insert','exit','turn','depart','settle'):
             continue
         data = before['physical']

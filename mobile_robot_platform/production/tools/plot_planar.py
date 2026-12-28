@@ -30,13 +30,13 @@ def render(rows):
     points = [(0.,0.),(gx,gy)] + [(x,y) for r in rows for _,x,y,*_ in r['samples']]
     points += [p for r in rows for p in r['plan']]
     points += [(x,y) for a,b,c,d in ref['boxes'] for x,y in ((a,b),(c,d))]
-    xs,ys = zip(*points)
+    xs,ys = zip(*points, strict=True)
     scale = min(560/(max(xs)-min(xs)+.6),210/(max(ys)-min(ys)+.6))
     px = lambda x: 326+scale*(x-(max(xs)+min(xs))/2)
     duration = max(r['samples'][-1][0] for r in rows) or 1.
     for i,r in enumerate(rows):
         top = 98+i*342
-        py = lambda y: top+174-scale*(y-(max(ys)+min(ys))/2)
+        py = lambda y, top=top: top+174-scale*(y-(max(ys)+min(ys))/2)
         svg.append(f'<rect x="22" y="{top}" width="1076" height="326" rx="18" fill="white"/>')
         mode = '检查速度' if r['tuning'].get('goal_stopped') else '位置与朝向'
         text(48,top+34,f"{r['planner'].upper()} + {r['controller'].upper()}   /   {mode}",18)

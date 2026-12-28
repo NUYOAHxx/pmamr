@@ -1,3 +1,4 @@
+from asyncio import to_thread
 import tempfile
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase, TestCase
@@ -63,7 +64,7 @@ class CapacityAPI(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temp=tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(temp.cleanup)
-        self.home=Path(temp.name).resolve()
+        self.home = await to_thread(Path(temp.name).resolve)
         self.runs=self.home/'runs'
         self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.home,self.runs)),
                     base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})

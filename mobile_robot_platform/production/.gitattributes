@@ -1,0 +1,4 @@
+# Preserve frozen Excel-compatible CSV rows and the byte-verified UTF-8 paste bundle.
+docs/studio/*.csv -text whitespace=cr-at-eol
+dist/production-copy.txt -text -diff
+dist/*.sha256 text eol=lf

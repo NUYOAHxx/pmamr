@@ -34,18 +34,13 @@ type Check = {
   }[]
 }
 const policies: Record<string, string> = {
-  adaptive: '直行优先 · 自适应',
+  axis: '直道车头向前',
+  adaptive: '旧版直行优先 · 自适应',
   omni: '自由全向',
   no_strafe: '禁止横移',
-  forward: '直行优先',
+  forward: '旧版仅前进',
   standard: '标准',
   legacy: '原配置',
-}
-const reasons: Record<string, string> = {
-  start: '直行优先 · 开始导航',
-  bend: '全向机动 · 前方弯道',
-  obstacle: '全向机动 · 前方净距不足',
-  clear: '恢复直行优先',
 }
 const actions: Record<string, string> = {
   aligning: '对舵',
@@ -58,7 +53,6 @@ type Sample = {
   retreat?: { bay: number[]; since: number; state: string } | null
   wait?: string
   wait_s?: number
-  request?: string
   phase_s?: number
   minimum?: { static?: number; peer?: number }
   progress?: {
@@ -1182,9 +1176,6 @@ export default function Simulation({
                         </>
                       )}
                     </p>
-                  )}
-                  {v.request && reasons[v.request] && (
-                    <p>导航请求 · {reasons[v.request]}。实际运动请核对实测速度。</p>
                   )}
                   {v.minimum && (
                     <p>

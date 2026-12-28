@@ -24,7 +24,7 @@ class Slow(TestCase):
             now = i/3
             stamp = NANO+round(i*NANO/60)
             control.check_clock(stamp,now)
-            def send(kind,**kw):
+            def send(kind, *, control=control, stamp=stamp, now=now, **kw):
                 control.receive(dict(seq=control.seq+1,ack_ns=stamp,kind=kind,**kw),now,STOP)
             if not i:
                 send('hello',case_sha256='abc')

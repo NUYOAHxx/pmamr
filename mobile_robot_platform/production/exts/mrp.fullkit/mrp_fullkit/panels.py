@@ -20,39 +20,70 @@ def hint(text):
     ui.Label(text,word_wrap=True,height=44)
 
 
-def startup_only(stage):
+def startup_only(stage, offenders=None):
     """匿名层里全是 Kit 启动模板预置内容即视为干净舞台。实机取证（2026-12-23
     Script Editor）：除根层裸 /World 外，session 层还有 Kit 预置的
-    OmniverseKit_* 相机与 Render/OmniverseKit——都算启动内容，不拦。"""
+    OmniverseKit_* 相机与 Render/OmniverseKit——都算启动内容，不拦。
+    offenders：可选列表，收集未通过 prim 的 路径/类型/信息键/属性，
+    供拒绝信息点名元凶（2026-12-25 视口预览误报逐轮实锤）。"""
     def children_of(p):
         # Kit 的 pxr 里 PrimSpec 没有 .children（实锤 2026-12-23），新版叫
         # nameChildren、旧版叫 nameChildrens。
         children = getattr(p, 'nameChildren', None)
         if children is None:
-            children = getattr(p, 'nameChildrens')
+            children = p.nameChildrens
         return children
+    camera_names = {
+        'OmniverseKit_' + view + suffix
+        for view in ('Persp', 'Top', 'Front', 'Right', 'Left', 'Back', 'Bottom')
+        for suffix in ('', '_Camera', ' Camera', 'Camera')}
+
+    def viewport_schemas(p):
+        # Kit 绑定视口时会添加 OmniRtx*，不能顺带放行物理等用户 schema。
+        if not hasattr(p, 'GetInfo'):
+            return True  # 仅暴露元数据键的旧接口
+        schemas = p.GetInfo('apiSchemas').GetAppliedItems()
+        return bool(schemas) and all(str(name).startswith('OmniRtx') for name in schemas)
+
     def startup_prim(p, parent=''):
         try:
             kids = children_of(p)
-            if p.typeName not in ('', 'Scope', 'Xform', 'Camera', 'RenderProduct', 'RenderSettings', 'RenderVar'):
-                return False
-            if hasattr(p, 'ListInfoKeys') and set(p.ListInfoKeys()) - {'typeName', 'specifier', 'kind'}:
-                return False
-            if not parent and p.name == 'World' and p.typeName == 'Xform':
-                return not kids and not p.properties
-            if not parent and p.name == 'Render':
-                return not p.properties and all(startup_prim(c, 'Render') for c in kids)
-            if p.name.startswith('OmniverseKit_') and p.name.endswith(('Camera', '_Camera')):
-                return not kids and p.typeName in ('Camera', 'Xform')
-            if parent == 'Render' and p.name in ('OmniverseKit', 'OmniverseGlobalRenderSettings', 'Vars'):
-                return all(startup_prim(c, p.name) for c in kids)
-            if parent == 'OmniverseKit' and p.name == 'HydraTextures':
-                return all(startup_prim(c, p.name) for c in kids)
-            if parent == 'HydraTextures' and p.name.startswith('omni_kit_widget_viewport_'):
-                return not kids and p.typeName in ('', 'Scope', 'RenderProduct')
-            return parent == 'Vars' and p.typeName == 'RenderVar' and not kids
-        except AttributeError:
-            return False
+            keys = set(p.ListInfoKeys()) if hasattr(p, 'ListInfoKeys') else set()
+            extra = keys - {'typeName', 'specifier', 'kind'}
+            kit = extra - {'hide_in_stage_window', 'no_delete'}
+            container = p.typeName in ('', 'Scope', 'Xform')
+            if not parent and p.name == 'World':
+                ok = p.typeName == 'Xform' and not extra and not kids and not p.properties
+            elif not parent and p.name == 'Render':
+                ok = container and not kit and not p.properties and all(
+                    startup_prim(c, 'Render') for c in kids)
+            elif parent in ('', 'Render') and p.name in camera_names:
+                ok = (not kids and p.typeName in ('Camera', 'Xform')
+                      and not (kit - {'customData'}))
+            elif ((parent == 'Render' and p.name in ('OmniverseKit', 'Vars')) or
+                  (parent == 'OmniverseKit' and p.name == 'HydraTextures')):
+                ok = container and not kit and not p.properties and all(
+                    startup_prim(c, p.name) for c in kids)
+            elif parent == 'Render' and p.name == 'OmniverseGlobalRenderSettings':
+                ok = not kit and not kids and (p.typeName == 'RenderSettings' or
+                                               (container and not p.properties))
+            elif parent == 'HydraTextures' and p.name.startswith('omni_kit_widget_viewport_'):
+                ok = not kids and ((p.typeName == 'RenderProduct' and not (kit - {'apiSchemas'})
+                                    and ('apiSchemas' not in kit or viewport_schemas(p)))
+                                   or (p.typeName in ('', 'Scope') and not kit and not p.properties))
+            else:
+                ok = parent == 'Vars' and p.typeName == 'RenderVar' and not kids and not kit
+            if ok and any(getattr(prop, 'custom', False) for prop in p.properties):
+                ok = False
+        except (AttributeError, TypeError, RuntimeError):
+            ok = False
+        if not ok and offenders is not None:
+            path = str(getattr(p, 'path', getattr(p, 'name', '?')))
+            if not offenders or offenders[-1][0] != path:
+                offenders.append((path, getattr(p, 'typeName', '?'),
+                                  sorted(getattr(p, 'ListInfoKeys', lambda: [])()),
+                                  sorted(str(k) for k in getattr(p, 'properties', {}))))
+        return ok
     return all(startup_prim(p) for layer in stage.GetUsedLayers() if not layer.realPath
                for p in layer.rootPrims)
 
@@ -338,9 +369,14 @@ class Panels:
         # prim specs is not an empty startup layer. 启动模板预置的 /World 空壳
         # 不算已创作内容，否则全新 Kit 空舞台也会被拦（bundle 版实测误拦）。
         if stage is not None and (not root.anonymous or any(
-                layer.dirty and layer.realPath for layer in stage.GetUsedLayers())
-                or not startup_only(stage)):
+                layer.dirty and layer.realPath for layer in stage.GetUsedLayers())):
             raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭')
+        offenders = []
+        if stage is not None and not startup_only(stage, offenders):
+            detail = '; '.join(f'{path} type={t} info={ks} props={ps}'
+                               for path, t, ks, ps in offenders[:3])
+            raise ValueError('Existing stage protected. Save/close it first / 已有场景，先保存并关闭'
+                             f' —— 未通过启动白名单的 prim：{detail}')
         from studio.bridge import scene_timeout
         self._scene_pending = None
         self._scene_wait = (target,now+scene_timeout())

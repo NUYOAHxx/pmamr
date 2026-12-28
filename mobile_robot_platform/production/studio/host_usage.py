@@ -56,7 +56,7 @@ class HostUsage:
             current, memory = counters(Path('/proc'))
             cpu = None
             if current and self.previous and now - self.at < 10:
-                total, idle = (a - b for a, b in zip(current, self.previous))
+                total, idle = (a - b for a, b in zip(current, self.previous, strict=True))
                 if total > 0 and 0 <= idle <= total:
                     cpu = round(100 * (total - idle) / total, 1)
             self.previous, self.at = current, now

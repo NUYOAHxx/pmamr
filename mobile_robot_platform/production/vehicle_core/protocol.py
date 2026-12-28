@@ -66,13 +66,10 @@ class Wire:
 
 
 def check_travel(policy, phase, twist):
-    # Older frozen runs have no policy and retain their recorded Nav2 behaviour.
-    if policy not in ('forward', 'no_strafe'):
-        return
-    if phase in ('nav', 'nav_stop') and twist.v < -1e-7:
-        raise ValueError('reverse motion during forward navigation')
-    if (phase in ('nav', 'nav_stop') or policy == 'no_strafe') and abs(twist.vy) > 1e-7:
-        raise ValueError('lateral motion outside permitted docking phases')
+    if policy not in (None, 'standard', 'axis', 'omni', 'no_strafe'):
+        raise ValueError('unsupported travel policy, prepare the run again')
+    if policy == 'no_strafe' and abs(twist.vy) > 1e-7:
+        raise ValueError(f'lateral motion outside permitted axes during {phase}')
 
 
 class Ownership:
@@ -290,7 +287,7 @@ def validate_sample(sample, model, travel_policy=None):
     check_travel(travel_policy, sample['phase'], demand)
     check_travel(travel_policy, sample['phase'], drive)
     limited = model.twist(demand.components(), fine=sample['phase'] in ('fine','insert','exit','turn','depart'))
-    if max(abs(a-b) for a,b in zip(demand.vector, limited.vector)) > 1e-7:
+    if max(abs(a-b) for a,b in zip(demand.vector, limited.vector, strict=True)) > 1e-7:
         raise ValueError('recorded command exceeds configured limits')
     if 'physical' in sample:
         from vehicle_core.joint_drive import validate_feedback
@@ -300,9 +297,9 @@ def validate_sample(sample, model, travel_policy=None):
                       steer_rad_s=data['target_steer_rates'])
     rates, angles = sample['wheel_rad_s'], sample['steer_rad']
     allowed = model.twist(drive.components(), fine=sample['phase'] in ('fine','insert','exit','turn','depart'))
-    if max(abs(a - b) for a, b in zip(allowed.vector, drive.vector)) > 1e-7:
+    if max(abs(a - b) for a, b in zip(allowed.vector, drive.vector, strict=True)) > 1e-7:
         raise ValueError('executed body twist is outside configured limits')
-    for wheel, rate, angle, steer_rate in zip(model.wheels, rates, angles, sample['steer_rad_s']):
+    for wheel, rate, angle, steer_rate in zip(model.wheels, rates, angles, sample['steer_rad_s'], strict=True):
         if (abs(rate) > wheel.max_rad_s + 1e-7 or not wheel.steer_min - 1e-7 <= angle <= wheel.steer_max + 1e-7
                 or abs(steer_rate) > wheel.steer_rate + 1e-7):
             raise ValueError(f'executed wheel feedback exceeds its limits: {wheel.name}')
@@ -311,10 +308,10 @@ def validate_sample(sample, model, travel_policy=None):
     if sample['actuation'] in ('stopped', 'aligning', 'unreachable') and drive != STOP:
         raise ValueError('nonzero body speed without executable wheel alignment')
     if model.steering:
-        for wheel, rate, steer, (vx, vy) in zip(model.wheels, rates, angles, contacts(model, drive)):
+        for wheel, rate, steer, (vx, vy) in zip(model.wheels, rates, angles, contacts(model, drive), strict=True):
             speed, yaw = wheel.radius * rate * wheel.motor_sign, wheel.yaw + steer
             if hypot(vx - speed * cos(yaw), vy - speed * sin(yaw)) > 1e-7:
                 raise ValueError(f'body feedback is infeasible at steering angle of {wheel.name}')
     elif (not model.holonomic and drive.vy) or any(abs(rate - expected) > 1e-7 for rate, expected in zip(
-            rates, model.wheel_rates(drive))):
+            rates, model.wheel_rates(drive), strict=True)):
         raise ValueError('fixed-wheel speeds do not match executed body feedback')

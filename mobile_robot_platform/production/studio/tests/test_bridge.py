@@ -595,6 +595,50 @@ class StartupGuardTests(unittest.TestCase):
         self.assertFalse(panels.startup_only(self.stage(
             NS(realPath='', rootPrims=[world, self.prim('Foo')]))))
 
+
+    def test_kit_housekeeping_metadata_passes(self):
+        # 2026-12-25 视口预览误报实锤（报错自带诊断点名）：Kit 在 /Render 的
+        # ListInfoKeys 里写 hide_in_stage_window/no_delete（props=[]），属启动内容。
+        panels = self.load_panels()
+        render = NS(name='Render', typeName='Xform', nameChildren=[self.prim('OmniverseKit')],
+                    properties=[], ListInfoKeys=lambda: ['specifier', 'hide_in_stage_window', 'no_delete'])
+        self.assertTrue(panels.startup_only(self.stage(
+            NS(realPath='', rootPrims=[self.prim(), render]))))
+        # 同名标记出现在真用户内容（信息键带未知键）仍拦
+        polluted = NS(name='Render', typeName='Xform', nameChildren=[],
+                      properties=[], ListInfoKeys=lambda: ['specifier', 'myCustomKey'])
+        self.assertFalse(panels.startup_only(self.stage(
+            NS(realPath='', rootPrims=[self.prim(), polluted]))))
+
+    def test_kit_camera_name_variants_pass(self):
+        # 2026-12-25 实锤：根层 OmniverseKit_Persp（无 Camera 后缀）带 customData
+        # 与相机属性，也是 Kit 启动内容。
+        panels = self.load_panels()
+        persp = NS(name='OmniverseKit_Persp', typeName='Camera', nameChildren=[],
+                   properties=['clippingRange', 'focalLength'],
+                   ListInfoKeys=lambda: ['specifier', 'kind', 'customData',
+                                         'hide_in_stage_window', 'no_delete'])
+        self.assertTrue(panels.startup_only(self.stage(
+            NS(realPath='', rootPrims=[self.prim(), persp]))))
+
+    def test_viewport_product_binding_state_passes(self):
+        # 2026-12-25 第三轮实锤：视口 RenderProduct 被预览绑定后带 apiSchemas
+        #（OmniRtx* 应用 schema）与 camera 属性——仍是启动/Kit 内容。
+        panels = self.load_panels()
+        viewport = NS(name='omni_kit_widget_viewport_ViewportTexture_0',
+                      typeName='RenderProduct', nameChildren=[],
+                      properties=['camera', 'orderedVars'],
+                      ListInfoKeys=lambda: ['specifier', 'typeName', 'apiSchemas',
+                                            'hide_in_stage_window', 'no_delete'])
+        hydra = NS(name='HydraTextures', typeName='Scope', nameChildren=[viewport],
+                   properties=[])
+        omniverse = NS(name='OmniverseKit', typeName='Scope', nameChildren=[hydra],
+                       properties=[])
+        render = NS(name='Render', typeName='Xform', nameChildren=[omniverse],
+                    properties=[])
+        self.assertTrue(panels.startup_only(self.stage(
+            NS(realPath='', rootPrims=[self.prim(), render]))))
+
     def test_authored_content_beyond_startup_shell_is_protected(self):
         panels = self.load_panels()
         with_child = self.prim(children=[self.prim('Foo')])

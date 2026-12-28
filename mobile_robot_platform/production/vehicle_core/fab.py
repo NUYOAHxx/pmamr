@@ -1,6 +1,8 @@
 """Three identical FAB machines. Geometry is in millimetres, yaw in degrees."""
 import argparse
 from dataclasses import dataclass
+from functools import lru_cache
+from io import BytesIO
 from math import pi, cos, sin, radians, ceil, floor, hypot
 from pathlib import Path
 
@@ -23,22 +25,23 @@ class Solid:
     yaw: float = 0
     round_tip: bool = False
 
-    def raster(self, image):
+    def raster(self, image, cell=CELL):
         # Mark every grid square with positive-area intersection, including diagonal edges.
         c,s = cos(radians(self.yaw)),sin(radians(self.yaw))
-        a,b,r = self.w/2,self.h/2,CELL/2
+        a,b,r = self.w/2,self.h/2,cell/2
         dx,dy = abs(c)*a+abs(s)*b,abs(s)*a+abs(c)*b
         pad = r*(abs(c)+abs(s))
-        for j in range(floor((self.y-dy)/CELL),ceil((self.y+dy)/CELL)):
-            y = j*CELL+r-self.y
-            for i in range(floor((self.x-dx)/CELL),ceil((self.x+dx)/CELL)):
-                x = i*CELL+r-self.x
+        pixels = image.load()
+        for j in range(floor((self.y-dy)/cell),ceil((self.y+dy)/cell)):
+            y = j*cell+r-self.y
+            for i in range(floor((self.x-dx)/cell),ceil((self.x+dx)/cell)):
+                x = i*cell+r-self.x
                 if self.round_tip:
                     hit = hypot(max(0,abs(x)-r),max(0,abs(y)-r)) < a
                 else:
                     hit = abs(x*c+y*s)<a+pad and abs(y*c-x*s)<b+pad
                 if hit:
-                    image.putpixel((i,image.height-1-j),0)
+                    pixels[i, image.height-1-j] = 0
 
     def usd(self,top=2.):
         shape = 'Cylinder' if self.round_tip else 'Cube'
@@ -112,11 +115,23 @@ def layout(cfg):
     return w,h,solids,targets
 
 
-def write_scene(cfg,out,w,h,boxes,targets):
-    """Rasterize and author the same validated solids for the CLI and Studio."""
+@lru_cache(maxsize=4)
+def _raster_png(w, h, cell, boxes):
+    """Cache only immutable synthetic pixels. Every geometric input is part of the key."""
     from PIL import Image
+    image = Image.new('L', (ceil(w/cell), ceil(h/cell)), 254)
+    for box in boxes:
+        box.raster(image, cell)
+    stream = BytesIO()
+    image.save(stream, format='PNG')
+    return stream.getvalue()
+
+
+def write_scene(cfg,out,w,h,boxes,targets):
+    """Author fresh metadata and USD even when the static raster is unchanged."""
     out.mkdir(parents=True,exist_ok=False)
-    image = Image.new('L',(w//CELL,h//CELL),254)
+    cell = cfg.get('grid_mm', CELL)
+    boxes = tuple(boxes)
     usd = ['''#usda 1.0
 (
     defaultPrim = "FAB"
@@ -143,7 +158,6 @@ def Xform "FAB"
         for box in boxes:
             if box.group != group:
                 continue
-            box.raster(image)
             probes.append(probe(box.x/1000,box.y/1000,roots[-1]))
             usd.append(box.usd())
         usd.append('    }\n')
@@ -157,10 +171,10 @@ def Xform "FAB"
     }}
 ''')
     write_text(out/'FAB.usda',''.join(usd)+'}\n')
-    image.save(out/'FAB.png')
+    (out/'FAB.png').write_bytes(_raster_png(w, h, cell, boxes))
     write_text(out/'FAB.yaml',f'''image: FAB.png
 mode: trinary
-resolution: {CELL/1000}
+resolution: {cell/1000}
 origin: [0, 0, 0]
 negate: 0
 occupied_thresh: 0.65

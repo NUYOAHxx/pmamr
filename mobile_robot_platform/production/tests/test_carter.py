@@ -88,7 +88,7 @@ class CarterCourse(Files):
         files = {str(root): ROOT_SHA256, **{str(root.parent / p): h for p, h in REQUIRED_LAYERS.items()}}
         wheels = {name: dict(mapping, position_m=[0., y, .14],
                             tire_bounds_m=[[-.14, y - .03485, 0.], [.14, y + .03485, .28]])
-                  for (name, mapping), y in zip(DRIVE_MAP.items(), (.2066, -.2066))}
+                  for (name, mapping), y in zip(DRIVE_MAP.items(), (.2066, -.2066), strict=True)}
         report = dict(kind='official_usd_kinematic_comparison', root_sha256=ROOT_SHA256, variants=VARIANTS,
                       drive_map=DRIVE_MAP, dependencies_sha256=files, official_physics='isolated',
                       official_sensors='not_run', body_bounds_m=BOUNDS, wheels=wheels)

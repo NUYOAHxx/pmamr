@@ -1,0 +1,36 @@
+﻿source,run,model,opening_deg,site,turn_radius_m,lookup_table_m,passed,center_mm,yaw_deg,hold_s,elapsed_s,readback,failures
+Studio,70fddd4e168b469288351b8d729f7292,differential,65,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+Studio,34577df31a1a4c69866f3c4be5d3c9c6,differential,60,open,0.65,3.25,True,0.0027977,0.0005443,0.5,12.3781304,matched,
+Studio,6b276f8e8715477190cb935181d166a2,differential,65,open,0.65,3.25,True,0.0025291,3.22e-05,0.5,12.5897045,matched,
+geo-207-retest,differential-smac-graceful-direct-open-1,differential,60,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+geo-207-retest,differential-smac-graceful-direct-near-1,differential,60,near,1.3,3.25,True,0.0028434,1.9e-06,0.5,11.5942599,matched,
+geo-207-retest,differential-smac-graceful-direct-turn-1,differential,60,turn,1.3,3.25,False,2642.9576236,7.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+geo-207-original,differential-smac-graceful-direct-open-1,differential,60,open,1.3,6.5,False,38.9712596,2.6e-06,,,matched,"follow_path: 105 status=6  {'cmd_vel_nav': 2096, 'cmd_vel_smoothed': 4189, 'cmd_vel': 4056} x=4.920584139215226"
+geo-207-original,differential-smac-graceful-direct-near-1,differential,60,near,1.3,6.5,True,0.002846,1.8e-06,0.5,11.5859191,matched,
+geo-207-original,differential-smac-graceful-direct-turn-1,differential,60,turn,1.3,6.5,False,38.2362728,4.3e-06,,,matched,"follow_path: 105 status=6  {'cmd_vel_nav': 2169, 'cmd_vel_smoothed': 4336, 'cmd_vel': 4134} x=4.980865669139169"
+geo-omni-current,mecanum-smac-graceful-direct-open-1,mecanum,60,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+geo-omni-current,mecanum-smac-graceful-direct-near-1,mecanum,60,near,1.3,3.25,True,0.0027382,3.88e-05,0.5,11.6755235,matched,
+geo-omni-current,orthogonal_omni-smac-graceful-direct-open-1,orthogonal_omni,60,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+geo-omni-current,orthogonal_omni-smac-graceful-direct-near-1,orthogonal_omni,60,near,1.3,3.25,True,0.0027708,4.01e-05,0.5,11.65946,matched,
+geo-omni-current,dual_steer-smac-graceful-direct-open-1,dual_steer,60,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+geo-omni-current,dual_steer-smac-graceful-direct-near-1,dual_steer,60,near,1.3,3.25,True,0.0028621,4.42e-05,0.5,14.7733455,matched,
+同项目快照,geo207-live-50,differential,65,open,0.5,3.25,True,0.0024467,0.0001849,0.5,12.9110423,matched,
+同项目快照,geo207-live-65,differential,65,open,0.65,3.25,True,0.002652,4.64e-05,0.5,12.5686557,matched,
+同项目快照,geo207-live-85,differential,65,open,0.85,3.25,False,75.1241213,2.6e-06,,,matched,"follow_path: 105 status=6  {'cmd_vel_nav': 1960, 'cmd_vel_smoothed': 3917, 'cmd_vel': 3830} x=4.901994007024667"
+同项目快照,geo207-live-a,differential,65,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+同项目快照,geo207-live-b,differential,65,open,1.3,3.25,False,2642.9576236,30.0,,,matched,"compute_path_to_pose: 207 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=7.485"
+同项目快照,geo207-old-65,differential,65,open,0.65,6.5,True,0.0027704,0.0001161,0.5,12.571077,matched,
+同项目快照,geo207-old-85,differential,65,open,0.85,6.5,False,83.4408072,6e-07,,,matched,"follow_path: 105 status=6  {'cmd_vel_nav': 1950, 'cmd_vel_smoothed': 3896, 'cmd_vel': 3678} x=4.897731581750284"
+同项目快照,geo207-old-c,differential,65,open,1.3,6.5,False,3397.075605,87.3199469,,,matched,"follow_path: 104 status=6  {'cmd_vel_nav': 457, 'cmd_vel_smoothed': 914, 'cmd_vel': 866} x=8.446095354883036"
+同项目快照,geo207-old-d,differential,65,open,1.3,6.5,False,3305.0700142,87.1473854,,,matched,"follow_path: 104 status=6  {'cmd_vel_nav': 430, 'cmd_vel_smoothed': 860, 'cmd_vel': 789} x=8.361919429963846"
+半径对照,mrp-r0.65-acute,differential,60,acute,0.65,3.25,True,0.0030502,0.0005551,0.5,17.4225505,matched,
+半径对照,mrp-r0.65-extra,differential,60,extra,0.65,3.25,True,0.002679,5.21e-05,0.5,11.6229214,matched,
+半径对照,mrp-r0.65-near,differential,60,near,0.65,3.25,True,0.002759,4.65e-05,0.5,11.5380072,matched,
+半径对照,mrp-r0.65-open,differential,60,open,0.65,3.25,True,0.0026536,0.000157,0.5,12.5071686,matched,
+半径对照,mrp-r0.65-turn,differential,60,turn,0.65,3.25,True,0.0032205,0.0008438,0.5,13.814411,matched,
+半径对照,geomr-0.65-dual_steer-near,dual_steer,60,near,0.65,3.25,True,0.0028473,9.22e-05,0.5,14.9189562,matched,
+半径对照,geomr-0.65-dual_steer-open,dual_steer,60,open,0.65,3.25,True,0.0028802,0.000168,0.5,16.1522985,matched,
+半径对照,geomr-0.65-mecanum-near,mecanum,60,near,0.65,3.25,True,0.002667,8e-05,0.5,11.6399114,matched,
+半径对照,geomr-0.65-mecanum-open,mecanum,60,open,0.65,3.25,True,0.002663,0.0002863,0.5,12.3108483,matched,
+半径对照,geomr-0.65-orthogonal_omni-near,orthogonal_omni,60,near,0.65,3.25,True,0.0025568,7.65e-05,0.5,11.716321,matched,
+半径对照,geomr-0.65-orthogonal_omni-open,orthogonal_omni,60,open,0.65,3.25,True,0.0025047,6.99e-05,0.5,12.4740866,matched,

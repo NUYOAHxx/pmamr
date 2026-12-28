@@ -247,7 +247,7 @@ def finish(root,data,result):
     saved = read_json(folder/'evaluation.json')
     require(saved == json.loads(json.dumps(result, allow_nan=False)), 'mission evaluation changed')
     arrivals = {}
-    for name,task in leg['jobs'].items():
+    for name in leg['jobs']:
         proof = saved['robots'][name] if len(leg['jobs'])>1 else saved
         path = folder/name if len(leg['jobs'])>1 else folder
         require(proof['status']=='passed' and proof['case_sha256']==digest(path/'case.json'),

@@ -16,10 +16,10 @@ def exercise(model, demand):
         target = demand if step<420 else STOP
         pose,state,_ = motion_step(model,pose,state,target,DT)
         observed = measured_drive(model,state.rates,state.steers)
-        require(max(abs(a-b) for a,b in zip(state.twist.vector,observed.vector))<1e-6,'轮速反算不一致')
-        require(all(abs(rate)<=wheel.max_rad_s+1e-7 for rate,wheel in zip(state.rates,model.wheels)),'轮速超限')
+        require(max(abs(a-b) for a,b in zip(state.twist.vector,observed.vector, strict=True))<1e-6,'轮速反算不一致')
+        require(all(abs(rate)<=wheel.max_rad_s+1e-7 for rate,wheel in zip(state.rates,model.wheels, strict=True)),'轮速超限')
         if step==419:
-            reached = max(abs(a-b) for a,b in zip(observed.vector,demand.vector))<1e-6
+            reached = max(abs(a-b) for a,b in zip(observed.vector,demand.vector, strict=True))<1e-6
     require(reached and state.twist==STOP and not any(state.rates),'未达到要求速度或无法停稳')
 
 

@@ -1,28 +1,34 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
-import { RotateCcw, Route as RouteIcon, Layers, SlidersHorizontal, Crosshair } from 'lucide-react'
-import { NavigationChoices, Numeric, controllerLabel, defaultStrategy, plannerLabel, type Props } from './Workspace'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { RotateCcw, Route as RouteIcon, SlidersHorizontal, Crosshair, PanelRightClose, PanelRightOpen, ListChecks, FlaskConical, Waypoints } from 'lucide-react'
+import { isolatedJob, isPointGoal, NavigationChoices, navigationStrategies, Numeric, plannerLabel, controllerLabel, supportsFleetPrecision, type Props } from './Workspace'
 import { Tuning } from './Tuning'
 import NavigationSafety from './NavigationSafety'
+import { NavigationInventory, TurningInfo } from './NavigationInventory'
+import { NavigationTuning } from './NavigationTuning'
 import NavigationPreview, { useNavigationPreview } from './NavigationPreview'
 import PlanarLab, { chassis } from './PlanarLab'
 import NavPresets from './NavPresets'
 import PlanarResults from './PlanarResults'
-import { confirmAction } from './confirmAction'
 import './navigationWorkbench.css'
 
+// Opening a parameter group must not rebuild the live map and historical evidence.
+const Rehearsal = memo(PlanarLab)
+const Inventory = memo(NavigationInventory)
 const safety = '感知与安全',
-  presets = '策略预设'
+  presets = '参数方案库'
 function NavigationWorkbench({
   task,
   memberIndex,
   selectCar,
   projectDraft,
+  editProject,
   visible,
   flat,
   toggleFlat,
   ...props
 }: Props & {
   projectDraft: Props['draft']
+  editProject: Props['edit']
   visible: boolean
   flat: boolean
   toggleFlat: (flat: boolean) => void
@@ -54,61 +60,91 @@ function NavigationWorkbench({
   }, [visible])
   const model = d.model === 'original' ? t.original : d.model
   const profile = t.profiles?.[model]
-  const preview = useNavigationPreview(d)
-  const generated = preview?.data
-  const catalogStrategy = defaultStrategy(t, model)
-  const legacyBase = t.base_strategies?.[model]
-  const base = catalogStrategy
-    ? {
-        planner: catalogStrategy.planner,
-        controller: catalogStrategy.controller,
-        nav_tuning: catalogStrategy.nav_tuning ?? {},
-        name: catalogStrategy.name,
-      }
-    : legacyBase
-      ? {
-          ...legacyBase,
-          name: `${plannerLabel(legacyBase.planner, model, legacyBase.controller)} + ${controllerLabel(legacyBase.controller)}`,
-        }
-      : undefined
   const [scope, setScope] = useState<'fleet' | 'one'>('fleet')
+  const isolated = useMemo(() => scope === 'one' ? isolatedJob(projectDraft, memberIndex) : undefined,
+    [scope, projectDraft, memberIndex])
+  const preview = useNavigationPreview(isolated ?? d)
+  const generated = preview?.data
+  const canCorridor = isPointGoal(d) && model === 'differential' && d.planner === 'smac' && d.controller === 'graceful'
+  const canAlign = isPointGoal(d) && d.planner === 'navfn' && (d.controller === 'graceful' ||
+    (d.model === 'differential' && ['mppi', 'dwb'].includes(d.controller)))
+  const canLink = generated?.arrival_profile === 'point-3mm-v1' &&
+    generated.planner.plugin === 'nav2_smac_planner::SmacPlanner2D'
   const [page, select] = useState('局部控制')
+  const [strategy, showStrategy] = useState(true)
+  const [keepInventory, retainInventory] = useState(false)
+  const [inspector, showInspector] = useState(true)
+  const body = useRef<HTMLDivElement>(null)
+  const openPage = useCallback((group: string) => {
+    showInspector(true)
+    showStrategy(group === '行驶策略')
+    if (group === '参数清单') retainInventory(true)
+    if (group !== '行驶策略') select(group)
+    search('')
+  }, [])
+  const showParameter = useCallback((key: string) => {
+    const group = key.startsWith('terminal_') ? '精确对接' : t.nav_fields[key].group
+    const security = ['局部代价地图', '雷达观测', '全局代价地图', '运动安全'].includes(group)
+    openPage(security && group !== '局部代价地图' ? safety : key === 'travel_mode' ? '行驶策略' : group)
+    search(security || key === 'travel_mode' ? '' : key)
+    const id = (security ? 'safety-' : 'strategy-') + key + (key === 'rpp_lookahead_m' ? '-mode' : '')
+    requestAnimationFrame(() => desk.current?.querySelector<HTMLElement>('#' + id)?.focus())
+  }, [openPage, t.nav_fields])
+  const section = strategy ? '行驶策略' : ['参数清单', '自动调参'].includes(page) ? page : '参数设置'
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0
+  }, [section, page, memberIndex])
   const [runSlot, setRunSlot] = useState<HTMLElement | null>(null)
+  const [precisionSlot, setPrecisionSlot] = useState<HTMLDivElement | null>(null)
+  const [precisionLocked, setPrecisionLocked] = useState(true)
   const [query, search] = useState('')
+  const [prompt, setInlinePrompt] = useState<{
+    draft: Props['draft']
+    slot: string
+    title: string
+    text: string
+    action: string
+    apply: () => void
+  } | null>(null)
+  const inlinePrompt = prompt?.draft === d ? prompt : null
   const values = d.nav_tuning ?? {}
+  const mapResolution = typeof generated?.costmaps?.global?.resolution === 'number'
+    ? generated.costmaps.global.resolution : undefined
+  const shownValues = Object.entries(values).filter(([key, value]) =>
+    !(key === 'local_resolution_m' && mapResolution !== undefined && value === mapResolution))
+  const effective = useMemo(() => generated?.planar_overrides
+    ? { ...values, ...generated.planar_overrides } : values, [values, generated?.planar_overrides])
+  const preset = navigationStrategies(t, d, model, generated?.fleet_graceful_slowdown_m).find(s =>
+    s.controller === d.controller && plannerLabel(s.planner, model, s.controller) === plannerLabel(d.planner, model, d.controller))
   const straight = model === 'differential' && d.controller === 'rpp' && d.planner === 'navfn'
   const experiments = straight ? [t.native_rpp_straight, t.native_rpp_turn] : [t.native_target]
   const set = (key: string, n: number) => edit({ nav_tuning: { ...values, [key]: n } })
-  function clear(key: string) {
+  const clear = useCallback((key: string) => {
     const next = { ...values }
     delete next[key]
     if (key === 'rpp_min_m' && next.rpp_max_m < Number(profile?.rpp_min_m)) delete next.rpp_max_m
     if (key === 'rpp_max_m' && next.rpp_min_m > Number(profile?.rpp_max_m)) delete next.rpp_min_m
     edit({ nav_tuning: next })
-  }
+  }, [values, profile, edit])
+  const configPanel = useMemo(() => (
+    <NavigationPreview result={preview} clear={clear} onOpenTerminal={() => openPage('精确对接')} />
+  ), [preview, clear, openPage])
   const planner = plannerLabel(d.planner, model, d.controller)
-  const isBase =
-    !!base &&
-    d.planner === base.planner &&
-    d.controller === base.controller &&
-    Object.keys(values).length === Object.keys(base.nav_tuning ?? {}).length &&
-    Object.entries(base.nav_tuning ?? {}).every(([k, v]) => values[k] === v)
-  async function applyBase() {
-    if (!base || isBase) return
-    const accepted = await confirmAction(
-      '应用推荐组合？',
-      `将${props.member ? `车 ${memberIndex + 1} ` : '当前车辆'}的策略改为 ${base.name}，替换原有导航参数（含感知与安全覆盖）。保留车辆、起终点和项目净距。${base.controller === 'graceful' ? '仅用于二维单车点到点预演。' : ''}`,
-      '应用组合',
-    )
-    if (!accepted) return
-    edit({ planner: base.planner, controller: base.controller, nav_tuning: { ...base.nav_tuning } })
-    if (base.controller === 'graceful') setScope('one')
-    select('局部控制')
-    search('')
-  }
   const hybrid = planner === 'Smac Hybrid'
   const family = d.planner === 'smac2d' ? 'smac' : d.planner
-  const fixed = values.rpp_lookahead_m !== undefined
+  const scaledKeys = ['rpp_time_s', 'rpp_min_m', 'rpp_max_m']
+  const fixed = values.rpp_lookahead_m !== undefined || !scaledKeys.some(key => key in values)
+  function setLookaheadMode(scaled: boolean, distance: number) {
+    const next = { ...values }
+    if (scaled) {
+      delete next.rpp_lookahead_m
+      next.rpp_time_s ??= Number(profile?.rpp_time_s)
+    } else {
+      for (const key of scaledKeys) delete next[key]
+      next.rpp_lookahead_m = distance
+    }
+    edit({ nav_tuning: next })
+  }
   const groups = [
     '全局规划',
     '局部控制',
@@ -123,27 +159,28 @@ function NavigationWorkbench({
     ? typeof terminalRange === 'number' && terminalRange > 0
     : terminalRequested
   const terminalMismatch = !!generated && terminalRequested && !terminalOn
-  const dockingPlan = d.controller === 'nmpc'
+  const nmpc = follow ? follow.plugin === 'mrp_terminal::NmpcController' : d.controller === 'nmpc'
+  const dockingPlan = nmpc
     ? {
-        title: 'NMPC 舵轮控制',
+        title: '自研 NMPC 舵轮控制',
         plugin: 'mrp_terminal::NmpcController',
         note: '采样非线性 MPC · 舵角/转向速率约束 · 末段位姿精调',
       }
     : ['mecanum', 'orthogonal_omni', 'dual_steer'].includes(model)
       ? {
-          title: '三轴位姿 PD',
+          title: follow?.terminal_damping ? '自研三轴位姿 PD' : '自研三轴位姿 P',
           plugin: 'mrp_terminal::OmniController',
           note: '全向三轴联动 · 低速位姿收敛与精停',
         }
       : {
-          title: '非线性位姿控制',
+          title: '自研非线性位姿控制',
           plugin: 'mrp_terminal::Controller',
           note: '差速末段跟踪 · 低增益位姿收敛',
         }
   const docking = terminalOn
     ? dockingPlan
     : {
-        title: terminalMismatch ? '末段参数未生效' : '原生 Nav2 控制器',
+        title: '末段参数未生效',
         plugin: generated?.controllers.FollowPath.plugin ?? 'nav2',
         note: terminalMismatch ? '当前生成值未启用连续控制插件' : '未启用精确对接',
       }
@@ -154,20 +191,26 @@ function NavigationWorkbench({
   )
   const rows = fields.filter(([key, f]) => {
     if (!groups.includes(f.group)) return false
+    if (['mppi_axis_weight', 'dwb_axis_scale'].includes(key) && (!profile?.lateral || !!values.travel_mode)) return false
     const ownerAllowed =
       !f.owner ||
       f.owner === d.controller ||
       f.owner === family ||
-      (f.owner === 'hybrid' && hybrid) ||
+      (f.owner === 'hybrid' && (hybrid || (lattice && ['reverse_penalty', 'smac_non_straight'].includes(key)))) ||
       (lattice && f.owner === 'smac') ||
       (d.controller === 'nmpc' && f.owner === 'mppi')
     if (!ownerAllowed) return false
-    if (lattice && f.owner === 'hybrid' && !['reverse_penalty', 'smac_non_straight'].includes(key)) return false
+    if (nmpc && ['terminal_position_gain', 'terminal_heading_gain', 'terminal_lateral_gain', 'terminal_lateral_speed'].includes(key)) return false
+    if (key === 'terminal_damping' && !['mecanum', 'orthogonal_omni'].includes(model)) return false
+    if (['nmpc', 'graceful'].includes(d.controller) && key === 'terminal_range_m') return false
+    if ((key.startsWith('terminal_nmpc_') || key === 'terminal_fine_switch') && !nmpc) return false
+    if (key.startsWith('terminal_lateral_') && !['mecanum', 'orthogonal_omni'].includes(model)) return false
     if (['vy_samples', 'mppi_vy_std'].includes(key) && (!profile?.lateral || values.travel_mode === 2))
       return false
-    if (values.hybrid_forward && key === 'reverse_penalty') return false
-    if (!values.goal_stopped && ['goal_linear_mps', 'goal_angular_rps'].includes(key)) return false
-    if (fixed && ['rpp_min_m', 'rpp_max_m', 'rpp_time_s'].includes(key)) return false
+    if (key === 'reverse_penalty' && ((hybrid && values.hybrid_forward) ||
+      (lattice && (d.controller === 'graceful' || planner === 'State Lattice Omni')))) return false
+    if (values.goal_stopped === 0 && ['goal_linear_mps', 'goal_angular_rps'].includes(key)) return false
+    if (fixed && scaledKeys.includes(key)) return false
     return true
   })
   const needle = query.trim().toLowerCase()
@@ -189,40 +232,36 @@ function NavigationWorkbench({
         </div>
         <div className="navHeadTools">
           <div className="navRunSlot" ref={setRunSlot} />
+          <button className="inspectorToggle" type="button" aria-expanded={inspector}
+            aria-controls="navInspector" title={inspector ? '收起配置栏' : '展开配置栏'}
+            aria-label={inspector ? '收起配置栏' : '展开配置栏'} onClick={() => showInspector(!inspector)}>
+            {inspector ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
+          </button>
         </div>
       </header>
-      <div className="navLayout unifiedNav">
+      <div className="navLayout unifiedNav" data-map-only={!inspector || undefined}>
         <section className="navEditor runCanvas" aria-label="项目地图与运行">
-          <PlanarLab
+          <Rehearsal
             {...props}
             draft={projectDraft}
+            edit={editProject}
             projectMode
             visible={visible}
             flat={flat}
             toggleFlat={toggleFlat}
             runSlot={runSlot}
+            precisionSlot={precisionSlot}
+            onPrecisionLock={setPrecisionLocked}
             memberIndex={memberIndex}
             scope={scope}
             setScope={setScope}
             previewResult={preview}
-            configPanel={
-              <NavigationPreview
-                result={preview}
-                clear={clear}
-                onOpenTerminal={() => {
-                  select('精确对接')
-                  search('')
-                }}
-              />
-            }
+            configPanel={configPanel}
           />
         </section>
-        <aside key={memberIndex} className="navEditor strategyInspector" aria-label="导航策略编辑">
-          <div className="strategyHeading">
-            <strong>
-              <SlidersHorizontal size={16} />
-              当前策略
-            </strong>
+        <aside id="navInspector" hidden={!inspector} key={memberIndex} className="navEditor strategyInspector" aria-label="导航策略编辑">
+          <div className="inspectorContext">
+            <div><small>当前草稿</small><strong>{planner} + {controllerLabel(d.controller)}</strong></div>
             {props.member && projectDraft.fleet_plan ? (
               <select
                 aria-label="配置车辆"
@@ -245,85 +284,168 @@ function NavigationWorkbench({
               <span>{chassis[model] ?? model}</span>
             )}
           </div>
-          {base && (
-            <div className="basicStrategy">
-              <Layers size={18} />
-              <div>
-                <strong>车型推荐组合</strong>
-                <span>{base.name}</span>
+          <div className="inspectorSwitch" role="group" aria-label="导航配置">
+            {([['行驶策略', Waypoints], ['参数设置', SlidersHorizontal], ['参数清单', ListChecks], ['自动调参', FlaskConical]] as const)
+              .map(([label, Icon]) => <button type="button" key={label} aria-pressed={section === label}
+                onClick={() => openPage(label === '参数设置' ? (['参数清单', '自动调参'].includes(page) ? '局部控制' : page) : label)}>
+                <Icon size={15} aria-hidden="true" />{label}
+              </button>)}
+          </div>
+          <div className="inspectorContent" ref={body}>
+          {keepInventory && generated && <div hidden={section !== '参数清单'}>
+            <Inventory data={generated.inventory} fields={t.nav_fields} values={effective} go={showParameter} />
+          </div>}
+          {strategy ? <>
+          {!isolated && <NavigationChoices {...props} edit={edit} precisionLocked={precisionLocked}
+            fleetRadius={generated?.fleet_graceful_slowdown_m}
+            precisionSlot={projectDraft.mode !== 'fleet' || supportsFleetPrecision(projectDraft) ? setPrecisionSlot : undefined} />}
+          {isolated && <p className="strategyNote arrivalRule">
+            仅车 {memberIndex + 1} 按单车单点核对，精停{isolated.precision_stop ? '开启' : '关闭'}。切回全队可调整车队组合预设。单车结果不能代替全队验收。
+          </p>}
+          {props.member && !isolated && <p className="strategyNote arrivalRule">
+            全队预演支持 2–4 辆车点到点任务。{supportsFleetPrecision(projectDraft) && (projectDraft.fleet_plan?.precision_stop
+              ? '全队精停开启，各车导航达标后独立精停。'
+              : '全队精停默认关闭，当前不追加精停。')}
+            开关不影响单车设置。每车最终中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳至少 0.5 秒。
+            {(d.hybrid_approach || d.align_before_goal || d.link_grid_goal || d.straighten_pivot) && '单车草稿的路径实验已保留，不参与车队预演。'}
+          </p>}
+          {generated && (!props.member || isolated) && <p className="strategyNote arrivalRule">
+            最终按车身中心验收。{generated.arrival_profile === 'point-3mm-v1' ? '位置 ≤ 3 mm，航向 ≤ 3°' : '位置 ≤ 0.01 mm，航向 ≤ 0.01°'}，连续停稳至少 0.5 秒。
+          </p>}
+          {!props.member && (canAlign || canLink || canCorridor || d.hybrid_approach || d.align_before_goal || d.link_grid_goal) &&
+            <details className="approachOptions" open={!!(d.hybrid_approach || d.align_before_goal || d.link_grid_goal) || undefined}>
+            <summary>高级选项 · 单点路径处理{(d.hybrid_approach || d.align_before_goal || d.link_grid_goal) && '（已启用）'}</summary>
+          {!props.member && (canCorridor || d.hybrid_approach) && <section className="terminalCard">
+            <label htmlFor="hybridApproach">规划终点与交接方式</label>
+            <select id="hybridApproach" aria-describedby="approachHint" value={d.hybrid_approach ?? ''}
+              disabled={!canCorridor && !d.hybrid_approach}
+              onChange={e => edit({ hybrid_approach: (e.target.value || null) as Props['draft']['hybrid_approach'] })}>
+              <option value="">默认进场</option>
+              {!d.precision_stop && <option value="reserve">允许规划终点的航向取整</option>}
+              {d.precision_stop && <option value="handoff">距目标 15 mm 内交给精停</option>}
+              <option value="corridor">沿净空较长的方向接近，再转向</option>
+              <option value="turn">先检查转向空间，再选接近方向</option>
+            </select>
+            <p id="approachHint">{!d.hybrid_approach ? (d.precision_stop ? '靠近障碍时自动检查短距离直线入位。' : '按指定目标和朝向规划。')
+              : d.hybrid_approach === 'reserve' ? '规划器将航向取整到最近的 1°。允许路径末端与原目标间最多约 0.52° 的取整偏差，控制器仍需跟紧路径。最终按原目标验收。'
+              : d.hybrid_approach === 'handoff' ? '保留目标朝向。底盘参考点误差不超过 15 mm、航向误差不超过 1.43° 后，平台执行精停。'
+              : d.precision_stop ? '平台先选可接近的方向，导航停稳后再由精停对正原目标。'
+              : '平台只调整规划朝向。Graceful 在目标轮轴位置转回原朝向，全程不追加精停。'}</p>
+          </section>}
+          {!props.member && (canAlign || d.align_before_goal) && <section className="terminalCard">
+            <label>
+              <input id="alignBeforeGoal" type="checkbox" checked={!!d.align_before_goal}
+                disabled={!d.align_before_goal && !d.precision_stop}
+                onChange={e => edit({ align_before_goal: e.target.checked, ...(!e.target.checked ? { straighten_pivot: false } : {}) })} />
+              扩大提前对正搜索范围
+            </label>
+            <p>替代默认的短距离进场。沿目标轴线寻找可整圈转向的接管点，支持前进或倒车入位。未找到时直接导航至原目标。</p>
+            {d.align_before_goal && canAlign && d.controller === 'graceful' && <>
+              <label>
+                <input id="straightenPivot" type="checkbox" checked={!!d.straighten_pivot}
+                  onChange={e => edit({ straighten_pivot: e.target.checked })} />
+                拉直接管点前的急折线
+              </label>
+              <p>仅当末段短于或等于一格，且与直连方向夹角超过 45° 时尝试。最多处理四格且不超过 100 mm。沿线整圈转向空间不足时保留原路径。</p>
+            </>}
+            {d.align_before_goal && !canAlign
+              ? <p role="alert">提前对正需使用 NavFn + Graceful，差速车还可配 MPPI 或 DWB。请关闭提前对正或恢复组合。</p>
+              : !d.precision_stop && <p>请先开启到站精停。</p>}
+          </section>}
+          {!props.member && (canLink || d.link_grid_goal) && <section className="terminalCard">
+            <label>
+              <input id="linkGridGoal" type="checkbox" checked={!!d.link_grid_goal}
+                onChange={e => edit({ link_grid_goal: e.target.checked })} />
+              补齐 Smac 2D 栅格末段
+            </label>
+            <p>仅单车普通单点、关闭精停时可用。平台检查末段净距后，把跟踪参考线接到原目标。保留规划器原始终点，分开记录补线长度。</p>
+            {d.link_grid_goal && generated && !canLink && <p role="alert">当前组合不适用，请关闭补线或恢复原组合。</p>}
+          </section>}
+          </details>}
+          {(terminalOn || terminalMismatch) && (
+            <div className={`terminalCard${terminalOn ? ' is-on' : ''}${terminalMismatch ? ' is-off' : ''}`}>
+              <div className="terminalCardHead">
+                <span className="terminalCardIcon">
+                  <Crosshair size={15} />
+                </span>
+                <div>
+                  <strong>{terminalOn ? `自研末段插件 · ${docking.title}` : '末段参数未生效'}</strong>
+                  <small>{docking.plugin}</small>
+                </div>
+                <em>{terminalOn ? '本次预演已启用' : '参数未生效'}</em>
               </div>
-              <button type="button" onClick={applyBase} disabled={isBase}>
-                {isBase ? '已应用' : '应用推荐'}
+              <p>
+                {terminalMismatch
+                  ? '当前组合使用 Nav2 官方控制器，terminal_* 自研插件参数不会生效；可在“精确对接”页还原，或应用推荐组合。'
+                  : `${docking.note}${terminalRange && !nmpc ? ` · ${Number(terminalRange.toFixed(2))} m 内接管` : ''}`}
+              </p>
+              <div className="terminalCardFacts">
+                <span>
+                  <b>接管距离</b>
+                  {nmpc ? '全程跟踪' : terminalRange !== undefined ? `${Number(terminalRange.toFixed(2))} m` : '—'}
+                </span>
+                <span>
+                  <b>横向通道</b>
+                  {follow?.terminal_lateral ? '三轴联动' : '纵向跟踪'}
+                </span>
+                {d.controller === 'nmpc' && follow?.terminal_nmpc_lookahead !== undefined && (
+                  <span>
+                    <b>NMPC</b>
+                    前视 {Number(follow.terminal_nmpc_lookahead)} m ·{' '}
+                    {follow.terminal_nmpc_horizon ?? 30} 步
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="terminalCardLink"
+                onClick={() => openPage('精确对接')}
+              >
+                查看精确对接参数 →
               </button>
             </div>
           )}
-          <NavigationChoices
-            {...props}
-            edit={(patch) => {
-              if (patch.controller === 'graceful') setScope('one')
-              edit(patch)
-            }}
-          />
-          <div className={`terminalCard${terminalOn ? ' is-on' : ''}${terminalMismatch ? ' is-off' : ''}`}>
-            <div className="terminalCardHead">
-              <span className="terminalCardIcon">
-                <Crosshair size={15} />
-              </span>
-              <div>
-                <strong>精确对接 · {docking.title}</strong>
-                <small>{docking.plugin}</small>
-              </div>
-              <em>{terminalOn ? '本次预演已启用' : terminalMismatch ? '参数未生效' : '未启用'}</em>
-            </div>
-            <p>
-              {terminalMismatch
-                ? '当前组合生成的是原生 Nav2 控制器，terminal_* 参数不会生效；可在“精确对接”页还原，或应用推荐组合。'
-                : terminalOn
-                  ? `${docking.note}${terminalRange ? ` · ${Number(terminalRange.toFixed(2))} m 内接管` : ''}`
-                  : terminalMismatch
-                    ? '当前生成值仍由原生 Nav2 到达；请移除未生效参数，或应用带精确对接的推荐组合。'
-                    : '到站精停关闭或未配置接管距离时，由原生 Nav2 完成到达。'}
-            </p>
-            <div className="terminalCardFacts">
-              <span>
-                <b>接管距离</b>
-                {terminalRange !== undefined ? `${Number(terminalRange.toFixed(2))} m` : '—'}
-              </span>
-              <span>
-                <b>横向通道</b>
-                {follow?.terminal_lateral ? '三轴联动' : '纵向跟踪'}
-              </span>
-              {d.controller === 'nmpc' && follow?.terminal_nmpc_lookahead !== undefined && (
-                <span>
-                  <b>NMPC</b>
-                  前视 {Number(follow.terminal_nmpc_lookahead)} m ·{' '}
-                  {follow.terminal_nmpc_horizon ?? 30} 步
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              className="terminalCardLink"
-              onClick={() => {
-                select('精确对接')
-                search('')
-              }}
-            >
-              查看精确对接参数 →
-            </button>
+          <div className="strategyShortcuts" role="group" aria-label="常用参数">
+            <strong>常用参数</strong>
+            {['全局规划', '局部控制', '局部代价地图', '到达与停车'].map(g =>
+              <button type="button" key={g} onClick={() => openPage(g)}>{g}<span aria-hidden="true">↗</span></button>)}
           </div>
-          <section className="navParams" aria-label="策略参数">
+          </> : <section className="navParams" aria-label="策略参数">
+            {section === '参数设置' && <>
             <div className="paramHeading">
               <strong>策略参数</strong>
-              <span>{Object.keys(values).length} 项已设置</span>
+              <span>{shownValues.length} 项覆盖</span>
             </div>
-            <div className="navGroupTabs" role="tablist" aria-label="参数分组">
-              {['运动约束', ...groups, safety, presets].map((g) => (
+            {shownValues.length > 0 && (
+              <details className="navHelp">
+                <summary>查看项目覆盖值（手动设置 + 组合参数预设写入）</summary>
+                <p>
+                  只列草稿里显式写入的覆盖值，可能来自手动设置或应用组合参数预设。局部栅格默认跟随静态地图
+                  {mapResolution !== undefined ? `（当前 ${+(mapResolution * 1000).toPrecision(3)} mm）` : ''}
+                  ，与地图一致时不算覆盖。实际生效情况请查看本次运行读回。
+                </p>
+                {shownValues.map(([key, value]) => {
+                  const field = t.nav_fields[key]
+                  const base = preset?.nav_tuning?.[key]
+                  return (
+                    <p key={key}>
+                      <b>{field?.label ?? key} · {value} {field?.unit}</b><br />
+                      {field?.kind ?? '未分类'} ·{' '}
+                      {base == null
+                        ? (key === 'local_resolution_m' ? '局部栅格单独指定' : '该组合参数预设未写入此值')
+                        : base === value ? '与组合参数预设一致' : `组合参数预设 ${base}`}
+                      <code>{field?.binding ?? key}</code>
+                    </p>
+                  )
+                })}
+              </details>
+            )}
+            <div className="parameterGroups" role="group" aria-label="参数分组">
+              {['运动约束', ...groups, '局部代价地图', safety, presets].map((g) => (
                 <button
                   key={g}
                   type="button"
-                  role="tab"
-                  aria-selected={current === g}
+                  aria-pressed={current === g}
                   className={current === g ? 'on' : ''}
                   onClick={() => {
                     select(g)
@@ -334,6 +456,7 @@ function NavigationWorkbench({
                 </button>
               ))}
             </div>
+            </>}
             {groups.includes(current) && (
               <input
                 type="search"
@@ -343,12 +466,15 @@ function NavigationWorkbench({
                 onChange={(e) => search(e.target.value)}
               />
             )}
-            {current === '运动约束' ? (
+            {current === '全局规划' && generated && <TurningInfo turn={generated.inventory.turn} />}
+            {current === '自动调参' ? <NavigationTuning draft={d} template={t} /> : current === '参数清单' ? (
+              generated ? null : <p role="status">{preview?.error ?? '正在核对当前车辆参数…'}</p>
+            ) : current === '运动约束' ? (
               <>
                 <Tuning {...props} />
               </>
-            ) : !needle && current === safety ? (
-              <NavigationSafety {...props} />
+            ) : !needle && (current === safety || current === '局部代价地图') ? (
+              <NavigationSafety key={current} {...props} localOnly={current !== safety} />
             ) : !needle && current === presets ? (
               <>
                 <NavPresets {...props} />
@@ -366,15 +492,18 @@ function NavigationWorkbench({
                   {current === '到达与停车' && d.controller !== 'graceful' && !needle && (
                     <>
                       <p className="navCategoryNote">
-                        导航到达与到站精停统一按当前最终位置容差核对；是否执行精停可在预演运行栏切换。
+                        导航按底盘参考点判断交接。最终验收核对车身中心和航向。到站精停开关在「行驶策略」的局部控制器右侧。
                       </p>
+                      <details className="navHelp">
+                      <summary>高级对照 · 修改 Nav2 停止判据</summary>
+                      <p>仅用于测试控制器的直接到位能力。过严的门槛可能让导航无法交给精停。</p>
                       {experiments.map(
                         (native, index) =>
                           native && (
                             <button
                               key={index}
                               type="button"
-                              onClick={async () => {
+                              onClick={() => {
                                 const updated = { ...values, ...native }
                                 const reset =
                                   straight && !index
@@ -386,14 +515,13 @@ function NavigationWorkbench({
                                 const changes = Object.entries(native)
                                   .map(([k, v]) => `${t.nav_fields[k].label}：${v} ${t.nav_fields[k].unit}`)
                                   .join('；')
-                                if (
-                                  await confirmAction(
-                                    '应用原生 Nav2 严格目标？',
-                                    `${changes}。${index ? '转弯实验：100 Hz 控制，二维理想反馈 200 Hz，参考点与航向分配位置预算，不保证达标。' : '仅作对照，不保证收敛。'}${reset.length ? `还原转弯参数：${reset.join('、')}。` : ''}切换为原生 Nav2 目标判据；连续控制插件仅保留在推荐组合中。`,
-                                    '应用参数',
-                                  )
-                                )
-                                  edit({ nav_tuning: updated })
+                                setInlinePrompt({
+                                  draft: d, slot: 'native',
+                                  title: '应用原生 Nav2 严格目标？',
+                                  text: `${changes}。${index ? '转弯实验使用 100 Hz 控制和 60 Hz 二维仿真反馈，参考点与航向分配位置预算。' : ''}${reset.length ? `将还原转弯参数 ${reset.join('、')}。` : ''}切换为原生 Nav2 目标判据，仅作对照，不保证收敛。`,
+                                  action: '应用参数',
+                                  apply: () => { edit({ nav_tuning: updated }); setInlinePrompt(null) },
+                                })
                               }}
                             >
                               {index
@@ -405,6 +533,17 @@ function NavigationWorkbench({
                             </button>
                           ),
                       )}
+                      {inlinePrompt?.slot === 'native' && (
+                        <section className="strategyInlinePanel" role="region" aria-live="polite">
+                          <strong>{inlinePrompt.title}</strong>
+                          <p>{inlinePrompt.text}</p>
+                          <div className="strategyInlineActions">
+                            <button type="button" className="primary" onClick={inlinePrompt.apply}>{inlinePrompt.action}</button>
+                            <button type="button" onClick={() => setInlinePrompt(null)}>取消</button>
+                          </div>
+                        </section>
+                      )}
+                      </details>
                     </>
                   )}
                 </div>
@@ -422,12 +561,12 @@ function NavigationWorkbench({
                     </div>
                     <p>
                       {terminalMismatch
-                        ? '当前生成的 FollowPath 为原生控制器，terminal_* 参数被保留但不会生效。恢复各项默认值，或返回上方策略组合切换推荐配置。'
-                        : d.controller === 'nmpc'
-                          ? '双舵轮由 State Lattice 提供全局路径，NMPC 在舵角与转向速率约束下滚动优化；进入末段后切换位姿精调，并发布两轮舵角/轮速目标。'
+                        ? '当前生成的 FollowPath 为 Nav2 官方控制器，terminal_* 自研插件参数被保留但不会生效。恢复各项默认值，或返回上方策略组合切换推荐配置。'
+                        : nmpc
+                          ? 'NMPC 在舵角与转向速率约束下滚动优化；进入末段后切换位姿精调，并发布两轮舵角/轮速目标。'
                           : terminalOn
                             ? '到达接管距离后由连续控制插件接管，按低速位姿收敛完成最终对正；下方参数随当前项目草稿保存。'
-                            : `设置接管距离 > 0 后将启用${dockingPlan.title}：${dockingPlan.note}。当前未启用时由原生 Nav2 控制器完成到达。`}
+                            : `设置接管距离 > 0 后将启用${dockingPlan.title}：${dockingPlan.note}。当前未启用时由 Nav2 官方控制器直接到达。`}
                     </p>
                     {d.controller === 'nmpc' && terminalOn && (
                       <dl>
@@ -454,7 +593,8 @@ function NavigationWorkbench({
                         </div>
                         <div>
                           <dt>舵轮限幅</dt>
-                          <dd>±105° · 速率 90°/s · 轮速 18 rad/s</dd>
+                          <dd>{follow?.terminal_steer_min?.map((v, i) =>
+                            <span key={i}>轮 {i+1} · {Math.round(180*v/Math.PI)}° 至 {Math.round(180*Number(follow.terminal_steer_max?.[i])/Math.PI)}° · {Math.round(180*Number(follow.terminal_steer_rate?.[i])/Math.PI)}°/s · {follow.terminal_wheel_max_speed?.[i]} rad/s </span>) ?? '等待读取'}</dd>
                         </div>
                       </dl>
                     )}
@@ -469,13 +609,19 @@ function NavigationWorkbench({
                         const defaultKey =
                           key === 'tolerance'
                             ? (planner === 'Smac 2D' ? 'smac2d' : d.planner) + '_tolerance'
-                            : key === 'max_planning_time' && d.planner === 'smac2d'
-                              ? 'smac2d_max_planning_time'
-                              : key
+                            : key === 'max_planning_time' && lattice ? 'lattice_max_planning_time'
+                            : key === 'max_planning_time' && planner === 'Smac 2D' ? 'smac2d_max_planning_time'
+                            : lattice && key === 'reverse_penalty' ? 'lattice_reverse_penalty'
+                            : lattice && key === 'smac_non_straight' ? 'lattice_non_straight'
+                            : key
                         const change = generated?.review.changes.find((c) => c.key === key)
                         const hybridDefaults = hybrid ? t.profiles?.differential : undefined
+                        const terminalDefault = key === 'terminal_lateral_speed' || key === 'terminal_lateral_gain'
+                          ? follow?.[key] : undefined
                         const initial = Number(
-                          (f.owner === 'hybrid' ||
+                          (key in values ? undefined : terminalDefault) ??
+                          generated?.inventory.defaults[key] ??
+                          generated?.arrival_defaults?.[key] ?? (f.owner === 'hybrid' ||
                           ['tolerance', 'max_planning_time'].includes(key)
                             ? hybridDefaults?.[defaultKey]
                             : undefined) ?? profile[defaultKey],
@@ -495,10 +641,12 @@ function NavigationWorkbench({
                                   ? ['目标朝向', '末段切线']
                                   : null
                         const id = 'strategy-' + key
-                        const label =
-                          (key === 'vy_samples' || key === 'mppi_vy_std') && !values.travel_mode
-                            ? '机动时' + f.label
-                            : f.label
+                        const label = f.label
+                        const override = generated?.planar_overrides?.[key]
+                        if (override != null) return (
+                          <tr key={key}><th scope="row">{label}<small>{props.member && !isolated ? '全队精停交接' : d.hybrid_approach ? '进场实验' : '单点精停交接'} · 仅预演</small></th>
+                            <td colSpan={2}>{override} {f.unit}<small>{props.member && !isolated ? '关闭全队精停' : d.hybrid_approach ? '关闭进场实验' : '关闭精停'}后恢复 {values[key]}</small></td></tr>
+                        )
                         return (
                           <tr
                             key={key}
@@ -507,30 +655,7 @@ function NavigationWorkbench({
                           >
                             <th scope="row">
                               <label htmlFor={mode ? id + '-mode' : id}>{mode ? '前视方式' : label}</label>
-                              {(key.startsWith('terminal_') ||
-                                [
-                                  'travel_mode',
-                                  'hybrid_forward',
-                                  'goal_stopped',
-                                  'dwb_forward_ratio',
-                                  'rpp_center_budget',
-                                  'rpp_control_hz',
-                                  'navfn_final_heading',
-                                  'window_m',
-                                  'mark_range_m',
-                                  'clear_range_m',
-                                ].includes(key)) && (
-                                <em
-                                  className="paramTag"
-                                  title={
-                                    key.startsWith('terminal_')
-                                      ? 'mrp_terminal 平台扩展参数，由连续末段控制插件消费，不是 Nav2 官方原生参数'
-                                      : '平台生成器封装或映射参数，不是 Nav2 官方原生参数名'
-                                  }
-                                >
-                                  平台扩展
-                                </em>
-                              )}
+                              <small>{f.kind} · {key in values ? '项目覆盖' : '沿用默认'}</small>
                               {change && (
                                 <small>
                                   生成值 {change.actual} · {change.reason}
@@ -550,11 +675,7 @@ function NavigationWorkbench({
                                 )}
                                 <p>{f.effect}</p>
                                 <code>{f.binding}</code>
-                                {f.binding.includes('FollowPath') &&
-                                  profile.lateral &&
-                                  !values.travel_mode && (
-                                    <p>机动插件另见 Maneuver，横移参数以机动配置为准。</p>
-                                  )}
+
                               </details>
                             </th>
                             <td>
@@ -562,9 +683,7 @@ function NavigationWorkbench({
                                 <select
                                   id={id + '-mode'}
                                   value={fixed ? 'fixed' : 'auto'}
-                                  onChange={(e) =>
-                                    e.target.value === 'auto' ? clear(key) : set(key, initial)
-                                  }
+                                  onChange={(e) => setLookaheadMode(e.target.value === 'auto', initial)}
                                 >
                                   <option value="auto">随速度</option>
                                   <option value="fixed">固定距离</option>
@@ -622,25 +741,34 @@ function NavigationWorkbench({
                 )}
               </>
             )}
-            <button
+            {section === '参数设置' && <button
               className="navRestoreAll"
               disabled={!Object.keys(values).length}
-              onClick={async () => {
-                if (
-                  await confirmAction(
-                    '还原导航参数？',
-                    '将清除导航参数覆盖，包括感知与安全设置。保留运动限制、算法选择和预设。',
-                    '还原',
-                    true,
-                  )
-                )
-                  edit({ nav_tuning: {} })
+              onClick={() => {
+                setInlinePrompt({
+                  draft: d, slot: 'reset-all',
+                  title: '还原导航参数？',
+                  text: '清除手动和组合预设写入的导航参数，包括感知与安全设置。保留运动限制和算法选择。' + (values.travel_mode === 2 ? '保留禁止横移。' : ''),
+                  action: '还原',
+                  apply: () => { edit({ nav_tuning: values.travel_mode === 2 ? { travel_mode: 2 } : {} }); setInlinePrompt(null) },
+                })
               }}
             >
               <RotateCcw />
               <span>还原导航参数</span>
-            </button>
-          </section>
+            </button>}
+            {inlinePrompt?.slot === 'reset-all' && (
+              <section className="strategyInlinePanel" role="region" aria-live="polite">
+                <strong>{inlinePrompt.title}</strong>
+                <p>{inlinePrompt.text}</p>
+                <div className="strategyInlineActions">
+                  <button type="button" className="primary" onClick={inlinePrompt.apply}>{inlinePrompt.action}</button>
+                  <button type="button" onClick={() => setInlinePrompt(null)}>取消</button>
+                </div>
+              </section>
+            )}
+          </section>}
+          </div>
         </aside>
       </div>
     </section>
@@ -648,4 +776,9 @@ function NavigationWorkbench({
 }
 
 // Pause once on hide, then leave the cached canvas untouched until the next visit.
-export default memo(NavigationWorkbench, (prev, next) => !prev.visible && !next.visible)
+// While hidden, resume with the current draft on the next visibility change.
+// Polling unrelated panels must not repaint a visible, unchanged workbench.
+export default memo(NavigationWorkbench, (prev, next) =>
+  (!prev.visible && !next.visible) ||
+  (Object.keys(prev).length === Object.keys(next).length &&
+    (Object.keys(next) as (keyof typeof next)[]).every(k => Object.is(prev[k], next[k]))))

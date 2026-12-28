@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Inventory } from './NavigationInventory'
 import { Crosshair, Gauge, Route, SlidersHorizontal } from 'lucide-react'
 import { api, message, type Draft } from './api'
 
@@ -6,6 +7,7 @@ type Controller = {
   plugin: string
   cruise_plugin?: string
   motion_model?: string
+  critics?: string[]
   v_linear_max?: number
   desired_linear_vel?: number
   vx_max?: number
@@ -26,6 +28,8 @@ type Controller = {
   terminal_speed?: number
   terminal_lateral?: boolean
   terminal_lateral_speed?: number
+  terminal_lateral_gain?: number
+  terminal_damping?: number
   terminal_position_gain?: number
   terminal_heading_gain?: number
   terminal_yaw_rate?: number
@@ -44,6 +48,14 @@ type Controller = {
   terminal_wheel_max_speed?: number[]
 }
 type Preview = {
+  inventory: Inventory
+  arrival_defaults?: Record<string, number>
+  planar_overrides?: Record<string, number>
+  arrival_profile?: string | null
+  fleet_graceful_slowdown_m?: number
+  formal_goal?: { xy_goal_tolerance: number; yaw_goal_tolerance: number }
+  formal_goal_error?: string
+  point_candidate?: { label: string; changes: Record<string, number> }
   safety?: { warnings: string[]; stopping_m: number; scan_hz: number }
   smoother: { max_velocity: number[] }
   review: {
@@ -71,7 +83,10 @@ type Preview = {
   planner: { plugin: string }
   controllers: {
     FollowPath: Controller
-    Maneuver?: Controller
+  }
+  costmaps?: {
+    local?: { resolution?: number }
+    global?: { resolution?: number }
   }
 }
 
@@ -88,7 +103,8 @@ function plannerName(plugin: string) {
   return plugin.split('::').pop() || plugin
 }
 
-function controllerName(plugin: string, cruise?: string): string {
+function controllerName(plugin: string, cruise?: string, damping = 0): string {
+  const omni = damping > 0 ? '三轴位姿 PD' : '三轴位姿 P'
   if (plugin.includes('NmpcController')) return 'NMPC · 双舵轮局部控制'
   if (plugin.includes('MPPIController')) return 'MPPI'
   if (plugin.includes('DWBLocalPlanner')) return 'DWB'
@@ -96,9 +112,9 @@ function controllerName(plugin: string, cruise?: string): string {
   if (plugin.includes('Graceful')) return 'Graceful'
   if (plugin.includes('mrp_terminal')) {
     const base: string = cruise ? controllerName(cruise) : '巡航'
-    return plugin.includes('OmniController') ? `${base} + 三轴位姿 PD` : `${base} + 非线性位姿控制`
+    return plugin.includes('OmniController') ? `${base} + ${omni}` : `${base} + 非线性位姿控制`
   }
-  if (plugin.includes('OmniController')) return '三轴位姿 PD'
+  if (plugin.includes('OmniController')) return omni
   return plugin.split('::').pop() || plugin
 }
 
@@ -113,8 +129,10 @@ function terminalPlugin(controller?: Controller) {
   if (plugin.includes('OmniController'))
     return {
       key: 'omni',
-      title: '三轴位姿 PD',
-      note: '全向三轴联动 · 低速位姿收敛与精停',
+      title: controller?.terminal_damping ? '三轴位姿 PD' : '三轴位姿 P',
+      note: controller?.terminal_damping
+        ? `纵向、横向和角速度负反馈 · 阻尼系数 ${controller.terminal_damping}`
+        : '纵向、横向和航向比例控制 · 速度阻尼关闭',
     }
   if (plugin.includes('Controller') && plugin.startsWith('mrp_terminal::'))
     return {
@@ -122,16 +140,19 @@ function terminalPlugin(controller?: Controller) {
       title: '非线性位姿控制',
       note: '差速末段跟踪 · 二次横向误差收敛',
     }
-  return { key: 'native', title: '未启用连续控制插件', note: '当前由原生 Nav2 控制器完成到达' }
+  return { key: 'native', title: '未启用连续控制插件', note: controller?.critics?.some(k => k.startsWith('MrpAxis'))
+    ? 'Nav2 控制器使用平台直道朝向评分，导航结束后按项目设置决定是否追加精停'
+    : '由 Nav2 控制器跟踪路径，导航结束后按项目设置决定是否追加精停' }
 }
 
-export function useNavigationPreview(draft: Draft) {
+export function useNavigationPreview(draft: Draft, enabled = true) {
   const [result, show] = useState<{
     input: Draft
     data?: Preview
     error?: string
   }>()
   useEffect(() => {
+    if (!enabled) return
     const abort = new AbortController()
     const timer = setTimeout(() => {
       api<Preview>('navigation-preview', draft, abort.signal)
@@ -141,13 +162,13 @@ export function useNavigationPreview(draft: Draft) {
         .catch((e) => {
           if (!abort.signal.aborted) show({ input: draft, error: message(e) })
         })
-    }, 300)
+    }, result ? 120 : 0)
     return () => {
       clearTimeout(timer)
       abort.abort()
     }
-  }, [draft])
-  return result?.input === draft ? result : undefined
+  }, [draft, enabled])
+  return enabled && result?.input === draft ? result : undefined
 }
 
 export default function NavigationPreview({
@@ -188,25 +209,35 @@ export default function NavigationPreview({
   return (
     <div className="navDerived">
       <div className="previewHead">
-        <div>
+        <div className="previewHeadTitle">
           <strong>预演前生成值</strong>
           <small>按当前草稿计算 · 非运行时节点读回</small>
         </div>
-        <span className={`previewState${terminalActive ? ' is-terminal' : ''}`}>
-          {terminalActive ? '连续控制插件' : '原生 Nav2'}
-        </span>
+        <div className="previewHeadMeta">
+          <span className="previewGoalChip" title="Nav2 控制器结束导航时对底盘参考点的要求，不是最终停车验收。最终按车身中心另行核对。">
+            Nav2 停止判据 ≤ {xyMm} mm / {yawDeg}°
+          </span>
+          {data.safety && (
+            <span className="previewSafetyChip" title="估算停车距离">
+              雷达 {data.safety.scan_hz} Hz · 停车 {+data.safety.stopping_m.toFixed(2)} m
+            </span>
+          )}
+          <span className={`previewState${terminalActive ? ' is-terminal' : ''}`}>
+            {terminalActive ? '自研末段插件' : '仅官方 Nav2'}
+          </span>
+        </div>
       </div>
-      {data.safety && (
-        <p className="previewSafety">
-          雷达 {data.safety.scan_hz} Hz · 估算停车距离 {+data.safety.stopping_m.toFixed(3)} m
-        </p>
-      )}
+      {data.formal_goal && <p className="strategyNote">
+        去掉二维预演的专用设置后，正式参数生成器算出的底盘参考点限值为 {+(data.formal_goal.xy_goal_tolerance * 1000).toPrecision(6)} mm / {+(data.formal_goal.yaw_goal_tolerance * 180 / Math.PI).toFixed(6)}°。
+        这里只比较生成值，正式运行还需核对插件支持和节点读回。
+      </p>}
+      {data.formal_goal_error && <p role="alert">无法生成正式配置的停止判据。{data.formal_goal_error}</p>}
       {data.safety?.warnings.map((w) => (
         <p role="alert" key={w}>
           {w}
         </p>
       ))}
-      <div className="previewSummary" aria-label="策略链路摘要">
+      <div className="previewSummary" data-segments={terminalActive ? 3 : 2} aria-label="策略链路摘要">
         <div>
           <span>
             <Route size={13} />
@@ -220,33 +251,37 @@ export default function NavigationPreview({
             <Gauge size={13} />
             局部控制
           </span>
-          <strong>{controllerName(c.plugin, c.cruise_plugin)}</strong>
+          <strong>{controllerName(c.plugin, c.cruise_plugin, c.terminal_damping)}</strong>
           <small>
-            {c.cruise_plugin ? `${controllerName(c.cruise_plugin)} 巡航 · ` : ''}
+            {c.cruise_plugin ? `${controllerName(c.cruise_plugin)} ${nm ? '备用' : '巡航'} · ` : ''}
             {c.motion_model ? `${c.motion_model} 运动模型` : c.plugin}
           </small>
         </div>
-        <div data-on={terminalActive || undefined}>
-          <span>
-            <Crosshair size={13} />
-            精确对接
-          </span>
-          <strong>{terminal.title}</strong>
-          <small>{terminalActive ? `${fixed(terminalRange, 2)} m 内接管` : terminal.note}</small>
-        </div>
+        {terminalActive && (
+          <div data-on>
+            <span>
+              <Crosshair size={13} />
+              精确对接
+            </span>
+            <strong>{terminal.title}</strong>
+            <small>{`${nm ? '全程跟踪' : `${fixed(terminalRange, 2)} m`} 内接管`}</small>
+          </div>
+        )}
       </div>
-      <section className={`terminalPreview${terminalActive ? ' is-on' : ''}`} aria-label="精确对接设置">
+      {terminalActive && (
+      <section className="terminalPreview is-on" aria-label="精确对接设置">
         <header>
           <div>
             <strong>{terminal.title}</strong>
             <small>{terminal.note}</small>
           </div>
-          <span>{terminalActive ? '已启用' : '未启用'}</span>
+          <span>已启用</span>
         </header>
+        <>
         <dl className="terminalFacts">
           <div>
             <dt>接管距离</dt>
-            <dd>{fixed(terminalRange, 2)} m</dd>
+            <dd>{nm ? '全程跟踪' : `${fixed(terminalRange, 2)} m`}</dd>
           </div>
           <div>
             <dt>末段位置带</dt>
@@ -264,7 +299,7 @@ export default function NavigationPreview({
           </div>
           <div>
             <dt>横向通道</dt>
-            <dd>{c.terminal_lateral ? `三轴 · ${fixed(num(c.terminal_lateral_speed), 2)} m/s` : '不启用'}</dd>
+            <dd>{nm ? '按舵轮模型约束' : c.terminal_lateral ? `三轴 · ${fixed(num(c.terminal_lateral_speed), 2)} m/s` : '不启用'}</dd>
           </div>
           {!nm && (
             <>
@@ -312,13 +347,19 @@ export default function NavigationPreview({
             调整精确对接参数
           </button>
         )}
+        </>
       </section>
-      <details className="navBrake" open={!!draft.nav_tuning?.goal_stopped}>
+      )}
+      <details className="navBrake">
         <summary>
-          Nav2 收敛条件 · {xyMm} mm / {yawDeg}°
+          Nav2 停止判据（底盘参考点）· {xyMm} mm / {yawDeg}° · 位置{draft.nav_tuning?.goal_xy_m == null ? '默认' : '已设置'}
         </summary>
+        <p>
+          这是 Nav2 控制器结束导航（或交给精停）时对底盘参考点的要求，不是最终验收。停稳后预演会独立核对车身中心与航向，限值为{' '}
+          {data.arrival_profile === 'point-3mm-v1' ? '3 mm / 3°' : '0.01 mm / 0.01°'}。
+        </p>
         {draft.controller === 'rpp' && !!draft.nav_tuning?.rpp_center_budget && (
-          <p>上方为 Nav2 参考点判据。车身中心按项目验收目标独立核对，航向误差会放大偏心位移。</p>
+          <p>RPP 的中心误差预算已分配到该判据；车身中心仍按验收目标独立核对，航向误差会放大偏心位移。</p>
         )}
         {data.goal.trans_stopped_velocity !== undefined ? (
           <p>
@@ -330,8 +371,7 @@ export default function NavigationPreview({
         )}
         <small>
           进展要求：{data.progress.movement_time_allowance} s 内移动超过{' '}
-          {data.progress.required_movement_radius} m。项目到位按停稳后的车身中心 ≤ {xyMm} mm、航向误差 ≤{' '}
-          {yawDeg}° 独立核验。
+          {data.progress.required_movement_radius} m。最终验收要求连续停稳至少 0.5 秒。
         </small>
       </details>
       {convergence && convergence.seconds >= convergence.timeout && (
@@ -346,12 +386,12 @@ export default function NavigationPreview({
       )}
       {braking && (
         <section className="navBrake" data-short={braking.approach < braking.distance}>
-          <strong>RPP 末段制动估算</strong>
+          <strong>{draft.controller === 'graceful' ? 'Graceful' : 'RPP'} 末段制动估算</strong>
           <p>
             末段减速距离 {braking.approach} m · {braking.explicit ? '明确写入' : '插件默认参考'}
           </p>
           <p>
-            按平滑器减速度 {braking.decel} m/s²，从巡航上限刹停至少需要 {Number(braking.distance.toFixed(3))}{' '}
+            按减速度 {braking.decel} m/s²，从巡航上限刹停至少需要 {Number(braking.distance.toFixed(3))}{' '}
             m。
           </p>
           {braking.approach < braking.distance && (
@@ -361,42 +401,6 @@ export default function NavigationPreview({
           )}
           <small>未计延迟和打滑。导航报告到达不等于已经停稳。</small>
         </section>
-      )}
-      {data.review.changes.map((item) => (
-        <p key={item.key}>
-          {item.label}：{item.source} {item.requested} → 生成 {item.actual}（{item.reason}）
-        </p>
-      ))}
-      {!!data.review.writes.length && (
-        <details className="navHelp">
-          <summary>核对参数写入 · {data.review.writes.length} 项</summary>
-          {data.review.writes.map(({ key, label, requested, generated }) => (
-            <section key={key}>
-              <p>
-                <strong>{label}</strong> · 输入 {requested}
-              </p>
-              {Object.entries(generated).map(([name, value]) => (
-                <div key={name}>
-                  <code>{name}</code> → {JSON.stringify(value)}
-                </div>
-              ))}
-              {!Object.keys(generated).length && <p role="alert">未找到对应生成值，请检查配置。</p>}
-            </section>
-          ))}
-        </details>
-      )}
-      {!!inactive.length && (
-        <details open className="previewInactive">
-          <summary>保留但未启用 · {inactive.length} 项</summary>
-          {inactive.map(([key, reason]) => (
-            <p key={key}>
-              {key} = {draft.nav_tuning?.[key]} · {reason}{' '}
-              <button type="button" onClick={() => clear(key)}>
-                移除
-              </button>
-            </p>
-          ))}
-        </details>
       )}
       <dl className="previewFacts">
         <dt>底盘前进上限</dt>
@@ -411,12 +415,6 @@ export default function NavigationPreview({
             <dd>
               {c.vx_samples} / {c.vy_samples} / {c.vtheta_samples}
             </dd>
-            {data.controllers.Maneuver && (
-              <>
-                <dt>机动时横向采样</dt>
-                <dd>{data.controllers.Maneuver.vy_samples}</dd>
-              </>
-            )}
           </>
         )}
         {c.batch_size !== undefined && (
@@ -446,10 +444,56 @@ export default function NavigationPreview({
           </>
         )}
       </dl>
-      <details>
-        <summary>查看 Nav2 生成参数</summary>
-        <p>当前车辆预览，非运行时读回。车队退让和任务约束以准备后的 nav2.yaml 为准。</p>
-        <pre>{JSON.stringify(data, null, 2)}</pre>
+      <details className="previewAdvanced">
+        <summary>
+          参数写入与生成明细
+          {!!(data.review.changes.length + data.review.writes.length + inactive.length) && (
+            <span className="previewAdvancedCount">
+              {data.review.changes.length + data.review.writes.length + inactive.length} 项
+            </span>
+          )}
+        </summary>
+        {data.review.changes.map((item) => (
+          <p key={item.key}>
+            {item.label}：{item.source} {item.requested} → 生成 {item.actual}（{item.reason}）
+          </p>
+        ))}
+        {!!data.review.writes.length && (
+          <details className="navHelp">
+            <summary>核对参数写入 · {data.review.writes.length} 项</summary>
+            {data.review.writes.map(({ key, label, requested, generated }) => (
+              <section key={key}>
+                <p>
+                  <strong>{label}</strong> · 输入 {requested}
+                </p>
+                {Object.entries(generated).map(([name, value]) => (
+                  <div key={name}>
+                    <code>{name}</code> → {JSON.stringify(value)}
+                  </div>
+                ))}
+                {!Object.keys(generated).length && <p role="alert">未找到对应生成值，请检查配置。</p>}
+              </section>
+            ))}
+          </details>
+        )}
+        {!!inactive.length && (
+          <details className="previewInactive" open>
+            <summary>保留但未启用 · {inactive.length} 项</summary>
+            {inactive.map(([key, reason]) => (
+              <p key={key}>
+                {key} = {draft.nav_tuning?.[key]} · {reason}{' '}
+                <button type="button" onClick={() => clear(key)}>
+                  移除
+                </button>
+              </p>
+            ))}
+          </details>
+        )}
+        <details className="previewJson">
+          <summary>查看 Nav2 生成参数</summary>
+          <p>当前车辆预览，非运行时读回。车队退让和任务约束以准备后的 nav2.yaml 为准。</p>
+          <pre>{JSON.stringify(data, null, 2)}</pre>
+        </details>
       </details>
     </div>
   )

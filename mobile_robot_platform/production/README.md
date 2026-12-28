@@ -1,5 +1,9 @@
 # 移动机器人单车与多车导航验收
 
+**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [ZIP](dist/production-offline.zip) · [UTF-8 复制包](dist/production-copy.txt) · [离线复制页](tools/offline_copy.html) · [多车实测与复核](docs/studio/fleet-audit.md) · [逐车数据](docs/studio/fleet-audit-gt25.csv) · [单车组合对照](docs/studio/navigation-audit.md)
+
+当前版本以 dist 根目录的同名文件及其 .sha256 为准。带日期的子目录和旧补丁保留供历史比对。部署包内不再嵌套 dist 目录。
+
 **系统架构与工程实践报告**（基线 `3f6dffc`）　[详细系统说明](docs/architecture/README.md) · [可编辑汇报稿 PPTX](docs/architecture/MRP-Studio-Briefing.pptx) · [传阅版 PDF](docs/architecture/MRP-Studio-Briefing.pdf) · [试验数据摘录](docs/architecture/trial-summary.csv)
 
 **MRP Studio 1.0**　[启动与操作说明](studio/README.md) · [现场 USD](docs/studio/studio-usd.png) · [车辆结构设计](docs/studio/studio-mechanics.png) · [载荷](docs/studio/studio-load.png) · [三维布局](docs/studio/studio-scene.png) · [地图配准](docs/studio/studio-fit.png) · [工位设计](docs/studio/studio-station.png)。可用 OpenUSD 读取可信根场景，编辑参数化 FAB 和四种自研车辆，导入厂商外观和产品规格，准备单点、重复工位、车型矩阵和车队试验。`MRP_STUDIO=1` 时暂停两个旧窗口，由 Web 发起单车、批次、车队与 PhysX 挂载，提供监控和结果回放，Kit 执行仿真。旧模式仍可恢复。三维预览和准备完成均不等于物理仿真通过。
@@ -32,7 +36,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 **内网使用 Full Kit 扩展。** 宿主配置 `MRP_USD` 和 `MRP_RUNS`，从 `production/exts` 启用 `mrp.fullkit`。同机容器启动新版 [station 服务](GUIDE.md#station)，共享相同绝对路径。按[分页工作台说明](WORKBENCH.md)选任务：Prepare + Attach 自动创建新目录，按 Play 发车；Stop 后 Repeat RUN 重测，Report 看图。手动模式请取消 Auto ROS。内网不用运行 `python.sh -m isaac_runtime.run`。
 
-只能复制文本时，使用 [手册第 4 节](GUIDE.md#4-内网迁移清单) 的单文件方式。发布端运行 `python3 -B tools/pack_offline.py` 生成 `dist/production-copy.txt`。内网端只需一次粘贴，使用 Python 标准库还原。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
+只能复制文本时，使用 [手册第 4 节](GUIDE.md#4-内网迁移清单) 的单文件方式。发布端运行 `python3 -B tools/pack_offline.py --with-web --encoding base32768` 生成 `dist/production-copy.txt`。内网端只需一次粘贴，使用 Python 标准库还原。若 Nav2 在同机容器内，先验证挂载和 Unix socket。
 
 目标环境为 Linux、Isaac Sim 5.1.0 和 ROS 2 Jazzy。可以单车运行，也可以让 2–9 台车在一个场景内各执行一项单点任务。每辆车独立使用 NavigateToPose 和精停控制器，GT 来自各车 USD 世界位姿。共享单一地图和时钟。车队上限是任务分配器的输入限制，实际并发能力需在目标机测量。
 
@@ -88,9 +92,9 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 在正式任务文件中填写 `vehicle.model`。准备程序按车型自动加载 [configs/nav2/](configs/nav2/) 下的同名 JSON，结合任务的 `navigation` 和车型限值生成完整的 ROS 参数文件 `$RUN/nav2.yaml`。JSON 只保存可调项，不能直接传给 ROS。切换车型或修改参数后使用新的运行目录。车身、轮位和限速仍由 `vehicle` 决定，避免在导航配置中重复维护。
 
-麦克纳姆、正交全向和双舵轮的 `nav_tuning.travel_mode` 默认为 0。直路默认使用 `FollowPath` 前进和转向。弯道或前方近障时请求切换到 `Maneuver`，允许控制器选择横移、斜行或倒车。恢复畅通后回到直路模式。Nav2 报告成功、车辆停稳且距导航目标不超过 0.20 m 后，精停控制接管，允许横移、斜行和倒车。存在切入计划时，导航目标是切入前的对准点，按已校验的路线切入和退出。模式 1 为自由全向，模式 2 全程禁横移，进出工位仅使用纵向方案。差速与 Carter 保持原控制逻辑。新试验在 `case.json` 中记录 `travel_policy`，旧试验保留原有快照。
+全向车型通过「直道车头向前」控制巡航偏好。开启时 `travel_mode=0`，控制器根据规划路径方向评价车头朝向。关闭时 `travel_mode=1`，允许自由朝向。两种设置均保留横移和倒车。Graceful 本身不支持横移，旧项目显式保存的 `travel_mode=2` 也会保持禁横移，直到用户主动解除。差速车型不使用此开关。
 
-行驶策略为 `adaptive` 时，各车按自己的路径和激光扫描切换。路径预看距离为 1 m 加制动距离，最多 2.5 m。检测到前方路径转向至少 25°，或沿路径方向的障碍净距不超过 0.45 m 加上 0.25 秒行程和制动距离时，请求全向机动。连续 0.6 秒未再触发后恢复直路模式。阈值是仿真调试初值。切换不改变碰撞监控、轮速限制和速度平滑。各车 `ros_trial.json` 的 `travel_changes` 记录请求和仿真时间，实际运动以 `raw_gt.jsonl` 为准。旧版 `forward` 试验保留原来的限制，请重新准备。
+新任务统一使用一个 FollowPath 控制器，路径和激光预判仍可限速。旧 `adaptive` 和 `forward` 冻结任务须从项目重新准备，历史记录可查看。精停按项目设置和目标类型验收，工位切入前先核对接管点。详见[通道试验与结果](docs/studio/aisle-facing-gt25.md)。
 
 下表给出试验初值。参考 Isaac Sim 5.1.0 Jazzy 的 `carter_navigation/params/carter_navigation_params.yaml`，保留 20 Hz 控制、差速 DWB 的 1.7 秒预测窗口。膨胀半径按实际包络计算。实际轮廓、速度、GT 和扫描来自当前实例。全向车在转弯绕障或自由全向模式增加横移采样，双舵轮留出对舵时间，Carter 的较大纵向偏置由足迹和目标换算处理。
 
@@ -131,7 +135,9 @@ Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名
 
 ## 选择 Nav2 规划器和控制器
 
-[configs/nav2/](configs/nav2/) 下的五个车型目录提供 24 份完整的 Jazzy Nav2 参数文件，命名为 `<车型>/<规划器>_<控制器>.yaml`。例如 [麦克纳姆 Smac 2D + MPPI](configs/nav2/mecanum/smac_mppi.yaml)、[差速 NavFn + DWB](configs/nav2/differential/navfn_dwb.yaml) 和 [Carter Smac Hybrid + RPP](configs/nav2/carter/smac_rpp.yaml)。这些文件适用于默认车型尺寸和 `robot01` 命名空间，可作为公用 `navigation_launch.py` 的 `params_file`，共享地图、时钟、TF、传感器及控制桥仍由本项目提供。
+二维预演选型先看 [49 组精停开关对照](docs/studio/point-arrival-gt25.html) 和 [切片随机点、失败诊断与性能复核](docs/studio/point-arrival-gt25.md)。下方 YAML 用于正式任务配置，面板还提供二维专用控制器和实验参数。
+
+[configs/nav2/](configs/nav2/) 下的五个车型目录提供 39 份完整的 Jazzy Nav2 参数文件，命名为 `<车型>/<规划器>_<控制器>.yaml`。例如 [麦克纳姆 Smac 2D + MPPI](configs/nav2/mecanum/smac_mppi.yaml)、[差速 NavFn + DWB](configs/nav2/differential/navfn_dwb.yaml) 和 [Carter Smac Hybrid + RPP](configs/nav2/carter/smac_rpp.yaml)。这些文件适用于默认车型尺寸和 `robot01` 命名空间，可作为公用 `navigation_launch.py` 的 `params_file`，共享地图、时钟、TF、传感器及控制桥仍由本项目提供。
 
 正式流程按任务的 `vehicle` 和 `navigation` 使用相同生成器写入 `$RUN/nav2.yaml`，自动适配车名和参数覆盖。启动读取该趟冻结文件。直接修改导出的 YAML 不会改变正式任务。调参请修改同名车型 JSON 后，在 `production/` 运行以下命令并重新准备任务。
 
@@ -148,10 +154,10 @@ python3 -B -m vehicle_core.export_nav2 --check
 
 | 字段 | 可选值 | 车型与行为 |
 | --- | --- | --- |
-| `planner` | `navfn`（默认）、`smac` | `smac` 对差速和 Carter 使用 Hybrid-A*，对全向车型使用 Smac 2D；2D 路径不保证转舵可行。 |
-| `controller` | `dwb`（默认）、`mppi`、`rpp` | MPPI 默认使用 `DiffDrive`，全向车型转弯绕障或选择自由全向时使用 `Omni`。RPP 只允许用于差速和 Carter，因为它不发横移命令。 |
+| `planner` | `navfn`（默认）、`smac`、`smac2d`、`lattice` | 正式任务的 `smac` 对差速和 Carter 使用 Hybrid-A*，对全向车使用 Smac 2D。`smac2d` 明确选择二维搜索。Lattice 按全局栅格加载运动基元。 |
+| `controller` | `dwb`（默认）、`mppi`、`rpp`、`nmpc` | RPP 只用于差速和 Carter。平台 NMPC 仅用于双舵轮。Graceful 限二维预演。 |
 
-可以选 `smac + mppi`、`smac + rpp`、`navfn + rpp` 等兼容组合。RPP 的路径跟踪仅前进：与 Smac 配对时采用 `DUBIN`；Smac + MPPI/DWB 的差速路径允许 `REEDS_SHEPP` 倒车。Hybrid-A* 最小转弯半径初值是 0.40 m，需要现场调参，不代表实车最小半径。MPPI 的 `Omni` 不预测双舵轮对舵所需时间，执行器仍可能先停车对舵。
+差速 Smac Hybrid 的 `hybrid_forward=1` 使用 `DUBIN`，RPP 保持前进并允许原地对正。允许倒车时使用 `REEDS_SHEPP`，RPP 还要核对速度下限和 `allow_reversing`。Hybrid 的搜索半径按车身包络推导，普通参考车基准 0.30 m，二维 Graceful 基准 0.65 m。显式配置优先，实车转弯能力需另行验证。MPPI 的 `Omni` 不预测双舵轮对舵所需时间，执行器仍可能先停车对舵。
 
 默认 NavFn 和 DWB 参考同一官方包的 `params/carter_navigation_params.yaml`：沿用 NavFn 的 10 Hz 期望频率、DWB 的 20 Hz 控制频率、1.7 s 默认预测窗口及路径对齐和终点转向设置。`production` 保留更严格的未知区策略、实际多边形足迹和车型速度上限，不直接加载官方整份 YAML（其中含 AMCL、原生传感器话题及其他专用节点）。Smac、MPPI 和 RPP 是独立可选配置，并非原官方 YAML 的默认组合。
 

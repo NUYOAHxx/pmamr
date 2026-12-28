@@ -17,10 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, fiel
 from vehicle_core import batch, course, design, fab, launcher, viewer
 from vehicle_core.model import MODELS, load_model
 from vehicle_core.physics import DEFAULTS
-from vehicle_core.nav_config import NATIVE_TARGET, graceful_profile, navigation_selection, strategy_catalog, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS, DIRECT_APPROACH, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, NATIVE_RPP_TURN
+from vehicle_core.nav_config import POINT_ARRIVAL, POINT_XY_M, POINT_YAW_RAD
+from vehicle_core.nav_config import point_strategies, station_strategies, graceful_profile, navigation_selection, strategy_catalog, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS, DIRECT_APPROACH, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, NATIVE_RPP_TURN
 from vehicle_core.workbench import dimensions
 
 from . import mechanics, scenes
+from .strategy_evidence import with_samples
 from .vendor import Product
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +98,8 @@ class Route(BaseModel):
 
 
 class FleetDraft(BaseModel):
+    # Preview only. Never inherit a parked single-vehicle setting.
+    precision_stop: bool = False
     missing_starts: list[int] = Field(default_factory=list,max_length=9)
     missing_goals: list[int] = Field(default_factory=list,max_length=9)
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -120,7 +124,28 @@ class FleetDraft(BaseModel):
         return self
 
 
+class DirectionZone(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    axis: Literal['x', 'y']
+    sign: int = Field(strict=True)
+    bounds: tuple[StrictFloat, StrictFloat, StrictFloat, StrictFloat]
+
+    @model_validator(mode='after')
+    def valid(self):
+        x, y, u, v = self.bounds
+        if self.sign not in (-1, 1) or x >= u or y >= v:
+            raise ValueError('单向区方向或边界无效')
+        return self
+
+
 class Draft(VehicleProfile):
+    direction_checks: list[DirectionZone] = Field(default_factory=list, max_length=32)
+    direction_detour: bool = Field(default=False, strict=True)
+    link_grid_goal: bool = Field(default=False, strict=True)
+    align_before_goal: bool = Field(default=False, strict=True)
+    straighten_pivot: bool = Field(default=False, strict=True)
+    hybrid_approach: Literal['handoff', 'corridor', 'turn', 'reserve'] | None = None
+    drive_rise_ms: int = Field(default=0, strict=True, ge=0, le=300)
     # Retain the last pose for editing, never execute it while unplaced.
     missing_start: bool = False
     missing_goal: bool = False
@@ -144,14 +169,145 @@ class Draft(VehicleProfile):
     # None keeps legacy automatic behaviour (docking stations / adaptive gates only).
     # True or False explicitly runs or skips the post-navigation precision stage for every segment.
     precision_stop: bool | None = None
+    # Optional per-project override of the site static clearance / expanded outline (m).
+    # None keeps the course.json clearance_m.static value.
+    static_clearance_m: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
 
-    def arrival_defaults(self):
-        # Project arrival checks use the same configurable final tolerance for
-        # navigation and post-navigation precision, including point targets.
+    def rehearsal_scope(self):
+        """Single-point path options belong to the solo design, never to a fleet job."""
+        if self.mode != 'fleet':
+            return self
+        return self.model_copy(update=dict(hybrid_approach=None, align_before_goal=False,
+                                           straighten_pivot=False, link_grid_goal=False, precision_stop=False))
+
+    def arrival_profile(self):
+        # Gates, station insertions and fleet jobs keep their original contracts.
+        if (self.mode == 'single' and not self.precision_stop and not self.route
+                and (self.single_goal or not self.stops)):
+            return POINT_ARRIVAL
+        return None
+
+    def station_entry_mm(self):
+        """Preferred approach length. The swept-footprint search chooses the safe gate."""
+        if self.mode != 'single' or (self.single_goal and not self.route):
+            return None
+        if self.entry_mm is not None:
+            return self.entry_mm
+        if self.precision_stop and any(s.goal_center_map is None and
+                                       (not self.route or s.id in self.route.ids) for s in self.stops):
+            return 250
+        return None
+
+    def arrival_defaults(self, model, *, resolution=None):
+        """Handoff and point checker defaults. Explicit overrides take precedence."""
+        if (self.mode == 'single' and self.precision_stop and self.controller == 'nmpc'
+                and not self.nav_tuning.get('terminal_range_m')):
+            return dict(goal_xy_m=POINT_XY_M, goal_yaw_rad=POINT_YAW_RAD)
+        if (self.station_entry_mm() and self.precision_stop is not False
+                and self.controller != 'nmpc'
+                and not self.nav_tuning.get('terminal_range_m') and not self.nav_tuning.get('rpp_center_budget')):
+            return self.handoff_budget(model, resolution, .05, .08)
+        if self.arrival_profile():
+            return dict(goal_xy_m=POINT_XY_M, goal_yaw_rad=POINT_YAW_RAD)
+        if (self.mode == 'single' and self.precision_stop and model.name in MODELS
+                and self.controller != 'nmpc' and not self.route and (self.single_goal or not self.stops)
+                and not self.nav_tuning.get('terminal_range_m') and not self.nav_tuning.get('rpp_center_budget')):
+            if model.holonomic or (self.controller == 'graceful' and self.planner != 'smac'):
+                return self.handoff_budget(model, resolution, .08, .12)
+            return dict(goal_xy_m=.10, goal_yaw_rad=.15)
         return {}
 
-    def navigation_options(self):
-        return {**self.arrival_defaults(), **self.nav_tuning}
+    def handoff_budget(self, model, resolution, xy, yaw):
+        from math import ceil, sqrt, tau
+        from vehicle_core.nav_config import lattice_filepath, uses_smac_hybrid
+        result = dict(goal_xy_m=xy, goal_yaw_rad=yaw)
+        point_lattice = resolution and self.planner == 'lattice' and self.single_goal and not self.route
+        if not resolution or (self.controller not in ('graceful', 'dwb') and not point_lattice) or self.hybrid_approach:
+            return result
+        grid_planner = self.planner == 'smac2d' or (self.planner == 'smac' and not uses_smac_hybrid(
+            model, dict(planner=self.planner, controller=self.controller)))
+        if grid_planner and 'path_xy_reserve_m' not in self.nav_tuning:
+            reserve = ceil(1000 * resolution * sqrt(2)) / 1000
+            if reserve < self.nav_tuning.get('goal_xy_m', xy) - .001:
+                result['path_xy_reserve_m'] = reserve
+        if self.planner == 'lattice' and 'path_yaw_reserve_rad' not in self.nav_tuning:
+            from .nav_inventory import lattice_metadata
+            angles = sorted(angle % tau for angle in lattice_metadata(lattice_filepath(model, resolution))['heading_angles'])
+            if point_lattice:
+                from math import remainder
+                reserve = ceil(1000 * min(abs(remainder(self.goal[2]-angle, tau)) for angle in angles)) / 1000
+            else:
+                reserve = ceil(500 * max(right-left for left, right in zip(angles, angles[1:] + [angles[0]+tau]))) / 1000
+            if 0 < reserve < self.nav_tuning.get('goal_yaw_rad', yaw) - .001:
+                result['path_yaw_reserve_rad'] = reserve
+        return result
+
+    def precision_handoff(self, model):
+        """Use the point handoff for the stock direct-arrival preset only."""
+        from vehicle_core.nav_config import MAP_LIMITS, SAFETY_FIELDS
+        if (self.mode != 'single' or (self.stops and not self.single_goal) or self.route or not self.precision_stop
+                or self.hybrid_approach or self.planner != 'smac' or self.controller != 'graceful'
+                or model.name not in MODELS):
+            return {}
+        preset = next((s['nav_tuning'] for s in point_strategies(model)
+                       if s['planner'] == self.planner and s['controller'] == self.controller), None)
+        if not preset or preset != {k:v for k,v in self.nav_tuning.items() if k not in MAP_LIMITS and k not in SAFETY_FIELDS}:
+            return {}
+        return dict(goal_xy_m=POINT_XY_M, goal_yaw_rad=POINT_YAW_RAD)
+
+    def planar_options(self, model, *, resolution=None):
+        options = self.arrival_defaults(model, resolution=resolution) | self.navigation_options(resolution=resolution)
+        options.update(self.precision_handoff(model))
+        if self.hybrid_approach == 'reserve':
+            from .point_goals import point_candidate
+            candidate = point_candidate(model, self.planner, self.controller, False, self.nav_tuning)
+            if (not self.arrival_profile() or self.link_grid_goal or self.align_before_goal
+                    or (model.name, self.planner, self.controller) != ('differential', 'smac', 'graceful')
+                    or not candidate):
+                raise ValueError('航向预留仅适用于关闭精停的差速单点推荐组合，请核对进场设置')
+            options.update(candidate['changes'])
+        elif self.hybrid_approach:
+            if (self.mode != 'single' or self.route or (not self.precision_stop and self.hybrid_approach == 'handoff')
+                    or (self.stops and not self.single_goal) or self.align_before_goal or self.link_grid_goal
+                    or (model.name, self.planner, self.controller) != ('differential', 'smac', 'graceful')):
+                raise ValueError('进场实验仅适用于差速 Smac Hybrid + Graceful 单车单点，近点交接还需开启精停')
+            # Require the preset checker before applying preview-only overrides.
+            # The project values remain untouched when the option is switched off.
+            if (options.get('angle_quantization_bins') != 360 or options.get('hybrid_forward') != 1
+                    or options.get('goal_xy_m') != .000005 or options.get('goal_yaw_rad') != .00004
+                    or options.get('graceful_final_rotation') != 0
+                    or any(options.get(k) for k in ('path_xy_reserve_m', 'path_yaw_reserve_rad',
+                                                    'terminal_range_m', 'rpp_center_budget'))):
+                raise ValueError('进场实验需要差速单点推荐的原始交接和朝向参数，请先恢复推荐参数')
+            if not self.precision_stop:
+                # Graceful owns the last turn. Leave room for coasting and the
+                # displacement of the centre relative to the drive axle.
+                from math import ceil
+                speed = min(model.forward, options.get('graceful_speed_mps', .5))
+                # At the start of a linear velocity ramp v(d)=vmax*d/R,
+                # peak deceleration is vmax²/R. Round up to whole centimetres.
+                radius = ceil(100 * speed**2 / model.linear_accel) / 100
+                if radius > 3.:
+                    raise ValueError('进场实验所需减速半径超过 3 m，请降低 Graceful 巡航速度')
+                # A milliradian moves the nominal centre only 0.12 mm.
+                # Keep the same 1 mm location check for axle and centre.
+                options.update(goal_xy_m=.001, goal_yaw_rad=.001, graceful_final_rotation=1,
+                               graceful_slowdown_m=max(options.get('graceful_slowdown_m', .18), radius))
+            elif self.hybrid_approach in ('handoff', 'turn'):
+                options.update(goal_xy_m=.015, goal_yaw_rad=.025)
+                if self.hybrid_approach == 'turn':
+                    options['graceful_final_rotation'] = 1
+            else:
+                options.update(self.arrival_defaults(model), graceful_final_rotation=1)
+        return options
+
+    def navigation_options(self, *, resolution=None):
+        # Resolve site settings only when building a run. Never persist a
+        # derived cell size as a user override. Frozen packets stay numeric.
+        options = dict(self.nav_tuning)
+        if resolution is not None and 'local_resolution_m' not in options:
+            options['local_resolution_m'] = resolution
+        return options
 
     @field_validator('low_rtf')
     @classmethod
@@ -173,12 +329,17 @@ class Projects:
         self.runs = runs.resolve()
         self.db = home / "studio.sqlite3"
         self.sources = {}
+        self.slices = home.resolve()/'slices'
         self.robots = {}
         for file in sources:
             path = file.resolve(strict=True)
             fingerprint = course.digest(path)
             key = sha256((str(path) + ":" + fingerprint).encode()).hexdigest()[:20]
             self.sources[key] = (path, fingerprint)
+        from .usd_slice import register
+        for path in sorted(self.slices.glob('*/source.json')):
+            if len(path.parent.name) == 32 and path.resolve() == path and path.is_file():
+                register(self, path)
         for folder in (home, self.runs):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.db)) as db, db:
@@ -259,6 +420,10 @@ class Projects:
         if sha256(data).hexdigest() != fingerprint:
             raise ValueError("原配置已改变，请重启 Studio 后基于新配置创建项目。")
         raw = json.loads(data)
+        if raw.get('mode') == 'slice':
+            course.require(path.parent.parent == self.slices and key.startswith('slice-'), '无效的切片来源')
+            for file in ('map.yaml','map.png'):
+                course.require(course.digest(path.parent/file) == raw['map_hashes'][file], '切片已变更，请重新制图')
         if {"comparison", "fleet", "vehicle_model", "variants", "scan"} & raw.keys():
             raise ValueError("请选择未冻结的单车单点 course 配置。")
         return path, raw
@@ -275,10 +440,14 @@ class Projects:
         nav = navigation_selection(raw, v)
         is_fab = path == FAB
         name = "FAB · 三机台验证场" if is_fab else f"{path.parent.name} / {path.stem}"
+        sliced = raw.get('mode') == 'slice'
+        if sliced:
+            name = f"切片 · {usd.name[:45]} · {raw['slice']['config']['grid_mm']} mm · {key[-6:]}"
         draft = Draft(
             name=name,
+            single_goal=sliced, missing_start=raw.get('missing_start', False), missing_goal=raw.get('missing_goal', False),
             source=key,
-            model=v.name if is_fab else "original",
+            model=v.name if is_fab or sliced else "original",
             size=[840, 510, 612] if is_fab else [d * 1000 for d in (v.length, v.width, v.height)],
             speed=v.forward,
             start=raw["start_center_map"],
@@ -287,19 +456,31 @@ class Projects:
             low_rtf=False,
             **nav,
         )
+        new_project = None
         if is_fab:
             # The FAB template's original center is for the baseline 810 mm body.
             from vehicle_core.workbench import target_center
-            draft.goal = tuple(target_center(load_model(self.vehicle(draft)), scenes.geometry(None)[4][0]))
+            model = load_model(self.vehicle(draft))
+            draft.goal = tuple(target_center(model, scenes.geometry(None)[4][0]))
+            # Keep the surveyed fixture and saved projects stable. New Studio projects
+            # get more room to turn and a raster-aware docking gap.
+            layout = scenes.new_fab_layout()
+            _, width, _, _, faces = scenes.geometry(layout)
+            new_project = draft.model_copy(update=dict(layout=layout, start=(width/2000, 1.6, draft.start[2]),
+                goal=tuple(target_center(model, faces[0]))))
         return {
+            "new_project": new_project,
             "name": name,
             "draft": draft,
             "original": v.name,
             "physics_defaults": DEFAULTS,
             "usd": str(usd),
             "synthetic": is_fab,
+            "slice": raw.get('slice'),
             "nav_limits": TUNING_LIMITS, "nav_fields": NAV_FIELDS, "direct_approach": DIRECT_APPROACH, "native_target": NATIVE_TARGET,
             "native_rpp_straight": NATIVE_RPP_STRAIGHT, "native_rpp_turn": NATIVE_RPP_TURN,
+            "point_strategies": {k: with_samples(k, point_strategies(m)) for k,m in MODELS.items()},
+            "station_strategies": {k: with_samples(k, station_strategies(m), station=True) for k,m in MODELS.items()},
             "base_strategies": {k: graceful_profile(m) for k,m in MODELS.items() if k != "carter"},
             "strategy_catalog": {name: strategy_catalog(m) for name, m in {
                 **MODELS,
@@ -385,14 +566,11 @@ class Projects:
             return self.source(draft.source)[1]["vehicle"]
         if not all(50 <= d <= 5000 for d in draft.size):
             raise ValueError("请检查单位：车身尺寸应在 50–5000 mm 之间。")
-        spec = mechanics.selection(draft.model, draft.size, draft.speed, draft.structure)
+        spec = mechanics.selection(draft.model, draft.size, draft.speed, draft.structure, motion=draft.motion)
         if spec.get('design',{}).get('mounted_navigation'):
             course.require(not (draft.mode=='fleet' or draft.vehicle_source=='supplier' or draft.design_physics is not None
                                or draft.entry_mm or (draft.mode=='matrix' and draft.matrix_plan and draft.matrix_plan.sensor_layouts is not None)),
                            '双扫描器闭环仅支持自研单车运动学仿真，不能使用车队、自动切入或传感器布局对照')
-        if draft.motion:
-            spec.setdefault("overrides", {}).update(draft.motion)
-            load_model(spec)
         return spec
 
     def assembly_parts(self, draft):
@@ -416,7 +594,10 @@ class Projects:
             jobs.append(dict(vehicle=self.chassis(draft),start=draft.start,goal=draft.goal,
                              reset=not route and (draft.mode=="matrix" or not draft.single_goal),
                              route=route.model_dump() if route else None))
-        return inspect(grid,jobs,targets,draft.keepouts,raw.get("clearance_m",dict(static=.01,vehicle=.01)),
+        gaps = dict(raw.get("clearance_m", dict(static=.01, vehicle=.01)))
+        if draft.static_clearance_m is not None:
+            gaps["static"] = draft.static_clearance_m
+        return inspect(grid,jobs,targets,draft.keepouts,gaps,
                        plan.bays if plan and draft.mode=="fleet" else ())
 
     def settings(self, draft, out):
@@ -424,6 +605,11 @@ class Projects:
         uses_stations = draft.stops and (draft.mode == 'matrix' or draft.route or not draft.single_goal)
         course.require(not draft.missing_goal or uses_stations, '临时终点已删除，请重新放置终点或指定工位')
         path, raw = self.scene(draft.source, draft.layout, out)
+        if raw.get('mode') == 'slice':
+            course.require(draft.mode == 'single' and not draft.route and not uses_stations and not draft.anchors,
+                           'USD 切片仅用于单车二维单点预演，未标定工位、车队或正式运行')
+        if draft.static_clearance_m is not None:
+            raw.setdefault("clearance_m", {})["static"] = draft.static_clearance_m
         synthetic = self.sources[draft.source][0] == FAB
         if draft.layout is not None:
             # For newly authored scenes, probe free space at the actual start, which
@@ -444,7 +630,7 @@ class Projects:
         if draft.keepouts:
             from vehicle_core.workspace_plan import apply_keepouts
             apply_keepouts(raw,path.parent,out/"traffic",draft.keepouts)
-        raw["nav_tuning"] = draft.navigation_options()
+        raw["nav_tuning"] = draft.navigation_options(resolution=self.map_resolution(draft))
         tuning(raw)
         plan = {}
         if draft.stops and not (draft.mode == "single" and draft.single_goal and not draft.route):
@@ -493,33 +679,85 @@ class Projects:
         return dict(policy=policy, changes=list(differences(self.navigation_preview(draft),updated)),
                     drift=list(differences(json.loads(row[1]),updated)))
 
+    def map_resolution(self, draft):
+        if draft.layout:
+            return draft.layout.grid_mm / 1000
+        path, raw = self.source(draft.source)
+        return float(course.map_yaml(course.map_assets(raw, path.parent)['map_yaml'])['resolution'])
+
     def navigation_preview(self, draft, *, safety_only=False, explain=False):
         from types import SimpleNamespace
         from vehicle_core.nav_config import nav_parameters
+        draft = draft.rehearsal_scope()
+        fleet = draft.mode == 'fleet'
+        if fleet and draft.fleet_plan and draft.fleet_plan.precision_stop:
+            draft = draft.model_copy(update=dict(mode='single', single_goal=True, stops=[], route=None,
+                                                 entry_mm=None, precision_stop=True, fleet_plan=None))
         model = load_model(self.vehicle_inputs(draft)[0])
         source = self.source(draft.source)[1]
         settings = {k: source[k] for k in ('clearance_m', 'inflation_m', 'parked') if k in source}
+        if draft.static_clearance_m is not None:
+            settings.setdefault('clearance_m', {})['static'] = draft.static_clearance_m
+        grid = SimpleNamespace(resolution=self.map_resolution(draft))
         settings.update(navigation=dict(planner=draft.planner, controller=draft.controller),
-                        nav_tuning=draft.navigation_options(), low_rtf=draft.low_rtf)
-        if safety_only:
+                        nav_tuning=draft.planar_options(model, resolution=grid.resolution), low_rtf=draft.low_rtf)
+
+        def safety_report():
             from vehicle_core.nav_config import safety_configuration
-            return safety_configuration(model,settings,vehicle_profile(model,settings))
-        params = nav_parameters(SimpleNamespace(model=model, settings=settings, frame=lambda name: 'robot01/'+name))
-        server = params['controller_server']['ros__parameters']
-        preview = dict(control_hz=server['controller_frequency'], forward=model.forward, planner=params['planner_server']['ros__parameters']['GridBased'],
-                    controllers={name: server[name] for name in server['controller_plugins']},
-                    progress=server['progress_checker'], goal=server['goal_checker'],
-                    costmaps={scope:params[scope+'_costmap'][scope+'_costmap']['ros__parameters']
-                              for scope in ('local','global')},
-                    monitor=params['collision_monitor']['ros__parameters'],
-                    smoother=params['velocity_smoother']['ros__parameters'])
+            safety = safety_configuration(model, settings, vehicle_profile(model, settings))
+            safety['defaults']['local_resolution_m'] = grid.resolution
+            return safety
+
+        if safety_only:
+            return safety_report()
+        def generate(options):
+            return nav_parameters(SimpleNamespace(model=model, settings=options, planning_grid=grid,
+                                                   frame=lambda name: 'robot01/'+name))
+
+        params = generate(settings)
+        from .nav_review import preview_values
+        preview = preview_values(model, params)
 
         if explain:
             from .nav_review import review
-            preview['arrival_defaults'] = draft.arrival_defaults()
+            preview['arrival_defaults'] = draft.arrival_defaults(model, resolution=grid.resolution)
+            if draft.hybrid_approach:
+                preview['planar_overrides'] = {k: v for k, v in settings['nav_tuning'].items()
+                                               if k != 'local_resolution_m' and draft.nav_tuning.get(k) != v}
+            elif handoff := draft.precision_handoff(model):
+                preview['planar_overrides'] = handoff
+            preview['arrival_profile'] = draft.arrival_profile()
+            # Formal preparation takes navigation_options() in settings(). Only compare
+            # generated checker values, never present either as live ROS readback.
+            formal_options = draft.navigation_options(resolution=grid.resolution)
+            if (not fleet and draft.mode == 'single' and not draft.source.startswith('slice-')
+                    and formal_options != settings['nav_tuning']):
+                try:
+                    formal = generate(dict(settings, nav_tuning=formal_options))
+                except ValueError as exc:
+                    preview['formal_goal_error'] = str(exc)
+                else:
+                    goal = formal['controller_server']['ros__parameters']['goal_checker']
+                    if goal != preview['goal']:
+                        preview['formal_goal'] = goal
+            if fleet and model.name == 'differential':
+                # The forward-only controller cannot reverse after overshoot.
+                # Offer a feasible straight-line slope in the preset preview.
+                # Never change a stored or explicitly supplied runtime value.
+                from math import ceil
+                from vehicle_core.nav_config import graceful_controller
+                speed = graceful_controller(model)['v_linear_max']
+                radius = ceil(100 * speed**2 / model.linear_accel) / 100
+                preview['fleet_graceful_slowdown_m'] = radius
+            if not fleet and not draft.hybrid_approach and draft.mode == 'single' and not draft.route and (draft.single_goal or not draft.stops):
+                from .point_goals import point_candidate
+                preview['point_candidate'] = point_candidate(
+                    model, draft.planner, draft.controller, bool(draft.precision_stop), draft.nav_tuning,
+                    resolution=grid.resolution, link_grid_goal=draft.link_grid_goal)
             preview['review'] = review(draft, model, preview)
-            from vehicle_core.nav_config import safety_configuration
-            safety = safety_configuration(model, settings, vehicle_profile(model, settings))
+            safety = safety_report()
+            from .nav_inventory import inventory
+            preview['inventory'] = inventory(draft, model, settings, params, preview, safety)
             preview['safety'] = dict(warnings=safety['warnings'], stopping_m=safety['stopping_m'],
                                      scan_hz=safety['scan']['hz'])
         return preview
@@ -576,17 +814,26 @@ class Projects:
                         }
                     )
             else:
-                case = course.load_case(path, raw)
+                from .usd_slice import point_case
+                case = point_case(path, raw)
         from vehicle_core.sensor_coverage import coverage
         from vehicle_core.nav_config import nav_parameters, safety_configuration
         safety = safety_configuration(case.model,case.settings,vehicle_profile(case.model,case.settings))
         path_controller = nav_parameters(case)['controller_server']['ros__parameters']['FollowPath']
-        speed = next(path_controller[k] for k in ('desired_linear_vel', 'vx_max', 'max_vel_x') if k in path_controller)
+        # NMPC reads terminal_speed throughout the run. vx_max belongs to its MPPI fallback.
+        if path_controller['plugin'] == 'mrp_terminal::NmpcController':
+            speed = path_controller['terminal_speed']
+        else:
+            speed = next((path_controller[k] for k in
+                          ('v_linear_max', 'desired_linear_vel', 'vx_max', 'max_vel_x') if k in path_controller), None)
+            if speed is None:
+                raise ValueError(f"无法核对控制器前进速度 · {path_controller['plugin']}")
         v = case.model
+        sensors = coverage(v)
         return dict(
             **dimensions(v),
             controller_speed=speed,
-            sensor_coverage={k:coverage(v)[k] for k in ("roof_blocked_deg","directions")},
+            sensor_coverage={k:sensors[k] for k in ("roof_blocked_deg","directions")},
             estimated_stop_m=safety['stopping_m'],
             safety_warnings=safety['warnings'],
             safety_limits=safety['effective'],
@@ -608,6 +855,8 @@ class Projects:
 
     def prepare(self, project, revision):
         draft = self.saved_draft(project, revision)
+        course.require(not draft.source.startswith('slice-'),
+                       'USD 切片仅供二维试路，正式运行需现场标定与物理覆盖核验')
         course.require(draft.mode == "single", "当前项目不是单车任务，请在试验与选型中按任务类型准备")
         target = launcher.destination(self.runs)
         assets = self.runs / ".studio-scenes" / target.name
@@ -619,9 +868,11 @@ class Projects:
         elif plan:
             approach = {k: v for k, v in plan.items() if k != "targets"}
             # Check every target before writing a batch. Move only resolved references into the new recipe.
-            for case in scenes.station_cases(path, raw, plan["targets"], approach):
-                pass
-            for key, file in case.assets.items():
+            resolved = None
+            for station_case in scenes.station_cases(path, raw, plan["targets"], approach):
+                resolved = station_case.assets
+            course.require(resolved is not None, "工位列表为空，无法准备批次")
+            for key, file in resolved.items():
                 if key == "carter_usd":
                     raw["vehicle"]["official_asset"]["usd"] = str(file)
                 else:

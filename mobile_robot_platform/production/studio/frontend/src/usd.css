@@ -525,6 +525,7 @@
   white-space: nowrap;
 }
 .studioShell .usdViewer .usdRow label.inline input { width: 82px; height: 30px; margin: 0; border-radius: 8px; }
+
 .studioShell .usdViewer .usdRow .usdFocus,
 .studioShell .usdViewer .usdRow > button {
   margin-left: auto;

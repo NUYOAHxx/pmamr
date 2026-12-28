@@ -1,10 +1,9 @@
 """Chassis parameter catalogue and linked geometry. No web runtime required."""
 from math import copysign, degrees, radians
 from vehicle_core import design
-from vehicle_core.casters import layout
 from vehicle_core.course import require
 from vehicle_core.model import MODELS, load_model
-from vehicle_core.workbench import dimensions, sized_vehicle
+from vehicle_core.workbench import sized_vehicle
 
 
 def controls(name):
@@ -84,6 +83,8 @@ def controls(name):
     add("hole_mm", "deck", "安装孔径 mm", d.hole_mm, 3, 20, 0.5)
     add("grip_count", "deck", "防滑条数", d.grip_count, 3, 9)
     add("loaded", "load", "安装载荷", False)
+    add("load_speed_pct", "load", "带载速度上限（空载的 %）", 100, 1, 100, 1)
+    add("load_accel_pct", "load", "带载加速度上限（空载的 %）", 100, 1, 100, 1)
     for key, label, value in [("length", "货长", 500), ("width", "货宽", 350), ("height", "货高", 240)]:
         add("load_" + key, "load", label + " mm", value, 1, 5000, 10)
     add("load_x", "load", "前向偏移 mm", 0, -2500, 2500, 5)
@@ -91,10 +92,13 @@ def controls(name):
     return {"size": [1000 * x for x in (v.length, v.width, v.height)], "controls": specs}
 
 
-def selection(name, size, speed, overrides=None):
+def selection(name, size, speed, overrides=None, *, motion=None):
     """Only edited fields override the core's linked geometry. Never accept raw overrides."""
+    motion = motion or {}
+    require(motion.keys() <= {'reverse', 'lateral', 'yaw_rate', 'linear_accel', 'angular_accel', 'fine_speed'},
+            '存在不支持的运动约束')
     if overrides is None:
-        return sized_vehicle({"model": name, "overrides": {"forward": speed}}, list(size))
+        return sized_vehicle({"model": name, "overrides": {"forward": speed, **motion}}, list(size))
     catalog = controls(name)
     specs = catalog["controls"]
     values = dict(overrides)
@@ -110,6 +114,7 @@ def selection(name, size, speed, overrides=None):
         "width": size[1] / 1000,
         "height": size[2] / 1000,
         "forward": speed,
+        **motion,
         "wheels": {},
     }
     result = {"model": name, "overrides": body}
@@ -170,6 +175,19 @@ def selection(name, size, speed, overrides=None):
             "size_mm": [load(k) for k in ("length", "width", "height")],
             "offset_mm": [load("x"), load("y")],
         }
+        # Explicit operational derating only. Mass and inertia are not inferred
+        # from the load's dimensions in the planar kinematic simulator.
+        limits = {}
+        base = MODELS[name]
+        for percent, fields in ((load("speed_pct"), ("forward", "reverse", "lateral", "yaw_rate", "fine_speed")),
+                                (load("accel_pct"), ("linear_accel", "angular_accel"))):
+            if percent < 100:
+                for key in fields:
+                    value = body.get(key, getattr(base, key))
+                    if value > 0:
+                        limits[key] = value * (percent / 100)
+        if limits:
+            result["load"]["limits"] = limits
     result = sized_vehicle(result, list(size), linked=False)
     # Reject edits that would otherwise pass navigation checks but fail mechanical export.
     design.parts_for(load_model(result))

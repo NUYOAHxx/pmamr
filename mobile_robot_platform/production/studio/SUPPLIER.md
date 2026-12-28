@@ -40,7 +40,7 @@
 
 **motion** 中 reverse、lateral 和 fine_speed 分别为倒车、横移和精停限速（m/s）。fine_speed 不超过 0.05，且不超过前进、倒车限速。yaw_rate 为最大角速度（rad/s），linear_accel 为线加速度（m/s²），angular_accel 为角加速度（rad/s²）。制动曲线请另附。
 
-**导航参数由测试方选择**。如需明确指定 Studio 的测试策略，可另加 navigation 对象，例如 `{"planner":"smac","controller":"mppi","tuning":{"travel_mode":0}}`。规划器可选 navfn 或 smac，控制器可选 dwb 或 mppi，差速车还可选 rpp。全向车 travel_mode 取 0 为直行优先、1 为自由全向、2 为禁止横移。无需提供 ROS 配置即可进行等效测试。
+**导航参数由测试方选择**。如需明确指定 Studio 的测试策略，可另加 navigation 对象，例如 `{"planner":"smac","controller":"mppi","tuning":{"travel_mode":0}}`。规划器可选 navfn 或 smac，控制器可选 dwb 或 mppi，差速车还可选 rpp。全向车 travel_mode 取 0 表示直道车头向前，1 表示自由朝向，两者均允许倒车和横移。旧值 2 会保留禁止横移限制。无需提供 ROS 配置即可进行等效测试。
 
 ## 3　供 Isaac Sim 使用的模型和关节资料
 

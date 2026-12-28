@@ -26,6 +26,7 @@ type Report = {
   stopping_m: number
   minimum_mark_m: number
   minimum_window_m: number
+  prediction_m: number
   stop_time_s: number
 }
 const fmt = (v: number) => Number(v.toFixed(3))
@@ -88,7 +89,12 @@ function Diagram({ report: r }: { report: Report }) {
     </figure>
   )
 }
-export default function NavigationSafety({ draft, edit, template }: Props) {
+export default function NavigationSafety({
+  draft,
+  edit,
+  template,
+  localOnly,
+}: Props & { localOnly?: boolean }) {
   const [result, set] = useState<{ draft: Draft; report: Report }>()
   const [error, warn] = useState('')
   const [open, expand] = useState(true)
@@ -116,7 +122,7 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
   }, [open, draft])
   const r = result?.report
   const overrides = draft.nav_tuning ?? {}
-  const groups = ['雷达观测', '局部代价地图', '全局代价地图', '运动安全'].map(
+  const groups = (localOnly ? ['局部代价地图'] : ['雷达观测', '全局代价地图', '运动安全']).map(
     (title) =>
       [
         title,
@@ -126,7 +132,9 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
       ] as const,
   )
   const keys = groups.flatMap(([, fields]) => fields.map(([key]) => key))
-  const changed = keys.filter((k) => k in overrides)
+  const overridden = (key: string) =>
+    key in overrides && !(key === 'local_resolution_m' && !!r && overrides[key] === r.defaults[key])
+  const changed = keys.filter(overridden)
   function clear(keys: string[]) {
     const next = { ...overrides }
     for (const k of keys) delete next[k]
@@ -136,7 +144,7 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
     <details open className="navParams safetyEditor" onToggle={(e) => expand(e.currentTarget.open)}>
       <summary>
         <ShieldCheck />
-        <span>感知、代价地图与运动安全</span>
+        <span>{localOnly ? '局部代价地图' : '感知、全局代价地图与运动安全'}</span>
         <em data-on={changed.length || undefined}>{changed.length ? `已改 ${changed.length} 项` : '自动'}</em>
       </summary>
       {error && <p role="alert">{error}</p>}
@@ -148,7 +156,12 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
               {v}
             </p>
           ))}
-          {r.scan.sources ? (
+          {localOnly ? (
+            <>
+              <p>窗口下限 {r.minimum_window_m} m · 含净距半径 {fmt(r.radius_m)} m · 前视 {fmt(r.prediction_m)} m · 停车 {fmt(r.stopping_m)} m</p>
+              <p>下次预演生效，实际参数见「诊断与证据」。栅格边长默认跟随静态地图，可单独覆盖；与地图一致时不列为覆盖。</p>
+            </>
+          ) : r.scan.sources ? (
             <p>
               安装点闭环 · 前左和后右各 270°，{r.scan.hz} Hz，扫描高度{' '}
               {r.scan.heights_m.map((h) => fmt(h * 1000)).join(' / ')}{' '}
@@ -170,9 +183,11 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
                   if (!bounds) return null
                   const value = overrides[key] ?? r.defaults[key]
                   return (
-                    <tr key={key} data-edited={key in overrides}>
+                    <tr key={key} data-edited={overridden(key)}>
                       <th>
                         <label htmlFor={'safety-' + key}>{label}</label>
+                        <small>{template.nav_fields[key].kind} · {overridden(key) ? '项目覆盖'
+                          : key === 'local_resolution_m' ? (key in overrides ? '固定值与当前地图相同，点还原可自动跟随' : '跟随静态地图') : '沿用默认'}</small>
                         <small>
                           默认 {r.defaults[key]} · {bounds.join('–')} · {template.nav_fields[key].source}
                         </small>
@@ -219,47 +234,44 @@ export default function NavigationSafety({ draft, edit, template }: Props) {
               </tbody>
             </table>
           ))}
-          <p>
-            全局栅格随静态地图，局部使用滚动窗口。膨胀半径不得低于车辆或场景基线。
-          </p>
-          <div className="navDerived">
-            <strong>直线制动估算 · 非实车标定</strong>
-            <dl>
-              <dt>最大单轴速度</dt>
-              <dd>{fmt(r.speed_mps)} m/s</dd>
-              <dt>扫描与更新周期之和</dt>
-              <dd>{fmt(r.reaction_s)} s</dd>
-              <dt>理想制动距离</dt>
-              <dd>{fmt(r.braking_m)} m</dd>
-              <dt>含上述延迟的停车距离</dt>
-              <dd>{fmt(r.stopping_m)} m</dd>
-              <dt>预计总停车时间</dt>
-              <dd>{fmt(r.stop_time_s)} s</dd>
-              <dt>最小标记距离</dt>
-              <dd>{Math.ceil(r.minimum_mark_m * 1000) / 1000} m</dd>
-              <dt>窗口建议下限</dt>
-              <dd>{r.minimum_window_m} m</dd>
-              <dt>静态轮廓余量</dt>
-              <dd>{fmt(r.padding_m * 1000)} mm</dd>
-            </dl>
-          </div>
-          <Diagram report={r} />
+          <p>全局栅格随静态地图，局部使用滚动窗口。膨胀半径不得低于车辆或场景基线。</p>
+          {!localOnly && (
+            <>
+              <div className="navDerived">
+                <strong>直线制动估算 · 非实车标定</strong>
+                <dl>
+                  <dt>最大单轴速度</dt>
+                  <dd>{fmt(r.speed_mps)} m/s</dd>
+                  <dt>扫描与更新周期之和</dt>
+                  <dd>{fmt(r.reaction_s)} s</dd>
+                  <dt>理想制动距离</dt>
+                  <dd>{fmt(r.braking_m)} m</dd>
+                  <dt>含上述延迟的停车距离</dt>
+                  <dd>{fmt(r.stopping_m)} m</dd>
+                  <dt>预计总停车时间</dt>
+                  <dd>{fmt(r.stop_time_s)} s</dd>
+                  <dt>最小标记距离</dt>
+                  <dd>{Math.ceil(r.minimum_mark_m * 1000) / 1000} m</dd>
+                  <dt>窗口建议下限</dt>
+                  <dd>{r.minimum_window_m} m</dd>
+                  <dt>静态轮廓余量</dt>
+                  <dd>{fmt(r.padding_m * 1000)} mm</dd>
+                </dl>
+              </div>
+              <Diagram report={r} />
+            </>
+          )}
           {r.warnings.map((v) => (
             <p className="safetyWarning" key={v}>
               {v}
             </p>
           ))}
-          <p>减速度暂按车辆线加速度估算，不含坡度、打滑、通信与执行器延迟。规划膨胀不等于停车保护区。</p>
+          {!localOnly && <p>减速度暂按车辆线加速度估算，不含坡度、打滑、通信与执行器延迟。规划膨胀不等于停车保护区。</p>}
         </div>
       )}
-      <button
-        type="button"
-        className="navRestoreAll"
-        disabled={!changed.length}
-        onClick={() => clear(keys)}
-      >
+      <button type="button" className="navRestoreAll" disabled={!changed.length} onClick={() => clear(keys)}>
         <RotateCcw />
-        <span>只还原感知与安全配置</span>
+        <span>{localOnly ? '还原局部代价地图参数' : '只还原感知与安全配置'}</span>
       </button>
     </details>
   )

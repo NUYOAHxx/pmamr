@@ -62,7 +62,7 @@ class SteeringTracking(unittest.TestCase):
                                  model.linear_accel * DT + 1e-10)
             self.assertLessEqual(abs(state.twist.w-old.twist.w), model.angular_accel * DT + 1e-10)
             for wheel, a, b, rate, (vx, vy) in zip(model.wheels, old.steers, state.steers, state.rates,
-                                                   drive.contacts(model, state.twist)):
+                                                   drive.contacts(model, state.twist), strict=True):
                 self.assertLessEqual(abs(b-a), wheel.steer_rate * DT + 1e-10)
                 speed = rate * wheel.motor_sign * wheel.radius
                 self.assertAlmostEqual(vx, speed * math.cos(b + wheel.yaw))

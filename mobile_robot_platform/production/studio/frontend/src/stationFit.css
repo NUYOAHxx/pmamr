@@ -1,0 +1,19 @@
+.stationGap { margin-block: 6px; font-size: 13px; line-height: 1.55; }
+.stationGap summary { cursor: pointer; }
+.stationGap svg { display: block; width: 100%; margin-block: 8px; }
+.stationGap small { display: block; margin-block: 4px; }
+.stationFit {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-block: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.stationFit > button { width: 100%; white-space: normal; height: auto; min-height: 34px; }
+.stationFit ul { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; }
+.stationFit li { border-left: 3px solid #22826b; padding-left: 8px; }
+.stationFit li[data-blocked='true'] { border-left-color: #cb7d19; }
+.stationFit li div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.stationFit small { display: block; line-height: 1.55; }

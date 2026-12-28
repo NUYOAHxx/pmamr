@@ -1,6 +1,8 @@
 // One FollowPath action and one command owner, including the final approach.
 #include <algorithm>
-#include <cstdio>
+#include <atomic>
+#include "control_utils.hpp"
+#include "axis_cost.hpp"
 #include <cmath>
 #include <mutex>
 #include <rclcpp_lifecycle/lifecycle_publisher.hpp>
@@ -27,9 +29,18 @@ protected:
   std::shared_ptr<tf2_ros::Buffer> tf_;
   rclcpp_lifecycle::LifecyclePublisher<Pose>::SharedPtr tracking_pose_;
   Pose goal_;
-  double speed_, cap_, yaw_rate_, accel_, angular_accel_, range_, band_;
+  std::atomic<double> cap_{0.};
+  double speed_, yaw_rate_, accel_, angular_accel_, range_, band_;
   double position_gain_, heading_gain_, lateral_speed_ = 0., lateral_gain_ = 0.;
   bool lateral_ = false, tracking_ = false;
+  double damping_ = 0.;
+
+  void checkMotion(const Pose & pose, const geometry_msgs::msg::Twist & twist) {
+    const double brake = std::max(std::hypot(twist.linear.x, twist.linear.y)/accel_,
+                                  std::abs(twist.angular.z)/angular_accel_);
+    if (!std::isfinite(brake) || !std::isfinite(twist.angular.z)) throw nav2_core::NoValidControl("Invalid terminal velocity");
+    check(pose, twist.linear.x, twist.linear.y, twist.angular.z, .1 + brake/2);
+  }
 
   // Check the entire padded outline through reaction and braking, not just
   // the centre cell. Collision Monitor and the independent grid check remain on.
@@ -79,6 +90,11 @@ public:
     position_gain_ = param("terminal_position_gain", .8);
     heading_gain_ = param("terminal_heading_gain", 4.);
     lateral_ = param("terminal_lateral", false);
+    if (lateral_) {
+      damping_ = param("terminal_damping", 0.);
+      if (!std::isfinite(damping_) || damping_ < 0. || damping_ > .5)
+        throw nav2_core::ControllerException("Invalid terminal damping");
+    }
     lateral_speed_ = param("terminal_lateral_speed", speed_);
     lateral_gain_ = param("terminal_lateral_gain", position_gain_);
     for (auto x : {range_, band_, speed_, accel_, yaw_rate_, angular_accel_, position_gain_, heading_gain_})
@@ -97,7 +113,7 @@ public:
   bool cancel() override { return tracking_ || cruise_->cancel(); }
   void setSpeedLimit(const double & limit, const bool & percent) override {
     cruise_->setSpeedLimit(limit,percent);
-    cap_ = limit == 0. ? speed_ : std::clamp(percent ? speed_*limit/100. : limit, 0., speed_);
+    cap_ = speedCap(speed_, limit, percent);
   }
   void setPlan(const nav_msgs::msg::Path & path) override {
     if (path.poses.empty()) throw nav2_core::InvalidPath("Empty terminal path");
@@ -134,17 +150,19 @@ public:
     Cmd out;
     out.header = pose.header;
     if (lateral_) {
-      // Holonomic three-axis pose PD (mecanum / orthogonal omni).
+      // Three-axis P by default, PD only with explicit velocity feedback.
+      if (!std::isfinite(velocity.linear.x) || !std::isfinite(velocity.linear.y) ||
+          !std::isfinite(velocity.angular.z))
+        throw nav2_core::NoValidControl("Missing finite odometry velocity");
       if (distance > band_*.5) {
         const double c = std::cos(tf2::getYaw(pose.pose.orientation));
         const double s = std::sin(tf2::getYaw(pose.pose.orientation));
         const double ex = dx*c + dy*s;
         const double ey = -dx*s + dy*c;
-        out.twist.linear.x = std::clamp(position_gain_*ex, -cap_, cap_);
-        out.twist.linear.y = std::clamp(lateral_gain_*ey, -lateral_speed_, lateral_speed_);
+        out.twist.linear.x = poseRate(ex, velocity.linear.x, position_gain_, damping_, speed_);
+        out.twist.linear.y = poseRate(ey, velocity.linear.y, lateral_gain_, damping_, lateral_speed_);
       }
-      out.twist.angular.z = std::clamp(heading_gain_*std::remainder(yaw - tf2::getYaw(pose.pose.orientation), 2*M_PI),
-                                       -yaw_rate_, yaw_rate_);
+      out.twist.angular.z = poseRate(-theta, velocity.angular.z, heading_gain_, damping_, yaw_rate_);
     } else {
       // Tangent to a quadratic cross-track profile e(s) proportional to s^2.
       // Speed decays with distance to leave time for heading convergence.
@@ -153,16 +171,14 @@ public:
         if (d <= 0.) throw nav2_core::NoValidControl("Terminal plane passed");
         reference = std::atan2(2*lateral,d);
         const double closing = std::max(0.,std::cos(reference-theta));
-        const double v = std::min({cap_, position_gain_*d, std::sqrt(accel_*d)});
+        const double v = std::min({speed_, position_gain_*d, std::sqrt(accel_*d)});
         out.twist.linear.x = v*closing*closing;
       }
       out.twist.angular.z = std::clamp(heading_gain_*(reference-theta), -yaw_rate_, yaw_rate_);
     }
-    for (const auto & twist : {velocity, out.twist}) {
-      const double brake = std::max(std::hypot(twist.linear.x, twist.linear.y)/accel_,
-                                    std::abs(twist.angular.z)/angular_accel_);
-      check(pose, twist.linear.x, twist.linear.y, twist.angular.z, .1 + brake/2);
-    }
+    limitTranslation(out.twist, cap_.load());
+    checkMotion(pose, velocity);
+    checkMotion(pose, out.twist);
     tracking_pose_->publish(pose);
     return out;
   }
@@ -172,10 +188,13 @@ class OmniController : public Controller {};
 class NmpcController : public Controller {
   DualSteerNmpc solver_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float64MultiArray>::SharedPtr steer_targets_;
-  nav_msgs::msg::Path path_;
-  double nmpc_dt_ = .05, lookahead_ = .65, fine_speed_ = .05, fine_switch_ = .08;
+  PathCursor path_;
+  std::string path_frame_;
+  EstimateClock clock_;
+  double lookahead_ = .65, fine_speed_ = .05, fine_switch_ = .08;
+  double straight_length_ = 0., straight_tolerance_ = 0.;
   double steer_est_[2] = {0., 0.}, last_target_[2] = {0., 0.};
-  bool path_ready_ = false;
+
 
   template <typename T>
   T param(const rclcpp_lifecycle::LifecycleNode::SharedPtr & n, const std::string & name,
@@ -225,7 +244,10 @@ class NmpcController : public Controller {
   void publishSteerState(const double angle[2], const double speed[2], double mode) {
     if (!steer_targets_) return;
     std_msgs::msg::Float64MultiArray msg;
-    // [actual steer 1/2, target steer 1/2, wheel speed 1/2, mode] where mode 0=NMPC, 1=fine, 2=cruise fallback
+    msg.layout.dim.resize(1);
+    msg.layout.dim[0].label = "estimated_steer_1,estimated_steer_2,target_1,target_2,wheel_speed_1,wheel_speed_2,mode";
+    msg.layout.dim[0].size = msg.layout.dim[0].stride = 7;
+    // [estimated steer 1/2, target steer 1/2, wheel speed 1/2, mode] where mode 0=NMPC, 1=fine, 2=cruise fallback
     msg.data = {steer_est_[0], steer_est_[1], angle[0], angle[1], speed[0], speed[1], mode};
     steer_targets_->publish(msg);
   }
@@ -273,59 +295,48 @@ public:
           !(p.wheel[i].radius > 0) || p.wheel[i].steer_min >= p.wheel[i].steer_max)
         throw nav2_core::ControllerException("Invalid dual-steer wheel limits");
     }
-    if (!(p.dt > 0) || !(p.forward > 0) || !(p.reverse > 0) || !(p.lateral > 0) ||
+    if (!std::isfinite(p.dt) || !(p.dt > 0) || !(p.forward > 0) || !(p.reverse > 0) || !(p.lateral > 0) ||
         !(p.yaw_rate > 0) || !(p.linear_accel > 0) || !(p.angular_accel > 0))
       throw nav2_core::ControllerException("Invalid dual-steer NMPC limits");
     solver_.setParams(p);
     lookahead_ = std::max(.15, param<double>(n, name, "terminal_nmpc_lookahead", .65));
     fine_switch_ = std::max(.01, param<double>(n, name, "terminal_fine_switch", .08));
-    fine_speed_ = std::min(p.forward, std::max(.005, param<double>(n, name, "terminal_fine_speed", .05)));
+    const double fine_speed = param<double>(n, name, "terminal_fine_speed", .05);
+    if (!std::isfinite(fine_speed) || fine_speed <= 0.)
+      throw nav2_core::ControllerException("Invalid terminal fine speed");
+    fine_speed_ = std::min({p.forward, p.reverse, fine_speed});
+    straight_length_ = param<double>(n, name, "terminal_straight_length", 0.);
+    straight_tolerance_ = param<double>(n, name, "terminal_straight_tolerance", 0.);
   }
-  void activate() override { Controller::activate(); if (steer_targets_) steer_targets_->on_activate(); }
+  void activate() override { clock_ = {}; Controller::activate(); if (steer_targets_) steer_targets_->on_activate(); }
   void deactivate() override { if (steer_targets_) steer_targets_->on_deactivate(); Controller::deactivate(); }
   void cleanup() override { Controller::cleanup(); steer_targets_.reset(); }
-  void reset() override { Controller::reset(); path_.poses.clear(); path_ready_ = false; solver_.reset(); }
+  void reset() override { Controller::reset(); path_ = {}; clock_ = {}; solver_.reset(); }
   void setPlan(const nav_msgs::msg::Path & path) override {
     Controller::setPlan(path);
-    path_ = path;
-    if (path_.header.frame_id.empty()) path_.header.frame_id = goal_.header.frame_id;
-    path_ready_ = !path_.poses.empty();
+    path_ = {};
+    path_frame_ = path.header.frame_id.empty() ? goal_.header.frame_id : path.header.frame_id;
+    for (const auto & point : path.poses)
+      path_.append({point.pose.position.x, point.pose.position.y, tf2::getYaw(point.pose.orientation)});
     solver_.reset();
   }
   Cmd computeVelocityCommands(const Pose & pose, const geometry_msgs::msg::Twist & velocity,
                               nav2_core::GoalChecker * checker) override {
-    if (!path_ready_) return Controller::computeVelocityCommands(pose, velocity, checker);
+    if (path_.points.empty()) throw nav2_core::InvalidPath("Missing NMPC path");
     Pose current = pose;
     try {
-      if (!path_.header.frame_id.empty() && pose.header.frame_id != path_.header.frame_id)
-        current = tf_->transform(pose, path_.header.frame_id, tf2::durationFromSec(.1));
+      if (!path_frame_.empty() && pose.header.frame_id != path_frame_)
+        current = tf_->transform(pose, path_frame_, tf2::durationFromSec(.1));
     } catch (const tf2::TransformException & e) { throw nav2_core::ControllerTFError(e.what()); }
-    moveSteerEstimate(nmpc_dt_);
+    moveSteerEstimate(clock_.elapsed(rclcpp::Time(pose.header.stamp).nanoseconds(), solver_.params().dt));
     const double cx = current.pose.position.x, cy = current.pose.position.y;
     const double cyaw = tf2::getYaw(current.pose.orientation);
-    int nearest = 0;
-    double best = std::numeric_limits<double>::infinity();
-    for (int i = 0; i < (int)path_.poses.size(); ++i) {
-      const double dx = path_.poses[i].pose.position.x - cx, dy = path_.poses[i].pose.position.y - cy;
-      const double d2 = dx*dx + dy*dy;
-      if (d2 < best) { best = d2; nearest = i; }
-    }
-    int look = nearest;
-    while (look + 1 < (int)path_.poses.size()) {
-      const double dx = path_.poses[look + 1].pose.position.x - cx;
-      const double dy = path_.poses[look + 1].pose.position.y - cy;
-      if (dx*dx + dy*dy > lookahead_*lookahead_) break;
-      ++look;
-    }
-    const bool final = look + 1 == (int)path_.poses.size();
-    const Pose & target = final ? path_.poses.back() : path_.poses[look];
-    const double tx = target.pose.position.x, ty = target.pose.position.y;
-    const double tyaw = tf2::getYaw(target.pose.orientation);
+    bool final;
+    const auto [tx, ty, tyaw] = path_.target(cx, cy, lookahead_, final);
     const double dx = tx - cx, dy = ty - cy, distance = std::hypot(dx, dy);
     Cmd out;
     out.header = pose.header;
-    double angle[2] = {steer_est_[0], steer_est_[1]};
-    double speed[2] = {0., 0.};
+
     if (final && distance < fine_switch_) {
       const double xy_band = std::max(1e-6, band_);
       const double yaw_error = DualSteerNmpc::wrap(tyaw - cyaw);
@@ -342,13 +353,30 @@ public:
         const double limit = std::min(.35, yaw_rate_);
         out.twist.angular.z = std::clamp(2.*yaw_error, -limit, limit);
       }
-      targetsFor(out, angle, speed);
     } else {
       NmpcState state;
       state.x = cx; state.y = cy; state.yaw = cyaw;
       state.steer[0] = steer_est_[0]; state.steer[1] = steer_est_[1];
       state.vx = velocity.linear.x; state.vy = velocity.linear.y; state.w = velocity.angular.z;
-      auto solution = solver_.solve(state, tx, ty, tyaw);
+      double reference = tyaw;
+      // The primary solver does not call the fallback MPPI critic. Apply the
+      // same directed tangent to its yaw reference, never to the stored goal.
+      if (!final && straight_length_ > 0.) {
+        const auto & arc = path_.arc;
+        const size_t first = (std::upper_bound(arc.begin(), arc.end(), path_.progress) - arc.begin()) - 1;
+        const auto stop = std::lower_bound(arc.begin()+first, arc.end(), path_.progress+straight_length_);
+        const size_t count = std::min<size_t>(arc.end()-arc.begin()-first, stop-(arc.begin()+first)+1);
+        auto line = straightAhead({cx, cy}, count, [&](size_t i) {
+          const auto & point = path_.points[first+i];
+          return PathPoint{point.x, point.y};
+        }, straight_length_, straight_tolerance_);
+        // A grid planner may use zero yaw for *all* intermediate poses.
+        // During the final approach release to the requested goal orientation.
+        if (arc.back()-path_.progress < straight_length_)
+          reference = path_.points.back().yaw;
+        reference += line.strength * DualSteerNmpc::wrap(line.yaw-reference);
+      }
+      auto solution = solver_.solve(state, tx, ty, reference);
       const auto & p = solver_.params();
       double scale = 1.;
       for (int i = 0; i < 2; ++i)
@@ -357,23 +385,12 @@ public:
       out.twist.linear.x = solution.vx * scale;
       out.twist.linear.y = solution.vy * scale;
       out.twist.angular.z = solution.w * scale;
-      angle[0] = solution.steer_target[0]; angle[1] = solution.steer_target[1];
-      speed[0] = solution.wheel_speed[0] * scale; speed[1] = solution.wheel_speed[1] * scale;
     }
-    try {
-      for (const auto & twist : {velocity, out.twist}) {
-        const double brake = std::max(std::hypot(twist.linear.x, twist.linear.y)/accel_,
-                                      std::abs(twist.angular.z)/angular_accel_);
-        check(pose, twist.linear.x, twist.linear.y, twist.angular.z, .1 + brake/2);
-      }
-    } catch (const nav2_core::NoValidControl &) {
-      auto fallback = cruise_->computeVelocityCommands(pose, velocity, checker);
-      publishSteer(fallback, 2.);
-      return fallback;
-    }
-    for (int i = 0; i < 2; ++i) last_target_[i] = angle[i];
-    publishSteerState(angle, speed, (final && distance < fine_switch_) ? 1. : 0.);
-    tracking_pose_->publish(pose);
+    const bool fallback = checkedCommand<nav2_core::NoValidControl>(velocity, out, cap_.load(),
+      [&](const auto & twist) { checkMotion(pose, twist); },
+      [&]() { return cruise_->computeVelocityCommands(pose, velocity, checker); });
+    publishSteer(out, fallback ? 2. : (final && distance < fine_switch_ ? 1. : 0.));
+    if (!fallback) tracking_pose_->publish(pose);
     return out;
   }
 };

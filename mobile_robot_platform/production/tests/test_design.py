@@ -25,7 +25,7 @@ class ReviewGeometry(TestCase):
                     continue
                 seen.add(key)
                 pts,faces = surface(*key)
-                edges = Counter((i,j) for f in faces for i,j in zip(f,f[1:]+f[:1]))
+                edges = Counter((i,j) for f in faces for i,j in zip(f,f[1:]+f[:1], strict=True))
                 self.assertTrue(all(count==1 and edges[b,a]==1 for (a,b),count in edges.items()),p.name)
                 volume = 0
                 for f in faces:

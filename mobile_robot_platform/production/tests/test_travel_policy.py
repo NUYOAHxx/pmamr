@@ -5,7 +5,7 @@ import unittest
 from vehicle_core.drive import Actuation, PrecisionApproach, motion_step
 from vehicle_core.model import MODELS, Pose, STOP, Twist
 from vehicle_core.nav_config import nav_parameters, travel_policy
-from vehicle_core.travel import TravelSelector, path_preview
+from vehicle_core.travel import TravelLimiter, path_preview
 from vehicle_core.perception import SCAN_COUNT
 from vehicle_core.protocol import NANO, Ownership, check_travel
 
@@ -36,60 +36,76 @@ class TravelPolicy(unittest.TestCase):
                             params = nav_parameters(SimpleNamespace(model=model,settings=settings,frame=str))
                             follow = params['controller_server']['ros__parameters']['FollowPath']
                             smoother = params['velocity_smoother']['ros__parameters']
-                            y = model.lateral if mode == 1 else 0.
-                            x = -model.reverse if mode == 1 else 0.
-                            self.assertEqual(smoother['min_velocity'][:2],
-                                             [0.,0.] if mode==2 else [-model.reverse,-model.lateral])
-                            self.assertEqual(smoother['max_velocity'][1],0. if mode==2 else model.lateral)
+                            x, y = -model.reverse, 0. if mode == 2 else model.lateral
+                            self.assertEqual(smoother['min_velocity'][:2], [x, -y])
+                            self.assertEqual(smoother['max_velocity'][1], y)
                             plugins = params['controller_server']['ros__parameters']
-                            self.assertEqual('Maneuver' in plugins['controller_plugins'],mode in (None,0))
-                            if mode in (None,0):
-                                alternate = plugins['Maneuver']
-                                if controller=='dwb':
-                                    self.assertEqual(alternate['vy_samples'],17)
-                                    self.assertEqual(alternate['min_vel_x'],-model.reverse)
-                                    self.assertEqual(alternate['max_vel_y'],model.lateral)
-                                else:
-                                    self.assertEqual(alternate['motion_model'],'Omni')
-                                    self.assertEqual(alternate['vx_min'],-model.reverse)
-                                    self.assertEqual(alternate['vy_max'],model.lateral)
+                            self.assertEqual(plugins['controller_plugins'], ['FollowPath'])
+                            axis = mode in (None, 0)
                             if controller == 'dwb':
-                                self.assertEqual(follow['vy_samples'],17 if mode==1 else 1)
+                                self.assertEqual('MrpAxis' in follow['critics'], axis)
+                                self.assertEqual(follow['vy_samples'], 1 if mode == 2 else 17)
                                 self.assertEqual((follow['min_vel_x'],follow['max_vel_y']),(x,y))
                             else:
-                                self.assertEqual(follow['motion_model'],'Omni' if mode==1 else 'DiffDrive')
+                                self.assertEqual('MrpAxisCritic' in follow['critics'], axis)
+                                if axis:
+                                    self.assertEqual(follow['PreferForwardCritic']['cost_weight'], 0.)
+                                    self.assertEqual(follow['PathAngleCritic']['mode'], 1)
+                                self.assertEqual(follow['motion_model'],'DiffDrive' if mode == 2 else 'Omni')
                                 self.assertEqual((follow['vx_min'],follow['vy_max']),(x,y))
+
+    def test_long_payload_and_nmpc_use_the_same_direction_as_cruise(self):
+        from dataclasses import replace
+        model = replace(MODELS['dual_steer'], payload=(1.6, .6, .2, 0., 0.))
+        for mode in (0, 1):
+            settings = dict(navigation=dict(planner='navfn', controller='nmpc'), nav_tuning=dict(travel_mode=mode))
+            params = nav_parameters(SimpleNamespace(model=model,settings=settings,frame=str,
+                                    planning_grid=SimpleNamespace(resolution=.025)))
+            follow = params['controller_server']['ros__parameters']['FollowPath']
+            if mode == 0:
+                axis = follow['MrpAxisCritic']
+                self.assertEqual(axis['straight_length'], 2.)
+                self.assertEqual(axis['straight_tolerance'], .05)
+                self.assertGreater(follow['prune_distance'], axis['straight_length'])
+                for key in ('straight_length','straight_tolerance'):
+                    self.assertEqual(follow['terminal_'+key], axis[key])
+            else:
+                self.assertNotIn('terminal_straight_length', follow)
+                self.assertNotIn('MrpAxisCritic', follow)
 
     def test_command_ownership(self):
         for model in OMNI:
             for cmd in (Twist(v=-.1),Twist(vy=.1),Twist(v=.1,vy=.1),Twist(v=.1,w=.3)):
                 owner = Ownership('run',model,travel_policy=travel_policy(model,{'nav_tuning':{'travel_mode':2}}))
                 owner.check_clock(NANO,1.)
-                def send(kind, **fields):
+                def send(kind, *, owner=owner, **fields):
                     owner.receive(dict(kind=kind,seq=owner.seq+1,ack_ns=NANO,**fields),1.,STOP)
                 send('hello',case_sha256='run')
                 send('reset')
                 send('phase',phase='nav')
                 send('drive',phase='nav',source_ns=NANO,twist=cmd.components())
-                if cmd.v<0 or cmd.vy:
+                if cmd.vy:
                     self.assertEqual(owner.phase,'fault')
                     self.assertEqual(owner.target(1.),STOP)
                 else:
                     self.assertEqual(owner.target(1.),cmd)
             check_travel('omni','nav',Twist(vy=.2))
-            self.assertEqual(travel_policy(model,{}),'adaptive')
+            self.assertEqual(travel_policy(model,{}),'axis')
             for cmd in (Twist(vy=.1),Twist(v=-.1),Twist(v=.2,vy=.1)):
-                check_travel('adaptive','nav',cmd)
+                check_travel('axis','nav',cmd)
             with self.assertRaises(ValueError):
                 check_travel('no_strafe','fine',Twist(vy=.02))
+            for retired in ('forward', 'adaptive'):
+                with self.assertRaisesRegex(ValueError, 'prepare'):
+                    check_travel(retired, 'nav', STOP)
 
     def test_terminal_motion(self):
         for model in OMNI:
-            for policy in ('adaptive','no_strafe'):
+            for policy in ('axis', 'omni', 'no_strafe'):
                 for x in (0.,.06):
                     with self.subTest(model=model.name,policy=policy,x=x):
                         goal = Pose(x,.04,0.)
-                        servo = PrecisionApproach(model,goal,gate=False,allow_side=policy=='adaptive')
+                        servo = PrecisionApproach(model,goal,gate=False,allow_side=policy!='no_strafe')
                         pose, state = Pose(0,0,0),Actuation.stopped(model)
                         lateral = False
                         for _ in range(40*60):
@@ -101,50 +117,115 @@ class TravelPolicy(unittest.TestCase):
                             lateral |= abs(state.twist.vy)>.001
                             self.assertLessEqual(state.twist.speed,.050001)
                         self.assertTrue(done)
-                        self.assertEqual(lateral,policy=='adaptive')
+                        self.assertEqual(lateral,policy!='no_strafe')
                         self.assertLess(math.hypot(pose.x-x,pose.y-.04),.0001)
 
-    def test_bend_and_return_to_straight(self):
-        s = TravelSelector()
-        s.plan(NANO,[(0,0),(3,0),(3,4)])
-        self.assertEqual(s.update(NANO,Pose(0,0,0),.5,OMNI[0],CLEAR),'FollowPath')
-        self.assertEqual(s.update(NANO+1,Pose(2.5,0,0),.5,OMNI[0],CLEAR),'Maneuver')
-        self.assertEqual(s.reason,'bend')
-        self.assertEqual(s.update(NANO+100_000_000,Pose(3,.1,1.),.4,OMNI[0],CLEAR),'Maneuver')
-        self.assertEqual(s.update(2*NANO,Pose(3,.6,1.57),.5,OMNI[0],CLEAR),'FollowPath')
+    def test_legacy_frozen_runs_must_be_prepared_again(self):
+        from vehicle_core.nav_config import effective_travel_policy
+        for stored in ('adaptive', 'forward', 'omni'):
+            with self.assertRaisesRegex(ValueError, '重新准备'):
+                effective_travel_policy(OMNI[0], {'travel_policy': stored})
+        for mode, policy in enumerate(('axis', 'omni', 'no_strafe')):
+            self.assertEqual(effective_travel_policy(OMNI[0], dict(
+                travel_policy=policy, nav_tuning=dict(travel_mode=mode))), policy)
 
-    def test_obstacle_and_hysteresis(self):
-        p = Pose(0,0,0)
-        s = TravelSelector()
+    def test_obstacle_braking_and_recovery_are_acceleration_limited(self):
+        p, m, s = Pose(0,0,0), OMNI[0], TravelLimiter()
         s.plan(0,[(0,0),(3,0)])
-        self.assertEqual(s.update(0,p,.6,OMNI[0],scan(3.)),'FollowPath')
-        self.assertEqual(s.update(NANO,p,.6,OMNI[0],scan(1.2)),'Maneuver')
-        self.assertEqual(s.reason,'obstacle')
-        self.assertEqual(s.update(NANO+300_000_000,p,.1,OMNI[0],CLEAR),'Maneuver')
-        self.assertEqual(s.update(2*NANO,p,.2,OMNI[0],CLEAR),'FollowPath')
-
-        self.assertEqual(s.reason,'clear')
+        s.update(0,p,.6,m,scan(3.))
+        s.update(NANO,p,.6,m,scan(1.2))
+        low = s.limit
+        self.assertLess(low, m.forward)
+        s.update(NANO+100_000_000,p,.1,m,CLEAR)
+        self.assertAlmostEqual(s.limit, low + .1*m.linear_accel)
+        s.update(NANO,p,.6,m,scan(.4))
+        self.assertAlmostEqual(s.limit, low + .1*m.linear_accel)
 
     def test_straight_grid_path_and_stale_turn(self):
         p = Pose(0,0,1.57)
         steps = [(i*.05,(i//2)*.05) for i in range(40)]
         self.assertLess(path_preview(steps,p,1.5)[1],math.radians(25))
-        s = TravelSelector()
+        s = TravelLimiter()
         s.plan(0,[(0,0),(.5,0),(.5,2)])
-        self.assertEqual(s.update(3*NANO,p,.3,OMNI[0],CLEAR),'FollowPath')
+        s.update(3*NANO,p,.3,OMNI[0],CLEAR)
+        self.assertEqual(s.turn_horizon, 0.)
         s.plan(4*NANO,steps)
         s.plan(2*NANO,[(0,0),(.5,0),(.5,2)])
-        self.assertEqual(s.update(4*NANO,p,.3,OMNI[0],CLEAR),'FollowPath')
+        self.assertEqual(s.path, tuple(steps))
 
-    def test_sidewall_after_corner_does_not_hold_maneuver(self):
-        s = TravelSelector()
-        s.plan(0,[(0,0),(0,4)])
-        pose = Pose(0,0,0)
-        ranges = scan(.65)
-        self.assertEqual(s.update(0,pose,.3,OMNI[0],ranges),'FollowPath')
-        ranges[3*SCAN_COUNT//4] = .55
-        self.assertEqual(s.update(NANO,pose,.3,OMNI[0],ranges),'Maneuver')
-        self.assertEqual(s.update(2*NANO,pose,.3,OMNI[0],scan(.65)),'FollowPath')
+    def test_fixed_follow_path_keeps_preview_for_the_complete_action(self):
+        s = TravelLimiter()
+        path = [(0., 0.), (3., 0.), (3., 2.)]
+        s.plan(0, path, fixed=True)
+        s.update(9*NANO, Pose(2.5, 0., 0.), .4, OMNI[0], CLEAR)
+        self.assertLess(s.limit, .5)
+        s.plan(10*NANO, path)
+        self.assertFalse(s.fixed_plan)
+
+    def test_incomplete_scan_or_wheel_state_cannot_drive_the_preview(self):
+        from dataclasses import replace
+        from vehicle_core.travel import corridor_gap
+        from vehicle_core.perception import face_ranges, mounted_hits
+        model = MODELS['dual_steer']
+        for ranges in (CLEAR[:-1], CLEAR + [float('inf')]):
+            with self.assertRaises(ValueError):
+                corridor_gap(model, ranges, 0.)
+            with self.assertRaises(ValueError):
+                face_ranges(model, ranges)
+            with self.assertRaises(ValueError):
+                mounted_hits(model, {'scan': dict(origin=(0., 0., 0.), yaw_deg=0.)}, {'scan': ranges})
+        state = Actuation.stopped(model)
+        for field in ('steers', 'rates'):
+            incomplete = replace(state, **{field: getattr(state, field)[:-1]})
+            with self.assertRaisesRegex(ValueError, 'wheel state count'):
+                motion_step(model, Pose(0., 0., 0.), incomplete, Twist(.1, 0.), 1/60)
+
+    def test_scan_origin_and_reverse_correction(self):
+        from vehicle_core.travel import corridor_gap
+        model = MODELS['differential']
+        front = max(x for x, _ in model.footprint)
+        self.assertAlmostEqual(corridor_gap(model, scan(1.), 0., scan_at_base=True), 1.-front)
+        self.assertAlmostEqual(corridor_gap(model, scan(1.), 0.), 1.-front+model.center_x)
+        s = TravelLimiter()
+        s.plan(0, [(0., 0.), (3., 0.)], fixed=True)
+        rear = [math.inf]*SCAN_COUNT
+        rear[0] = .6
+        s.update(10*NANO, Pose(0., 0., 0.), .4, OMNI[0], rear, direction=math.pi)
+        self.assertLess(s.limit, .5)
+
+    def test_single_controller_still_slows_without_changing_direction(self):
+        s = TravelLimiter()
+        pose = Pose(0, 0, 0)
+        # Stale path, moving backwards: evaluate the rear corridor, not the nose.
+        rear = CLEAR.copy()
+        rear[0] = .54
+        s.update(0, pose, .6, OMNI[0], rear, direction=math.pi)
+        command = Twist(-.5, .4, .3)
+        bounded = s.bound(command)
+        self.assertLess(bounded.speed, command.speed)
+        self.assertLess(bounded.v, 0)
+        self.assertAlmostEqual(bounded.vy / bounded.v, command.vy / command.v)
+        self.assertAlmostEqual(bounded.w / bounded.v, command.w / command.v)
+        self.assertEqual(s.bound(Twist(w=.3)), Twist(w=.3))
+        self.assertEqual(s.limited_commands, 1)
+        s.plan(NANO, [(0., 0.), (-.35, 0.), (-.35, 2.)])
+        s.update(NANO, pose, .5, OMNI[0], CLEAR)
+        self.assertGreater(s.turn_horizon, 0)
+
+    def test_path_behind_after_station_exit_and_sidewall_after_turn(self):
+        for model in OMNI:
+            limiter = TravelLimiter()
+            limiter.plan(0, [(4.39, 3.065), (6.58, 3.065)])
+            limiter.update(0, Pose(4.39, 3.065, math.pi), 0., model, CLEAR)
+            self.assertEqual(limiter.bound(Twist(-.25)), Twist(-.25))
+            limiter.plan(NANO,[(0,0),(0,4)])
+            pose = Pose(0,0,0)
+            ranges = scan(.65)
+            limiter.update(NANO,pose,.3,model,ranges)
+            clear = limiter.limit
+            ranges[3*SCAN_COUNT//4] = .55
+            limiter.update(2*NANO,pose,.3,model,ranges)
+            self.assertLess(limiter.limit, clear)
 
     def test_invalid_mode(self):
         for mode in (-1,.5,3):

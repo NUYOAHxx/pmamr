@@ -1,3 +1,4 @@
+from asyncio import to_thread
 import json
 import tempfile
 import unittest
@@ -124,7 +125,7 @@ class SensitivityTests(unittest.TestCase):
 class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_frozen_studio_sweep(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
-            home = Path(tmp).resolve()
+            home = await to_thread(Path(tmp).resolve)
             app = create_app(home, home / 'runs')
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1',
                                          headers={'X-MRP-Studio': '1'}) as client:

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { resizeCanvas } from './sceneFrame'
 import { vehicle, dispose, transform } from './Overlay'
 import { request, message, type Scene } from './api'
 import type { AssemblyData } from './VehicleStage'
@@ -18,7 +19,17 @@ export type Mark = {
   ghost?: boolean
 }
 export type PathLine = { points: number[][]; color: string; trace?: boolean }
+export type CostGrid = {
+  version: string
+  image: string
+  cells?: [number, number]
+  resolution?: number
+  width: number
+  height: number
+  origin: [number, number, number]
+}
 type Props = {
+  grid?: CostGrid
   scene: Scene
   matrix?: number[]
   flat: boolean
@@ -33,9 +44,25 @@ type Props = {
   face: (id: string) => void
   place: (p: number[], end: number[]) => void
   focus: number
+  goalFocus?: number
+  follow?: boolean
   layers: Record<'map' | 'solids' | 'usd' | 'labels' | 'envelope' | 'stop', boolean>
+  /** 静态净距 / 外扩量（m），在包络之外再画一圈虚线 */
+  clearance?: number
   reset: number
   fine: boolean
+  /** 实时流：由画布直接读取并原地更新对象，避免逐帧 React 重渲染 */
+  stream?: CanvasStream
+}
+export type CanvasStream = {
+  subscribe: (fn: () => void) => () => void
+  read: () =>
+    | {
+        live?: boolean
+        marks?: { key: string; pose: number[] }[]
+        lines?: { index: number; points: number[][] }[]
+      }
+    | undefined
 }
 function label(text: string, color: string) {
   const el = document.createElement('canvas'),
@@ -82,8 +109,11 @@ function cleanup(g: T.Group) {
 export default function PlanCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null),
     current = useRef(props),
+    setGrid = useRef<(grid?: CostGrid) => void>(() => {}),
     update = useRef(() => {}),
-    center = useRef((home: boolean) => {})
+    center = useRef<(home: boolean) => void>(() => {}),
+    focusGoal = useRef(() => {}),
+    followNow = useRef(() => {})
   current.current = props
   const [error, warn] = useState('')
   const [sceneInfo, inform] = useState('')
@@ -136,10 +166,27 @@ export default function PlanCanvas(props: Props) {
       picks: T.Object3D[] = [],
       handles: T.Mesh[] = [],
       preview: T.Line | undefined
+    let queued = 0
+    // Camera, map tiles and odometry often change in the same display frame.
     const render = () => {
-      if (!el.clientWidth || !el.clientHeight) return
+      if (!queued && !ctrl.signal.aborted) queued = requestAnimationFrame(draw)
+    }
+    const draw = () => {
+      queued = 0
+      if (ctrl.signal.aborted || !el.clientWidth || !el.clientHeight) return
       const unit = (camera.top - camera.bottom) / Math.max(el.clientHeight, 1) / camera.zoom
-      for (const o of sprites) o.scale.set(21 * unit * o.userData.aspect, 21 * unit, 1)
+      for (const o of sprites) {
+        o.scale.set(21 * unit * o.userData.aspect, 21 * unit, 1)
+        const half = o.userData.goalHalfSize
+        if (half && o.parent) {
+          // Project the goal footprint onto screen-up so the label clears the roof at every zoom.
+          const yaw = o.parent.rotation.z
+          const up = camera.matrixWorld.elements
+          const extent = half[0] * Math.abs(up[1] * Math.cos(yaw) + up[5] * Math.sin(yaw)) +
+            half[1] * Math.abs(up[5] * Math.cos(yaw) - up[1] * Math.sin(yaw))
+          o.center.set(.5, -.3 - extent / (21 * unit))
+        }
+      }
       for (const o of handles) o.scale.setScalar(8 * unit)
       renderer.render(world, camera)
     }
@@ -150,6 +197,39 @@ export default function PlanCanvas(props: Props) {
     const floor = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: texture }))
     floor.position.set(x, y, -0.02)
     base.add(floor)
+    // OccupancyGrid origin is the lower-left corner, not the plane center.
+    const gridTexture = new T.Texture() // Reallocate GPU storage when switching grid dimensions.
+    gridTexture.colorSpace = T.SRGBColorSpace
+    gridTexture.magFilter = gridTexture.minFilter = T.NearestFilter
+    gridTexture.generateMipmaps = false
+    const heat = new T.Mesh(new T.PlaneGeometry(1, 1).translate(.5, .5, 0),
+      new T.MeshBasicMaterial({map: gridTexture, transparent: true, opacity: .68, depthWrite: false}))
+    heat.visible = false
+    base.add(heat)
+    let pending: HTMLImageElement | undefined
+    setGrid.current = (grid) => {
+      if (pending) pending.onload = null
+      if (!grid) {
+        heat.visible = false
+        render()
+        return
+      }
+      const img = pending = new Image()
+      img.onload = () => {
+        const [gx, gy, yaw] = grid.origin
+        heat.position.set(gx, gy, .006)
+        heat.rotation.z = yaw
+        heat.scale.set(grid.width, grid.height, 1)
+        if (gridTexture.image && (gridTexture.image.width !== img.width || gridTexture.image.height !== img.height)) {
+          gridTexture.dispose()
+        }
+        gridTexture.image = img
+        gridTexture.needsUpdate = true
+        heat.visible = true
+        render()
+      }
+      img.src = grid.image
+    }
     const equipment: T.Mesh[] = []
     const groups = new Map<string, T.Group>()
     const solids = new T.Group(),
@@ -352,7 +432,7 @@ export default function PlanCanvas(props: Props) {
       camera.top = span / 2
       camera.bottom = -span / 2
       camera.updateProjectionMatrix()
-      renderer.setSize(el.clientWidth, el.clientHeight)
+      resizeCanvas(renderer, el.clientWidth, el.clientHeight)
       updateLod()
       render()
     }
@@ -366,17 +446,116 @@ export default function PlanCanvas(props: Props) {
       controls.update()
       render()
     }
+    focusGoal.current = () => {
+      const goal = current.current.marks.filter((m) => m.layer === 'goal').at(-1)
+      if (!goal) return
+      const target = new T.Vector3(goal.pose[0], goal.pose[1], 0)
+      const box = goal.assembly?.envelope
+      const span = Math.max(2, box ? Math.hypot(box[2] - box[0], box[3] - box[1]) * 2.35 : 2.35)
+      // Reserve room above the roof for the goal label and viewport controls.
+      target.y += span * .11
+      controls.target.copy(target)
+      camera.position.copy(target).add(viewOffset())
+      camera.zoom = Math.min(controls.maxZoom, Math.min(camera.right - camera.left, camera.top - camera.bottom) / span)
+      camera.updateProjectionMatrix()
+      controls.update()
+      render()
+    }
     const observer = new ResizeObserver(resize)
     observer.observe(el)
-    let queued = 0  // 渲染按帧合并：拖动时 120Hz 指针事件不再逐个全量重绘
-    controls.addEventListener('change', () => {
-      if (!queued) queued = requestAnimationFrame(() => { queued = 0; render() })
-    })
+    controls.addEventListener('change', render)
     controls.addEventListener('change', updateLod)
     resize()
     center.current(true)
     let drag:
       { p: number[]; m?: Mark; g?: T.Group; name?: string; turn?: boolean; pointer: number } | undefined
+    let markGroups = new Map<string, T.Group>()
+    let lineObjects: (T.Line | undefined)[] = []
+    let lastSignature = ''
+    const streams = new WeakMap<T.Line, { points: number[][]; length: number }>()
+    function updateLinePoints(obj: T.Line, points: number[][], stream = false) {
+      const previous = streams.get(obj)
+      // Live trails grow in place. Plans are immutable per version. Replay may seek backwards.
+      const first = stream && previous?.points === points && previous.length <= points.length ? previous.length : 0
+      if (stream && previous?.points === points && first === points.length && points.length) return
+      if (stream) streams.set(obj, { points, length: points.length })
+      else streams.delete(obj)
+      if (!points.length) {
+        obj.geometry.setDrawRange(0, 0)
+        return
+      }
+      const attr = obj.geometry.getAttribute('position') as T.BufferAttribute | undefined
+      if (attr && attr.count >= points.length) {
+        for (let i = first; i < points.length; i++) attr.setXYZ(i, points[i][0], points[i][1], 0.03)
+        attr.addUpdateRange(3 * first, 3 * (points.length - first))
+        attr.needsUpdate = true
+        obj.geometry.setDrawRange(0, points.length)
+        if (obj.frustumCulled) obj.geometry.computeBoundingSphere()
+        return
+      }
+      // Grow capacity geometrically so a 60 Hz growing live trail does not allocate a geometry every frame.
+      const capacity = Math.max(64, Math.ceil(points.length * 1.25))
+      const arr = new Float32Array(capacity * 3)
+      for (let i = 0; i < points.length; i++) {
+        arr[i * 3] = points[i][0]
+        arr[i * 3 + 1] = points[i][1]
+        arr[i * 3 + 2] = 0.03
+      }
+      const geometry = new T.BufferGeometry()
+      geometry.setAttribute('position', new T.BufferAttribute(arr, 3).setUsage(T.DynamicDrawUsage))
+      geometry.setDrawRange(0, points.length)
+      obj.geometry.dispose()
+      obj.geometry = geometry
+    }
+    function followPose(pose: number[]) {
+      if (!current.current.follow) return
+      const target = new T.Vector3(pose[0], pose[1], 0)
+      const delta = target.clone().sub(controls.target)
+      controls.target.copy(target)
+      camera.position.add(delta)
+      controls.update()
+    }
+    followNow.current = () => {
+      const active = current.current.active
+      const g = markGroups.get(active)
+      if (!g || !current.current.follow) return
+      const target = new T.Vector3(g.position.x, g.position.y, 0)
+      controls.target.copy(target)
+      camera.position.copy(target).add(viewOffset())
+      camera.zoom = Math.min(120, Math.max(1, (camera.top - camera.bottom) / 4))
+      camera.updateProjectionMatrix()
+      controls.update()
+      render()
+    }
+    let streamActive = false
+    function applyStream() {
+      const frame = current.current.stream?.read()
+      if (!frame) {
+        streamActive = false
+        return
+      }
+      const marks = frame.marks ?? []
+      if (!marks.some((m) => markGroups.has(m.key))) return
+      const started = !!frame.live && !streamActive
+      streamActive = !!frame.live
+      let activePose: number[] | undefined
+      for (const m of marks) {
+        const g = markGroups.get(m.key)
+        if (!g) continue
+        g.position.set(m.pose[0], m.pose[1], 0)
+        g.rotation.z = m.pose[2] || 0
+        if (m.key === current.current.active) activePose = m.pose
+      }
+      for (const l of frame.lines ?? []) {
+        const obj = lineObjects[l.index]
+        if (obj) updateLinePoints(obj, l.points, true)
+      }
+      if (activePose) {
+        if (started && current.current.follow) followNow.current()
+        else followPose(activePose)
+      }
+      render()
+    }
     function refresh() {
       if (drag) {
         const { m, name } = drag
@@ -396,6 +575,51 @@ export default function PlanCanvas(props: Props) {
         camera.position.copy(controls.target).add(viewOffset())
         controls.update()
       }
+      const { lines, marks, active, layers } = current.current
+      const signature = JSON.stringify([
+        // Switching projection also changes the vehicle meshes, envelopes and base layers.
+        flat,
+        marks.map((m) => [m.key, m.layer, m.zone, m.assembly ? 1 : 0, m.title, m.color, m.ghost ? 1 : 0, m.locked ? 1 : 0, m.bad ? 1 : 0]),
+        lines.map((l) => [l.trace ? 1 : 0, l.color]),
+        active,
+        layers,
+        current.current.tool,
+        current.current.clearance,
+        current.current.fine,
+      ])
+      const canReuse =
+        signature === lastSignature &&
+        !!overlay &&
+        lineObjects.length === lines.length &&
+        lines.every((l, i) =>
+          l.trace ? !!lineObjects[i] : l.points.length < 2 ? !lineObjects[i] : !!lineObjects[i],
+        ) &&
+        marks.every((m) => markGroups.has(m.key))
+      if (canReuse) {
+        // While a live stream owns poses/trails, a parent re-render must not snap the
+        // scene back to static props for one frame before the next live frame arrives.
+        if (current.current.stream?.read()) applyStream()
+        else {
+          for (const m of marks) {
+            const g = markGroups.get(m.key)!
+            g.position.set(m.pose[0], m.pose[1], 0)
+            g.rotation.z = m.pose[2] || 0
+          }
+          lines.forEach((l, i) => {
+            const obj = lineObjects[i]
+            if (obj) updateLinePoints(obj, l.points)
+          })
+          if (current.current.follow && (!current.current.stream || streamActive)) {
+            const pose = marks.find((m) => m.key === active)?.pose
+            if (pose) followPose(pose)
+          }
+          render()
+        }
+        return
+      }
+      lastSignature = signature
+      markGroups = new Map()
+      lineObjects = []
       syncBase()
       cleanup(overlay)
       overlay = new T.Group()
@@ -403,17 +627,18 @@ export default function PlanCanvas(props: Props) {
       sprites = []
       picks = []
       handles = []
-      const { lines, marks, active, layers } = current.current
-      for (const l of lines) {
-        if (l.points.length < 2) continue
-        overlay.add(
-          line(
-            l.points.map((p) => [p[0], p[1]]),
-            l.color,
-            !l.trace,
-          ),
+      lines.forEach((l, index) => {
+        if (!l.trace && l.points.length < 2) return
+        const obj = line(
+          l.points.map((p) => [p[0], p[1]]),
+          l.color,
+          !l.trace,
         )
-        if (l.trace) continue
+        // Only a handful of dynamic traces. Avoid scanning the full buffer for a sphere every tick.
+        if (l.trace) obj.frustumCulled = false
+        lineObjects[index] = obj
+        overlay.add(obj)
+        if (l.trace) return
         for (let i = 1; i < l.points.length; i++) {
           const a = l.points[i - 1],
             b = l.points[i],
@@ -430,7 +655,7 @@ export default function PlanCanvas(props: Props) {
           arrow.rotation.z = ang
           overlay.add(arrow)
         }
-      }
+      })
       if (current.current.tool === 'face' && layers.stop && (!s.defaults || layers.solids)) {
         for (const f of s.faces) {
           const dot = new T.Mesh(
@@ -448,6 +673,7 @@ export default function PlanCanvas(props: Props) {
         const g = new T.Group(),
           selected = m.key === active,
           c = m.bad ? '#d70015' : m.color
+        markGroups.set(m.key, g)
         g.position.set(m.pose[0], m.pose[1], 0)
         g.rotation.z = m.pose[2] || 0
         overlay.add(g)
@@ -458,8 +684,37 @@ export default function PlanCanvas(props: Props) {
         const a = m.assembly
         let tip = 0.48,
           height = 0.08
+        const margin = Math.max(0, current.current.clearance ?? 0)
         if (m.zone) {
           const [u, v] = m.zone
+          if (m.layer !== 'zone' && layers.envelope && margin > 0) {
+            const outer = new T.Mesh(
+              new T.PlaneGeometry(u + margin * 2, v + margin * 2),
+              new T.MeshBasicMaterial({
+                color: '#e08b2a',
+                transparent: true,
+                opacity: selected ? 0.16 : 0.1,
+                depthWrite: false,
+                depthTest: false,
+              }),
+            )
+            outer.position.z = 0.012
+            outer.renderOrder = 1
+            g.add(outer)
+            g.add(
+              line(
+                [
+                  [-u / 2 - margin, -v / 2 - margin],
+                  [u / 2 + margin, -v / 2 - margin],
+                  [u / 2 + margin, v / 2 + margin],
+                  [-u / 2 - margin, v / 2 + margin],
+                  [-u / 2 - margin, -v / 2 - margin],
+                ],
+                '#c76b0c',
+                true,
+              ),
+            )
+          }
           const area = new T.Mesh(
             new T.PlaneGeometry(u, v),
             new T.MeshBasicMaterial({
@@ -522,6 +777,21 @@ export default function PlanCanvas(props: Props) {
                 c,
               ),
             )
+            if (margin > 0) {
+              g.add(
+                line(
+                  [
+                    [l - cx - margin, b - cy - margin],
+                    [r - cx + margin, b - cy - margin],
+                    [r - cx + margin, t - cy + margin],
+                    [l - cx - margin, t - cy + margin],
+                    [l - cx - margin, b - cy - margin],
+                  ],
+                  '#c76b0c',
+                  true,
+                ),
+              )
+            }
             if (!flat) {
               const edges = new T.LineSegments(
                 new T.EdgesGeometry(box.geometry),
@@ -557,7 +827,25 @@ export default function PlanCanvas(props: Props) {
           g.add(disc)
           register(disc)
         }
-        if (!m.zone && !m.ghost) {
+        if (current.current.tool === 'preview' && a && m.layer === 'car' && !m.ghost) {
+          // Local +X is forward. A two-tone chevron stays legible over both the CAD roof and the grid.
+          const shape = new T.Shape()
+          shape.moveTo(.52, 0)
+          shape.lineTo(-.48, .48)
+          shape.lineTo(-.24, 0)
+          shape.lineTo(-.48, -.48)
+          shape.closePath()
+          const size = Math.min(.24, (a.envelope[2] - a.envelope[0]) * .38, (a.envelope[3] - a.envelope[1]) * .6)
+          for (const border of [true, false]) {
+            const marker = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshBasicMaterial({
+              color: border ? '#ffffff' : '#005cc7', depthTest: false, depthWrite: false, transparent: true,
+            }))
+            marker.scale.setScalar(size * (border ? 1.22 : 1))
+            marker.position.set((a.envelope[2] - a.center[0]) * .42, 0, height + .01)
+            marker.renderOrder = border ? 9 : 10
+            g.add(marker)
+          }
+        } else if (!m.zone && !m.ghost) {
           const arrow = line(
             [
               [0, 0],
@@ -585,13 +873,19 @@ export default function PlanCanvas(props: Props) {
         if (layers.labels && m.title) {
           const tag = label(m.title, c)
           tag.position.set(0, m.zone ? m.zone[1] / 2 : 0, height + 0.29)
-          if (!m.zone) tag.center.set(0.5, -0.55)
+          if (current.current.tool === 'preview' && m.layer === 'goal' && a) {
+            const [l, b, r, t] = a.envelope
+            const [cx, cy] = a.center
+            tag.position.z = height
+            tag.userData.goalHalfSize = [Math.max(cx - l, r - cx), Math.max(cy - b, t - cy)]
+          } else if (!m.zone) tag.center.set(0.5, -0.55)
           sprites.push(tag)
           register(tag)
           g.add(tag)
         }
       }
-      render()
+      if (current.current.stream?.read()) applyStream()
+      else render()
     }
     update.current = refresh
     const ray = new T.Raycaster(),
@@ -719,7 +1013,15 @@ export default function PlanCanvas(props: Props) {
     canvas.addEventListener('pointercancel', end)
     canvas.addEventListener('dragover', over)
     canvas.addEventListener('drop', drop)
+    const stream = current.current.stream
+    const stopStream = stream
+      ? stream.subscribe(applyStream)
+      : () => {}
+    applyStream()
     return () => {
+      stopStream()
+      focusGoal.current = () => {}
+      followNow.current = () => {}
       if (queued) cancelAnimationFrame(queued)
       ctrl.abort()
       cancelTile()
@@ -729,6 +1031,9 @@ export default function PlanCanvas(props: Props) {
       cleanup(overlay)
       for (const cached of tileCache.values()) if (cached !== tile) dispose(cached)
       tileCache.clear()
+      if (pending) pending.onload = null
+      setGrid.current = () => {}
+      gridTexture.dispose()
       cleanup(base)
       clearPreview()
       texture.dispose()
@@ -739,12 +1044,21 @@ export default function PlanCanvas(props: Props) {
   }, [s, matrix?.join(',')])
   useEffect(() => {
     update.current()
-  }, [s, matrix?.join(','), props.marks, props.active, props.lines, props.layers, props.flat, props.tool, props.fine])
+  }, [s, matrix?.join(','), props.marks, props.active, props.lines, props.layers, props.flat, props.tool, props.fine, props.clearance])
+  useEffect(() => {
+    setGrid.current(props.grid)
+  }, [s, matrix?.join(','), props.grid])
   useEffect(() => {
     if (props.focus) center.current(false)
   }, [props.focus])
   useEffect(() => {
-    center.current(true)
+    if (props.goalFocus) focusGoal.current()
+  }, [props.goalFocus, s, matrix?.join(',')])
+  useEffect(() => {
+    if (props.follow) followNow.current()
+  }, [props.follow])
+  useEffect(() => {
+    if (!current.current.goalFocus) center.current(true)
   }, [props.reset])
   return (
     <div ref={host} className="planCanvas">
@@ -760,7 +1074,7 @@ export default function PlanCanvas(props: Props) {
 }
 
 // The same marks and callbacks are used when hardware acceleration is unavailable.
-function Raster({ scene, layers, marks, lines, active, tool, place, commit, pick, face }: Props) {
+function Raster({ scene, grid, layers, marks, lines, active, tool, place, commit, pick, face, stream, clearance = 0 }: Props) {
   const {
     width: w,
     height: h,
@@ -768,6 +1082,40 @@ function Raster({ scene, layers, marks, lines, active, tool, place, commit, pick
   } = scene
   const drag = useRef<{ pointer: number; start: number[]; mark?: Mark; surface?: string } | null>(null)
   const r = w / 90
+  const svg = useRef<SVGSVGElement>(null)
+  // React owns static poses and replay. Live motion updates only the SVG
+  // transforms and the new polyline vertices, even without WebGL.
+  useLayoutEffect(() => {
+    const root = svg.current
+    if (!stream || !root) return
+    const objects = new Map(Array.from(root.querySelectorAll<SVGGElement>('g[data-object]'),
+      el => [el.dataset.object, el]))
+    const paths = root.querySelectorAll('polyline')
+    const previous = new Map<number, number[][]>()
+    function draw() {
+      const frame = stream!.read()
+      for (const { key, pose } of frame?.marks ?? marks) {
+        const el = objects.get(key)
+        if (!el) continue
+        el.setAttribute('transform', `translate(${pose[0]-x} ${h+y-pose[1]})`)
+        el.firstElementChild?.setAttribute('transform', `rotate(${-(pose[2] || 0)*180/Math.PI})`)
+      }
+      for (const { index, points } of frame?.lines ?? lines.map((l,index) => ({ index, points:l.points }))) {
+        const target = paths[index]?.points
+        if (!target) continue
+        if (previous.get(index) !== points || points.length < target.numberOfItems) target.clear()
+        for (let i = target.numberOfItems; i < points.length; i++) {
+          const p = root!.createSVGPoint()
+          p.x = points[i][0]-x
+          p.y = h+y-points[i][1]
+          target.appendItem(p)
+        }
+        previous.set(index, points)
+      }
+    }
+    draw()
+    return stream.subscribe(draw)
+  }, [stream, x, y, h, marks, lines])
   const point = (e: React.PointerEvent<SVGSVGElement>) => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(e.currentTarget.getScreenCTM()!.inverse())
     return [x + p.x, h + y - p.y]
@@ -776,6 +1124,7 @@ function Raster({ scene, layers, marks, lines, active, tool, place, commit, pick
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <small className="planHint">WebGL 不可用，已切换到二维地图。设备位置和角度可在属性栏调整。</small>
       <svg
+        ref={svg}
         aria-label="二维场景画布"
         style={{ flex: 1, minHeight: 0, touchAction: 'none', cursor: 'crosshair' }}
         viewBox={`0 0 ${w} ${h}`}
@@ -823,12 +1172,15 @@ function Raster({ scene, layers, marks, lines, active, tool, place, commit, pick
             preserveAspectRatio="none"
           />
         )}
+        {grid && <image href={grid.image} width={grid.width} height={grid.height}
+          y={-grid.height} opacity={.68} preserveAspectRatio="none" style={{imageRendering: 'pixelated'}}
+          transform={`translate(${grid.origin[0]-x} ${h+y-grid.origin[1]}) rotate(${-grid.origin[2]*180/Math.PI})`} />}
         {lines.map((l, i) => (
           <polyline
             key={i}
             points={l.points.map((p) => p[0] - x + ',' + (h + y - p[1])).join(' ')}
             stroke={l.color}
-            strokeDasharray={r}
+            strokeDasharray={l.trace ? undefined : r}
             strokeWidth={r / 5}
             fill="none"
           />
@@ -845,19 +1197,37 @@ function Raster({ scene, layers, marks, lines, active, tool, place, commit, pick
                 transform={`translate(${m.pose[0] - x} ${h + y - m.pose[1]})`}
                 fill={color}
               >
-                {m.zone ? (
-                  <rect
-                    x={-m.zone[0] / 2}
-                    y={-m.zone[1] / 2}
-                    width={m.zone[0]}
-                    height={m.zone[1]}
-                    fillOpacity={0.2}
-                    stroke={color}
-                    strokeWidth={r / 6}
-                  />
+                <g transform={`rotate(${-(m.pose[2] || 0)*180/Math.PI})`}>
+                {m.zone || m.assembly ? (
+                  <>
+                    {m.layer !== 'zone' && layers.envelope && clearance > 0 && (
+                      <rect
+                        x={-(m.zone?.[0] ?? (m.assembly!.envelope[2] - m.assembly!.envelope[0])) / 2 - clearance}
+                        y={-(m.zone?.[1] ?? (m.assembly!.envelope[3] - m.assembly!.envelope[1])) / 2 - clearance}
+                        width={(m.zone?.[0] ?? (m.assembly!.envelope[2] - m.assembly!.envelope[0])) + clearance * 2}
+                        height={(m.zone?.[1] ?? (m.assembly!.envelope[3] - m.assembly!.envelope[1])) + clearance * 2}
+                        fill="#c76b0c"
+                        fillOpacity={0.08}
+                        stroke="#c76b0c"
+                        strokeWidth={r / 7}
+                        strokeDasharray={`${r * 0.6} ${r * 0.35}`}
+                      />
+                    )}
+                    <rect
+                      x={-(m.zone?.[0] ?? (m.assembly!.envelope[2] - m.assembly!.envelope[0])) / 2}
+                      y={-(m.zone?.[1] ?? (m.assembly!.envelope[3] - m.assembly!.envelope[1])) / 2}
+                      width={m.zone?.[0] ?? (m.assembly!.envelope[2] - m.assembly!.envelope[0])}
+                      height={m.zone?.[1] ?? (m.assembly!.envelope[3] - m.assembly!.envelope[1])}
+                      fillOpacity={0.2}
+                      stroke={color}
+                      strokeWidth={r / 6}
+                    />
+                  </>
                 ) : (
                   <circle r={r} stroke={active === m.key ? '#e06c0a' : 'white'} strokeWidth={r / 4} />
                 )}
+                {m.layer === 'car' && <path d={`M ${-r*.5} ${-r*.6} L ${r} 0 L ${-r*.5} ${r*.6} Z`} />}
+                </g>
                 {layers.labels && (
                   <text textAnchor="middle" y={-1.5 * r} fontSize={1.5 * r}>
                     {m.title}

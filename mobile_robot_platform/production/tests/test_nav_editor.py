@@ -38,14 +38,24 @@ class NavigationEditor(unittest.TestCase):
         navfn, _, _ = self.render('dwb', values, planner='navfn')
         self.assertFalse({'cost_penalty', 'angle_quantization_bins'} & navfn.keys())
 
-    def test_omni_mppi_both_controllers(self):
+    def test_dwb_oscillation_reset_is_opt_in(self):
+        key = 'Oscillation.oscillation_reset_angle'
+        _, server, _ = self.render('dwb', {})
+        self.assertNotIn(key, server['FollowPath'])
+        _, server, _ = self.render('dwb', {'dwb_oscillation_angle_rad': .05})
+        self.assertEqual(server['FollowPath'][key], .05)
+        with self.assertRaises(ValueError):
+            self.render('dwb', {'dwb_oscillation_angle_rad': 0.})
+
+    def test_omni_mppi_single_controller(self):
         values = dict(mppi_goal_weight=7, mppi_path_follow_weight=8.5, batch_size=900,
                       smac_cost=4, angle_quantization_bins=96, dwb_obstacle_scale=.3)
         planner, server, text = self.render('mppi', values, MODELS['mecanum'], slow=True)
         self.assertIn('cost_travel_multiplier: 4.0\n', text)
         self.assertNotIn('angle_quantization_bins', planner)
         self.assertNotIn('ObstacleFootprint.scale', text)
-        for name in ('FollowPath', 'Maneuver'):
+        self.assertEqual(server['controller_plugins'], ['FollowPath'])
+        for name in server['controller_plugins']:
             plugin = server[name]
             self.assertEqual(plugin['batch_size'], 512)
             self.assertEqual(plugin['GoalCritic']['cost_weight'], 7.)
@@ -134,6 +144,21 @@ class NavigationEditor(unittest.TestCase):
             self.assertEqual(slow[scope][scope]['ros__parameters']['publish_frequency'],cap)
         self.render('rpp',opts)
 
+    def test_window_uses_active_controller_without_shrinking_existing_defaults(self):
+        from vehicle_core.nav_config import safety_configuration, vehicle_profile
+        model = MODELS['differential']
+        def report(controller, **options):
+            settings = dict(navigation=dict(controller=controller, planner='navfn'),
+                            clearance_m=dict(static=.1), nav_tuning=options)
+            return safety_configuration(model, settings, vehicle_profile(model, settings))
+        self.assertEqual(report('dwb')['effective']['window_m'], 9)
+        dwb = report('dwb', window_m=6, local_resolution_m=.025)
+        self.assertEqual(dwb['minimum_window_m'], 6)
+        self.assertFalse(dwb['errors'])
+        self.assertEqual(report('mppi')['minimum_window_m'], 9)
+        self.assertTrue(report('mppi', window_m=6)['errors'])
+        self.assertEqual(report('mppi', mppi_time_steps=34)['minimum_window_m'], 6)
+
     def test_safety_cross_checks(self):
         for option in [dict(mark_range_m=1.),dict(clear_range_m=9.),dict(clear_range_m=13),
                        dict(local_publish_hz=11),dict(window_m=5.5),dict(window_m=60,local_resolution_m=.02),
@@ -143,7 +168,7 @@ class NavigationEditor(unittest.TestCase):
 
     def test_invalid_values(self):
         for key, value in [('angle_quantization_bins', 73), ('angle_quantization_bins', 72.5),
-                           ('angle_quantization_bins', 146), ('smac_cost', False),
+                           ('angle_quantization_bins', 362), ('smac_cost', False),
                            ('dwb_obstacle_scale', 0), ('dwb_rotate_scale', -1),
                            ('mppi_goal_weight', float('nan')), ('mppi_path_follow_weight', 101),
                            ('rpp_cost_dist_m', float('inf')), ('rpp_approach_mps', '0.2'),

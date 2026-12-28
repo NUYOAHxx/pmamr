@@ -1,5 +1,9 @@
 # MRP Studio｜页面规划与双车协同交互设计
 
+运行版的任务范围、组合预设、还原和通过记录见[导航预演核查](navigation-audit.md)。
+
+运行版的[单向区规划、驱动响应、逐帧停稳与联合调参验证](gt25-direction-validation.md)包含复现命令、失败记录和试验边界。以下为早期交互设计稿。
+
 **阶段：交互设计评审，非可执行的 Isaac 控制端。** 用浏览器直接打开 [MRP_STUDIO.html](MRP_STUDIO.html)。单文件离线运行，无需服务器或安装依赖。页面关闭或刷新即重置，导出的 JSON 是演练草稿，不是 `course`、`mission` 或验收记录。
 
 ![B 车到达近端等候位，等待 A 车准入](supply-preview.png)

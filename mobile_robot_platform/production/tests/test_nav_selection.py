@@ -1,6 +1,5 @@
 from math import radians
 from types import SimpleNamespace
-import unittest
 
 from test_carter import selection
 from test_production import Files
@@ -20,6 +19,107 @@ def render(model, options=None):
 
 
 class NavSelection(Files):
+    def test_dwb_can_sample_pure_rotation_inside_the_stopped_band(self):
+        from vehicle_core.nav_config import dwb_rotation_samples, rotation_sample_floor
+        self.assertAlmostEqual(rotation_sample_floor(1., 20), 1/19)
+        self.assertAlmostEqual(rotation_sample_floor(1., 21), 1/10)
+        self.assertEqual(dwb_rotation_samples(20, .6, .05), 20)
+        self.assertEqual(dwb_rotation_samples(20, 1.05, .002), 100)
+        settings = dict(navigation=dict(planner='navfn', controller='dwb'), nav_tuning={})
+        case = SimpleNamespace(model=MODELS['mecanum'], frame=str, settings=settings)
+        for opts, expected in [({}, 26), ({'goal_stopped': 0}, 20), ({'yaw_samples': 20}, 20)]:
+            settings['nav_tuning'] = opts
+            server = nav_parameters(case)['controller_server']['ros__parameters']
+            self.assertEqual(server['FollowPath']['vtheta_samples'], expected)
+            if not opts:
+                self.assertEqual(server['goal_checker']['rot_stopped_velocity'], .05)
+                self.assertLess(rotation_sample_floor(server['FollowPath']['max_vel_theta'], expected), .05)
+
+    def test_path_reserve_tightens_node_limits_without_moving_the_goal(self):
+        options = dict(goal_xy_m=.05, goal_yaw_rad=.08, path_xy_reserve_m=.02, path_yaw_reserve_rad=.03)
+        for planner, controller, model in [('smac2d', 'rpp', 'differential'), ('lattice', 'mppi', 'mecanum')]:
+            settings = dict(navigation=dict(planner=planner, controller=controller), nav_tuning=options.copy())
+            case = SimpleNamespace(model=MODELS[model], frame=str, settings=settings)
+            server = nav_parameters(case)['controller_server']['ros__parameters']
+            self.assertAlmostEqual(server['goal_checker']['xy_goal_tolerance'], .03)
+            self.assertAlmostEqual(server['goal_checker']['yaw_goal_tolerance'], .05)
+            self.assertEqual(settings['nav_tuning'], options)
+            for change in [dict(path_xy_reserve_m=.05), dict(path_yaw_reserve_rad=.08),
+                           dict(terminal_range_m=.85), dict(rpp_center_budget=1)]:
+                settings['nav_tuning'] = options | change
+                with self.assertRaises(ValueError):
+                    nav_parameters(case)
+
+    def test_diff_lattice_uses_global_grid_not_local_resolution(self):
+        import json
+        settings = dict(clearance_m={'static': .1}, navigation=dict(planner='lattice', controller='mppi'),
+                        nav_tuning={'local_resolution_m': .04})
+        case = SimpleNamespace(model=MODELS['differential'], frame=str, settings=settings)
+        for resolution in (.01, .025, .05):
+            with self.subTest(resolution=resolution):
+                case.project = {'resolution': resolution}
+                planner = nav_parameters(case)['planner_server']['ros__parameters']['GridBased']
+                lattice = json.loads((OUTPUT.parents[1] / planner['lattice_filepath']).read_text())
+                meta = lattice['lattice_metadata']
+                self.assertEqual(meta['grid_resolution'], resolution)
+                self.assertEqual(meta['motion_model'], 'diff')
+                self.assertEqual(meta['turning_radius'], .5)
+                self.assertEqual({p['start_angle_index'] for p in lattice['primitives']}, set(range(56 if resolution == .025 else 16)))
+                for p in lattice['primitives']:
+                    for coord in p['poses'][-1][:2]:
+                        self.assertAlmostEqual(coord / resolution, round(coord / resolution), places=4)
+        case.project = {'resolution': .03}
+        with self.assertRaisesRegex(ValueError, '运动基元'):
+            nav_parameters(case)
+
+    def test_lookup_budget_is_scaled_with_static_cell_size(self):
+        from vehicle_core.nav_config import planner_parameters
+        for planner, bins, cells in [('lattice', 72, 400), ('smac', 72, 400), ('smac', 360, 130)]:
+            for cell in (.01, .025, .05):
+                grid = planner_parameters(MODELS['differential'], {'planner':planner},
+                                          {'angle_quantization_bins':bins}, resolution=cell)
+                self.assertAlmostEqual(grid.get('lookup_table_size', 20.) / cell, cells)
+
+    def test_forward_graceful_lattice_does_not_request_reverse_primitives(self):
+        from vehicle_core.nav_config import planner_parameters
+        for name in ('differential', 'dual_steer'):
+            model = MODELS[name]
+            for controller in ('graceful', 'mppi'):
+                planner = planner_parameters(model, dict(planner='lattice', controller=controller), resolution=.025)
+                self.assertEqual(planner['allow_reverse_expansion'], controller != 'graceful')
+
+    def test_non_differential_lattice_matches_static_resolution_and_motion(self):
+        import json
+        from vehicle_core.nav_config import planner_parameters
+        for name, kind in [('mecanum', 'omni'), ('orthogonal_omni', 'omni'), ('dual_steer', 'diff')]:
+            for mm in (10, 25, 50):
+                with self.subTest(model=name, grid=mm):
+                    params = planner_parameters(MODELS[name], {'planner': 'lattice'}, resolution=mm / 1000.)
+                    self.assertEqual(params['plugin'], 'nav2_smac_planner::SmacPlannerLattice')
+                    lattice = json.loads((OUTPUT.parents[1] / params['lattice_filepath']).read_text())
+                    meta = lattice['lattice_metadata']
+                    self.assertEqual((meta['motion_model'], meta['grid_resolution']), (kind, mm / 1000.))
+                    self.assertEqual(len(lattice['primitives']), meta['number_of_trajectories'])
+                    self.assertEqual({p['start_angle_index'] for p in lattice['primitives']},
+                                     set(range(meta['num_of_headings'])))
+                    for primitive in lattice['primitives']:
+                        for coord in primitive['poses'][-1][:2]:
+                            self.assertAlmostEqual(coord * 1000 / mm, round(coord * 1000 / mm), places=4)
+
+    def test_direct_nmpc_tuning_and_audit_without_terminal_switch(self):
+        from ros2_ws.src.mrp_bringup.mrp_bringup.nav_audit import targets
+        from vehicle_core.nav_config import is_official_controller
+        for distance in (0., .85):
+            settings = dict(navigation=dict(planner='lattice', controller='nmpc'),
+                            nav_tuning=dict(travel_mode=1, terminal_range_m=distance,
+                                terminal_nmpc_samples=128, terminal_nmpc_horizon=40, terminal_nmpc_lookahead=.75))
+            params = nav_parameters(SimpleNamespace(model=MODELS['dual_steer'], settings=settings, frame=str))
+            follow = params['controller_server']['ros__parameters']['FollowPath']
+            self.assertFalse(is_official_controller(follow['plugin']))
+            self.assertEqual([follow['terminal_nmpc_'+field] for field in ('samples','horizon','lookahead')], [128,40,.75])
+            self.assertIn('FollowPath.terminal_wheel_x', targets(params)['controller_server'])
+
+
     def test_terminal_is_opt_in_and_keeps_requested_limits_and_clearance(self):
         from vehicle_core.nav_config import DIRECT_APPROACH
         model = MODELS['differential']
@@ -86,7 +186,7 @@ class NavSelection(Files):
         bridge = Mock(case=case, run_dir=self.run_dir, sample={'stamp_ns': 100})
 
         def create(_, path):
-            node = path.split('/')[0]
+            node = path.removesuffix('/get_parameters')
             def reply(request):
                 future = Future()
                 values = [SimpleNamespace(type=1, value=groups[node].get(k)) for k in request.names]
@@ -103,7 +203,18 @@ class NavSelection(Files):
                                         'rclpy.parameter': SimpleNamespace(parameter_value_to_python=lambda raw: raw.value)}):
             audit = readback(bridge)
             self.assertEqual(audit['status'], 'matched')
-            self.assertEqual(bridge.destroy_client.call_count, 4)
+            self.assertEqual(bridge.destroy_client.call_count, 6)
+            global_grid = groups['global_costmap/global_costmap']
+            self.assertEqual(global_grid['resolution'], case.planning_grid.resolution)
+            for key in ('inflation_layer.inflation_radius', 'obstacle_layer.scan.raytrace_max_range'):
+                global_grid[key] += .1
+                self.assertIn('global_costmap/global_costmap.'+key, readback(bridge)['differences'])
+                global_grid[key] -= .1
+            local = groups['local_costmap/local_costmap']
+            original = local['resolution']
+            local['resolution'] = original * 2
+            self.assertIn('local_costmap/local_costmap.resolution', readback(bridge)['differences'])
+            local['resolution'] = original
             groups['controller_server']['FollowPath.max_vel_x'] = .123
             audit = readback(bridge)
             self.assertEqual(audit['status'], 'mismatch')
@@ -116,6 +227,61 @@ class NavSelection(Files):
             self.assertEqual(readback(bridge)['status'], 'partial')
             (self.run_dir/'nav2.yaml').write_text('older configuration')
             self.assertEqual(readback(bridge)['status'], 'unavailable')
+
+    def test_readback_separates_unset_declarations_from_missing_generated_values(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock, patch
+        from ros2_ws.src.mrp_bringup.mrp_bringup.nav_audit import readback, targets
+        prepare(self.course, self.run_dir)
+        frozen = verify_run(self.run_dir)
+        types = [2, 0]
+        case = SimpleNamespace(model=frozen.model, settings=frozen.settings, frame=frozen.frame,
+                               planning_grid=frozen.planning_grid, inventory=True)
+        groups = targets(nav_parameters(case))
+        bridge = Mock(case=case, run_dir=self.run_dir, sample={'stamp_ns': 10})
+
+        def create(_, path):
+            node, operation = path.rsplit('/', 1)
+            def reply(req):
+                future = Future()
+                if operation == 'list_parameters':
+                    extra = ['configured', 'optional'] if node == 'collision_monitor' else []
+                    result = SimpleNamespace(result=SimpleNamespace(names=list(groups[node])+extra))
+                elif operation == 'get_parameter_types':
+                    self.assertEqual(req.names, ['configured', 'optional'])
+                    result = SimpleNamespace(types=types)
+                else:
+                    self.assertNotIn('optional', req.names)
+                    values = {**groups[node], 'configured': 42}
+                    result = SimpleNamespace(values=[SimpleNamespace(type=1, value=values[k]) for k in req.names
+                                                     if k in values])
+                future.set_result(result)
+                return future
+            client = Mock()
+            client.call_async.side_effect = reply
+            return client
+
+        services = SimpleNamespace(**{k: SimpleNamespace(Request=SimpleNamespace)
+                                      for k in ('GetParameters', 'ListParameters', 'GetParameterTypes')})
+        bridge.create_client.side_effect = create
+        with patch.dict('sys.modules', {'rcl_interfaces.srv': services,
+                                        'rclpy.parameter': SimpleNamespace(parameter_value_to_python=lambda raw: raw.value)}):
+            audit = readback(bridge)
+            self.assertEqual(audit['status'], 'matched')
+            self.assertEqual(audit['errors'], {})
+            self.assertEqual(audit['unset'], ['collision_monitor.optional'])
+            self.assertEqual(audit['observed']['collision_monitor.configured'], 42)
+            self.assertNotIn('collision_monitor.configured', audit['generated_keys'])
+            types = [2]
+            incomplete = readback(bridge)
+            self.assertEqual(incomplete['status'], 'partial')
+            self.assertEqual(incomplete['missing'], [])
+            self.assertIn('collision_monitor/types', incomplete['errors'])
+            types = [2, 0]
+            del groups['controller_server']['FollowPath.sim_time']
+            partial = readback(bridge)
+            self.assertEqual(partial['status'], 'partial')
+            self.assertEqual(partial['missing'], ['controller_server.FollowPath.sim_time'])
 
     def test_complete_yaml_catalog(self):
         files = dict(catalog())
@@ -154,12 +320,16 @@ class NavSelection(Files):
         self.assertEqual(default_strategy(MODELS['mecanum'])['controller'], 'mppi')
         self.assertEqual(default_strategy(MODELS['mecanum'])['name'], 'State Lattice Omni + MPPI Omni')
         self.assertEqual(default_strategy(MODELS['dual_steer'])['controller'], 'nmpc')
-        self.assertEqual(default_strategy(MODELS['dual_steer'])['docking'], 'NMPC / 位姿 PD + 舵轮控制')
+        self.assertEqual(default_strategy(MODELS['dual_steer'])['docking'], 'NMPC / 低速对正 + 舵轮控制')
         self.assertTrue(any(s['controller'] == 'rpp' for s in strategy_catalog(MODELS['differential'])))
         self.assertFalse(any(s['controller'] == 'rpp' for s in strategy_catalog(MODELS['mecanum'])))
         self.assertFalse(any(s['controller'] == 'graceful' for s in strategy_catalog('carter')))
-        graceful = next(s for s in strategy_catalog(MODELS['mecanum']) if s['controller'] == 'graceful')
-        self.assertEqual(graceful['nav_tuning'], {'travel_mode': 2})
+        # Graceful stays available on holonomic chassis as downward-compatible
+        # diff emulation (lateral banned via travel_mode=2).
+        for name in ('mecanum', 'orthogonal_omni', 'dual_steer'):
+            graceful = next(s for s in strategy_catalog(MODELS[name]) if s['controller'] == 'graceful')
+            self.assertEqual(graceful['nav_tuning']['travel_mode'], 2, name)
+        self.assertEqual([s['controller'] for s in strategy_catalog(MODELS['dual_steer'])], ['nmpc', 'graceful'])
         self.assertIn('舵轮控制', default_strategy(MODELS['dual_steer'])['note'])
 
     def test_smac_mppi_use_vehicle_compatible_navigation_models(self):
@@ -178,9 +348,9 @@ class NavSelection(Files):
                     self.assertTrue(planner['cache_obstacle_heuristic'])
                     self.assertEqual(planner['analytic_expansion_ratio'], 3.5)
                 self.assertIn('PreferForwardCritic', controller['critics'])
-                self.assertEqual(controller['motion_model'], 'DiffDrive')
-                self.assertEqual(controller['vy_max'], 0.)
-                self.assertEqual(controller['vx_min'], 0. if model.holonomic else -model.reverse)
+                self.assertEqual(controller['motion_model'], 'Omni' if model.holonomic else 'DiffDrive')
+                self.assertEqual(controller['vy_max'], model.lateral)
+                self.assertEqual(controller['vx_min'], -model.reverse)
                 self.assertEqual(controller['az_max'], model.angular_accel)
                 self.assertTrue(controller['CostCritic']['consider_footprint'])
                 self.assertTrue(params['controller_server']['ros__parameters']['enable_stamped_cmd_vel'])
@@ -262,7 +432,12 @@ class NavSelection(Files):
                 strategy = default_strategy(model)
                 self.assertEqual((strategy['planner'], strategy['controller']), ('lattice', controller))
                 text = (OUTPUT / name / f'lattice_{controller}.yaml').read_text()
-                self.assertIn('plugin: "mrp_terminal::LatticePlanner"', text)
+                if name == 'differential':
+                    self.assertIn('plugin: "nav2_smac_planner::SmacPlannerLattice"', text)
+                    self.assertIn('plugin: "nav2_mppi_controller::MPPIController"', text)
+                    self.assertNotIn('mrp_terminal::', text)
+                else:
+                    self.assertIn('plugin: "nav2_smac_planner::SmacPlannerLattice"', text)
                 self.assertIn(f'motion_model: "{motion}"', text)
                 self.assertNotIn('Maneuver:', text)
                 if name == 'dual_steer':

@@ -40,7 +40,7 @@ def patrol(root, original):
             and len(state['rounds'])==6 and state['tasks']==base['tasks'],'巡回六段未全部完成或顺序不符')
     robot,=base['robots']
     base.update(done=[],rounds=[])
-    for i,(leg,task) in enumerate(zip(state['rounds'],tasks),1):
+    for i,(leg,task) in enumerate(zip(state['rounds'],tasks, strict=True),1):
         folder=root/f'leg{i:04d}'
         clean(folder)
         if i==1:
@@ -74,7 +74,7 @@ def verify(root, scenario, original):
         with (root/'results.csv').open(encoding='utf-8-sig', newline='') as stream:
             exported=list(csv.DictReader(stream))
         require(len(exported)==len(rows),'批次结果表缺少记录')
-        for row,entry in zip(rows,exported):
+        for row,entry in zip(rows,exported, strict=True):
             require(entry['status']=='passed' and all(entry[k]==row[k] for k in ('run','model','target','variant')),
                     f"{row['run']} 批次明细与原始清单不符")
             folder=root/row['run']

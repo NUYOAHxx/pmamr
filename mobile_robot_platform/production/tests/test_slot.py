@@ -59,7 +59,7 @@ def replay_bay(case, inspect=None):
     pivot,end = departure(m,case.nav_goal,case.turn)
     frames = []
     for phase,target in [('insert',case.goal),('exit',case.nav_goal),('turn',pivot),('depart',end)]:
-        for i in range(2500):
+        for _ in range(2500):
             cmd = (rotate(m,base,m.base(target),case.turn) if phase=='turn' else
                    straight(m,m.center(base),target,phase,0. if phase=='depart' else case.entry_slope))
             frames.append(dict(phase=phase,drive_vxyw=state.twist.vector,demand_vxyw=cmd.vector,
@@ -107,4 +107,5 @@ class Adaptive(TestCase):
             for a in (-.7,.7):
                 self.assertTrue(grid.footprint_free(Pose(a,a*sign,0.),m,.1))
             self.assertFalse(grid.footprint_free(Pose(0,0,0),m,.1,longitudinal=.7,lateral=sign*.7))
+            self.assertFalse(grid.footprint_free(Pose(0,0,0),m,.1,longitudinal=-.7,lateral=-sign*.7))
             self.assertTrue(grid.footprint_free(Pose(-.6,.6*sign,0),m,.1,longitudinal=.7,lateral=sign*.7))

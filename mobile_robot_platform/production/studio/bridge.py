@@ -363,7 +363,6 @@ class KitBridge:
                         "wait": s.get("wait_reason", ""),
                         "retreat": s.get("retreat"),
                         "wait_s": (s["stamp_ns"] - s.get("wait_since_ns", s["stamp_ns"])) / 1e9,
-                        "request": s.get("travel_request"),
                         "phase_s": (s["stamp_ns"] - s.get("phase_stamp_ns", s["stamp_ns"])) / 1e9,
                         "minimum": s.get("minimum_mm"),
                         "model": s["model"],

@@ -1,6 +1,6 @@
 """Resolve sparse Studio dimensions to the existing production vehicle selection."""
 
-from vehicle_core.mechanics import controls, selection as configure
+from vehicle_core.mechanics import controls as controls, selection as configure
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat
@@ -21,9 +21,9 @@ class Structure(BaseModel):
     values: dict[str, StrictFloat | StrictBool] = Field(default_factory=dict, max_length=48)
 
 
-def selection(name, size, speed, structure):
+def selection(name, size, speed, structure, *, motion=None):
     require(structure is None or name == structure.model,"车辆结构与底盘不匹配，请恢复默认结构")
-    return configure(name,size,speed,structure.values if structure else None)
+    return configure(name, size, speed, structure.values if structure else None, motion=motion)
 
 
 def assembly_data(selection):

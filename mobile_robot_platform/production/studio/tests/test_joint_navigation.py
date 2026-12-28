@@ -1,4 +1,5 @@
 """Real USD joint drives, injected PhysX observations and frozen navigation cases."""
+from asyncio import to_thread
 from contextlib import ExitStack
 from math import cos, sin, radians
 from pathlib import Path
@@ -26,7 +27,7 @@ class JointNavigation(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(tmp.cleanup)
-        home = Path(tmp.name).resolve()
+        home = await to_thread(Path(tmp.name).resolve)
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs')),
                                       headers={'X-MRP-Studio':'1'},base_url='http://127.0.0.1')
         self.addAsyncCleanup(self.client.aclose)
@@ -105,7 +106,7 @@ class JointNavigation(IsolatedAsyncioTestCase):
                   for _ in range(2)]
         profiles[0].update(vehicle_source="supplier",robot_plan=self.plan)
         jobs=[[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
-        stops=[dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11])]
+        stops=[dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11], strict=True)]
         plan=dict(jobs=jobs,zones=[],auto=False,dispatch="async",profiles=profiles,
                   routes=[dict(ids=["A","B"],cycles=2),dict(ids=["A","C"])])
         payload=dict(draft=dict(self.draft,stops=stops,mode="fleet",fleet_plan=plan),

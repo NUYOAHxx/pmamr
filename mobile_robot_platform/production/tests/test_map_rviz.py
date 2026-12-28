@@ -39,6 +39,19 @@ class DefaultWarehouseMap(Files):
 
 @unittest.skipIf(Image is None, 'PNG suite requires Pillow (optional for PGM)')
 class PngOccupancyMap(Files):
+    def test_all_grayscale_values_in_both_directions_at_inclusive_thresholds(self):
+        pixels = bytes(range(256))
+        png = self.work / 'ramp.png'
+        yaml = self.work / 'ramp.yaml'
+        Image.frombytes('L', (256, 2), pixels + pixels[::-1]).save(png)
+        for negate in (0, 1):
+            yaml.write_text('image: ramp.png\nresolution: 0.025\norigin: [0, 0, 0]\n'
+                            f'negate: {negate}\nfree_thresh: 0.2\noccupied_thresh: 0.8\n')
+            expected = bytes(1 if v <= 51 else 101 if v >= 204 else 0 for v in pixels)
+            if not negate:
+                expected = expected[::-1]
+            self.assertEqual(load_grid(yaml, png).data, expected[::-1] + expected)
+
     def test_opaque_grayscale_rgba_matches_pgm_and_is_frozen(self):
         width, height, pixels = read_pgm(FIXTURES / 'map.pgm')
         png = self.work / 'map.png'

@@ -87,7 +87,7 @@ def breakdown(rows, partial):
                     best[key] = dict(target=target,model=r['model'],load=load,basis=basis,
                                      dimensions_mm=dims,area_mm2=area,variant=name)
             by_station.extend(best.values())
-        for name,group in complete(variants_all).items():
+        for group in complete(variants_all).values():
             if qualified(group)=='screened':
                 r = group[0]
                 coverage[r.get('load_profile','empty'),r['model']].append(r)

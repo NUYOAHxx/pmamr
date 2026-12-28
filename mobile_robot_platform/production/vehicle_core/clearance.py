@@ -104,7 +104,7 @@ def replay(settings, model, sample, obstacles, record):
         row = next(probes, None)
         require(isinstance(row, list) and len(row) == 4 and
                 all(isinstance(v, list) and len(v) == 3 for v in row[:2]) and
-                all(abs(a-b) <= 1e-10 for a,b in zip((*xyz, *half, yaw), (*row[0], *row[1], row[2]))),
+                all(abs(a-b) <= 1e-10 for a,b in zip((*xyz, *half, yaw), (*row[0], *row[1], row[2]), strict=True)),
                 'missing or inconsistent envelope probe')
         return row[3]
 
@@ -121,4 +121,4 @@ def arrival_label(report):
             return '--'
         kind = 'M' if item['status'] == 'machine' else 'S'
         return f"{kind}{item['gap_mm']:.1f}"
-    return '  '.join(f'{label}:{value(key)}' for label, key in zip('FLRB', DIRECTIONS)) + ' mm'
+    return '  '.join(f'{label}:{value(key)}' for label, key in zip('FLRB', DIRECTIONS, strict=True)) + ' mm'

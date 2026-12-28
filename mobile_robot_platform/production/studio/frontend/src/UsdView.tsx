@@ -2,6 +2,7 @@ import { createPicker } from './usdPicking'
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { sceneFrame, resizeCanvas } from './sceneFrame'
 import { Box, Crosshair, FolderOpen, RefreshCw, Scan } from 'lucide-react'
 import { api, request, message, type Template } from './api'
 import './usd.css'
@@ -225,7 +226,7 @@ function viewport(
   const helper = new T.Box3Helper(new T.Box3(), 0xbf4800)
   helper.visible = false
   scene.add(helper)
-  const render = () => renderer.render(scene, camera)
+  const { render, cancel: cancelFrame } = sceneFrame(() => renderer.render(scene, camera))
   const contextLost = (e: Event) => {
     e.preventDefault()
     el.dataset.lost = '1'
@@ -239,7 +240,7 @@ function viewport(
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = el
     if (!w || !h) return
-    renderer.setSize(w, h)
+    resizeCanvas(renderer, w, h)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     render()
@@ -527,6 +528,7 @@ function viewport(
       helper.dispose()
       material.dispose()
       picker.dispose()
+      cancelFrame()
       renderer.dispose()
       renderer.forceContextLoss()
       canvas.remove()
@@ -580,6 +582,7 @@ function Inspection({
     controls.current?.setEditable(!readonly)
   }, [readonly])
   const { draft: d, edit, template } = project
+  const clearance = Math.max(0, d.static_clearance_m ?? template.clearance)
   const [mode, change] = useState('浏览'),
     [models, setModels] = useState<Record<string, AssemblyData>>({}),
     [problem, report] = useState('')
@@ -634,7 +637,7 @@ function Inspection({
           report('工位数量已达到 24')
           return
         }
-        const base = { gap_mm: Math.max(120, template.clearance * 1000 + 20), side: 'front' }
+        const base = { gap_mm: Math.max(120, clearance * 1000 + 20), side: 'front' }
         if (template.synthetic) {
           const face = binding!.grid.faces
             .filter((f) => f.machine_root === path || path.startsWith(f.machine_root + '/'))
@@ -668,7 +671,7 @@ function Inspection({
       stage(v.map((n) => +n.toFixed(5)))
     }
     controls.current?.place(
-      displayed.map((profile, i) => ({
+      displayed.map((_, i) => ({
         key: 'car' + i,
         pose: pose(i),
         floor: matrix ? binding!.grid.floor : floor,
@@ -676,7 +679,7 @@ function Inspection({
         mode: active,
         active: i === car,
         show: !!matrix || enabled,
-        margin: Math.max(0, template.clearance || 0),
+        margin: clearance,
         pick: () => selectCar?.(i),
         commit,
       })),
@@ -786,7 +789,7 @@ function Inspection({
                 {displayed.length} 辆车 · {models[keys[car]] ? '车辆几何已读取。' : '正在读取车辆几何…'}{' '}
               </>
             )}
-            虚线为车体包络与静态净距 {(template.clearance * 1000).toFixed(0)} mm（取自场景配置）。
+            虚线为车体包络与静态净距 {(clearance * 1000).toFixed(0)} mm（{d.static_clearance_m != null ? '项目覆盖' : '取自场景配置'}）。
             <span className="usdPose">
               世界坐标{' '}
               {pose(car)

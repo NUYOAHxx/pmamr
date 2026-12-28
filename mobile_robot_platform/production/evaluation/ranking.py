@@ -60,9 +60,9 @@ def rank(records, roster, policy='speed'):
         if any(r[k] != first[k] for k in keys for r in rows):
             return []
         values = [by_run[r["run"]] for r in rows]
-        if any(r["status"] != "passed" or planned.get("rejected") for r,planned in zip(values, rows)):
+        if any(r["status"] != "passed" or planned.get("rejected") for r,planned in zip(values, rows, strict=True)):
             continue
-        def p95(key):
+        def p95(key, values=values):
             numbers = sorted(abs(float(r[key])) for r in values)
             if not all(isfinite(n) for n in numbers):
                 raise ValueError("缺少验收指标")

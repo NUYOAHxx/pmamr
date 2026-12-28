@@ -103,7 +103,7 @@ class JointDrive:
 
     def write(self,actual,previous,dt):
         self.data.update(target_rates=list(actual.rates),target_angles=list(actual.steers),
-                         target_steer_rates=[(a-b)/dt for a,b in zip(actual.steers,previous.steers)])
+                         target_steer_rates=[(a-b)/dt for a,b in zip(actual.steers,previous.steers, strict=True)])
         try:
             self.guard(previous,actual,dt)
             for i,w in enumerate(self.model.wheels):
@@ -124,7 +124,7 @@ class JointDrive:
             self.reverse[i] = self.reverse[i]+dt if abs(target)>.5 and abs(rate)>.15 and target*rate<0 else 0.
             require(self.stall[i]<1.,'驱动轮堵转 · '+name+'，请检查驱动增益、制动器和关节映射')
             require(self.reverse[i]<.5,'轮速持续反向 · '+name+'，请检查轴向和驱动响应')
-        error = max(abs(target-angle) for target,angle in zip(actual.steers,self.angles))
+        error = max(abs(target-angle) for target,angle in zip(actual.steers,self.angles, strict=True))
         self.steer_wait = self.steer_wait+dt if error>.02 and actual.steers==previous.steers else 0.
         require(self.steer_wait<2.,'转向未对正，请检查舵关节和零位')
 

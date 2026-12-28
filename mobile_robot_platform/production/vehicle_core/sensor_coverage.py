@@ -7,7 +7,7 @@ from vehicle_core.perception import SCAN_RANGE_MAX, SCAN_RANGE_MIN
 
 def _hit(origin, direction, box):
     near, far = 0., float('inf')
-    for p, v, lo, hi in zip(origin, direction, box[:3], box[3:]):
+    for p, v, lo, hi in zip(origin, direction, box[:3], box[3:], strict=True):
         if abs(v)<1e-10:
             if p<lo or p>hi:
                 return False

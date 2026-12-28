@@ -46,6 +46,36 @@ article:has(.engineering) {
   width: auto;
   max-width: 135px;
 }
+.planBar .clearanceTool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: default;
+}
+.planBar .clearanceTool input[type='range'] {
+  width: 80px;
+  height: 4px;
+  accent-color: #c76b0c;
+  cursor: pointer;
+}
+.planBar .clearanceTool output {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.planBar .clearanceTool button {
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.planBar .clearanceTool button svg { width: 12px; height: 12px; }
 .planBar > button,
 .planBar select,
 .planInspector button,

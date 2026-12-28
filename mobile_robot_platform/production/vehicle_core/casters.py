@@ -102,7 +102,7 @@ def advance(c, angles, before, after):
 @lru_cache(maxsize=128)
 def modules(c):
     """Fixed plate, rotating yoke, rolling wheel in their respective frames."""
-    from vehicle_core.visual import Part, rotation, GRAPHITE, STEEL, DARK, AMBER
+    from vehicle_core.visual import Part, rotation, GRAPHITE, STEEL, AMBER
     r,w,t,h = c.radius,c.width,c.trail,c.height
     zinc = (.60,.66,.70)
     axis = rotation(0,-pi/2)

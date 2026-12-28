@@ -1,0 +1,17 @@
+﻿series,case,domain,model,planner,controller,target,injected_ms,batch_limit,next_batch_limit,passed,readback_status,gap_ms,step,failures
+fault_injection,0,62,differential,navfn,dwb,open,211,4,2,True,matched,216.6534360148944,75,[]
+fault_injection,1,63,differential,navfn,dwb,open,0,4,4,True,matched,65.85105499834754,373,[]
+fault_injection,2,64,differential,navfn,dwb,open,0,4,4,True,matched,33.794939023209736,381,[]
+fault_injection,3,65,differential,navfn,dwb,open,0,4,4,True,matched,34.21668699593283,381,[]
+fault_injection,4,66,differential,navfn,dwb,open,310,2,1,False,matched,312.8344089782331,75,"[""Simulator missed heartbeat: 312.8 ms > 250 ms, step=75"", ""Navigation success not confirmed""]"
+fault_injection,5,67,differential,navfn,dwb,open,0,2,1,True,matched,24.957988993264735,747,[]
+fault_injection,6,68,differential,navfn,dwb,open,0,1,1,True,matched,29.3787139817141,14,[]
+fault_injection,7,69,differential,navfn,dwb,open,0,1,1,True,matched,23.70155099197291,252,[]
+station,0,65,differential,navfn,rpp,P01A,0,4,4,True,matched,35.715356993023306,1088,[]
+station,1,65,differential,navfn,rpp,P06A,0,4,4,True,matched,53.78493099124171,304,[]
+station,2,66,mecanum,navfn,mppi,P01A,0,4,4,True,matched,45.6664590165019,1096,[]
+station,3,66,mecanum,navfn,mppi,P06A,0,4,4,True,matched,41.95574298501015,681,[]
+station,4,67,orthogonal_omni,navfn,mppi,P01A,0,4,4,True,matched,45.297542004846036,423,[]
+station,5,67,orthogonal_omni,navfn,mppi,P06A,0,4,4,True,matched,43.6317450075876,698,[]
+station,6,68,dual_steer,navfn,nmpc,P01A,0,4,4,True,matched,46.4698770083487,423,[]
+station,7,68,dual_steer,navfn,nmpc,P06A,0,4,4,True,matched,28.43817599932663,35,[]

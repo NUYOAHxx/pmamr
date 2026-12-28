@@ -96,7 +96,7 @@ class Watch:
         grid = self.case.grid
         goal = self.case.goal
         points = []
-        for angle,r in zip(ANGLES,ranges):
+        for angle,r in zip(ANGLES, ranges, strict=True):
             if r is None or r>12:
                 continue
             x,y = center.x+r*cos(center.yaw+angle),center.y+r*sin(center.yaw+angle)

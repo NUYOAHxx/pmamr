@@ -80,10 +80,10 @@ def verify_asset_evidence(evidence, spec, input_hashes):
 
     def check(values, expected, tolerance):
         return len(values) == len(expected) and all(type(v) in (int, float) and isfinite(v)
-                and abs(v - ref) <= tolerance for v, ref in zip(values, expected))
+                and abs(v - ref) <= tolerance for v, ref in zip(values, expected, strict=True))
 
     bounds = evidence['body_bounds_m']
-    require(len(bounds) == 2 and all(check(got, ref, CALIBRATION_TOLERANCE) for got, ref in zip(bounds, BOUNDS)),
+    require(len(bounds) == 2 and all(check(got, ref, CALIBRATION_TOLERANCE) for got, ref in zip(bounds, BOUNDS, strict=True)),
             'Carter body bounds are not calibrated')
     for key, sign in (('Left', 1), ('Right', -1)):
         wheel = evidence['wheels'][key]

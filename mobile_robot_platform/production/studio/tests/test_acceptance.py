@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
@@ -11,7 +12,7 @@ class Acceptance(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp=TemporaryDirectory(dir='/tmp')
         self.addCleanup(tmp.cleanup)
-        self.home=Path(tmp.name).resolve()
+        self.home = await to_thread(Path(tmp.name).resolve)
         self.runs=self.home/'runs'
         self.c=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.home,self.runs)),
                                 base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})
@@ -48,7 +49,7 @@ class Acceptance(IsolatedAsyncioTestCase):
         self.assertIn('复核期间试验已更新', response.text)
 
     async def test_suite_fresh_then_tampered(self):
-        for i in range(2):
+        for _ in range(2):
             response=await self.c.post(self.url+'/prepare/all')
             self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(len(list(self.runs.glob('r-*'))),7)
@@ -78,7 +79,7 @@ class Acceptance(IsolatedAsyncioTestCase):
         self.assertEqual((await self.c.post(self.url+'/note',json=body)).status_code,422)
         body['evidence']='记录 01 · 启动需确认'
         (await self.c.post(self.url+'/note',json=body)).raise_for_status()
-        for i in range(2):
+        for _ in range(2):
             (await self.c.post(self.url+'/prepare/traffic')).raise_for_status()
         audit=await self.review()
         self.assertEqual(audit['manual'][0]['evidence'],body['evidence'])

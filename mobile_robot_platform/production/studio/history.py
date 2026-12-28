@@ -611,7 +611,7 @@ def replay_model(root, store=None, parent=None):
             if json.loads(json.dumps(v.snapshot())) != model:
                 return body
             body["assembly"] = mechanics.assembly_data(selection)
-            for wheel, info in zip(v.wheels, body["wheels"]):
+            for wheel, info in zip(v.wheels, body["wheels"], strict=True):
                 fork, rotating = _wheel_geometry(v, wheel)
                 info.update(sign=wheel.motor_sign, fork=[wheel.name+"/"+p.name for p in fork],
                             spinning=[wheel.name+"/"+p.name for p in rotating])

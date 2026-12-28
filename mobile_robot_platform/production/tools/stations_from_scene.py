@@ -15,6 +15,7 @@ must be where the map says it is. Directions that fail are skipped and reported 
 
 Run from the project root:  python3 -B tools/stations_from_scene.py configs/fab-site.course.json
 """
+from itertools import pairwise
 import argparse
 import json
 import math
@@ -100,8 +101,8 @@ def to_map(faces, frame, low, high):
             continue
         # Between consecutive vertex heights the same edges intersect each slice.
         # Pair crossings in order so a concave mesh face can yield disjoint spans.
-        edges = [(a, b) for a, b in zip(points, points[1:] + points[:1]) if a[2] != b[2]]
-        for z0, z1 in zip(levels, levels[1:]):
+        edges = [(a, b) for a, b in zip(points, points[1:] + points[:1], strict=True) if a[2] != b[2]]
+        for z0, z1 in pairwise(levels):
             mid = (z0 + z1) / 2
             spans = []
             for a, b in edges:
@@ -114,7 +115,7 @@ def to_map(faces, frame, low, high):
             require(len(spans) % 2 == 0, '碰撞面切片无效')
             axis = max((0, 1), key=lambda i: max(p[0][i] for p in spans) - min(p[0][i] for p in spans))
             spans.sort(key=lambda p: p[0][axis])
-            for left, right in zip(spans[::2], spans[1::2]):
+            for left, right in zip(spans[::2], spans[1::2], strict=True):
                 corners = left[1:] + right[1:]
                 x, y = left[0]
                 dx, dy = right[0][0] - x, right[0][1] - y
@@ -355,7 +356,7 @@ def stations(course, gap_mm=None, minimum=0.5, maximum=2.0):
     low = floor + model.bottom_z
     half = ((model.envelope[2] - model.envelope[0]) / 2, (model.envelope[3] - model.envelope[1]) / 2)
     stops, report = [], []
-    for ident, root in zip(station_ids(roots), roots):
+    for ident, root in zip(station_ids(roots), roots, strict=True):
         try:
             faces = scene_faces(stage, root)
             shape = to_map(faces, frame, low, low + model.envelope_height)

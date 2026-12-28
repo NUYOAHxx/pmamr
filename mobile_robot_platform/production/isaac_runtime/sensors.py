@@ -68,7 +68,7 @@ class Recorder:
         validate(spec)
         import omni.kit.commands
         import omni.replicator.core as rep
-        from pxr import Gf,UsdGeom
+        from pxr import Gf
         from concurrent.futures import ThreadPoolExecutor
         self.worker = ThreadPoolExecutor(max_workers=1)
         stack.callback(self.worker.shutdown)

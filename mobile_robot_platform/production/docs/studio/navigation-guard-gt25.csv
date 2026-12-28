@@ -1,0 +1,8 @@
+source,project_key,model,planner,controller,precision,original_pass,pass_after,readback,required_mm,min_sampled_mm,run_in_mm,checks,limited,brakes,held,nav_center_mm,corrected,final_center_mm,final_yaw_deg,hold_s,samples,max_gap_ms
+58318f,26866f9bfaf4f3e8ed1aa18c54647280e62e51243f2bc4048657c1c884cf0780,differential,navfn,graceful,True,False,True,matched,100.0,117.3516,450.0,2335,0,0,0,0.0030771,False,0.0030771,0.00052516,0.5,2299,31.7596
+8a8069,0220bce226f17608a32eade2ed3132622fa58b316c70cc6fa0305df6f512eb60,differential,navfn,graceful,False,False,True,matched,100.0,117.3281,450.0,2347,0,0,0,0.0029566,,0.0029566,0.00054287,0.5,2286,95.7078
+b08918,7c403e9dd31f09419bc126737c36cb0d4dcf2c273ed23b16cc92aa5556ce923c,differential,navfn,mppi,True,False,True,matched,100.0,100.6435,0,1609,22,0,0,2.2569252,True,0.0042369,0.00087015,0.5,1573,95.9443
+27ee3c,72fea7852a86a6ba814935baa91ec6dccf1a25416b1e041716c5124000127dd6,mecanum,navfn,mppi,True,True,True,matched,100.0,120.3398,0,1351,0,0,0,78.064162,True,0.0096381,0.00959041,0.5,1315,62.8353
+bb0d33,1783fd9ccdeae67faf84dddb015606ecd59774c845b4242d8dfc8a4919ea1854,orthogonal_omni,lattice,dwb,True,True,True,matched,100.0,117.9045,0,1143,0,0,0,77.8831578,True,0.0024524,0.0001044,0.5,1102,20.5544
+d1d5a5,96c08ec443a82026f850fa4eebbb49c2d3c7f0281ab1dce6dd9ea2c5486c6642,dual_steer,smac,mppi,True,True,True,matched,100.0,112.0705,0,2023,0,0,0,21.4981639,True,0.0097873,0.00989148,0.5,1990,59.7533
+ec2f33,cb978a4d1033915c0895fc17c7d267ca4904854f4eb7256c67223a84b666b538,differential,navfn,graceful,True,False,True,matched,100.0,128.1075,450.0,1957,0,0,0,0.0030468,False,0.0030468,0.00053436,0.5,1895,32.8768

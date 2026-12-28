@@ -113,7 +113,7 @@ def prepare_batch(config, root, screen=False, progress=None):
                     rows.append(dict(run=f'r{len(rows)+1:05d}', variant=variant['id'], model=selection['model'],
                                      target=target['id'],repeat=repeat,rejected=str(exc),failure_code='assembly',
                                      load_profile=variant.get('_profile','empty'),
-                                     **dict(zip(('body_length_mm','body_width_mm','height_mm'),variant['dimensions_mm']))))
+                                     **dict(zip(('body_length_mm','body_width_mm','height_mm'),variant['dimensions_mm'], strict=True))))
             continue
         overrides = tuning(variant if 'nav_tuning' in variant else common)
         nav = navigation_selection(variant if 'navigation' in variant else common, model)
@@ -368,7 +368,7 @@ def metrics(folder, case, points=None):
                     elif fixed_omni:
                         # Demand is already body-limited, but precedes wheel saturation.
                         rates = model.wheel_rates(Twist.from_vector(sample['demand_vxyw']))
-                        ratio = max(abs(r)/w.max_rad_s for r,w in zip(rates, model.wheels))
+                        ratio = max(abs(r)/w.max_rad_s for r,w in zip(rates, model.wheels, strict=True))
                         peak_request = max(peak_request or 0., ratio)
                         if ratio > 1. + 1e-9:
                             wheel_limited_s += dt

@@ -55,7 +55,7 @@ def snapshot(src, stage, target, spec, model):
     require(count, "厂商模型没有可见几何，请检查模型与网格文件")
     box = G.BBoxCache(Usd.TimeCode.Default(), ['default']).ComputeWorldBound(root.GetPrim()).ComputeAlignedRange()
     dims = list(box.GetSize())
-    require(all(0 < a <= b + .0001 for a,b in zip(dims,(model.length, model.width, model.height))),
+    require(all(0 < a <= b + .0001 for a,b in zip(dims,(model.length, model.width, model.height), strict=True)),
             "厂商模型超出车辆尺寸，请核对方向和长宽高 · 实测 mm " + " × ".join(f"{v*1000:.2f}" for v in dims))
     mid = box.GetMidpoint()
     shift.Set(Gf.Vec3d(model.center_x-mid[0], model.center_y-mid[1], -box.GetMin()[2]))

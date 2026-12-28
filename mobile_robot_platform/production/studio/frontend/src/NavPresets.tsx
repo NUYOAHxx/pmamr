@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api, message, type Draft } from './api'
 import type { Props } from './Workspace'
-import { confirmAction } from './confirmAction'
 
 type Policy = Pick<Draft, 'planner' | 'controller' | 'nav_tuning'>
 type Entry = { name: string; revision: number; note: string; policy: Policy }
 type Difference = { key: string; before: unknown; after: unknown }
 type Comparison = { policy: Policy; changes: Difference[]; drift: Difference[] }
-function Diff({ title, rows }: { title: string; rows: Difference[] }) {
+function Diff({ title, rows, open }: { title: string; rows: Difference[]; open?: boolean }) {
   return (
-    <details className="navPresetDiff">
+    <details className="navPresetDiff" open={open}>
       <summary>
         {title} · {rows.length} 项
       </summary>
@@ -95,10 +94,10 @@ export default function NavPresets({ draft, edit }: Pick<Props, 'draft' | 'edit'
   return (
     <details open className="navParams navPresets" onToggle={(e) => expand(e.currentTarget.open)}>
       <summary>
-        <span>策略预设库</span>
+        <span>自定义参数方案库</span>
         <em>{items.length ? `${items.length} 个版本` : '保存与对比'}</em>
       </summary>
-      <p>同车型共享。只保存规划器、控制器和参数覆盖，不替换车辆、场景、任务。</p>
+      <p>同车型共享。保存规划器、控制器和参数覆盖（一组可复用的导航参数方案），不替换车辆、场景或任务。</p>
       <label>
         历史版本
         <select
@@ -119,27 +118,20 @@ export default function NavPresets({ draft, edit }: Pick<Props, 'draft' | 'edit'
       {selected && comparison && (
         <>
           <p>{selected.note || '无适用条件说明'}</p>
-          <Diff title="当前 → 选中版本的生成值" rows={comparison.changes} />
+          <p>应用将替换草稿的规划器、控制器和全部导航参数，包括自定义的地图、雷达与安全参数。保留车体、任务和到站精停开关。</p>
+          <Diff title="当前 → 选中版本的生成值" rows={comparison.changes} open />
           {!!comparison.drift.length && (
             <Diff title="保存时 → 当前车辆重算（有差异）" rows={comparison.drift} />
           )}
           <button
             type="button"
             className="navPresetApply"
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  '应用策略版本',
-                  '将替换当前导航算法及全部导航覆盖值，保留底盘与任务。重新准备后生效。',
-                  '应用到草稿',
-                )
-              ) {
-                edit(comparison.policy)
-                rename(selected.name)
-                describe(selected.note)
-                choose(-1)
-                notify('已应用到草稿。改名另存可复制，保存同名新版本可回滚。')
-              }
+            onClick={() => {
+              edit(comparison.policy)
+              rename(selected.name)
+              describe(selected.note)
+              choose(-1)
+              notify('已应用到草稿：替换当前规划器、控制器及导航参数覆盖，保留底盘与任务。重新准备后生效。')
             }}
           >
             应用 v{selected.revision} 到草稿

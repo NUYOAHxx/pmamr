@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { sceneFrame, resizeCanvas } from './sceneFrame'
 import type { StructureGroup } from './api'
 
 export type Part = {
@@ -151,7 +152,7 @@ export default function VehicleStage({
       meshes = []
       geometries = []
     }
-    const render = () => renderer.render(scene, camera)
+    const { render, cancel } = sceneFrame(() => renderer.render(scene, camera))
     const resize = () => {
       const w = el.clientWidth,
         h = el.clientHeight
@@ -162,7 +163,7 @@ export default function VehicleStage({
       camera.top = k * h
       camera.bottom = -k * h
       camera.updateProjectionMatrix()
-      renderer.setSize(w, h)
+      resizeCanvas(renderer, w, h)
       render()
     }
     const reset = (name: View) => {
@@ -362,6 +363,7 @@ export default function VehicleStage({
       edges.material.dispose()
       grid.geometry.dispose()
       grid.material.dispose()
+      cancel()
       renderer.dispose()
       renderer.forceContextLoss()
       canvas.remove()

@@ -12,7 +12,7 @@ STAGING = '/Carter'
 
 
 def close_vector(observed, expected, tolerance, name):
-    require(max(abs(a - b) for a, b in zip(observed, expected)) <= tolerance,
+    require(max(abs(a - b) for a, b in zip(observed, expected, strict=True)) <= tolerance,
             f'Carter {name} calibration mismatch: {list(observed)} vs {list(expected)}')
 
 
@@ -95,10 +95,10 @@ def audit(stage, model, mapping):
     cache = UsdGeom.XformCache(Usd.TimeCode.Default())
     for name in (STAGING, f'{STAGING}/{CHASSIS}'):
         transform = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(name))
-        for got, expected in zip(transform, Gf.Matrix4d(1.)):
+        for got, expected in zip(transform, Gf.Matrix4d(1.), strict=True):
             close_vector(got, expected, 1e-7, f'{name} frame')
     bounds = mesh_bounds(stage, STAGING)
-    for got, expected in zip(bounds, BOUNDS):
+    for got, expected in zip(bounds, BOUNDS, strict=True):
         close_vector(got, expected, CALIBRATION_TOLERANCE, 'body bounds')
     evidence = {}
     for wheel in model.wheels:
@@ -180,7 +180,7 @@ class CarterAsset:
             files[str(material)] = digest(material)
         self.layer = detach_visuals(source)
         detached_bounds = mesh_bounds(Usd.Stage.Open(self.layer), STAGING)
-        for got, before in zip(detached_bounds, checks['body_bounds_m']):
+        for got, before in zip(detached_bounds, checks['body_bounds_m'], strict=True):
             close_vector(got, before, 1e-7, 'isolated visual bounds')
         self.evidence = dict(checks, kind='official_usd_kinematic_comparison', root_sha256=ROOT_SHA256,
                              variants=self.settings['variants'], drive_map=self.settings['drive_map'],
@@ -205,7 +205,7 @@ class CarterAsset:
     def set_wheels(self, actuation, spins):
         require(not any(actuation.steers), 'Carter does not have driven steering joints')
         actual = []
-        for op, spin in zip(self.ops, spins):
+        for op, spin in zip(self.ops, spins, strict=True):
             require(op.Set(degrees(spin)), 'cannot write Carter wheel spin')
             angle = radians(op.Get())
             require(abs(angle - spin) <= 1e-9, 'cannot read back Carter wheel spin')

@@ -149,7 +149,7 @@ def insert(stage, path, d, prefix=ROOT):
     require(not bounds.IsEmpty(),"无法确定车辆碰撞外廓")
     center,low = bounds.GetMidpoint(),bounds.GetMin()
     if "dimensions" in d:
-        require(all(0 < actual <= configured+.0001 for actual,configured in zip(bounds.GetSize(),d["dimensions"])),
+        require(all(0 < actual <= configured+.0001 for actual,configured in zip(bounds.GetSize(),d["dimensions"], strict=True)),
                 "原车碰撞体超出设置的车体尺寸，请检查方向、长宽高与附件")
     heading.Set(degrees(yaw)+d["rotation"])
     delta = Pose(x,y,yaw).compose(Pose(-center[0],-center[1],0))

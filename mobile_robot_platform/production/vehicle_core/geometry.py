@@ -102,7 +102,7 @@ def drilled_flange(radius,z,pattern,segments):
             angle = atan2(y,x-pitch)
             inner = (pitch+diameter/2*cos(angle),diameter/2*sin(angle))
             rings.append([point(c*u-s*v,s*u+c*v,h) for h in (-z,z) for u,v in ((x,y),inner)])
-        for j,(a,b) in enumerate(zip(rings,rings[1:]+rings[:1])):
+        for j,(a,b) in enumerate(zip(rings,rings[1:]+rings[:1], strict=True)):
             faces.extend(((a[2],b[2],b[3],a[3]),(a[1],b[1],b[0],a[0]),(a[1],a[3],b[3],b[1])))
             if steps<=j<3*steps:
                 faces.append((a[0],b[0],b[2],a[2]))
@@ -127,7 +127,7 @@ def drilled_plate(x,y,z,corner,pattern,steps):
         outline.append((x-corner+corner*cos(angle),y-corner+corner*sin(angle)))
     outline.append((0.,y))
     rings = []
-    for a,b in zip(outline,outline[1:]+outline[:1]):
+    for a,b in zip(outline,outline[1:]+outline[:1], strict=True):
         start,end = [atan2(py-v,px-u) for px,py in (a,b)]
         da = (end-start)%(2*pi)
         count = max(1,ceil(da*2*steps/pi))
@@ -140,7 +140,7 @@ def drilled_plate(x,y,z,corner,pattern,steps):
             rings.append((outer,(u+d*c/2,v+d*s/2)))
     for sx,sy in ((1,1),(-1,1),(-1,-1),(1,-1)):
         ids = [[index((sx*px,sy*py,h)) for h in (-z,z) for px,py in ring] for ring in rings]
-        for a,b in zip(ids,ids[1:]+ids[:1]):
+        for a,b in zip(ids,ids[1:]+ids[:1], strict=True):
             walls = [(a[2],b[2],b[3],a[3]),(a[1],b[1],b[0],a[0]),(a[1],a[3],b[3],b[1])]
             if not any(points[a[0]][k]==points[b[0]][k]==0 for k in (0,1)):
                 walls.append((a[0],b[0],b[2],a[2]))

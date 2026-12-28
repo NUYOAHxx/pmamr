@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>MRP Studio · 离线复制</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#152638;font:16px/1.65 system-ui,sans-serif}
+main{max-width:700px;margin:7vh auto;padding:0 22px}
+header{color:#116956;letter-spacing:.1em;font-size:13px;font-weight:700}
+h1{font-size:30px;margin:8px 0}
+p{color:#485b6c;margin:6px 0 20px}
+section{background:white;padding:24px;border:1px solid #d5dde3;border-radius:14px;margin:16px 0}
+label{display:block;font-weight:650;margin-bottom:8px}
+input,button,textarea{font:inherit}
+input{max-width:100%}
+button{background:#116956;color:white;border:0;border-radius:8px;padding:9px 22px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+code{display:block;overflow-wrap:anywhere;font-size:14px;color:#263949}
+textarea{resize:none;height:56px;border:1px solid #9aaeba;width:100%;padding:12px;border-radius:8px}
+output{display:block;color:#116956;margin-top:10px;overflow-wrap:anywhere}
+[data-error=true]{color:#a72a20}
+</style>
+<main>
+<header>MRP STUDIO / 离线部署</header>
+<h1>复制部署文本</h1>
+<p>本页仅在浏览器本地处理文件，不上传、不执行内容。请先从可信的发布记录取得 TXT 和 SHA-256 摘要。</p>
+<section>
+<label for="source">1　选择 production-copy.txt</label>
+<input id="source" type="file" accept=".txt">
+<p id="size">支持 UTF-8 Base32768 和 ASCII Base85。</p>
+<code id="hash"></code>
+<p>核对上方摘要与 production-copy.txt.sha256 一致后再复制。</p>
+<button type="button" disabled id="copy">复制完整文本</button>
+<output id="status"></output>
+</section>
+<section>
+<label for="check">2　可选的粘贴检查</label>
+<textarea id="check" readonly placeholder="在这里按 Ctrl+V 或 ⌘V，不会显示正文"></textarea>
+<output id="result"></output>
+</section>
+<p>在目标机上保存为 UTF-8 纯文本，关闭自动排版和自动补换行。请在执行前再次核对目标文件的 SHA-256。</p>
+</main>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const source = el('source'), copy = el('copy')
+let text = '', expected = '', version = 0
+function output(id, message, error=false) {
+  el(id).textContent = message
+  el(id).dataset.error = String(error)
+}
+async function digest(bytes) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
+}
+source.onchange = async () => {
+  const token = ++version
+  copy.disabled = true
+  text = expected = ''
+  for (const id of ['size','hash','status','result']) output(id,'')
+  const file = source.files[0]
+  if (!file) return
+  try {
+    const data = await file.arrayBuffer()
+    const body = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data)
+    if (!body.startsWith('# MRP offline source bundle.') || !/# END OF MRP BUNDLE\n?$/.test(body))
+      throw Error('请选择首尾完整的 MRP 自解包 TXT 文件。')
+    const sha = await digest(data)
+    if (token !== version) return
+    text = body
+    expected = sha
+    output('size',body.length.toLocaleString()+' 个 UTF-16 单元 · '+data.byteLength.toLocaleString()+' 字节')
+    output('hash',sha)
+    copy.disabled = false
+  } catch (err) {
+    if (token === version) output('status','无法读取或核验文件。'+err.message,true)
+  }
+}
+copy.onclick = async () => {
+  if (!text) return
+  const token = version
+  try {
+    // Keep the millions of encoded characters out of the layout engine.
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
+    else throw Error('clipboard unavailable')
+  } catch {
+    let sent = false
+    const transfer = e => {
+      e.clipboardData.setData('text/plain',text)
+      e.preventDefault()
+      sent = true
+    }
+    if (token !== version) return
+    document.addEventListener('copy',transfer,{once:true})
+    try { document.execCommand('copy') } finally { document.removeEventListener('copy',transfer) }
+    if (!sent) return output('status','浏览器不允许复制，请使用本地纯文本编辑器。',true)
+  }
+  if (token === version) output('status','已发送到剪贴板。可在下方粘贴检查完整性。')
+}
+el('check').onpaste = async e => {
+  e.preventDefault()
+  if (!expected) return output('result','请先选择需要核对的 TXT 文件。',true)
+  const token = version
+  const bytes = new TextEncoder().encode(e.clipboardData.getData('text/plain'))
+  const sha = await digest(bytes)
+  if (token !== version) return
+  const same = sha === expected
+  output('result',same ? '粘贴内容与所选文件逐字节一致。' : '内容不一致，请检查截断、编码和换行。粘贴摘要为 '+sha,!same)
+}
+</script>
+</html>

@@ -54,7 +54,6 @@ class Channel:
             from vehicle_core.live_bay import Watch
             self.control.watch = Watch(scene.case)
         self.sample = None
-        self.travel_request = None
         self.wait_reason = ""
         self.wait_since = 0
         self.arrival = None
@@ -158,7 +157,6 @@ class Channel:
                     self.last_scan = self.arrival = self.alignment = None
                     self.released = False
                 if isinstance(message, dict) and message.get('kind') == 'drive' and 'sent_wall_ns' in message:
-                    self.travel_request = message.get('travel_request')
                     delay = time.monotonic_ns() - message['sent_wall_ns']
                     if delay >= 0:
                         self.wire_ms.append(delay/1e6)
@@ -197,7 +195,7 @@ class Channel:
             # Use measured motion for sweep coverage. The predicted pose is never applied.
             radius = max(hypot(x,y) for x,y in self.model.footprint)
             distance = max(distance,self.dt*(self.measured.speed + abs(self.measured.w)*radius))
-            error = max(abs(a-b) for a,b in zip(self.physical.angles,self.next_state.steers))
+            error = max(abs(a-b) for a,b in zip(self.physical.angles,self.next_state.steers, strict=True))
             if error>.02 and self.actual.twist==STOP:
                 self.next_state = replace(self.next_state,twist=STOP,rates=(0.,)*len(self.model.wheels),mode='aligning')
             require(self.actual.twist==STOP or error<.1,'原车舵角跟踪偏差过大')
@@ -226,8 +224,8 @@ class Channel:
             steers = drive.angles[:]
         else:
             rates = actual.rates if self.model.steering else tuple(
-                (old + new) / 2 for old, new in zip(previous.rates, actual.rates))
-            spins = [pos + self.dt * rate for pos, rate in zip(self.spins, rates)]
+                (old + new) / 2 for old, new in zip(previous.rates, actual.rates, strict=True))
+            spins = [pos + self.dt * rate for pos, rate in zip(self.spins, rates, strict=True)]
             steers, self.spins = self.scene.set_wheels(actual, spins)
             if self.candidate != self.previous:
                 self.scene.set_pose(self.candidate)
@@ -235,7 +233,7 @@ class Channel:
             self.pose = raw_pose(raw)
             if self.caster_angles:
                 angles = [advance(c,q,self.previous,self.pose)
-                          for c,q in zip(layout(self.model),self.caster_angles)]
+                          for c,q in zip(layout(self.model),self.caster_angles, strict=True)]
                 if self.reset or angles != self.caster_angles:
                     self.scene.set_casters(angles)
                 self.caster_angles = angles
@@ -271,7 +269,7 @@ class Channel:
                            actuation=actual.mode, demand_vxyw=list(self.demand.vector),
                            drive_vxyw=list(actual.twist.vector), wheel_rad_s=list(actual.rates),
                            wheel_position_rad=self.spins, steer_rad=steers, measured_vxyw=list(measured.vector),
-                           steer_rad_s=[(new-old)/self.dt for new, old in zip(steers, previous.steers)],
+                           steer_rad_s=[(new-old)/self.dt for new, old in zip(steers, previous.steers, strict=True)],
                            dispatched=self.released, queued=control.queued, yielding=self.waiting)
         if self.physical:
             from vehicle_core.protocol import validate_sample
@@ -279,8 +277,6 @@ class Channel:
             validate_sample(self.sample,self.model,self.scene.case.settings.get('travel_policy'))
         if reason:
             self.sample.update(wait_reason=reason, wait_since_ns=self.wait_since)
-        if control.phase == "nav" and self.travel_request in ("start", "bend", "obstacle", "clear"):
-            self.sample["travel_request"] = self.travel_request
         if self.destinations:
             if getattr(self,"alternate",False):
                 self.sample["alternate"] = True

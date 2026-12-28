@@ -1,3 +1,4 @@
+from asyncio import to_thread
 import base64
 import io
 import json
@@ -20,7 +21,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name).resolve()
+        self.home = await to_thread(Path(tmp.name).resolve)
         self.runs = self.home / "runs"
         self.other = self.home / "course.json"
         raw = json.loads(FAB.read_text())
@@ -41,6 +42,256 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def save(self, draft):
         return (await self.client.post("/api/projects", json=draft)).raise_for_status().json()
 
+    async def test_fab_25mm_point_goals(self):
+        layout = dict(opening_deg=60, aisle_mm=3200, machine_spacing_mm=1200,
+                      grid_mm=25, offsets=[[0, 0, 0]] * 3)
+        for x, y in [(5, 2.5), (6.6, 3.6)]:
+            draft = dict(self.draft, layout=layout, single_goal=True, goal=[x, y, radians(120)],
+                         nav_tuning={'local_resolution_m': .025})
+            result = (await self.client.post('/api/planar/preview', json=draft)).raise_for_status().json()
+            self.assertEqual((result['resolution'], result['width'], result['height']), (.025, 599, 280))
+            self.assertEqual(result['stops'][0][1], draft['goal'])
+            rules = [dict(axis='x', sign=-1, bounds=[4., .7, 10., 2.4])]
+            directed = (await self.client.post('/api/planar/preview',
+                        json=dict(draft, direction_checks=rules))).raise_for_status().json()
+            self.assertEqual(directed['direction_checks'], rules)
+            self.assertNotEqual(directed['key'], result['key'])
+            self.assertEqual(directed['stops'], result['stops'])
+            reroute = dict(draft, direction_checks=rules, direction_detour=True)
+            detour = (await self.client.post('/api/planar/preview', json=reroute)).raise_for_status().json()
+            self.assertTrue(detour['direction_detour'])
+            self.assertNotEqual(detour['key'], directed['key'])
+            disturbed = (await self.client.post('/api/planar/preview',
+                         json=dict(reroute, drive_rise_ms=80))).raise_for_status().json()
+            self.assertEqual(disturbed['drive_rise_ms'], 80)
+            self.assertNotEqual(disturbed['key'], detour['key'])
+            self.assertEqual(disturbed['stops'], result['stops'])
+            for invalid in (dict(direction_detour=True), dict(drive_rise_ms=301),
+                            dict(drive_rise_ms=True), dict(drive_rise_ms=80, mode='fleet')):
+                response = await self.client.post('/api/planar/preview', json=draft | invalid)
+                self.assertIn(response.status_code, (400,422))
+            lattice = dict(draft, model='differential', planner='lattice', controller='mppi',
+                           nav_tuning={'local_resolution_m': .05})
+            preview = (await self.client.post('/api/navigation-preview', json=lattice)).raise_for_status().json()
+            self.assertEqual(preview['planner']['lattice_filepath'], 'configs/nav2/lattice/diff_25mm/output.json')
+            self.assertEqual(preview['costmaps']['global']['resolution'], .025)
+            self.assertEqual(preview['costmaps']['local']['resolution'], .05)
+            self.assertEqual(preview['planner']['lookup_table_size'], 10.)
+            self.assertTrue(all(p['status'] == 'ok' for p in result['preflight']))
+
+    async def test_precision_handoff_and_map_resolution_match_both_previews(self):
+        base = dict(self.setup['templates'][0]['new_project'], model='dual_steer', planner='lattice',
+                    controller='nmpc', precision_stop=True, single_goal=True, goal=[5., 2.5, radians(115)])
+        for options, resolution, source in [
+                ({}, .025, '跟随静态地图'),
+                ({'local_resolution_m': .025}, .025, '固定值与当前地图相同'),
+                ({'local_resolution_m': .05, 'goal_xy_m': .001}, .05, '项目覆盖')]:
+            draft = dict(base, nav_tuning=options)
+            nav = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            plan = (await self.client.post('/api/planar/preview', json=draft)).raise_for_status().json()
+            self.assertEqual(nav['inventory']['fields']['local_resolution_m']['source'], source)
+            self.assertEqual(nav['costmaps']['local']['resolution'], resolution)
+            self.assertEqual(plan['settings']['nav_tuning']['local_resolution_m'], resolution)
+            self.assertEqual(plan['goal_mm'], options.get('goal_xy_m', .003) * 1000)
+            self.assertEqual(nav['goal']['xy_goal_tolerance'] * 1000, plan['goal_mm'])
+            self.assertEqual(plan['goal_yaw_rad'], radians(3))
+            self.assertIsNone(plan['arrival_profile'])
+            limits = {item['key']: item['value'] for item in nav['inventory']['rows']}
+            self.assertEqual(limits['planar.center_m'], .00001)
+            self.assertEqual(limits['planar.heading_rad'], radians(.01))
+
+    async def test_station_fit_has_no_implicit_layout_or_persistence_changes(self):
+        original = dict(self.draft, mode='single', model='differential', size=[840,510,612],
+                        static_clearance_m=.1, entry_mm=250, start=[7.485,1.6,1.57],
+                        layout=dict(opening_deg=60, aisle_mm=3200, machine_spacing_mm=1200,
+                                    grid_mm=25, offsets=[[0,0,0]]*3),
+                        stops=[dict(id='A', face='P01A', gap_mm=120)])
+        before = (await self.client.get('/api/start')).json()['projects']
+        review = (await self.client.post('/api/station-fit', json=original)).raise_for_status().json()
+        self.assertEqual(review['rows'][0]['status'], 'clearance')
+        self.assertEqual(review['variant']['layout']['opening_deg'], 65)
+        self.assertEqual(review['variant']['rows'][0]['suggestion']['gap_mm'], 140)
+        self.assertEqual(before, (await self.client.get('/api/start')).json()['projects'])
+
+    async def test_point_recommendation_runs_with_or_without_precision(self):
+        catalog = self.setup['templates'][0]['strategy_catalog']['differential']
+        preset, = (entry for entry in catalog if entry.get('point_default'))
+        self.assertEqual((preset['planner'], preset['controller']), ('smac', 'graceful'))
+        for enabled in (True, False):
+            draft = dict(self.draft, model='differential', single_goal=True,
+                         goal=[5., 2.5, 2.09439510239], precision_stop=enabled,
+                         planner=preset['planner'], controller=preset['controller'],
+                         nav_tuning=dict(preset['nav_tuning'], local_resolution_m=.025))
+            nav = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            preview = (await self.client.post('/api/planar/preview', json=draft)).raise_for_status().json()
+            self.assertEqual(nav['planner']['angle_quantization_bins'], 360)
+            # Dense headings retain the 130-cell precomputation budget across grid sizes.
+            self.assertAlmostEqual(nav['planner']['lookup_table_size'], 130*preview['resolution'])
+            self.assertEqual(nav['costmaps']['global']['resolution'], preview['resolution'])
+            self.assertEqual(nav['control_hz'], 50.)
+            self.assertEqual(nav['controllers']['FollowPath']['slowdown_radius'], .18)
+            self.assertEqual(preview['goal_mm'], 3. if enabled else .005)
+            self.assertEqual(preview['precision_stop'], enabled)
+            self.assertFalse(preview['terminal'])
+
+    async def test_point_catalog_matches_preview_for_every_chassis(self):
+        catalog = self.setup['templates'][0]['point_strategies']
+        for name in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
+            for s in catalog[name]:
+                with self.subTest(model=name, preset=s['name']):
+                    draft = dict(self.draft, model=name, single_goal=True, goal=[5., 2.5, 2.09439510239],
+                                 layout=dict(opening_deg=60, aisle_mm=3200, machine_spacing_mm=1200,
+                                             grid_mm=25, offsets=[[0, 0, 0]] * 3),
+                                 planner=s['planner'], controller=s['controller'], precision_stop=s['precision_stop'],
+                                 nav_tuning=dict(s['nav_tuning'], local_resolution_m=.025))
+                    nav = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+                    plan = (await self.client.post('/api/planar/preview', json=draft)).raise_for_status().json()
+                    self.assertEqual(nav['costmaps']['local']['resolution'], .025)
+                    self.assertEqual(plan['resolution'], .025)
+                    self.assertFalse(nav['review']['inactive'])
+                    ledger = nav['inventory']
+                    for key, field in ledger['fields'].items():
+                        if not field['reason'] and key not in draft['nav_tuning']:
+                            self.assertIn(key, ledger['defaults'])
+                    for key in ('tolerance', 'max_planning_time', 'angle_quantization_bins', 'minimum_turning_radius'):
+                        if key in nav['planner'] and key not in draft['nav_tuning']:
+                            self.assertEqual(ledger['defaults'][key], nav['planner'][key])
+                    if s['planner'] == 'smac' and s['controller'] == 'graceful':
+                        self.assertEqual(nav['planner']['minimum_turning_radius'], .65)
+                        self.assertNotIn('minimum_turning_radius', plan['settings']['nav_tuning'])
+                        self.assertEqual(plan['planner']['minimum_turning_radius'], nav['inventory']['turn']['auto'])
+                    self.assertEqual(plan['precision_stop'], s['precision_stop'])
+                    self.assertAlmostEqual(nav['goal']['xy_goal_tolerance']*1000, plan['goal_mm'])
+                    self.assertAlmostEqual(nav['goal']['yaw_goal_tolerance'], plan['goal_yaw_rad'])
+                    if s['planner'] == 'lattice':
+                        self.assertTrue(nav['planner']['lattice_filepath'].endswith('_25mm/output.json'))
+                    if s['controller'] == 'graceful':
+                        self.assertEqual(nav['controllers']['FollowPath']['slowdown_radius'],
+                                         s['nav_tuning']['graceful_slowdown_m'])
+
+    async def test_rotation_sampler_tracks_loaded_speed_and_preserves_manual_override(self):
+        draft = dict(self.draft, model='mecanum', vehicle_source='design', planner='navfn', controller='dwb',
+                     nav_tuning={'local_resolution_m': .025}, size=[840,510,612], speed=1.2, motion={})
+        for speed, override, expected in [(100,None,26), (70,None,20), (100,20,20)]:
+            draft['structure'] = dict(model='mecanum', values=dict(loaded=True, load_speed_pct=speed))
+            if override:
+                draft['nav_tuning']['yaw_samples'] = override
+            nav = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            self.assertEqual(nav['controllers']['FollowPath']['vtheta_samples'], expected)
+            inventory = nav['inventory']
+            if not override:
+                self.assertEqual(inventory['defaults']['yaw_samples'], expected)
+            floor = next(r for r in inventory['rows'] if r['key'] == 'dwb.rotation_floor')
+            self.assertEqual(floor['value'] >= nav['goal']['rot_stopped_velocity'], bool(override))
+            self.assertEqual(inventory['fields']['yaw_samples']['source'],
+                             '项目覆盖' if override else '角速度与停稳门槛推导')
+
+    async def test_payload_changes_radius_and_limits_without_replacing_explicit_values(self):
+        d = dict(self.draft, model='mecanum', vehicle_source='design', planner='smac', controller='graceful',
+                 size=[840, 510, 612], speed=1.2, motion=dict(linear_accel=.4, lateral=.4),
+                 nav_tuning={'local_resolution_m': .025}, static_clearance_m=.1, single_goal=True)
+        async def nav():
+            return (await self.client.post('/api/navigation-preview', json=d)).raise_for_status().json()
+        empty = await nav()
+        self.assertEqual(empty['inventory']['turn']['radius'], .65)
+        d['size'][0] = 1040
+        resized = await nav()
+        self.assertGreater(resized['inventory']['turn']['radius'], .65)
+        d['structure'] = dict(model='mecanum', values=dict(loaded=True, load_width=870, load_y=100,
+                                                          load_speed_pct=70, load_accel_pct=60))
+        loaded = await nav()
+        turn = loaded['inventory']['turn']
+        self.assertGreater(turn['auto'], resized['inventory']['turn']['auto'])
+        self.assertEqual(turn['radius'], loaded['planner']['minimum_turning_radius'])
+        self.assertAlmostEqual(loaded['forward'], .84)
+        self.assertAlmostEqual(loaded['smoother']['max_accel'][0], .24)
+        self.assertEqual(loaded['inventory']['defaults']['travel_mode'], 2)
+        self.assertTrue(loaded['inventory']['fields']['travel_mode']['locked'])
+        rows = {r['key']:r['value'] for r in loaded['inventory']['rows']}
+        self.assertEqual((rows['vehicle.load_speed_pct'], rows['vehicle.load_accel_pct']), (70, 60))
+        for costmap in loaded['costmaps'].values():
+            self.assertEqual(costmap['footprint_padding'], .1)
+        d['nav_tuning']['minimum_turning_radius'] = .91
+        manual = await nav()
+        self.assertEqual((manual['inventory']['turn']['radius'], manual['inventory']['turn']['auto']), (.91, turn['auto']))
+        self.assertAlmostEqual(manual['planner']['analytic_expansion_max_length'], 3.64)
+        d.update(controller='mppi', planner='navfn', nav_tuning=dict(terminal_range_m=.8,
+                 terminal_lateral_speed=.7, local_resolution_m=.025))
+        constrained = await nav()
+        self.assertAlmostEqual(constrained['controllers']['FollowPath']['terminal_lateral_speed'], .28)
+        self.assertEqual(constrained['inventory']['turn']['kind'], 'grid')
+        self.assertIn('terminal_lateral_speed', {r['key'] for r in constrained['review']['changes']})
+
+    async def test_station_presets_and_navigation_use_same_gate_parameters(self):
+        catalog = self.setup['templates'][0]['station_strategies']
+        for name in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
+            main, = (item for item in catalog[name] if item.get('default'))
+            self.assertEqual(main['planner'], 'navfn')
+            self.assertEqual(main['controller'], 'rpp' if name == 'differential' else 'mppi')
+            if name != 'differential':
+                self.assertEqual(main['nav_tuning']['travel_mode'], 0)
+            for s in catalog[name]:
+                with self.subTest(model=name, preset=s['name']):
+                    opts = dict(s['nav_tuning'], local_resolution_m=.025)
+                    draft = dict(self.draft, model=name, vehicle_source='design', size=[840,510,612],
+                                 single_goal=False, static_clearance_m=.1, start=[7.485,1.6,1.57079632679],
+                                 layout=dict(opening_deg=65, aisle_mm=3200, machine_spacing_mm=1200,
+                                             grid_mm=25, offsets=[[0, 0, 0]] * 3),
+                                 stops=[dict(id=n, face=n, gap_mm=145) for n in ['P01A','P02A']],
+                                 route=dict(ids=['P01A','P02A']), entry_mm=250, planner=s['planner'],
+                                 controller=s['controller'], precision_stop=s['precision_stop'], nav_tuning=opts)
+                    nav = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+                    plan = (await self.client.post('/api/planar/preview', json=draft)).raise_for_status().json()
+                    self.assertTrue(plan['continuous'] and plan['precision_stop'])
+                    self.assertFalse(nav['review']['inactive'])
+                    self.assertEqual(len(plan['entries']), 2)
+                    self.assertEqual(plan['settings']['nav_tuning'], nav['arrival_defaults'] | opts)
+                    if s['controller'] == 'graceful' and s['planner'] in ('smac2d', 'lattice') and name == 'differential':
+                        self.assertEqual(plan['settings']['nav_tuning']['goal_xy_m'], .05)
+                        self.assertAlmostEqual(plan['goal_mm'], 14. if s['planner'] == 'smac2d' else 50.)
+                    self.assertAlmostEqual(nav['goal']['xy_goal_tolerance']*1000, plan['goal_mm'])
+                    self.assertAlmostEqual(nav['goal']['yaw_goal_tolerance'], plan['goal_yaw_rad'])
+                    if s['planner'] == 'lattice':
+                        self.assertEqual(nav['planner']['plugin'], 'nav2_smac_planner::SmacPlannerLattice')
+                    if s.get('default') and name != 'differential':
+                        self.assertEqual(list(nav['controllers']), ['FollowPath'])
+                        self.assertIn('MrpAxisCritic', nav['controllers']['FollowPath']['critics'])
+
+    async def test_point_precision_handoff_respects_explicit_overrides(self):
+        draft = dict(self.draft, single_goal=True, planner='lattice', controller='mppi',
+                     goal=[5., 2.5, 2.09439510239], nav_tuning={})
+        for enabled, overrides, expected in [(True, {}, 100.), (False, {}, 3.), (False, {'goal_xy_m': .001}, 1.),
+                                             (True, {'goal_xy_m': .04}, 40.)]:
+            request = dict(draft, precision_stop=enabled, nav_tuning=overrides)
+            result = (await self.client.post('/api/planar/preview', json=request)).raise_for_status().json()
+            preview = (await self.client.post('/api/navigation-preview', json=request)).raise_for_status().json()
+            self.assertAlmostEqual(preview['goal']['xy_goal_tolerance'] * 1000, expected)
+            self.assertAlmostEqual(result['goal_mm'], expected)
+            self.assertEqual(result['arrival_profile'], None if enabled else 'point-3mm-v1')
+            self.assertEqual(preview['arrival_profile'], result['arrival_profile'])
+            self.assertFalse(result['terminal'])
+
+    def test_point_ranking_requires_matching_fixed_and_slice_tuning(self):
+        from studio import strategy_evidence as evidence
+        from unittest.mock import patch
+        common = dict(model='differential', planner='navfn', controller='dwb', mode='on', passed='True')
+        fixed = [dict(common, site=s, batch='first', preset='{}', tuning='{}', readback_status='matched')
+                 for s in ('open','near')]
+        sliced = [dict(common, batch=s, tuning='{}', candidate='', readback='matched', evidence='rechecked')
+                  for s in ('pm32-all','pm32-continuous')]
+        def sample():
+            evidence.point_samples.cache_clear()
+            option = dict(planner='navfn',controller='dwb',nav_tuning={})
+            return evidence.with_samples('differential', [option])[0]['evidence']
+        self.addCleanup(evidence.point_samples.cache_clear)
+        with patch.object(evidence, 'records', side_effect=lambda name: sliced if name.startswith('slice-') else fixed):
+            self.assertEqual(sample()['on']['passed'], 4)
+            sliced[1]['tuning'] = '{"travel_mode":1}'
+            self.assertNotIn('on', sample())
+            sliced[1]['tuning'] = '{}'
+            fixed[0]['preset'] = '{"travel_mode":1}'
+            self.assertNotIn('on', sample())
+
     async def test_template_exposes_vehicle_strategy_catalog(self):
         catalog = self.setup["templates"][0]["strategy_catalog"]
         differential = catalog["differential"]
@@ -50,7 +301,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         mecanum = catalog["mecanum"]
         self.assertFalse(any(entry["controller"] == "rpp" for entry in mecanum))
         graceful = next(entry for entry in mecanum if entry["controller"] == "graceful")
-        self.assertEqual(graceful["nav_tuning"], {"travel_mode": 2})
+        self.assertEqual(graceful["nav_tuning"]["travel_mode"], 2)
 
     async def test_vehicle_check_ignores_route_and_validates_physics(self):
         from vehicle_core.physics import DEFAULTS
@@ -178,7 +429,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         from vehicle_core.model import Pose
         from vehicle_core.supply import A,B,Supply,verify
         from vehicle_core.patrol import reservations
-        stops=[dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("取等交待",[11,13,7,5])]
+        stops=[dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("取等交待",[11,13,7,5], strict=True)]
         jobs=[[3,1.6,0,9,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
         plan=dict(jobs=jobs,zones=[],auto=False,dispatch="async",supply=True,routes=[None,dict(ids=list("取等交待"))])
         if alternate:
@@ -578,7 +829,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                     roof_lidar=True,integrated_sensors=True,mounted_navigation=True)
         d=dict(self.draft,model='differential',structure=dict(model='differential',values=values))
         info=(await self.client.post('/api/check',json=d)).raise_for_status().json()
-        for axis,expected in zip(('length','width','height'),(840,510,612)):
+        for axis,expected in zip(('length','width','height'),(840,510,612), strict=True):
             self.assertAlmostEqual(info['envelope_'+axis+'_mm'],expected)
         report=(await self.client.post('/api/navigation-safety',json=d)).raise_for_status().json()
         self.assertIsNone(report['scan']['origin'])
@@ -713,7 +964,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         root = self.runs/batch['id']
         rows = json.loads((root/'batch.json').read_text())
         self.assertEqual(len(rows), 2)
-        for row, value in zip(rows, [1.1,1.7]):
+        for row, value in zip(rows, [1.1,1.7], strict=True):
             self.assertEqual(row['nav_tuning'], dict(rpp_time_s=value, tolerance=.032))
             yaml = (root/row['run']/'nav2.yaml').read_text()
             self.assertIn(f'lookahead_time: {value}', yaml)
@@ -808,8 +1059,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data['progress']['required_movement_radius'], .08)
         writes = {r['key']:r['generated'] for r in data['review']['writes']}
         self.assertEqual(set(writes['goal_xy_m'].values()),{.06})
-        self.assertEqual(len(writes['goal_xy_m']),3)
-        self.assertEqual(list(writes['goal_linear_mps'].values()), [.02]*3)
+        self.assertEqual(len(writes['goal_xy_m']),2)
+        self.assertEqual(list(writes['goal_linear_mps'].values()), [.02]*2)
         options['goal_stopped'] = 0
         data = (await self.client.post(url,json=draft)).raise_for_status().json()
         self.assertNotIn('trans_stopped_velocity',data['goal'])
@@ -876,24 +1127,49 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post('/api/navigation-preview',json=draft)).status_code,422)
 
     def test_fleet_replay_requires_common_ticks_even_if_one_robot_finishes_first(self):
-        from studio.planar import verify_fleet_ticks
+        from studio.planar_evidence import verify_fleet_ticks
         def trace(*times):
             return dict(samples=[[t] for t in times])
         verify_fleet_ticks([trace(.02, .04), trace(.02, .04, .06)])
-        for peer in (trace(), trace(.02,.05), trace(.04,.06), trace(.02,.04,.04)):
+        for peer in (trace(), trace(.02,.05), trace(.04,.06), trace(.02,.04,.04), trace(.02,.04,.31)):
             with self.assertRaises(ValueError):
                 verify_fleet_ticks([trace(.02,.04), peer])
+        with self.assertRaises(ValueError):
+            verify_fleet_ticks([trace(.3), trace(.3)])
 
     async def test_fleet_rehearsal_freezes_each_profile_and_requires_supported_jobs(self):
         jobs = [[3,1.6,0,5,1.6,0,2], [9,1.6,0,11,1.6,0,1]]
         first = dict(model='differential', size=[840,510,612], speed=.6, planner='navfn', controller='mppi')
         second = dict(first, controller='rpp', nav_tuning=self.setup['templates'][0]['native_rpp_straight'])
         plan = dict(jobs=jobs, profiles=[first,second], auto=False, zones=[])
-        draft = dict(self.draft, mode='fleet', fleet_plan=plan)
+        draft = dict(self.draft, mode='fleet', fleet_plan=plan, precision_stop=True)
         async def preview(**changes):
             return await self.client.post('/api/planar/preview', json=dict(draft, fleet_plan=dict(plan, **changes)))
         data = (await preview()).raise_for_status().json()
         self.assertEqual([m['controller'] for m in data['members']], ['mppi','rpp'])
+        self.assertIs(data['precision_stop'], False)
+        self.assertIsNone(data['arrival_profile'])
+        enabled = (await preview(precision_stop=True)).raise_for_status().json()
+        self.assertTrue(enabled['precision_stop'])
+        self.assertTrue(all(m['precision_stop'] for m in enabled['members']))
+        self.assertNotEqual(enabled['key'], data['key'])
+        self.assertEqual(enabled['members'][0]['goal_mm'], 100)
+        selected = dict(draft, **first, fleet_plan=dict(plan, precision_stop=True))
+        actual = (await self.client.post('/api/navigation-preview', json=selected)).raise_for_status().json()
+        self.assertEqual(actual['goal']['xy_goal_tolerance']*1000, enabled['members'][0]['goal_mm'])
+        self.assertAlmostEqual(actual['goal']['yaw_goal_tolerance'], enabled['members'][0]['goal_yaw_rad'])
+        # Park single-point path options without changing the underlying single-car draft.
+        carry = dict(draft, hybrid_approach='turn', link_grid_goal=True, align_before_goal=True,
+                     straighten_pivot=True)
+        for route in ('planar/preview', 'navigation-preview'):
+            original = (await self.client.post('/api/'+route, json=draft)).raise_for_status().json()
+            scoped = (await self.client.post('/api/'+route, json=carry)).raise_for_status().json()
+            self.assertEqual(original, scoped)
+        self.assertEqual((await self.client.post('/api/planar/preview',
+            json=dict(carry, drive_rise_ms=80))).status_code, 422)
+        self.assertAlmostEqual(data['members'][0]['goal_yaw_rad'], radians(.01))
+        for index in (1, 2):
+            self.assertEqual(sum(c['message'].startswith(f'车 {index} · ') for c in data['preflight']), 2)
         self.assertEqual(data['members'][1]['goal_mm'], .01)
         self.assertAlmostEqual(data['members'][0]['box'][2], .84)
         self.assertAlmostEqual(data['members'][0]['box'][3], .51)
@@ -914,9 +1190,27 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                         dict(routes=[dict(ids=['S1']),None]), dict(zones=[{'kind':'lane_x'}])):
             self.assertEqual((await preview(**invalid)).status_code, 422)
 
+    async def test_fleet_radius_is_a_preset_suggestion_and_point_checker_is_separate(self):
+        draft = dict(self.draft, model='differential', vehicle_source='design', size=[840,510,612],
+                     planner='smac', controller='graceful', mode='fleet', single_goal=True,
+                     speed=.6, motion=dict(linear_accel=.5), nav_tuning={'graceful_slowdown_m':.18})
+        async def preview(**changes):
+            return (await self.client.post('/api/navigation-preview', json=dict(draft, **changes))).raise_for_status().json()
+        fleet = await preview()
+        self.assertEqual(fleet['fleet_graceful_slowdown_m'], .5)
+        self.assertEqual(fleet['review']['braking']['distance'], .25)
+        self.assertEqual(fleet['controllers']['FollowPath']['slowdown_radius'], .18)
+        self.assertNotIn('formal_goal', fleet)
+        self.assertNotIn('fleet_graceful_slowdown_m', await preview(model='mecanum'))
+        self.assertEqual((await preview(speed=.3))['fleet_graceful_slowdown_m'], .18)
+        single = await preview(mode='single', precision_stop=False)
+        self.assertNotIn('fleet_graceful_slowdown_m', single)
+        self.assertEqual(single['goal']['xy_goal_tolerance'], .003)
+        self.assertEqual(single['formal_goal'], fleet['goal'])
+
     async def test_reserved_exchange_and_crossing(self):
         from math import pi
-        from studio.planar import verify_reservations
+        from studio.planar_evidence import verify_reservations
         first = dict(model='differential', size=[840,510,612], speed=.6, planner='navfn', controller='mppi')
         async def preview(jobs,bays=()):
             plan = dict(jobs=jobs, profiles=[first,first], auto=False, zones=[],bays=bays)
@@ -1022,6 +1316,55 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(patrol['stops']),4)
         self.assertEqual(patrol['stops'][-1][1],draft['start'])
 
+    async def test_live_plan_cache_never_hides_a_changed_path(self):
+        from fastapi import FastAPI
+        from studio.planar import Lab, mount
+        lab = Lab(self.home)
+        app = FastAPI()
+        mount(app, lab, None)
+        lab.status = dict(id='one', state='running', live=dict(plan_version='p1', plan=[[1, 2]], yaw=1.))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            same = (await client.get('/api/planar/live?plan_version=p1')).raise_for_status().json()
+            self.assertEqual(same['live'], dict(plan_version='p1', yaw=1.))
+            full = (await client.get('/api/planar/live')).raise_for_status().json()
+            self.assertEqual(full['live']['plan'], [[1, 2]])
+            lab.status['live'].update(plan_version='p2', plan=[[3, 4]])
+            changed = (await client.get('/api/planar/live?plan_version=p1')).raise_for_status().json()
+            self.assertEqual(changed['live']['plan'], [[3, 4]])
+
+    async def test_planar_history_loads_only_the_selected_snapshot(self):
+        job = 'a' * 32
+        data = dict(id=job, planned=2, spec=dict(model='mecanum', controller='mppi'),
+                    rows=[dict(failures=[], details='only in full summary')],
+                    project=dict(key='frozen', disturbance=True, members=[{}, {}]))
+
+        def save():
+            root = self.home / 'planar'
+            folder = root / job
+            folder.mkdir(parents=True, exist_ok=True)
+            temp = folder / 'summary.tmp'
+            temp.write_text(json.dumps(data))
+            temp.replace(folder / 'summary.json')
+            return root
+
+        root = await to_thread(save)
+        await to_thread((root / ('b' * 32)).symlink_to, root / job, target_is_directory=True)
+        broken = root / ('c' * 32)
+        await to_thread(broken.mkdir)
+        await to_thread((broken / 'summary.json').write_text, '{}')
+        url = '/api/planar/history'
+        items = (await self.client.get(url + '?compact=true')).json()
+        self.assertEqual(items, [dict(id=job, planned=2, count=1, model='mecanum', controller='mppi',
+                                      project_key='frozen', fleet=True, disturbance=True)])
+        self.assertEqual((await self.client.get(url)).json(), [data])
+        self.assertEqual((await self.client.get(url + '/' + job)).json(), data)
+        for invalid in ('x', 'b' * 32, 'c' * 32):
+            self.assertEqual((await self.client.get(url + '/' + invalid)).status_code, 422)
+        data['rows'].append(dict(failures=['failure']))
+        await to_thread(save)
+        self.assertEqual((await self.client.get(url + '?compact=true')).json()[0]['count'], 2)
+        self.assertEqual((await self.client.get(url + '/' + job)).json(), data)
+
     async def test_planar_api_guards(self):
         from studio.planar import Trial, command
         import json
@@ -1083,7 +1426,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 opts['travel_mode'] = 2
             if model == 'differential':
                 opts.pop('vy_samples', None)
-            if model in ('differential', 'dual_steer') and controller != 'graceful':
+            if model in ('differential', 'dual_steer') or controller == 'mppi':
                 opts['terminal_range_m'] = .85
             if not fixed:
                 opts.pop('rpp_lookahead_m', None)
@@ -1106,7 +1449,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                      nav_tuning=dict(rpp_speed_mps=.9, batch_size=900, reverse_penalty=4,
                                      rpp_lookahead_m=.3, rpp_time_s=2))
         response = await self.client.post('/api/navigation-preview', json=draft)
-        audit = response.raise_for_status().json()['review']
+        nav = response.raise_for_status().json()
+        self.assertFalse(nav['controllers']['FollowPath']['use_velocity_scaled_lookahead_dist'])
+        audit = nav['review']
         self.assertEqual(set(audit['inactive']), {'batch_size', 'reverse_penalty', 'rpp_time_s'})
         changes = {x['key']: x for x in audit['changes']}
         self.assertEqual(changes['rpp_speed_mps']['actual'], .4)
@@ -1123,7 +1468,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('batch_size', audit['inactive'])
 
     def test_graceful_recomputes_offset_centre_over_the_full_hold(self):
-        from studio.planar import verify_graceful
+        from studio.planar_evidence import verify_graceful
         packet = dict(settings={'planar_profile':'graceful-v1', 'nav_tuning':{'minimum_turning_radius':1.3}},
                       target=[1., 2., 0.], vehicle={'model':'differential'})
         observed = {'controller_server.FollowPath.plugin':'nav2_graceful_controller::GracefulController',
@@ -1165,19 +1510,21 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((run['model'], run['start'], run['stops']), (model, d['start'], regular['stops']))
             self.assertEqual(run['settings']['navigation'], {'planner':'smac','controller':'graceful'})
             opts = run['settings']['nav_tuning']
-            self.assertEqual(opts.get('minimum_turning_radius', .30), .30)
-            self.assertEqual(opts['goal_xy_m'], .00001)
-            self.assertEqual(opts['goal_yaw_rad'], radians(.01))
+            self.assertNotIn('minimum_turning_radius', opts)
+            self.assertEqual(run['planner']['minimum_turning_radius'], preview['inventory']['turn']['auto'])
+            self.assertEqual(opts['goal_xy_m'], .000005)
+            self.assertEqual(opts['goal_yaw_rad'], 4e-05)
             self.assertFalse(opts.get('terminal_range_m'))
             self.assertFalse(run['settings']['low_rtf'])
             self.assertNotIn('yaw_samples', opts)
             self.assertEqual(run['study']['controller']['v_linear_max'], .24)
-            self.assertEqual(run['study']['controller']['v_linear_min'], .1)
-            self.assertEqual(run['study']['controller']['slowdown_radius'], 1.5)
-            self.assertEqual(run['study']['controller']['prefer_final_rotation'], True)
-            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .00001)
-            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], radians(.01))
-            self.assertEqual(run['study']['hz'], 20.)
+            self.assertEqual(run['study']['controller']['v_linear_min'], .000001)
+            self.assertEqual(run['study']['controller']['slowdown_radius'], .18 if model == 'differential' else .32)
+            self.assertEqual(run['study']['controller']['max_lookahead'], .45 if model == 'differential' else .55)
+            self.assertEqual(run['study']['controller']['prefer_final_rotation'], False)
+            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .000005)
+            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], 4e-05)
+            self.assertEqual(run['study']['hz'], 50.)
             self.assertEqual(opts.get('travel_mode'), 2 if model in ('mecanum','orthogonal_omni','dual_steer') else None)
             mismatch = await self.client.post('/api/planar/project', json=dict(key=regular['key'], draft=d))
             self.assertEqual(mismatch.status_code, 409)
@@ -1186,9 +1533,6 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(edited['key'], run['key'])
             self.assertEqual(edited['study']['controller']['v_linear_max'], .19)
             self.assertEqual(edited['settings']['nav_tuning']['minimum_turning_radius'], 1.12)
-        for invalid in [dict(mode='fleet'), dict(entry_mm=100)]:
-            response = await self.client.post('/api/planar/preview', json=dict(d, **invalid))
-            self.assertEqual(response.status_code, 422)
 
     async def test_retired_low_rtf_does_not_change_new_project_trials(self):
         for saved in [True, False]:
@@ -1226,6 +1570,32 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(data['controllers']['FollowPath'][key], value)
         draft = dict(self.draft, controller='rpp', nav_tuning={'rpp_min_m': .7, 'rpp_max_m': .4})
         self.assertEqual((await self.client.post('/api/navigation-preview', json=draft)).status_code, 422)
+
+    async def test_static_clearance_override_reaches_costmaps_and_run(self):
+        base = (await self.client.post('/api/navigation-preview', json=self.draft)).raise_for_status().json()
+        self.assertEqual(base['costmaps']['local']['footprint_padding'], .10)
+        for value in (0., .05, .25):
+            draft = dict(self.draft, static_clearance_m=value)
+            preview = (await self.client.post('/api/navigation-preview', json=draft)).raise_for_status().json()
+            self.assertEqual(preview['costmaps']['local']['footprint_padding'], value)
+            self.assertEqual(preview['costmaps']['global']['footprint_padding'], value)
+            resp = await self.client.post('/api/planar/preview', json=draft)
+            if value > .05:
+                self.assertEqual(resp.status_code, 422)
+                self.assertIn('footprint', resp.json()['detail'])
+            else:
+                self.assertEqual(resp.status_code, 200, resp.text)
+                self.assertEqual(resp.json()['static_clearance_m'], value)
+            project = await self.save(draft)
+            response = await self.client.post(f"/api/projects/{project['id']}/prepare?revision=1")
+            if value > .05:
+                self.assertEqual(response.status_code, 422)
+            else:
+                self.assertEqual(response.status_code, 200, response.text)
+                trial = response.json()
+                text = (Path(trial['path']) / 'nav2.yaml').read_text()
+                self.assertIn(f'footprint_padding: {value}', text)
+        self.assertEqual((await self.client.post('/api/navigation-preview', json=dict(self.draft, static_clearance_m=1.2))).status_code, 422)
 
     async def test_smac_rpp_editor_matches_prepared_run(self):
         template = self.setup['templates'][0]
@@ -1271,7 +1641,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code,200,response.text)
         root = Path(response.json())
         cases = load_fleet(root)
-        for name, policy, motion in [("robot01","adaptive","DiffDrive"),("robot02","omni","Omni")]:
+        for name, policy, motion in [("robot01","axis","Omni"),("robot02","omni","Omni")]:
             self.assertEqual(cases[name].settings["travel_policy"],policy)
             self.assertIn(f'motion_model: "{motion}"', (root/name/"nav2.yaml").read_text())
 
@@ -1375,7 +1745,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             result = (await self.client.post(url+"1")).raise_for_status().json()
             root = Path(result["path"])
             self.assertEqual(root.name, result["id"])
-            self.assertTrue(Path(result["usd"]).is_file())
+            self.assertTrue(await to_thread(Path(result["usd"]).is_file))
             import json
             meta = json.loads((root/"studio.json").read_text())
             self.assertEqual((meta["project"], meta["revision"]), (project["id"], 1))
@@ -1409,7 +1779,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_patrol(self):
         from studio.bridge import run_folder
         from vehicle_core import course, mission
-        stops = [dict(id=k, goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABCD",[5,7,11,13])]
+        stops = [dict(id=k, goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABCD",[5,7,11,13], strict=True)]
         draft = dict(self.draft, start=[3,1.6,0], stops=stops, route=dict(ids=["B","A"],cycles=2,return_home=True))
         p = await self.save(draft)
         check = await self.client.post("/api/check",json=draft)
@@ -1441,6 +1811,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code,200,result.text)
         root = Path(result.json())
         self.assertEqual(run_folder(self.runs,root.name,advanced=True),root)
+        previous = {}
         for i in range(4):
             state = course.read_json(root/"mission.json")
             leg = mission.verify_leg(root,state)
@@ -1476,7 +1847,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         for model in ("differential","dual_steer","mecanum","orthogonal_omni"):
             response = await self.client.post("/api/check",json=dict(self.draft,model=model))
             self.assertEqual(response.status_code,200,response.text)
-        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11])]
+        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11], strict=True)]
         jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
         profiles = [dict(model=m,size=self.draft["size"],speed=.8,planner=p,controller=c)
                     for m,p,c in [("differential","navfn","rpp"),("mecanum","smac","mppi")]]
@@ -1579,7 +1950,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["id"], name)
         self.assertFalse((self.runs / name).exists())
         moved = Path(result["trash"])
-        self.assertTrue(moved.is_dir() and moved.parent == trash)
+        self.assertTrue(await to_thread(moved.is_dir) and moved.parent == trash)
         rows = (await self.client.get("/api/runs")).json()
         self.assertFalse([r for r in rows if r["source"] == 0])
 

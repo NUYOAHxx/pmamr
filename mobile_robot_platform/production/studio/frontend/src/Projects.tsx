@@ -241,19 +241,19 @@ export default function Projects({
           </div>
           <p className="homeNote">
             {template.synthetic
-              ? '从 FAB 模板创建独立项目，在现有布局中放置车辆和工位。'
-              : '沿用现场项目的地图与配准，不修改源文件。'}
+              ? '新建 FAB 采用 25 mm 栅格、65° 开口和 150 mm 停靠间距。改动尺寸后请重新核对工位。'
+              : template.slice ? '使用已生成的高度带地图，支持单车二维试驾和单点预演。' : '沿用现场项目的地图与配准，不修改源文件。'}
           </p>
           <div className="homeLaunch">
             <button
               className="launch primary"
-              onClick={() => create({ ...template.draft, name: label }, 1)}
+              onClick={() => create({ ...(template.new_project ?? template.draft), name: label }, 1)}
             >
               <Car />
               <strong>单车测试项目</strong>
               <span>从车辆设计开始，配置场景、路线与试验。</span>
             </button>
-            <button className="launch" onClick={() => create({ ...template.draft, name: label }, 1, true)}>
+            <button className="launch" disabled={!!template.slice} onClick={() => create({ ...(template.new_project ?? template.draft), name: label }, 1, true)}>
               <Factory />
               <strong>多车测试项目</strong>
               <span>配置首辆车，再到场景添加车辆并分配任务。</span>

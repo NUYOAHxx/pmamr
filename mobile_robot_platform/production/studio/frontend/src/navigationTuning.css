@@ -1,0 +1,30 @@
+.navScreening {
+  min-width: 0;
+  color: #263e4e;
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.navScreening h4 { margin: 0; font-size: 14px; }
+.navScreening p { margin: 6px 0 10px; color: #536478; }
+.navScreening .screenFactors { margin-block: 8px 12px; }
+.studioShell .projectNavigation .strategyInspector .navScreening .screenFactors label {
+  display: flex; align-items: center; min-height: 32px; gap: 8px; cursor: pointer;
+}
+.navScreening .screenFactors input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.navScreening .screenOptions { display: grid; gap: 10px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.studioShell .projectNavigation .strategyInspector .navScreening label { display: grid; grid-template-columns: 1fr; min-width: 0; gap: 4px; font-size: 12px; }
+.studioShell .projectNavigation .strategyInspector .navScreening select { min-width: 0; width: 100%; height: 34px; font-size: 12px; }
+.studioShell .projectNavigation .strategyInspector .navScreening button { width: 100%; min-height: 34px; font-weight: 600; border-radius: 7px; }
+.studioShell .projectNavigation .strategyInspector .navScreening .screenRun { background: #165c61; color: white; }
+.studioShell .projectNavigation .strategyInspector .navScreening .screenRun:hover { background: #0f4c50; }
+.navScreening .screenResult { border-top: 1px solid #cddae1; margin-top: 14px; padding-top: 12px; }
+.navScreening [role='status'] { padding: 8px 10px; margin: 8px 0; background: #edf5f5; color: #174f4e; border-left: 3px solid #237576; }
+.navScreening [role='status'] p, .navScreening .screenTrial p { margin: 2px 0; }
+.navScreening .screenLine { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #e3eaef; }
+.navScreening details { margin-top: 10px; }
+.navScreening summary { cursor: pointer; font-weight: 600; }
+.navScreening .screenTrial { margin: 6px 0; padding: 7px 0; border-top: 1px solid #e3eaef; }
+.navScreening .screenTrial .screenFailure, .navScreening [role='alert'] { color: #903b1b; }

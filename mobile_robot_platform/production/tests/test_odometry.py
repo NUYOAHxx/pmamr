@@ -16,7 +16,7 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(result['imu_proxy']['peak_acceleration_xy_m_s2'], 2.)
         self.assertEqual(result['imu_proxy']['peak_abs_yaw_rate_rad_s'], 1.)
         self.assertEqual(result['odometry']['path_m'], 2.)
-        for observed, expected in zip(result['odometry']['relative_xy_yaw'], [2*sin(1),2*(1-cos(1)),1.]):
+        for observed, expected in zip(result['odometry']['relative_xy_yaw'], [2*sin(1),2*(1-cos(1)),1.], strict=True):
             self.assertAlmostEqual(observed, expected)
 
     def test_reset_and_irregular_sampling(self):

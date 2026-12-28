@@ -2,7 +2,7 @@
 from bisect import bisect_right
 from contextlib import ExitStack
 import json
-from math import atan2,cos,degrees,hypot,isfinite,pi,sin,tan
+from math import atan2,cos,degrees,hypot,sin,tan
 from pathlib import Path
 
 from vehicle_core.course import digest,read_json,require,verify_run,write_json
@@ -48,7 +48,7 @@ def wheel_slip(before,after,wheel,dt):
     dy = d*y-b*w-c*x+a*z
     real = a*x+b*y+c*z+d*w
     rate = wrap(2*atan2(dy,real))/dt
-    dx,dy = [(v-u)/dt for u,v in zip(before['position'][:2],after['position'][:2])]
+    dx,dy = [(v-u)/dt for u,v in zip(before['position'][:2],after['position'][:2], strict=True)]
     axis_x,axis_y = 2*(a*b-c*d),1-2*(a*a+c*c)
     rolling = axis_y*dx-axis_x*dy
     lateral = axis_x*dx+axis_y*dy

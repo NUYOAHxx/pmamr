@@ -12,12 +12,12 @@
     "planner": "navfn",
     "controller": "dwb"
   },
-  "usd": "../../assets/pm_demo_ze_v6_mrp.usd",
+  "usd": "../assets/pm_demo_ze_v6_mrp.usd",
   "map_source": "site",
-  "map_yaml": "../../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/fab_map_true.yaml",
-  "map_pgm": "../../IsaacSim-ros_workspaces/jazzy_ws/src/navigation/carter_navigation/maps/fab_map_true.pgm",
+  "map_yaml": "../maps/fab_map_true.yaml",
+  "map_pgm": "../maps/fab_map_true.pgm",
   "clearance_m": {
-    "static": 0.01,
+    "static": 0.10,
     "vehicle": 0.05
   },
   "measurement_range_m": 3.0,

@@ -9,7 +9,7 @@ from pathlib import Path
 from struct import pack, unpack
 
 from vehicle_core.model import MODELS, load_model
-from vehicle_core.visual import base_parts, frame_bottom, mounting_pattern, multiply
+from vehicle_core.visual import base_parts, frame_bottom, mounting_pattern, transform_point
 from vehicle_core.geometry import surface
 from vehicle_core.casters import layout
 
@@ -19,10 +19,7 @@ def mm(v):
 
 
 def vertex(part, local):
-    q = part.rotation
-    inv = tuple(-v for v in q[:3])+(q[3],)
-    offset = multiply(multiply(q, (*local,0.)),inv)
-    return tuple(a+b for a,b in zip(part.position,offset))
+    return transform_point(part.position, part.rotation, local)
 
 
 def parts_for(model):
@@ -39,7 +36,7 @@ def parts_for(model):
     # Axis-aligned boxes only. Contact at a common face is intentional.
     boxes = [p for p in parts if not (p.cylinder or p.sphere or p.wall or '/' in p.name)]
     for first,second in combinations(boxes,2):
-        if all(abs(a-b)<(u+v)/2-1e-8 for a,b,u,v in zip(first.position,second.position,first.size,second.size)):
+        if all(abs(a-b)<(u+v)/2-1e-8 for a,b,u,v in zip(first.position,second.position,first.size,second.size, strict=True)):
             raise ValueError(f'overlapping packaging volumes: {first.name}, {second.name}')
     if len({p.name for p in parts}) != len(parts):
         raise ValueError('duplicate part identifier')
@@ -54,8 +51,8 @@ def parts_for(model):
 
 
 def normal(a,b,c):
-    x,y,z = (u-v for u,v in zip(b,a))
-    i,j,k = (u-v for u,v in zip(c,a))
+    x,y,z = (u-v for u,v in zip(b,a, strict=True))
+    i,j,k = (u-v for u,v in zip(c,a, strict=True))
     n = (y*k-z*j,z*i-x*k,x*j-y*i)
     length = sqrt(sum(v*v for v in n))
     return tuple(v/length for v in n)

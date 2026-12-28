@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from pathlib import Path
 import tempfile
 from unittest import IsolatedAsyncioTestCase
@@ -12,7 +13,7 @@ class Workspace(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp=tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(tmp.cleanup)
-        home=Path(tmp.name).resolve()
+        home = await to_thread(Path(tmp.name).resolve)
         self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(home,home/'runs')),
                                      base_url='http://127.0.0.1',headers={'X-MRP-Studio':'1'})
         self.addAsyncCleanup(self.client.aclose)
@@ -74,7 +75,7 @@ class Workspace(IsolatedAsyncioTestCase):
             response=await self.client.post(f"/api/projects/{p['id']}/prepare?revision=1")
             self.assertEqual(response.status_code,200,response.text)
             root=Path(response.json()['path'])
-            cases=list(root.rglob('case.json'))
+            cases = await to_thread(lambda root=root: list(root.rglob('case.json')))
             self.assertTrue(cases)
             for case in cases:
                 grid=verify_run(case.parent).grid

@@ -10,7 +10,7 @@ from unittest.mock import patch
 try:
     from pxr import Gf, Sdf, Usd, UsdPhysics, UsdRender
 except ImportError:
-    raise unittest.SkipTest('requires OpenUSD (usd-core)')
+    raise unittest.SkipTest('requires OpenUSD (usd-core)') from None
 
 
 def load_scene():

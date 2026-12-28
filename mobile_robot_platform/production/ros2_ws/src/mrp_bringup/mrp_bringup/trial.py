@@ -118,13 +118,13 @@ class Trial:
                     break
                 require(time.monotonic() < deadline, f'{name} remained {state.current_state.label}')
                 retry_at = time.monotonic() + 0.15
-                self.wait(lambda: time.monotonic() >= retry_at, 0.5, f'{name} lifecycle check interrupted')
+                self.wait(lambda retry_at=retry_at: time.monotonic() >= retry_at, 0.5, f'{name} lifecycle check interrupted')
         from mrp_bringup.nav_audit import readback
         audit = self.evidence['navigation_readback'] = readback(bridge)
         if audit['status'] == 'mismatch':
             raise ValueError('Nav2 parameters differ from frozen settings: ' + ', '.join(audit['differences']))
         if audit['status'] != 'matched':
-            bridge.get_logger().warning('Nav2 parameter readback incomplete; see ros_trial.json')
+            raise ValueError('Nav2 parameter readback incomplete; see ros_trial.json')
         self.evidence['map_data_sha256'] = bridge.map_signature()
         self.record('ros_preflight')
         self.clear_goals()
@@ -288,18 +288,38 @@ class Trial:
         self.wait_motion(bridge.stopped, 'vehicle did not stop after NavigateToPose')
         got = bridge.case.map_from_world.compose(raw_pose(bridge.sample))
         options = bridge.case.settings.get('nav_tuning', {})
-        from vehicle_core.nav_config import ARRIVAL, NATIVE_TARGET, native_arrival
+        from vehicle_core.course import direct_arrival
+        from vehicle_core.nav_config import ARRIVAL, NATIVE_TARGET, native_arrival, is_official_controller
         center, target = bridge.model.center(got), bridge.case.nav_goal
         xy = hypot(center.x-target.x, center.y-target.y)
         yaw = wrap(center.yaw-target.yaw)
-        tracking = (bridge.terminal_tracking or {}) if options.get('terminal_range_m') else {}
+        audit = self.evidence.get('navigation_readback', {})
+        plugin = audit.get('observed', {}).get('controller_server.FollowPath.plugin')
+        self.evidence['controller_plugin'] = plugin
+        nmpc = plugin == 'mrp_terminal::NmpcController'
+        tracking = (bridge.terminal_tracking or {}) if nmpc or options.get('terminal_range_m') else {}
         outcome = self.evidence['navigation_outcome'] = dict(tracking, center_error_m=xy,
             yaw_error_rad=yaw, terminal_active=bool(tracking.get('samples')))
         # Measure before fine motion. A gate is not the requested final station pose.
-        matched = self.evidence.get('navigation_readback', {}).get('status') == 'matched'
-        self.evidence['native_target_passed'] = native_arrival(outcome, matched and not bridge.case.entry_distance, options)
-        if not options.get('terminal_range_m') and options.get('goal_xy_m', 1.) <= NATIVE_TARGET['goal_xy_m']:
-            if (xy > options['goal_xy_m'] or abs(yaw) > options.get('goal_yaw_rad', ARRIVAL['goal_yaw_rad'][2])):
+        direct = direct_arrival(bridge.case.settings, bridge.case.entry_distance)
+        observed = audit.get('observed', {})
+        axis_critic = any(name.startswith('MrpAxis') for name in observed.get('controller_server.FollowPath.critics', []))
+        limited = getattr(getattr(bridge, 'preview', None), 'limited_commands', 0)
+        self.evidence.update(speed_limited_commands=limited, axis_critic=axis_critic)
+        matched = (audit.get('status') == 'matched' and not axis_critic and not limited and is_official_controller(plugin)
+                   and not observed.get('planner_server.GridBased.plugin', '').startswith('mrp_terminal::'))
+        self.evidence['native_target_passed'] = native_arrival(outcome, matched and direct, options)
+        if nmpc:
+            self.evidence['steering_modes'] = list(bridge.steering_modes)
+        if nmpc and (not tracking.get('samples') or not any(
+                row['mode'] in ('nmpc', 'fine') for row in bridge.steering_modes)):
+            raise TargetFailure('capture_missed', '缺少 NMPC 跟踪证据')
+        xy_limit, yaw_limit = (options.get(k, ARRIVAL[k][2]) for k in ('goal_xy_m', 'goal_yaw_rad'))
+        if direct:
+            xy_limit = min(xy_limit, NATIVE_TARGET['goal_xy_m'])
+            yaw_limit = min(yaw_limit, NATIVE_TARGET['goal_yaw_rad'])
+        if direct or nmpc or xy_limit <= NATIVE_TARGET['goal_xy_m']:
+            if not (0 <= xy <= xy_limit and abs(yaw) <= yaw_limit):
                 raise TargetFailure('capture_missed', '导航停稳后车身中心或航向未达到设定精度，不能用精停补救')
         if options.get('terminal_range_m'):
             if not tracking.get('samples'):
@@ -425,7 +445,7 @@ class Trial:
         for index, visit in enumerate(visits):
             if index:
                 b.send('advance', visit=index)
-                self.wait(lambda: b.sample.get('visit') == index and b.sample['phase'] == 'ready'
+                self.wait(lambda index=index: b.sample.get('visit') == index and b.sample['phase'] == 'ready'
                           and b.stopped(), 5, 'missing independent patrol handoff')
                 select_visit(b.case, index)
                 b.nav = b.own_goal = self.goal_handle = None
@@ -528,7 +548,6 @@ def run_one(run_dir, owner, series_mode, previous_stop=None):
         if bridge:
             evidence['plan_observations'] = bridge.plan_observations
             evidence['timing'] = bridge.timing
-            evidence['travel_changes'] = bridge.travel_changes
             if bridge.mounted_evidence is not None:
                 evidence['mounted_navigation'] = bridge.mounted_evidence
         write_json(run_dir / 'ros_trial.json', evidence)

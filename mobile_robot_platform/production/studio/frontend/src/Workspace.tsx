@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigationPreview } from './NavigationPreview'
 import { Box } from 'lucide-react'
 import { standardSize, models, type Draft, type StrategyOption, type Template } from './api'
 
@@ -73,6 +74,30 @@ export function Numeric({
   )
 }
 
+function siteSetting(t: Template, key: string) {
+  return ['局部代价地图', '全局代价地图', '雷达观测', '运动安全'].includes(t.nav_fields[key]?.group)
+}
+
+function resetApproach(d: Draft): Partial<Draft> {
+  if (d.mode === 'fleet') return {}
+  return {
+    ...(d.hybrid_approach && { hybrid_approach: null }),
+    ...(d.align_before_goal && { align_before_goal: false, straighten_pivot: false }),
+    ...(d.link_grid_goal && { link_grid_goal: false }),
+  }
+}
+
+export function strategyTuning(t: Template, d: Draft, strategy?: StrategyOption) {
+  const tuning: Record<string, number> = {}
+  for (const [key, value] of Object.entries(strategy?.nav_tuning ?? {})) {
+    if (!siteSetting(t, key)) tuning[key] = value
+  }
+  for (const [key, value] of Object.entries(d.nav_tuning ?? {})) {
+    if (siteSetting(t, key)) tuning[key] = value
+  }
+  return tuning
+}
+
 export function VehicleForm({ draft: d, edit, template: t }: Props) {
   const original = d.model === 'original'
   const choose = (model: string) => {
@@ -84,14 +109,17 @@ export function VehicleForm({ draft: d, edit, template: t }: Props) {
     )
       return
     const resolved = model === 'original' ? t.original : model
-    const strategy = defaultStrategy(t, resolved)
+    // Synthetic FAB projects use the same point/station recommendation as the navigation tab.
+    const strategy = t.synthetic ? recommendedStrategy(t, d, resolved) : defaultStrategy(t, resolved)
     edit({
       model,
       ...(d.robot_plan?.physical ? { robot_plan: { ...d.robot_plan, joints: {} } } : {}),
       structure: null,
       vendor: null,
       motion: {},
-      nav_tuning: strategy?.nav_tuning ? { ...strategy.nav_tuning } : {},
+      ...resetApproach(d),
+      nav_tuning: strategyTuning(t, d, strategy),
+      ...(t.synthetic && strategy?.precision_stop && d.precision_stop == null ? { precision_stop: true } : {}),
       ...(!t.synthetic
         ? model === 'original'
           ? { size: t.draft.size, speed: t.draft.speed }
@@ -208,113 +236,391 @@ export function defaultStrategy(template: Template, model: string): StrategyOpti
   return entries.find((entry) => entry.default) ?? entries.find((entry) => entry.role === 'recommended') ?? entries[0]
 }
 
-const strategyRoleLabel: Record<StrategyOption['role'], string> = {
-  recommended: '推荐',
-  baseline: '基准',
-  alternative: '可选',
-  experimental: '实验',
+export function isPointGoal(d: Draft) {
+  return (d.mode ?? 'single') === 'single' && !d.route && (d.single_goal || !d.stops?.length)
 }
 
-export function NavigationChoices({ draft: d, edit, template: t }: Props) {
+function pointJobs(source: Draft) {
+  const fleet = source.mode === 'fleet' && source.fleet_plan
+  if (!fleet || fleet.auto || fleet.zones?.length || fleet.supply || fleet.routes?.some(Boolean)) return
+  return fleet
+}
+
+export function supportsFleetPrecision(source: Draft) {
+  const count = pointJobs(source)?.jobs.length ?? 0
+  return count >= 2 && count <= 4
+}
+
+// The map compiler and the parameter inspector must use the same isolated job.
+export function isolatedJob(source: Draft, index: number): Draft | undefined {
+  const fleet = pointJobs(source)
+  if (!fleet) return
+  const job = fleet.jobs[index]
+  if (!job) return
+  return {
+    ...source, ...fleet.profiles?.[index], mode: 'single', fleet_plan: null,
+    hybrid_approach: null, align_before_goal: false, straighten_pivot: false, link_grid_goal: false,
+    start: job.slice(0, 3), goal: job.slice(3, 6),
+    missing_start: fleet.missing_starts?.includes(index),
+    missing_goal: fleet.missing_goals?.includes(index),
+    route: null, single_goal: true, stops: [], entry_mm: null,
+  }
+}
+
+function stationGoal(d: Draft) {
+  return (d.mode ?? 'single') === 'single' && (!!d.route || !d.single_goal) &&
+    !!d.stops?.some(s => !s.goal_center_map && (!d.route || d.route.ids.includes(s.id)))
+}
+
+export function navigationStrategies(t: Template, d: Draft, model: string, fleetRadius?: number) {
+  if (stationGoal(d) && t.station_strategies?.[model]?.length) return t.station_strategies[model]
+  const options = isPointGoal(d) && t.point_strategies?.[model]
+  const catalog = options && options.length ? options : (t.strategy_catalog?.[model] ?? [])
+  if (d.mode !== 'fleet' || model !== 'differential' || !fleetRadius || fleetRadius > 3) return catalog
+  return catalog.map(s => s.controller !== 'graceful' ? s : {
+    ...s, nav_tuning: { ...s.nav_tuning, graceful_slowdown_m: Math.max(fleetRadius, s.nav_tuning?.graceful_slowdown_m ?? 0) },
+  })
+}
+
+function recommendedStrategy(t: Template, d: Draft, model: string) {
+  const strategies = navigationStrategies(t, d, model)
+  return (stationGoal(d) && strategies.find((s) => s.default)) ||
+    (isPointGoal(d) && strategies.find((s) => s.point_default)) || defaultStrategy(t, model)
+}
+
+type StrategySample = { passed: number; total: number; detail?: string }
+function strategySample(evidence: StrategyOption['evidence'], station: boolean, precision: boolean): StrategySample | undefined {
+  if (!evidence) return
+  const sample = station
+    ? precision && evidence.basis === '六工位连续巡回' ? evidence : undefined
+    : evidence[precision ? 'on' : 'off']
+  if (sample?.total && sample.passed != null) return { passed: sample.passed, total: sample.total, detail: sample.detail }
+}
+
+const compactPresetCount = 3
+const presetKey = (s: StrategyOption) => `${s.planner}/${s.controller}`
+
+function PendingGoal({ next, result }: { next: Draft; result: ReturnType<typeof useNavigationPreview> }) {
+  const goal = result?.data?.goal
+  if (!goal) return <p role="status">{result?.error ?? '正在计算预演停止判据…'}</p>
+  const precision = next.mode === 'fleet' ? `全队精停${next.fleet_plan?.precision_stop ? '开启' : '关闭'}` :
+    next.precision_stop == null && stationGoal(next) ? '按项目自动决定精停' :
+    next.precision_stop ? '精停开启' : '精停关闭'
+  return <p>{precision} · 应用后 Nav2 停止判据（底盘参考点）≤ {+(goal.xy_goal_tolerance * 1000).toPrecision(6)} mm / {+(goal.yaw_goal_tolerance * 180 / Math.PI).toFixed(6)}°。
+    最终车身中心与航向另验 {result?.data?.arrival_profile === 'point-3mm-v1' ? '3 mm / 3°' : '0.01 mm / 0.01°'}。</p>
+}
+
+type StrategyPreview = {
+  draft: Draft
+  template: Template
+  key: string
+  title: string
+  text: string
+  changes: string[]
+  action: string
+  patch: Partial<Draft>
+}
+
+export function NavigationChoices({ draft: d, edit, template: t, precisionSlot, precisionLocked, fleetRadius }: Props & {
+  fleetRadius?: number
+  precisionSlot?: (node: HTMLDivElement | null) => void
+  precisionLocked?: boolean
+}) {
   const model = d.model === 'original' ? t.original : d.model
   const lateral = !['differential', 'carter'].includes(model)
   const graceful = d.controller === 'graceful'
   const hybrid = !lateral || graceful
-  const strategies = t.strategy_catalog?.[model] ?? []
-  const samePlanner = (planner: string) =>
-    planner === d.planner ||
-    (lateral &&
-      ((planner === 'smac' && d.planner === 'smac2d') || (planner === 'smac2d' && d.planner === 'smac')))
-  const activeStrategy = strategies.find((s) => s.controller === d.controller && samePlanner(s.planner))
-  function applyStrategy(s: StrategyOption) {
-    // A strategy card is a complete preset: do not keep stale tuning from the previous controller.
-    const nav_tuning = { ...(s.nav_tuning ?? {}) }
-    if (s.controller === 'graceful' && lateral) nav_tuning.travel_mode = 2
-    edit({ planner: s.planner, controller: s.controller, nav_tuning })
+  const strategies = navigationStrategies(t, d, model, fleetRadius)
+  const radiusPending = (s: StrategyOption) => d.mode === 'fleet' && model === 'differential' &&
+    s.controller === 'graceful' && (fleetRadius == null || fleetRadius > 3)
+  const gate = stationGoal(d)
+  const pointTask = isPointGoal(d)
+  const precision = d.mode === 'fleet' ? !!d.fleet_plan?.precision_stop : d.precision_stop ?? (gate && (!graceful || !!d.entry_mm))
+  const stationEntry = gate && precision && (d.precision_stop === true || !!d.entry_mm)
+  const showSamples = pointTask || stationEntry
+  // Sort display rows only. Keep the catalog order for defaults, ties and unmeasured combinations.
+  const rows = strategies.map(strategy => ({
+    strategy,
+    sample: showSamples ? strategySample(strategy.evidence, gate, precision) : undefined,
+  })).sort((a, b) => {
+    if (!a.sample || !b.sample) return Number(!!b.sample) - Number(!!a.sample)
+    return b.sample.passed / b.sample.total - a.sample.passed / a.sample.total
+  })
+  const [expanded, setExpanded] = useState(false)
+  const visibleRows = expanded ? rows : rows.slice(0, compactPresetCount)
+  // On omni models the smac alias denotes 2D unless Graceful is active.
+  const plannerId = (planner: string, controller: string) =>
+    lateral && planner === 'smac' && controller !== 'graceful' ? 'smac2d' : planner
+  const findStrategy = (planner: string, controller: string) => strategies.find(s =>
+    s.controller === controller && plannerId(s.planner, controller) === plannerId(planner, controller))
+  const currentPlanner = plannerId(d.planner, d.controller)
+  const activeStrategy = findStrategy(d.planner, d.controller)
+  const before = d.nav_tuning ?? {}
+  const reset = resetApproach(d)
+  const resetsPath = Object.keys(reset).length > 0
+  const lockedLateral = lateral && !graceful && before.travel_mode === 2
+  const [preview, setPreview] = useState<StrategyPreview | null>(null)
+  // A confirmation belongs to the exact immutable draft and catalog it was computed from.
+  const pending = preview?.draft === d && preview.template === t ? preview : null
+  const candidate = useMemo(() => pending ? { ...d, ...pending.patch } : d, [d, pending])
+  const checked = useNavigationPreview(candidate, !!pending)
+  const pendingRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (pending) pendingRef.current?.scrollIntoView({ block: 'nearest' })
+    else if (preview) setPreview(null)
+  }, [pending, preview])
+
+  function describe(planner: string, controller: string, tuning: Record<string, number>) {
+    const changes: string[] = []
+    const nextPlanner = plannerId(planner, controller)
+    if (currentPlanner !== nextPlanner) {
+      changes.push(`全局规划器  ${plannerLabel(currentPlanner, model, d.controller)} → ${plannerLabel(nextPlanner, model, controller)}`)
+    }
+    if (controller !== d.controller) changes.push(`局部控制器  ${controllerLabel(d.controller)} → ${controllerLabel(controller)}`)
+    for (const key of new Set([...Object.keys(before), ...Object.keys(tuning)])) {
+      if (before[key] === tuning[key]) continue
+      if (key === 'travel_mode') {
+        const modes = ['直道车头向前', '自由全向', '禁止横移']
+        changes.push(`行驶方式  ${modes[before[key]] ?? '自动'} → ${modes[tuning[key]] ?? '自动'}`)
+      } else {
+        changes.push(`${t.nav_fields[key]?.label ?? key}  ${before[key] ?? '自动'} → ${tuning[key] ?? '自动'}`)
+      }
+    }
+    if (resetsPath) changes.push('单点路径处理  开启 → 关闭')
+    return changes
   }
-  function changeController(controller: string) {
-    const nav_tuning = { ...d.nav_tuning }
-    if (controller === 'graceful' && lateral) nav_tuning.travel_mode = 2
-    // Graceful on a holonomic chassis uses the Smac Hybrid experimental preset.
-    const planner = lateral && controller === 'graceful' && d.planner === 'smac2d' ? 'smac' : d.planner
-    edit({ controller, planner, nav_tuning })
+  function presetTuning(strategy: StrategyOption) {
+    const tuning = strategyTuning(t, d, strategy)
+    if (lateral && strategy.controller === 'graceful') tuning.travel_mode = 2
+    return tuning
   }
+  const matches = activeStrategy && !radiusPending(activeStrategy) && !describe(d.planner, d.controller, presetTuning(activeStrategy)).length
+  const baseline = strategyTuning(t, d)
+  if (lateral && (graceful || before.travel_mode === 2)) baseline.travel_mode = 2
+  const resetChanges = describe(d.planner, d.controller, baseline)
+  function restoreCombination() {
+    setPreview({
+      draft: d, template: t, key: 'combo',
+      title: '还原当前组合的参数？',
+      text: '清除下列预设和手动覆盖，按车辆和任务重新生成平台默认值。保留规划器、控制器、精停开关、地图、感知、安全及禁止横移限制。可用顶部撤销恢复。',
+      changes: resetChanges, action: '确认还原', patch: { ...reset, nav_tuning: baseline },
+    })
+  }
+  function choosePreset(s: StrategyOption) {
+    if (!visibleRows.some(row => row.strategy === s)) setExpanded(true)
+    const { planner, controller } = s
+    const nav_tuning = presetTuning(s)
+    const changes = describe(planner, controller, nav_tuning)
+    const unlock = lockedLateral && nav_tuning.travel_mode !== 2
+    setPreview({
+      draft: d, template: t, key: presetKey(s),
+      title: unlock ? `解除横移限制并应用「${s.name}」？` : `组合预设「${s.name}」`,
+      text: changes.length
+        ? (d.mode === 'fleet' && s.controller === 'graceful' && fleetRadius
+            ? '减速半径按当前底盘的巡航速度和减速度估算。只修改所选车辆列出的参数，保留全队精停开关。'
+            : '只修改草稿中列出的设置，保留到站精停、地图、雷达和安全设置。')
+        : '当前规划器、控制器和参数已经与该组合预设一致。',
+      changes,
+      action: !changes.length ? '' : unlock ? '解除并应用' : '应用组合预设',
+      patch: { ...reset, planner, controller, nav_tuning },
+    })
+  }
+
+  function changeCombination(planner: string, controller: string) {
+    if (controller === 'graceful' && !graceful) planner = currentPlanner
+    const plannerChanged = plannerId(planner, controller) !== currentPlanner
+    const next = findStrategy(planner, controller)
+    const inherited = activeStrategy?.nav_tuning ?? {}
+    // A manual switch clears carried overrides, but never opts into a new parameter bundle.
+    const nav_tuning = strategyTuning(t, d)
+    for (const [key, value] of Object.entries(before)) {
+      if (siteSetting(t, key) || key === 'travel_mode' || inherited[key] === value) continue
+      const owner = t.nav_fields[key]?.owner
+      if (owner === d.controller && controller !== d.controller) continue
+      if (plannerChanged && (owner === 'hybrid' || owner === 'smac' || owner === 'lattice' || owner === 'navfn')) continue
+      if (key.startsWith('terminal_') && controller !== d.controller) continue
+      if (plannerChanged && (key === 'path_xy_reserve_m' || key === 'path_yaw_reserve_rad')) continue
+      nav_tuning[key] = value
+    }
+    const unlock = lockedLateral && controller === 'nmpc'
+    if (lateral && controller === 'graceful') nav_tuning.travel_mode = 2
+    else if (lateral && (graceful || unlock)) nav_tuning.travel_mode = next?.nav_tuning?.travel_mode ?? 0
+    else if (before.travel_mode != null) nav_tuning.travel_mode = before.travel_mode
+
+    const patch = { ...reset, controller, planner, nav_tuning }
+    // Older drafts do not record provenance. Confirm any value that might be user-entered.
+    if (resetsPath || Object.keys(before).some(k => nav_tuning[k] !== before[k])) {
+      setPreview({
+        draft: d, template: t, key: 'combo',
+        title: unlock ? '解除横移限制并切换组合？' : '切换规划与控制组合？',
+        text: '保留到站精停、地图、雷达、安全设置和适用的自定义值。切换后可单独应用新组合的参数预设。',
+        changes: describe(planner, controller, nav_tuning),
+        action: unlock ? '解除并切换' : '切换组合',
+        patch,
+      })
+      return
+    }
+    apply(patch)
+  }
+
+  function apply(patch: Partial<Draft>) {
+    setPreview(null)
+    edit(patch)
+  }
+  const inlinePanel = pending && (
+    <section ref={pendingRef} className="strategyInlinePanel" role="region" aria-label={pending.title} aria-live="polite">
+      <strong>{pending.title}</strong>
+      <p>{pending.text}</p>
+      <PendingGoal next={candidate} result={checked} />
+      {pending.changes.length > 0 && (
+        <ul className="strategyInlineChanges">
+          {pending.changes.map((row) => <li key={row}>{row}</li>)}
+        </ul>
+      )}
+      <div className="strategyInlineActions">
+        {pending.action && (
+          <button type="button" className="primary" disabled={precisionLocked || !checked?.data?.goal} onClick={() => apply(pending.patch)}>{pending.action}</button>
+        )}
+        <button type="button" onClick={() => setPreview(null)}>{pending.action ? '取消' : '收起'}</button>
+      </div>
+    </section>
+  )
   const hasGraceful = strategies.some((s) => s.controller === 'graceful') || graceful || !!t.base_strategies?.[model]
   const hasNmpc = strategies.some((s) => s.controller === 'nmpc') || d.controller === 'nmpc'
   return (
     <>
-      {strategies.length > 0 && (
-        <div className="strategyCombos" role="group" aria-label="车型控制组合">
-          <div className="strategyCombosHead">
-            <b>车型控制组合</b>
-            <span>
-              {activeStrategy
-                ? activeStrategy.name
-                : `自定义 · ${plannerLabel(d.planner, model, d.controller)} + ${controllerLabel(d.controller)}`}
-            </span>
+      <div className="strategySectionTitle"><strong>规划与控制组合</strong>
+        <span>{!resetChanges.length ? '平台默认参数' : matches ? '当前组合 · 参数与预设一致' : '当前组合 · 含自定义设置'}</span>
+      </div>
+      <div className="customCombo">
+        <div className="navAlgorithms">
+          <label>
+            全局规划器
+            <select disabled={precisionLocked} value={d.planner} onChange={(e) => changeCombination(e.target.value, d.controller)}>
+              <option value="navfn">NavFn</option>
+              <option value="lattice">{plannerLabel('lattice', model)}</option>
+              {hybrid && <option value="smac">Smac Hybrid</option>}
+              <option value={hybrid || d.planner === 'smac2d' ? 'smac2d' : 'smac'}>Smac 2D</option>
+            </select>
+          </label>
+          <label>
+            局部控制器
+            <select disabled={precisionLocked} value={d.controller} onChange={(e) => changeCombination(d.planner, e.target.value)}>
+              <option value="dwb">DWB</option>
+              <option value="mppi">MPPI</option>
+              {!lateral && <option value="rpp">RPP</option>}
+              {hasNmpc && <option value="nmpc">NMPC</option>}
+              {hasGraceful && <option value="graceful">Graceful</option>}
+            </select>
+          </label>
+          {precisionSlot && <div className="precisionSlot" ref={precisionSlot} />}
+        </div>
+        {!!resetChanges.length && <button type="button" disabled={precisionLocked}
+          onClick={restoreCombination}>还原当前组合参数</button>}
+        {pending?.key === 'combo' && inlinePanel}
+        {activeStrategy && !matches && (
+          <button type="button" disabled={radiusPending(activeStrategy)} onClick={() => choosePreset(activeStrategy)}>
+            查看当前组合的预设差异
+          </button>
+        )}
+        {!graceful && Object.keys(d.nav_tuning ?? {}).some(k => k.startsWith('graceful_')) &&
+          <p className="strategyNote" role="status">草稿保留了 Graceful 的参数。切换后，通用到位容差和停稳门槛仍生效。请核对参数清单或重新应用此组合预设。</p>}
+        {graceful ? (
+          <p className="strategyNote">Graceful 导航只前进和转向。{(d.mode !== 'fleet' || precision) && '平台精停阶段可独立倒车。'}{d.mode !== 'fleet' && d.link_grid_goal ? '平台将检查补线，再按需加密。' : '末段按需加密，保留规划终点。'}</p>
+        ) : lateral && (d.nav_tuning?.travel_mode === 2 ? (
+          <div className="strategyTravel">
+            <p className="strategyNote">本项目保留了旧设置「禁止横移」。导航和靠站都不能侧移，仍可倒车。</p>
+            <button type="button" id="strategy-travel_mode"
+              onClick={() => setPreview({
+                draft: d, template: t, key: 'combo',
+                title: '解除旧项目的横移限制？',
+                text: '解除后导航和靠站都允许横移，其他导航参数保持不变。',
+                changes: ['行驶方式  禁止横移 → 直道车头向前'],
+                action: '恢复横移并开启直道车头向前',
+                patch: { nav_tuning: { ...before, travel_mode: 0 } },
+              })}>
+              恢复横移并开启直道车头向前
+            </button>
           </div>
-          <div className="strategyComboGrid">
-            {strategies.map((s) => {
-              const active = activeStrategy === s
+        ) : (
+          <div className="strategyTravel">
+            <label>
+              <input type="checkbox" id="strategy-travel_mode" aria-describedby="travel-heading-help"
+                checked={!d.nav_tuning?.travel_mode}
+                onChange={(e) => apply({ nav_tuning: { ...before, travel_mode: e.currentTarget.checked ? 0 : 1 } })} />
+              直道车头向前
+            </label>
+            <p id="travel-heading-help" className="strategyNote">
+              {d.nav_tuning?.travel_mode ? '车头可保持原朝向，沿通道侧行或倒行。' : '在长直道上优先调头正行。'}
+              转弯、避障和靠站都可以横移或倒车。
+            </p>
+          </div>
+        ))}
+      </div>
+      {stationEntry && <p className="strategyNote">
+        机台工位先检查进出空间，再低速入位。巡回时先规划下一段，规划成功才退站。
+      </p>}
+      {gate && precision && !stationEntry && <p className="strategyNote">
+        当前项目沿用旧版工位设置，直接导航至站点。重新开启到站精停可检查切入和退站空间。
+      </p>}
+      {rows.length > 0 && (
+        <div className="strategyPresetBlock">
+          {fleetRadius != null && fleetRadius > 3 && <p role="alert">Graceful 的估算减速半径为 {fleetRadius} m，超过 3 m 上限。请降低车辆速度后再应用预设。</p>}
+          <div className="strategyPresetHead">
+            <strong>{gate ? '工位' : pointTask ? '单点' : '平台'}组合预设</strong>
+            <small>{d.mode === 'fleet' ? '仅应用到当前车辆，保留全队精停开关' : '点选比较参数，应用后保留精停开关'}</small>
+          </div>
+          {showSamples && (
+            <p className="strategyPresetLegend">
+              {gate ? '精停开启 · 按一次巡回完成的站数排序，未执行站计入六站总数。' : `精停${precision ? '开启' : '关闭'} · 按历史四个目标的通过数排序（固定两点、切片两点）。`}
+              仅供对照历史预设。运行版本和自动交接参数可能不同。
+            </p>
+          )}
+          {gate && !precision && <p className="strategyPresetLegend">六站巡回样本仅适用于开启精停的工位任务。</p>}
+          <div className="strategyPresetList" role="group" aria-label="组合预设">
+            {visibleRows.map(({ strategy: s, sample }) => {
+              const chosen = activeStrategy === s
+              const key = presetKey(s)
+              const open = pending?.key === key
               return (
-                <button
-                  key={`${s.planner}-${s.controller}`}
-                  type="button"
-                  className={`strategyCombo${active ? ' selected' : ''}`}
-                  aria-pressed={active}
-                  data-role={s.role}
-                  title={s.note}
-                  onClick={() => applyStrategy(s)}
-                >
-                  <span className="strategyComboTop">
-                    <b>{s.name}</b>
-                    <em>{strategyRoleLabel[s.role] ?? s.role}</em>
-                  </span>
-                  <small>{s.note}</small>
-                  {s.docking && <small>精确对接：{s.docking}</small>}
-                </button>
+                <div className="strategyPresetRow" key={key}>
+                  <button
+                    type="button"
+                    className={`strategyPresetItem${chosen ? ' is-selected' : ''}`}
+                    disabled={radiusPending(s)}
+                    aria-pressed={chosen}
+                    aria-expanded={open}
+                    title={[s.name, !pointTask && s.note, sample?.detail].filter(Boolean).join('\n')}
+                    onClick={() => open ? setPreview(null) : choosePreset(s)}
+                  >
+                    <span className="presetMain">
+                      <strong>{s.name}</strong>
+                      {chosen && <em className="presetTag">{matches ? '参数一致' : '当前组合'}</em>}
+                    </span>
+                    {showSamples && (sample ? (
+                      <em className="presetEvidence">{gate ? '六站' : '单点'} {sample.passed}/{sample.total}</em>
+                    ) : (
+                      <em className="presetEvidence is-none">{gate ? '暂无巡回样本' : '暂无单点样本'}</em>
+                    ))}
+                  </button>
+                  {open && sample && <p className="strategyPresetLegend">{sample.detail}</p>}
+                  {open && inlinePanel}
+                </div>
               )
             })}
           </div>
+          {rows.length > compactPresetCount && (
+            <button type="button" className="strategyPresetToggle" aria-expanded={expanded}
+              onClick={() => {
+                if (expanded && rows.slice(compactPresetCount).some(row => presetKey(row.strategy) === pending?.key)) {
+                  setPreview(null)
+                }
+                setExpanded(!expanded)
+              }}>
+              {expanded ? '收起预设' : `展开全部 ${rows.length} 个预设`}
+            </button>
+          )}
         </div>
-      )}
-      <div className="navAlgorithms">
-        <label>
-          全局规划器
-          <select value={d.planner} onChange={(e) => edit({ planner: e.target.value })}>
-            <option value="navfn">NavFn</option>
-            <option value="lattice">{plannerLabel('lattice', model)}</option>
-            {hybrid && <option value="smac">Smac Hybrid</option>}
-            <option value={hybrid || d.planner === 'smac2d' ? 'smac2d' : 'smac'}>Smac 2D</option>
-          </select>
-        </label>
-        <label>
-          局部控制器
-          <select value={d.controller} onChange={(e) => changeController(e.target.value)}>
-            <option value="dwb">DWB</option>
-            <option value="mppi">MPPI</option>
-            {!lateral && <option value="rpp">RPP</option>}
-            {hasNmpc && <option value="nmpc">NMPC</option>}
-            {hasGraceful && <option value="graceful">Graceful</option>}
-          </select>
-        </label>
-      </div>
-      {graceful ? (
-        <p className="strategyNote">Graceful 仅用于二维单车点到点，不横移。路径末段按需补点，不修改终点。</p>
-      ) : (
-        lateral && (
-          <label>
-            行驶策略
-            <select
-              value={d.nav_tuning?.travel_mode ?? 0}
-              onChange={(e) => edit({ nav_tuning: { ...d.nav_tuning, travel_mode: +e.target.value } })}
-            >
-              <option value={0}>直行优先 · 正式运行自动切换</option>
-              <option value={1}>自由全向 · 允许横移</option>
-              <option value={2}>全程禁止横移</option>
-            </select>
-          </label>
-        )
       )}
     </>
   )

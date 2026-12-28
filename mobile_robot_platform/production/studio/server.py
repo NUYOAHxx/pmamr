@@ -124,6 +124,8 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
             return scheduler.edit(edit.revision, edit.ids)
     from . import capacity, acceptance
     planar.mount(app,lab,store)
+    from . import manual
+    manual.mount(app, store)
     capacity.mount(app,store)
     acceptance.mount(app,store)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -151,7 +153,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     @app.get("/api/start")
     def start():
         templates, warnings = [], []
-        for key in store.sources:
+        for key in list(store.sources):
             try:
                 templates.append(store.template(key))
             except (ValueError, KeyError, OSError, TypeError, AttributeError) as e:
@@ -532,6 +534,11 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     @app.get("/api/vendor/guide")
     def supplier_guide():
         return Response(Path(__file__).with_name("SUPPLIER.md").read_bytes(), media_type="text/markdown")
+
+    @app.post("/api/station-fit")
+    def station_fit(draft: Draft):
+        from .station_fit import review_stations
+        return review_stations(store, draft)
 
     @app.post("/api/layout-review")
     def layout_review(draft: Draft):

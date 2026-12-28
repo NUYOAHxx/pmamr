@@ -83,7 +83,7 @@ def _render_property(prim, name):
             name.startswith(('omni:kit:', 'omni:render:', 'omni:rtx:', 'rtx:', 'outputs:')))
 
 
-def _viewport_product(prim):
+def _viewport_product(prim, detail=None):
     path = prim.GetPath()
     if (str(path.GetParentPath()) != '/Render/OmniverseKit/HydraTextures'
             or not path.name.startswith('omni_kit_widget_viewport_')
@@ -91,8 +91,17 @@ def _viewport_product(prim):
         return False
     # Allow known rendering schemas only. USD registers CollisionAPI as PhysicsCollisionAPI.
     schemas = prim.GetPrimTypeInfo().GetAppliedAPISchemas()
-    return (all(s.startswith('OmniRtx') for s in schemas)
-            and all(_viewport_property(prim, prop.GetName()) for prop in prim.GetAuthoredProperties()))
+    ok = all(s.startswith('OmniRtx') for s in schemas)
+    if detail is not None:
+        detail.append(('schemas', sorted(schemas)))
+    if not ok:
+        return False
+    for prop in prim.GetAuthoredProperties():
+        if not _viewport_property(prim, prop.GetName()):
+            if detail is not None:
+                detail.append(('property', prop.GetName()))
+            return False
+    return True
 
 
 def _viewport_property(prim, key):
@@ -171,7 +180,7 @@ class Scene:
             for name,expected in profile['boxes'].items():
                 b = bounds.ComputeWorldBound(self.stage.GetPrimAtPath(name)).ComputeAlignedRange()
                 actual = list(b.GetMin())+list(b.GetMax())
-                require(not b.IsEmpty() and all(abs(a-v)<1e-6 for a,v in zip(actual,expected)),
+                require(not b.IsEmpty() and all(abs(a-v)<1e-6 for a,v in zip(actual,expected, strict=True)),
                         'changed height bounds: '+name)
         # KitHost already scopes attached vehicle writes to its temporary course layer.
         if existing_stage is None:
@@ -267,8 +276,16 @@ class Scene:
     def _render_change(self, path, name):
         if path.IsPropertyPath():
             prim = self.stage.GetPrimAtPath(name)
-            if prim and _viewport_product(prim):
-                return _viewport_property(prim, path.name)
+            if (prim and str(prim.GetPath().GetParentPath()) == '/Render/OmniverseKit/HydraTextures'
+                    and prim.GetName().startswith('omni_kit_widget_viewport_')
+                    and prim.GetTypeName() in ('', 'Scope', 'RenderProduct')):
+                detail = []
+                if _viewport_product(prim, detail):
+                    return _viewport_property(prim, path.name)
+                # 点名元凶（2026-12-25 视口预览绑定态复发）：拒绝时带 schema/属性证据
+                self.changed_environment = (f'{path} —— 视口 prim 未过身份判据: '
+                                            + '; '.join(f'{k}={v}' for k, v in detail))
+                return True
             return (prim and prim.GetTypeName() in _RENDER_TYPES and _render_prim(prim)
                     and _render_property(prim, path.name))
         if not path.IsPrimPath():
@@ -403,7 +420,7 @@ class Scene:
             yaw.Set(0.)
             roll.Set(0.)
             self.caster_ops.append((yaw,roll))
-            for parent,parts in zip((base,base+'/Swivel',base+'/Swivel/Roll'),modules(c)):
+            for parent,parts in zip((base,base+'/Swivel',base+'/Swivel/Roll'),modules(c), strict=True):
                 for part in parts:
                     self.add_visual(parent,part)
         self.wheel_ops = []
@@ -460,7 +477,7 @@ class Scene:
         if self.carter:
             return self.carter.set_wheels(actuation, spins)
         angles, rotations = [], []
-        for wheel, (steer_op, spin_op), steer, spin in zip(self.model.wheels, self.wheel_ops, actuation.steers, spins):
+        for wheel, (steer_op, spin_op), steer, spin in zip(self.model.wheels, self.wheel_ops, actuation.steers, spins, strict=True):
             require(steer_op.Set(degrees(steer)) and spin_op.Set(degrees(wheel.motor_sign * spin)),
                     f'could not write USD joint transforms for {wheel.name}')
             got_steer, got_spin = radians(steer_op.Get()), radians(spin_op.Get()) * wheel.motor_sign
@@ -472,8 +489,8 @@ class Scene:
 
     def set_casters(self, angles):
         require(len(angles)==len(self.caster_ops),'wrong caster count')
-        for ops,pair in zip(self.caster_ops,angles):
-            for op,value in zip(ops,pair):
+        for ops,pair in zip(self.caster_ops,angles, strict=True):
+            for op,value in zip(ops,pair, strict=True):
                 require(op.Set(degrees(value)) and abs(radians(op.Get())-value)<1e-8,
                         'passive caster transform failed')
 

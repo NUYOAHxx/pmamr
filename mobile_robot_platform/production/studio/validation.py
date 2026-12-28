@@ -26,7 +26,7 @@ def prepare(store, scenario):
         return result["id"]
 
     stops = [dict(id=k, goal_center_map=[x, 1.6, 0], gap_mm=120)
-             for k, x in zip("ABCD", [5, 7, 11, 13])]
+             for k, x in zip("ABCD", [5, 7, 11, 13], strict=True)]
     template.update(stops=stops, start=[3, 1.6, 0])
     if scenario == "patrol":
         draft = Draft(**dict(template, model="dual_steer",

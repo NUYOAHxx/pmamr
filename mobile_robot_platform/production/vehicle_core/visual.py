@@ -112,6 +112,14 @@ def multiply(left, right):
             lw*rz + lx*ry - ly*rx + lz*rw, lw*rw - lx*rx - ly*ry - lz*rz)
 
 
+def transform_point(origin, orientation, local):
+    """Rotate an XYZ vector by a unit quaternion, then translate it."""
+    x, y, z, w = orientation
+    dx, dy, dz, _ = multiply(multiply(orientation, (*local, 0.)), (-x, -y, -z, w))
+    ox, oy, oz = origin
+    return ox + dx, oy + dy, oz + dz
+
+
 def rotation(axis, angle):
     values = [0., 0., 0., cos(angle / 2)]
     values[axis] = sin(angle / 2)
@@ -270,7 +278,7 @@ def body_parts(model):
     for i in range(8):
         yield Part('Fin'+str(i),(.011*L,.485*W,.054*h),STEEL,
                    (x+(.158+.023*i)*L,y,z+.570*h))
-    for i,wheel in enumerate(model.wheels):
+    for i in range(len(model.wheels)):
         # Driver positions follow channel count. These are electrical drive boxes.
         pitch = .60*W/len(model.wheels)
         yield Part('Driver'+str(i),(.065*L,.82*pitch,.29*h),(.16,.35,.49),
@@ -393,7 +401,7 @@ def roller_train(model, wheel):
             theta = (i+row*.5)*2*pi/n
             radial = rotation(1,-theta)
             q = multiply(radial,rotation(0,angle-pi/2))
-            def at(distance,height=run):
+            def at(distance, height=run, *, theta=theta, offset=offset, angle=angle):
                 tangent = distance*sin(angle)
                 return (height*cos(theta)-tangent*sin(theta),offset*w+distance*cos(angle),
                         height*sin(theta)+tangent*cos(theta))
@@ -425,7 +433,7 @@ def wheel_parts(model, wheel):
         # supports both sidewalls and locates the bolted flange.
         yield Part('Tire',(2*r,2*r,.28*w),DARK,rotation=axis,cylinder=True)
     for side,label in ((1,'Left'),(-1,'Right')):
-        def disc(name,diam,start,end,color):
+        def disc(name, diam, start, end, color, *, side=side, label=label):
             return Part(name+label,(diam*r,diam*r,(end-start)*w),color,
                         (0.,side*(start+end)*w/2,0.),axis,True)
         if not rollers:
@@ -450,7 +458,7 @@ def wheel_parts(model, wheel):
         yield disc('Cap',.34,.416,.426,(.72,.76,.79))
         for i in range(model.design.hub_bolts):
             a = (i+.5)*2*pi/model.design.hub_bolts
-            def bolt(name,diam,lo,hi,color):
+            def bolt(name, diam, lo, hi, color, *, label=label, i=i, a=a, side=side):
                 return Part(label+name+str(i),(diam*r,diam*r,(hi-lo)*w),color,
                             (.465*r*cos(a),side*(lo+hi)*w/2,.465*r*sin(a)),axis,True)
             yield bolt('Stud',.125,.393,.408,GRAPHITE if i else AMBER)
@@ -532,11 +540,10 @@ def base_parts(model, positions, steers, casters=None):
         pivot = (c.x,c.y,0.)
         axle = (c.x-c.trail*cos(yaw),c.y-c.trail*sin(yaw),c.radius)
         for origin,q,parts in ((pivot,(0.,0.,0.,1.),fixed),(pivot,joint,yoke),(axle,rotor,tire)):
-            inv = tuple(-v for v in q[:3])+(q[3],)
             for part in parts:
-                offset = multiply(multiply(q,(*part.position,0.)),inv)
-                yield replace(part,name=c.name+'/'+part.name,
-                              position=tuple(b+d for b,d in zip(origin,offset)),rotation=multiply(q,part.rotation))
+                yield replace(part, name=c.name+'/'+part.name,
+                              position=transform_point(origin, q, part.position),
+                              rotation=multiply(q, part.rotation))
     for index, wheel in enumerate(model.wheels):
         origin = (wheel.x, wheel.y, wheel.radius)
         if wheel.steer_rate and frame_bottom(model)>2*wheel.radius:
@@ -547,9 +554,7 @@ def base_parts(model, positions, steers, casters=None):
         rotor = multiply(joint, rotation(1, wheel.motor_sign * positions[index]))
         fork,rotating = _wheel_geometry(model,wheel)
         for orientation, parts in ((joint,fork),(rotor,rotating)):
-            inverse = tuple(-value for value in orientation[:3]) + (orientation[3],)
             for part in parts:
-                offset = multiply(multiply(orientation, (*part.position, 0.)), inverse)
                 yield replace(part, name=wheel.name + '/' + part.name,
-                              position=tuple(base + delta for base, delta in zip(origin, offset)),
+                              position=transform_point(origin, orientation, part.position),
                               rotation=multiply(orientation, part.rotation))

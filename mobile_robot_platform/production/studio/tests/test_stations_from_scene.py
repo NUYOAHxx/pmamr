@@ -85,7 +85,7 @@ class StationsFromScene(unittest.TestCase):
             stops, report = stations(FAB / 'course.json')
         self.assertEqual([s['machine_root'] for s in stops], [valid])
         self.assertEqual(len(report), 4)
-        for root, line in zip(roots[:3], report):
+        for root, line in zip(roots[:3], report[:3], strict=True):
             self.assertIn(root, line)
             self.assertIn('未生成工位', line)
 

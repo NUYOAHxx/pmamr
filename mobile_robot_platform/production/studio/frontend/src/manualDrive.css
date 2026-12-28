@@ -1,0 +1,14 @@
+.manualDrive { width: min(96vw, 2080px); height: 94dvh; margin: auto; padding: 0; border: 1px solid #bfccd7; border-radius: 14px; background: #fff; color: #172e44; font-size: 13px; }
+.manualDrive[open] { display: flex; flex-direction: column; }
+.manualDrive::backdrop { background: #0d243aa3; }
+.manualDrive :is(header,footer,.manualActions) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 18px; border-bottom: 1px solid #dde6ed; }
+.manualDrive header strong {font-size: 17px}
+.manualDrive header button, .manualDrive .manualActions strong {margin-left: auto}
+.manualDrive .manualActions strong {color: #006453}
+.manualDrive .manualActions strong[data-blocked=true], .manualDrive [role=alert] {color: #ab320e}
+.manualDrive :is(p,footer) {padding: 10px 18px; font-variant-numeric: tabular-nums}
+.manualDrive .rehearsalViewport {position: relative; flex: 1; min-height: 180px; overflow: hidden; background: #eaf0f5}
+.manualDrive .rehearsalViewport .planCanvas {height:100%; width:100%}
+.manualDrive footer:last-child {background:#f3f7fb; color:#37526b}
+.manualDrive kbd {display:inline-block; padding: 2px 6px; border:1px solid #b4c3d0; background:white; border-radius:5px; margin-right:3px; font-weight:600}
+.manualDrive kbd[data-held=true] {background:#065dba; color:white}

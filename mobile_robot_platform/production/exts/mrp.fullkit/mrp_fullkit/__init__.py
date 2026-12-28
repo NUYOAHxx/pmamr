@@ -18,6 +18,8 @@ from isaacsim.core.utils.stage import is_stage_loading
 from isaacsim.core.version import get_version
 from pxr import Sdf, Usd, Gf, UsdGeom
 
+from .panels import Panels
+
 
 class KitHost:
     def __init__(self,view=None):
@@ -150,9 +152,6 @@ class KitHost:
         return SimulationManager.get_simulation_time()
 
 
-from .panels import Panels
-
-
 class Extension(Panels, omni.ext.IExt):
     def on_startup(self, ext_id):
         # Resolve the shared production modules relative to this extension, not Kit's cwd.
@@ -269,7 +268,7 @@ class Extension(Panels, omni.ext.IExt):
                 if not t or 'goal_center_map' not in t:
                     raise ValueError('Choose a centre target ID')
                 x,y,a = t['goal_center_map']
-                for field,value in zip(self._goal,(x,y,degrees(a))):
+                for field,value in zip(self._goal,(x,y,degrees(a)), strict=True):
                     field.set_value(float(value))
             elif action!='load':
                 x,y,a = [v.as_float for v in self._goal]
@@ -280,7 +279,7 @@ class Extension(Panels, omni.ext.IExt):
             self._config.set_value(str(config))
             if 'scan' in data:
                 for key,fields in self._axes.items():
-                    for field,value in zip(fields,data['scan'][key]):
+                    for field,value in zip(fields,data['scan'][key], strict=True):
                         field.set_value(float(value))
                 for key,choice in self._include.items():
                     choice.set_value(key in data['scan']['models'])

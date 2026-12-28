@@ -7,7 +7,7 @@ from test_carter import selection
 from test_nav_selection import render
 from test_production import ROOT
 from vehicle_core.model import MODELS, Pose, load_model
-from vehicle_core.nav_config import vehicle_profile
+from vehicle_core.nav_config import dwb_rotation_samples, vehicle_profile
 from vehicle_core.visual import base_parts, multiply, goal_errors, map_parts, observer_profile, vehicle_color
 
 
@@ -73,8 +73,10 @@ class VehicleProfiles(TestCase):
                     key = scope + '_costmap'
                     layer = params[key][key]['ros__parameters']['inflation_layer']
                     self.assertEqual(layer['inflation_radius'], profile[scope + '_inflation_m'])
-                self.assertEqual([dwb[key] for key in ('vx_samples', 'vy_samples', 'vtheta_samples')],
-                                 [profile['dwb_samples'][0], 1, profile['dwb_samples'][2]])
+                samples = list(profile['dwb_samples'])
+                stop = params['controller_server']['ros__parameters']['goal_checker']['rot_stopped_velocity']
+                samples[2] = dwb_rotation_samples(samples[2], dwb['max_vel_theta'], stop)
+                self.assertEqual([dwb[key] for key in ('vx_samples', 'vy_samples', 'vtheta_samples')], samples)
                 self.assertEqual(dwb['sim_time'], profile['dwb_sim_time_s'])
                 self.assertEqual(render(model, {'controller': 'mppi'})[2]['time_steps'], profile['mppi_time_steps'])
                 if not model.holonomic:

@@ -1,0 +1,20 @@
+.turningInfo, .navInventory { min-width: 0; font-size: 12px; line-height: 1.55; }
+.turningInfo { background: #edf5f5; color: #184946; border-left: 3px solid #247572; padding: 9px 11px; margin: 6px 0; }
+.turningInfo p, .navInventory p { margin: 4px 0; }
+.inventorySwitch, .ledgerFilters { display: flex; gap: 5px; margin: 8px 0; }
+.inventorySwitch button, .ledgerFilters > * { min-width: 0; flex: 1; }
+.inventorySwitch button[aria-pressed=true] { color: white; background: #185f60; border-color: #185f60; }
+.navLedger { min-width: 0; font-size: 12px; container-type: inline-size; }
+.navLedger .ledgerFilters input, .navLedger .ledgerFilters select { width: 0; flex: 1; font-size: 12px; }
+.ledgerScroll { max-height: min(56vh, 680px); overflow: auto; margin-top: 6px; border-block: 1px solid #cedada; }
+.studioShell .navLedger .ledgerScroll table { display: table; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.studioShell .navLedger .ledgerScroll tbody { display: table-row-group; }
+.studioShell .navLedger .ledgerScroll tr { display: table-row; }
+.studioShell .navLedger .ledgerScroll tr > :is(th, td) { display: table-cell; width: auto; padding: 8px 5px; font-size: 12px; line-height: 1.45; vertical-align: top; text-align: left; overflow-wrap: anywhere; white-space: normal; border-bottom: 1px solid #dde6e7; }
+.studioShell .navLedger .ledgerScroll thead th { position: sticky; top: 0; z-index: 1; color: #425b63; background: #eff5f6; }
+.studioShell .navLedger .ledgerScroll code, .studioShell .navLedger .ledgerScroll small { display: block; white-space: pre-wrap; margin-top: 3px; font-size: 11px; font-weight: 400; color: #4b646a; overflow-wrap: anywhere; }
+.studioShell .navLedger .ledgerScroll tr > td:last-child button { display: block; width: auto; margin-top: 5px; font-size: 11px; color: #145b5d; padding: 3px 6px; }
+@container (width < 290px) {
+  .ledgerFilters { flex-direction: column; }
+  .navLedger .ledgerFilters input, .navLedger .ledgerFilters select { width: 100%; flex: auto; }
+}

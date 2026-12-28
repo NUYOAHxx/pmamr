@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def default_usd():
-    # 产线布局 assets 内嵌项目根；本库 assets 在仓库根上一层，两处都认
+    # 本库 assets 优先（2026-12-25 起与旧栈 assets 解耦，各自持副本）；旧位置保留兜底
     for p in (ROOT / "assets/pm_demo_ze_v6_mrp.usd", ROOT.parent / "assets/pm_demo_ze_v6_mrp.usd"):
         if p.is_file():
             return p

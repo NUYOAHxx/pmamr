@@ -205,7 +205,7 @@ class Station(Files):
                                                '--series-end','r00009']
         bridge = module.Bridge.return_value
         bridge.mounted_evidence = None  # Legacy central scanner in these warm-run fixtures.
-        bridge.plan_observations,bridge.timing,bridge.travel_changes = [],[],[]
+        bridge.plan_observations,bridge.timing = [],[]
         bridge.goals.get_subscription_count.return_value = 0
         def confirm(root,row):
             folder = root/row['run']
@@ -249,7 +249,7 @@ class Station(Files):
         bridge = module.Bridge.return_value
         bridge.case.settings = {'comparison':{}}
         bridge.mounted_evidence = None  # Legacy central scanner in these warm-run fixtures.
-        bridge.plan_observations,bridge.timing,bridge.travel_changes = [],[],[]
+        bridge.plan_observations,bridge.timing = [],[]
         bridge.goals.get_subscription_count.return_value = 0
         def confirm(root,row):
             evidence = read_json(root/row['run']/'ros_trial.json')
@@ -322,7 +322,7 @@ class Precision(TestCase):
             self.assertLess(follow[1][0],m.envelope[0])
             self.assertGreater(top[1][2],m.envelope_height)
             q = [0.]*len(m.wheels)
-            def names(detail):
+            def names(detail, m=m, q=q):
                 return {p.name for p in map_parts(m,q,q,Pose(0.,0.,0.),detail=detail)}
             compact = names('compact')
             self.assertTrue(compact<names('full'))

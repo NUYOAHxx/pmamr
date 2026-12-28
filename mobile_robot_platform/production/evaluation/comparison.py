@@ -31,7 +31,7 @@ def standings(rows):
         size = dict(variant=variant,model=row['model'],load=load,dimensions_mm=[l,w,h],
                     area_mm2=l*w, volume_mm3=l*w*h, basis='verified' if measured else 'screened')
         key = (load,row['model'],size['basis'])
-        for axis,extent in zip(('length','width','height'),(l,w,h)):
+        for axis,extent in zip(('length','width','height'),(l,w,h), strict=True):
             if key+(axis,) not in axes or extent > axes[key+(axis,)]['extent_mm']:
                 axes[key+(axis,)] = dict(size,axis=axis,extent_mm=extent)
         if key not in maxima or (l*w,h) > (maxima[key]['area_mm2'], maxima[key]['dimensions_mm'][2]):
@@ -52,7 +52,7 @@ def standings(rows):
 def overlay(label, tracks):
     # Use the same map axes and scale for every run of one target.
     coords = [p for track in tracks for p in track['points']]
-    xs,ys = zip(*coords)
+    xs,ys = zip(*coords, strict=True)
     x0,x1,y0,y1 = min(xs),max(xs),min(ys),max(ys)
     scale = min(824/max(.01,x1-x0),360/max(.01,y1-y0))
     def point(x,y):

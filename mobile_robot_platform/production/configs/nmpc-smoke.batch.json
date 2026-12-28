@@ -1,0 +1,10 @@
+{
+  "course": "fab-site.course.json",
+  "repeats": 1,
+  "variants": [
+    {"id": "ds_nmpc", "vehicle": {"model": "dual_steer"}, "navigation": {"planner": "smac", "controller": "nmpc"}}
+  ],
+  "targets": [
+    {"id": "G1", "goal_center_map": [5.0, 6.0, 0.0]}
+  ]
+}

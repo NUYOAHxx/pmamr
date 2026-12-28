@@ -1,6 +1,24 @@
 """Jazzy parameter bindings. Bounds are editor limits, not vehicle calibration."""
 # owner, ROS suffix, label, unit, reference, bounds, step, effect
 EXTRA = {
+    'mppi_axis_weight': ('mppi', 'MrpAxisCritic.cost_weight', '直道车头朝向权重', '×', 8., (0., 100.), .5,
+                         '沿直线路径优先让车头指向行进方向，对预测航向偏差、横移与倒行综合评分。短距离挪车、弯道与到站对正不加此代价。'),
+    'dwb_axis_scale': ('dwb', 'MrpAxis.scale', '直道车头朝向倍率', '×', 32., (0., 300.), .5,
+                       '按预测车头偏角和横向偏移评分，偏角大时优先减速对正。设为 0 关闭该评分。'),
+    'lattice_rotation_penalty': ('lattice', 'rotation_penalty', '原地旋转惩罚', '×', 5., (1., 30.), .05,
+                                 '提高使用原地旋转运动基元的代价。只有提供此类基元时才影响路径。'),
+    'lattice_change_penalty': ('lattice', 'change_penalty', '转向变化惩罚', '×', .05, (0., 2.), .01,
+                               '调节连续运动基元改变转向方向的代价。'),
+    'dwb_oscillation_angle_rad': ('dwb', 'Oscillation.oscillation_reset_angle', '防振荡方向重置角', 'rad', .2, (.01, 3.14), .01,
+                                  '自上次速度换向起，航向变化超过该角度时清除防振荡方向标记。较小可更早重新转向，也可能增加往复摆动。'),
+    'dwb_rotate_lookahead_s': ('dwb', 'RotateToGoal.lookahead_time', '到点旋转评分前视', 's', -1., (-1., 5.), .05,
+                               '负值按预测轨迹末端朝向评分，非负值按指定前视时间评分。'),
+    'graceful_min_yaw': ('graceful', 'v_angular_min_in_place', '原地转向最低速度', 'rad/s', .25, (.000001, 1.), .000001, '影响小角度对正。'),
+    'graceful_rotation_scale': ('graceful', 'rotation_scaling_factor', '旋转缩放系数', '', .5, (.01, 4.), .01, '控制转向速度随角度的变化。'),
+    'graceful_initial_yaw': ('graceful', 'initial_rotation_tolerance', '初始转向阈值', 'rad', .75, (.01, 3.14), .01, '超过阈值时先对正路径。'),
+    'graceful_final_rotation': ('graceful', 'prefer_final_rotation', '优先末端旋转（0 关 / 1 开）', '', 1, (0, 1), 1, '关闭时跟踪路径末端朝向。'),
+    'graceful_min_speed_mps': ('graceful', 'v_linear_min', '最低线速度', 'm/s', .000001, (.000001, .5), .000001,
+                               '二维实验下限。极低速度可能低于执行器分辨率或触发进展超时。'),
     'graceful_speed_mps': ('graceful', 'v_linear_max', '巡航速度上限', 'm/s', .5, (.01, 3.), .01,
                            '不超过车辆前进上限，车辆限幅会在参数核对中标明。'),
     'graceful_yaw_rps': ('graceful', 'v_angular_max', '转向角速度上限', 'rad/s', 1., (.01, 5.), .01,
@@ -27,13 +45,15 @@ EXTRA = {
                                '提高超出运动约束的代价，不能代替底盘限速。'),
     'mppi_cost_weight': ('mppi', 'CostCritic.cost_weight', '代价地图权重', '×', 3.81, (.1, 100), .01,
                          '提高对膨胀区的惩罚，可能改善净距，也可能限制窄通道通过。'),
+    'mppi_goal_angle_distance': ('mppi', 'GoalAngleCritic.threshold_to_consider', '目标航向评分距离', 'm', .5, (.01, 3), .01,
+                                 '进入此距离后才评分终点朝向。差速车过早对正可能留下横向误差，过晚则可能来不及转向。'),
     'mppi_goal_angle_weight': ('mppi', 'GoalAngleCritic.cost_weight', '目标航向权重', '×', 3., (.1, 100), .1,
                                '提高接近目标时朝向误差的代价；不改变目标检查器容差。'),
     'mppi_path_align_weight': ('mppi', 'PathAlignCritic.cost_weight', '路径对齐权重', '×', 10., (.1, 100), .1,
                                '提高偏离参考路径的代价，过高可能限制局部绕障。'),
     'mppi_path_angle_weight': ('mppi', 'PathAngleCritic.cost_weight', '路径航向权重', '×', 2.2, (.1, 100), .1,
                                '提高候选轨迹朝向路径前方的倾向，与路径对齐共同影响转弯。'),
-    'mppi_prefer_forward_weight': ('mppi', 'PreferForwardCritic.cost_weight', '前向偏好权重', '×', 5., (.1, 100), .1,
+    'mppi_prefer_forward_weight': ('mppi', 'PreferForwardCritic.cost_weight', '前向偏好权重', '×', 5., (0., 100), .1,
                                    '鼓励前进轨迹，减少无必要的倒车；倒车需求高时可降低。'),
     'mppi_temperature': ('mppi', 'temperature', '采样温度', '', .3, (.01, 2), .01,
                          '较低时更偏向低代价轨迹，较高时混合更多候选控制。'),
@@ -56,7 +76,7 @@ EXTRA = {
 PLANNER = 'planner_server.GridBased.'
 CONTROL = 'controller_server.FollowPath.'
 BINDINGS = {
-    'travel_mode': ('平台策略 → controller_server.controller_plugins', '自适应模式区分主控与机动控制器。'),
+    'travel_mode': ('平台策略 → controller_server.FollowPath.critics', '开启时在长直道上优先调头正行，关闭时可保持自由朝向。两者均可倒车和横移。'),
     'progress_timeout_s': ('controller_server.progress_checker.movement_time_allowance', '放宽可减少等待误判，也会推迟卡滞恢复。'),
     'window_m': ('local_costmap.width / height', '增大滚动窗口会增加栅格数量和更新开销。'),
     'local_resolution_m': ('local_costmap.resolution', '栅格越小越精细，面积不变时计算量近似按边长平方反比增长。'),
@@ -79,7 +99,7 @@ for key, suffix, effect in (
     ('use_astar', 'use_astar', 'A* 用启发式引导搜索，Dijkstra 按累计代价扩展。'),
     ('max_planning_time', 'max_planning_time', '放宽搜索时间可减少超时，但会延迟重规划。'),
     ('smac_cost', 'cost_travel_multiplier（2D） / cost_penalty（Hybrid）', '提高对高代价栅格的惩罚，可能增加绕行。'),
-    ('minimum_turning_radius', 'minimum_turning_radius', '约束搜索运动基元，应与底盘可实现的曲率匹配。'),
+    ('minimum_turning_radius', 'minimum_turning_radius', '留空时按当前最远包络角点距离相对参考车型等比例换算。手动覆盖后保持固定。增大会让搜索曲线更平缓，也可能妨碍窄通道转向。'),
     ('reverse_penalty', 'reverse_penalty', '提高倒车代价，不等于禁止倒车。'),
     ('angle_quantization_bins', 'angle_quantization_bins', '分区越多航向越细，搜索状态也越多。')):
     BINDINGS[key] = (PLANNER+suffix, effect)

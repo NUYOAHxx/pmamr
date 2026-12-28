@@ -1,4 +1,5 @@
 """ROS 2 Jazzy messages and live preflight for the single local instance."""
+from itertools import pairwise
 from hashlib import sha256
 from functools import lru_cache, partial
 from math import atan2, cos, hypot, pi, radians, sin
@@ -16,15 +17,9 @@ from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_action_status_default, qos_profile_sensor_data)
 
-# Jazzy rclpy 无 qos_profile_clock（rolling 才有），按其定义内联（同 mobile 栈修法）：
-qos_profile_clock = QoSProfile(
-    reliability=ReliabilityPolicy.RELIABLE,
-    durability=DurabilityPolicy.TRANSIENT_LOCAL,
-    history=HistoryPolicy.KEEP_LAST,
-    depth=1)
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
-from std_msgs.msg import String
+from std_msgs.msg import Float64MultiArray
 from sensor_msgs.msg import Image, JointState, LaserScan, PointCloud2, PointField
 from visualization_msgs.msg import Marker, MarkerArray
 from tf2_ros import Buffer, StaticTransformBroadcaster, TransformBroadcaster, TransformException, TransformListener
@@ -41,11 +36,18 @@ from vehicle_core.traffic import forecast, vehicle_ranges
 from vehicle_core.perception import SCAN_PERIOD_STEPS, SCAN_RANGE_MAX, SCAN_RANGE_MIN, project_rings
 from vehicle_core.protocol import NANO, Wire, validate_sample
 from vehicle_core.stability import AdaptiveGuard
-from vehicle_core.travel import TravelSelector
+from vehicle_core.travel import TravelLimiter
 from vehicle_core.geometry import triangles
 from vehicle_core.monitor import targets, preview
 from vehicle_core.visual import goal_errors, map_parts, vehicle_color
 
+
+# Publish the simulation clock explicitly on Jazzy.
+qos_profile_clock = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=1)
 
 LIVE_ACTION_STATES = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING, GoalStatus.STATUS_CANCELING)
 
@@ -123,10 +125,7 @@ class Bridge(Node):
         self.track = Path()
         self.track.header.frame_id = 'map'
         self.plan_observations = []
-        self.controller_choice = self.create_publisher(
-            String, 'travel_controller', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        self.travel = None
-        self.travel_changes = []
+        self.preview = None
         self.create_subscription(Path, 'plan', self._observe_plan, qos_profile_sensor_data)
         self.scan_stamp = None
         self.scan_sequence = None
@@ -141,8 +140,11 @@ class Bridge(Node):
         self.static_tf = StaticTransformBroadcaster(self)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=False)
+        self.steering_modes = []
+        self.create_subscription(Float64MultiArray, 'terminal_steer_targets', self._steering_mode, 10)
         self.terminal_tracking = None
-        if case.settings.get('nav_tuning', {}).get('terminal_range_m'):
+        if (case.settings.get('nav_tuning', {}).get('terminal_range_m')
+                or case.settings.get('navigation', {}).get('controller') == 'nmpc'):
             self.create_subscription(PoseStamped, 'terminal_tracking_pose', self._terminal_pose, 10)
         self.action = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.cancel = self.create_client(CancelGoal, 'navigate_to_pose/_action/cancel_goal')
@@ -253,8 +255,7 @@ class Bridge(Node):
         self.trail = []
         self.laser_gaps = ''
         self.timing,self.plan_observations = [],[]
-        self.travel = None
-        self.travel_changes = []
+        self.preview = None
         self.track.poses = []
         self.prepare_display()
 
@@ -265,20 +266,18 @@ class Bridge(Node):
                 and getattr(self, 'plan_start_ns', stamp+1) <= stamp <= self.sample['stamp_ns']):
             self.terminal_tracking = dict(start_ns=stamp, samples=0, overshoot_m=0., reverse_m=0.)
 
+    def _steering_mode(self, msg):
+        if self.sample and self.sample['phase'] == 'nav' and len(msg.data) == 7 and msg.data[-1] in (0, 1, 2):
+            mode = ('nmpc', 'fine', 'mppi_fallback')[int(msg.data[-1])]
+            if not self.steering_modes or self.steering_modes[-1]['mode'] != mode:
+                self.steering_modes.append(dict(stamp_ns=self.sample['stamp_ns'], mode=mode))
+
     def begin_route(self):
+        self.steering_modes = []
         self.terminal_tracking = None
         self.plan_route = getattr(self, 'plan_route', 0) + 1
         self.plan_start_ns = self.sample['stamp_ns']
-        self.preview = TravelSelector()
-        self.travel = None
-        if self.case.settings.get('travel_policy') == 'adaptive':
-            self.travel = self.preview
-            self._select_controller(self.sample['stamp_ns'])
-
-    def _select_controller(self, stamp):
-        name = self.travel.controller
-        self.controller_choice.publish(String(data=name))
-        self.travel_changes.append(dict(stamp_ns=stamp, controller=name, reason=self.travel.reason))
+        self.preview = TravelLimiter()
 
     def _observe_plan(self, msg):
         if not self.reset_sample or msg.header.frame_id != 'map' or not msg.poses:
@@ -289,7 +288,7 @@ class Bridge(Node):
         points = [item.pose.position for item in msg.poses]
         if getattr(self,'preview',None) and stamp >= self.route_after:
             self.preview.plan(stamp, [(p.x,p.y) for p in points])
-        length = sum(hypot(end.x - start.x, end.y - start.y) for start, end in zip(points, points[1:]))
+        length = sum(hypot(end.x - start.x, end.y - start.y) for start, end in pairwise(points))
         observation = dict(stamp_ns=stamp, poses=len(points), length_m=length)
         if getattr(self, 'plan_route', 0) and stamp >= self.plan_start_ns:
             observation.update(route=self.plan_route, start_ns=self.plan_start_ns,
@@ -352,8 +351,6 @@ class Bridge(Node):
     def send(self, kind, **fields):
         if kind == 'drive':
             fields['sent_wall_ns'] = time.monotonic_ns()
-            if fields.get('phase') == 'nav' and self.travel:
-                fields['travel_request'] = self.travel.reason
         self.out_seq += 1
         self.wire.send(dict(fields, kind=kind, seq=self.out_seq, ack_ns=self.sample['stamp_ns']))
 
@@ -535,7 +532,7 @@ class Bridge(Node):
             path = marker(Marker.LINE_LIST)
             path.scale.x = .025
             path.color.r,path.color.g,path.color.b = color
-            for a,b in zip(self.trail,self.trail[1:]):
+            for a,b in pairwise(self.trail):
                 if b[2]==phase:
                     path.points.extend([Point(x=p[0],y=p[1],z=.065) for p in (a,b)])
             if not path.points:
@@ -554,7 +551,7 @@ class Bridge(Node):
                     if hypot(mid.x-c.x,mid.y-c.y)>30+hypot(a,b):
                         continue
                     corners = [mid.compose(Pose(i*a,j*b,0)) for i,j in ((1,1),(-1,1),(-1,-1),(1,-1))]
-                    for u,v in zip(corners,corners[1:]+corners[:1]):
+                    for u,v in zip(corners,corners[1:]+corners[:1], strict=True):
                         shape.points.extend(Point(x=p.x,y=p.y,z=.03) for p in (u,v))
                 if not shape.points:
                     shape.action = Marker.DELETE
@@ -661,10 +658,8 @@ class Bridge(Node):
                                                     for k,v in face_ranges(self.model,ranges).items())
         if getattr(self,'preview',None) and self.sample['phase'] == 'nav':
             base = self.case.map_from_world.compose(raw_pose(self.sample))
-            previous = self.preview.controller
-            speed = hypot(*self.sample['measured_vxyw'][:2])
-            if self.preview.update(stamp, base, speed, self.model, ranges) != previous and self.travel:
-                self._select_controller(stamp)
+            vx, vy = self.sample['measured_vxyw'][:2]
+            self.preview.update(stamp, base, hypot(vx, vy), self.model, ranges, direction=atan2(vy, vx))
 
     def _laser_message(self, frame, ranges, stamp):
         msg = LaserScan()
@@ -845,7 +840,7 @@ class Bridge(Node):
                 tf = self.tf_buffer.lookup_transform(self.case.frame('base_link'), self.case.frame(frame), Time())
                 offset = tf.transform.translation
                 q = tf.transform.rotation
-                if not (all(mounted.close(v, expected) for v, expected in zip((offset.x, offset.y, offset.z), sensor['origin']))
+                if not (all(mounted.close(v, expected) for v, expected in zip((offset.x, offset.y, offset.z), sensor['origin'], strict=True))
                         and mounted.close(q.x, 0.) and mounted.close(q.y, 0.)
                         and mounted.close(wrap(yaw_of(q)-radians(sensor['yaw_deg'])), 0.)):
                     return False

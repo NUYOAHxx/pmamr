@@ -30,6 +30,8 @@ class Block(Form):
 
 
 class Layout(Form):
+    grid_mm: Literal[10, 25] = 10
+    front_gap_mm: int | None = Field(default=None, ge=1, le=100000)
     opening_deg: float = Field(ge=35, le=80)
     aisle_mm: int = Field(ge=2000, le=6000)
     machine_spacing_mm: int = Field(ge=600, le=6000)
@@ -79,18 +81,18 @@ def registration(pairs):
             ),
             "锚点共线或分布过窄，请扩大测量范围",
         )
-        x, y = [sum(col) / n for col in zip(*points)]
+        x, y = [sum(col) / n for col in zip(*points, strict=True)]
         return (x, y), [(u - x, v - y) for u, v in points]
 
     (wx, wy), world = centered([p.world for p in pairs])
     (mx, my), mapped = centered([p.map_xy for p in pairs])
-    cross = sum(x * v - y * u for (x, y), (u, v) in zip(world, mapped))
-    dot = sum(x * u + y * v for (x, y), (u, v) in zip(world, mapped))
+    cross = sum(x * v - y * u for (x, y), (u, v) in zip(world, mapped, strict=True))
+    dot = sum(x * u + y * v for (x, y), (u, v) in zip(world, mapped, strict=True))
     yaw = atan2(cross, dot)
     c, s = cos(yaw), sin(yaw)
     transform = [mx - wx * c + wy * s, my - wx * s - wy * c, yaw]
     errors = [
-        1000 * hypot(x * c - y * s - u, x * s + y * c - v) for (x, y), (u, v) in zip(world, mapped)
+        1000 * hypot(x * c - y * s - u, x * s + y * c - v) for (x, y), (u, v) in zip(world, mapped, strict=True)
     ]
     return {"transform": transform, "errors": errors, "ok": max(errors) <= 2}
 
@@ -106,10 +108,16 @@ def apply_registration(raw, pairs):
     raw["registration_anchors"] = [{"prim": p.prim, "map_xy": list(p.map_xy)} for p in pairs]
 
 
+def new_fab_layout():
+    """Shared by new projects and paired point trials. Existing projects keep their layout."""
+    return Layout(grid_mm=25, opening_deg=65, front_gap_mm=150, aisle_mm=3200,
+                  machine_spacing_mm=1200, offsets=[(0., 0., 0.)] * 3)
+
+
 def geometry(layout=None):
     cfg = read_json(Path(__file__).resolve().parents[1] / "scenes/FAB/layout.json")
     if layout:
-        cfg.update(layout.model_dump(exclude={"offsets", "blocks"}))
+        cfg.update(layout.model_dump(exclude={"offsets", "blocks"}, exclude_none=True))
     w, h, boxes, faces = fab.layout(cfg)
     if not layout:
         return cfg, w, h, boxes, faces

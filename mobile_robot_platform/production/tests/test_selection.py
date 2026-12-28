@@ -137,7 +137,7 @@ class Measurements(TestCase):
         tracker = Minimum(1.)
         self.assertIsNone(tracker.observe(lambda r: []))
         for threshold in (.62,.21,.16):
-            result = tracker.observe(lambda r: ['wall'] if r>=threshold else [])
+            result = tracker.observe(lambda r, threshold=threshold: ['wall'] if r>=threshold else [])
             self.assertLessEqual(result['low'],threshold)
             self.assertLess(threshold-result['low'],.0005)
             self.assertIsNone(tracker.observe(lambda r: ['wall'] if r>.8 else []))

@@ -49,7 +49,7 @@ def verify_frames(streams, models, settings=None, departures=None, supply=None, 
     radii = {name: max(hypot(*corner) for corner in model.footprint) for name, model in models.items()}
     for lines in zip_longest(*(streams[name] for name in names)):
         require(None not in lines, 'fleet trace lengths differ')
-        rows = {name: json.loads(line) for name, line in zip(names, lines)}
+        rows = {name: json.loads(line) for name, line in zip(names, lines, strict=True)}
         require(len({row['stamp_ns'] for row in rows.values()}) == 1, 'fleet clock mismatch')
         if clock is not None:
             stamp=rows[names[0]]['stamp_ns']
@@ -122,7 +122,7 @@ def verify_frames(streams, models, settings=None, departures=None, supply=None, 
             if row['reset'] and queue:
                 before = row
             elif row['reset']:
-                require(hypot(*(new-old for new, old in zip(row['xyz'][:2], before['xyz'][:2]))) <= (.00005 if 'physical' in row else 1e-6),
+                require(hypot(*(new-old for new, old in zip(row['xyz'][:2], before['xyz'][:2], strict=True))) <= (.00005 if 'physical' in row else 1e-6),
                         'fleet reset moved a staged robot')
             moves[name] = models[name].envelope_pose(raw_pose(before)), reach
         check_sweeps(moves, settings[names[0]].get('clearance_m', {}).get('vehicle', .01) if settings else .01)

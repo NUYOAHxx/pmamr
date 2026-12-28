@@ -13,6 +13,8 @@ import {
   type Check,
 } from './api'
 import { Numeric, type Props } from './Workspace'
+import SliceMap from './SliceMap'
+import StationFit, { StationGap } from './StationFit'
 import './scene.css'
 const Engineering = lazy(() => import('./Engineering'))
 const UsdView = lazy(() => import('./UsdView'))
@@ -126,6 +128,7 @@ export default function SceneEditor({
   onShowTask,
   sceneTool,
   viewingUsd,
+  useSlice,
   viewUsd,
 }: Props & {
   projects: Project[]
@@ -138,6 +141,7 @@ export default function SceneEditor({
   showTask?: boolean
   onShowTask?: (v: boolean) => void
   sceneTool: string
+  useSlice: (t: Props['template']) => void
   viewingUsd: boolean
   viewUsd: (v: boolean) => void
   check?: Check
@@ -249,7 +253,7 @@ export default function SceneEditor({
   if (tab === 'usd')
     return (
       <div className="sceneEditor usdScene">
-        <div className="usdPageHead">{navigation}</div>
+        <div className="usdPageHead">{navigation}<SliceMap key={asset} asset={asset} useMap={useSlice}/></div>
         <Suspense fallback={<p>载入三维引擎…</p>}>
           <UsdView
             asset={asset}
@@ -351,6 +355,12 @@ export default function SceneEditor({
             </span>
           </summary>
           <div className="equipmentFields">
+            <label>静态地图栅格
+              <select value={layout.grid_mm ?? 10} onChange={(e) => patch({ grid_mm: e.target.value === '25' ? 25 : 10 })}>
+                <option value={10}>10 mm</option>
+                <option value={25}>25 mm</option>
+              </select>
+            </label>
             {(
               [
                 ['opening_deg', '开口角 °'],
@@ -492,13 +502,16 @@ export default function SceneEditor({
       })
     }
 
+    const fit = t.synthetic && (d.mode ?? 'single') === 'single' && stops.some((s) => s.face) && (
+      <StationFit draft={d} edit={edit} />
+    )
     const newStop = () => {
       if (stops.length >= 24 || !s.roots.length) return
       let i = 1
       while (stops.some((v) => v.id === 'S' + i)) i++
       const created = {
         id: 'S' + i,
-        gap_mm: Math.max(120, t.clearance * 1000 + 20),
+        gap_mm: Math.max(150, (d.static_clearance_m ?? t.clearance) * 1000 + 50),
         side: 'front',
         machine_root: s.roots[0],
         station_map: [...d.goal],
@@ -520,9 +533,10 @@ export default function SceneEditor({
                 <Plus />
               </button>
             )}
+            {fit}
             {t.synthetic && !stops.length && (
               <div className="quickStops">
-                <small>快速创建一组机台工位</small>
+                <small>按机台面创建，初始间距 {s.faces[0]?.gap_mm} mm。添加后可核对进出空间。</small>
                 <div className="fields">
                   {[6, 12].map((n) => (
                     <button
@@ -659,16 +673,19 @@ export default function SceneEditor({
                   </>
                 )}
                 <StationRule key={stop.id} stop={stop} save={(value) => updateStop({ interface: value })} />
-                <Numeric label="机台净距 mm" value={stop.gap_mm} set={(gap_mm) => updateStop({ gap_mm })} />
+                <Numeric label="车体包络至机台面 mm" value={stop.gap_mm} set={(gap_mm) => updateStop({ gap_mm })} />
+                <StationGap gap={stop.gap_mm} clearance={(d.static_clearance_m ?? t.clearance) * 1000} />
+                {fit}
                 <label className="toggle">
                   <input
                     type="checkbox"
                     disabled={stops.some((v) => !!v.goal_center_map || v.side !== 'front')}
                     checked={!!d.entry_mm}
-                    onChange={(e) => edit({ entry_mm: e.target.checked ? 250 : null })}
+                    onChange={(e) => edit(e.target.checked ? { entry_mm: 250, precision_stop: true } : { entry_mm: null })}
                   />
-                  独立复位测试 · 自动切入与退出
+                  自定义首选切入距离（同时开启到站精停）
                 </label>
+                <p className="help">二维预演开启到站精停后，机台工位自动检查切入与退站空间。默认从 250 mm 开始搜索，实际距离由车辆包络和障碍决定。</p>
                 {d.entry_mm && (
                   <Numeric
                     label="首选切入距离 mm"

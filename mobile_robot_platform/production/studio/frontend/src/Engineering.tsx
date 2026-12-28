@@ -31,7 +31,7 @@ import {
   Check,
   ClipboardList,
 } from 'lucide-react'
-import { api, message, models, type Draft, type Project, type Scene, type VehicleProfile } from './api'
+import { api, message, models, directionLabel, type DirectionZone, type Draft, type Project, type Scene, type VehicleProfile } from './api'
 import { snapshot } from './Advanced'
 import { Numeric, type Props } from './Workspace'
 import PlanCanvas, { type Mark, type PathLine } from './PlanCanvas'
@@ -88,6 +88,7 @@ const kinds: Record<string, string> = {
   lane_x: '横向通道',
   lane_y: '纵向通道',
   keep: '禁行区',
+  one_way: '单向检查区',
 }
 const setAt = <T,>(list: T[], i: number, v: T) => list.map((a, k) => (k === i ? v : a))
 const geometry = (v: VehicleProfile) => JSON.stringify([v.model, v.size, v.structure, v.speed, v.motion])
@@ -251,7 +252,10 @@ export default function Engineering({
   const bays = plan.bays ?? []
   const stops = d.stops ?? [],
     keep = d.keepouts ?? [],
-    areas = [...plan.zones, ...keep.map((bounds) => ({ kind: 'keep', bounds }))]
+    checks = d.direction_checks ?? [],
+    checkStart = plan.zones.length + keep.length,
+    areas = [...plan.zones, ...keep.map((bounds) => ({ kind: 'keep', bounds })),
+      ...checks.map(({ bounds }) => ({ kind: 'one_way', bounds }))]
   const libraryRows = [
     { name: '当前车辆设计', profile: snapshot(d) },
     ...projects.flatMap((p) =>
@@ -362,7 +366,7 @@ export default function Engineering({
     warn('')
   }
   const vehicleKey = (i: number) => 'car' + i
-  displayed.forEach((v, i) => {
+  displayed.forEach((_, i) => {
     const pose = row(i).slice(0, 3),
       color = colors[i],
       r = review[i],
@@ -439,8 +443,9 @@ export default function Engineering({
     marks.push({
       layer: 'zone',
       key: 'zone' + i,
-      title: kinds[kind] + ' ' + (kind === 'keep' ? i - plan.zones.length + 1 : i + 1),
-      color: kind === 'keep' ? '#d70015' : '#0071e3',
+      title: kind === 'one_way' ? `单向区 ${i - checkStart + 1} · ${directionLabel(checks[i - checkStart])}`
+        : kinds[kind] + ' ' + (kind === 'keep' ? i - plan.zones.length + 1 : i + 1),
+      color: kind === 'one_way' ? '#007a70' : kind === 'keep' ? '#d70015' : '#0071e3',
       pose: [(x + u) / 2, (y + v) / 2, 0],
       zone: [u - x, v - y],
     }),
@@ -461,6 +466,7 @@ export default function Engineering({
       marks.find((m) => m.key === active) ?? marks.find((m) => m.key === 'car' + car) ?? marks[0],
     index = +selected.key.replace(/\D/g, ''),
     zone = selected.zone ? areas[index] : undefined,
+    check = zone?.kind === 'one_way' ? checks[index - checkStart] : undefined,
     stop = selected.key.startsWith('stop') ? stops[index] : undefined
   // Undoing an insertion can invalidate the selected object and its placement tool.
   useEffect(() => {
@@ -475,6 +481,7 @@ export default function Engineering({
   function updateArea(i: number, bounds: number[]) {
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return warn('最大坐标须大于最小坐标')
     if (i < plan.zones.length) fleetEdit({ zones: setAt(plan.zones, i, { ...plan.zones[i], bounds }) })
+    else if (i >= checkStart) edit({ direction_checks: setAt(checks, i - checkStart, { ...checks[i - checkStart], bounds }) })
     else edit({ keepouts: setAt(keep, i - plan.zones.length, bounds) })
   }
   // Poses use metres and radians. Round only for display, never on an unrelated axis edit.
@@ -548,6 +555,8 @@ export default function Engineering({
         pick('car0')
         return
       }
+      if (!fleet && (checks.length || d.drive_rise_ms))
+        return warn('单向区和驱动建速扰动仅用于单车。请先移除单向区，在导航预演的任务路线中关闭建速扰动。')
       if (plan.supply || plan.jobs.length >= 9) return warn('补料任务固定两辆车，普通车队最多九辆车')
       if (
         !fleet &&
@@ -597,10 +606,16 @@ export default function Engineering({
       const [u, v] = end,
         bounds = [Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)]
       if (Math.min(Math.abs(x - u), Math.abs(y - v)) < 0.05) return warn('按住鼠标拖出矩形，边长至少 5 cm')
-      if ((kind === 'keep' ? keep : plan.zones).length >= 32) return warn('同类区域最多 32 个')
-      if (kind === 'keep') {
-        edit({ keepouts: [...keep, bounds] })
+      if ((kind === 'one_way' ? checks : kind === 'keep' ? keep : plan.zones).length >= 32) return warn('同类区域最多 32 个')
+      if (kind === 'one_way') {
+        if (d.mode !== 'single') return warn('请切换到单车二维预演')
+        const axis = Math.abs(x - u) >= Math.abs(y - v) ? 'x' : 'y'
+        const positive = axis === 'x' ? u > x : v > y
+        edit({ direction_checks: [...checks, { axis, sign: positive ? 1 : -1, bounds }] })
         pick('zone' + areas.length)
+      } else if (kind === 'keep') {
+        edit({ keepouts: [...keep, bounds] })
+        pick('zone' + checkStart)
       } else {
         fleetEdit({ zones: [...plan.zones, { kind, bounds }] })
         pick('zone' + plan.zones.length)
@@ -618,7 +633,7 @@ export default function Engineering({
     edit({
       stops: [
         ...stops,
-        { id: name, face: id, side: 'front', gap_mm: Math.max(120, template.clearance * 1000 + 20) },
+        { id: name, face: id, side: 'front', gap_mm: Math.max(120, (d.static_clearance_m ?? template.clearance) * 1000 + 20) },
       ],
     })
     if (!repeatPlacement || active !== 'stations' || stops.length >= 23) pick('stop' + stops.length)
@@ -649,7 +664,7 @@ export default function Engineering({
     start: '点击地面更新所选车起点。',
     goal:
       '点击地面设置' + (members ? '车 ' + (car + 1) : '本车') + ' 的临时终点，或取消后在「任务」面板选择工位。',
-    zone: kinds[kind] + ' · 在地面按住并拖出矩形，松开完成。',
+    zone: kind === 'one_way' ? '沿允许方向拖出矩形 · 松开后可调整方向' : kinds[kind] + ' · 在地面按住并拖出矩形，松开完成。',
     measure: '在地面按住并拖动，测量平面距离。',
   }
   const missingPoints = marks.filter((m) => unplaced(m.key))
@@ -892,6 +907,31 @@ export default function Engineering({
             )}
           </>
         )}
+        <label
+          className="clearanceTool"
+          title="车体包络每侧外扩的静态净距，同步用于画幅虚线轮廓、预检与导航代价地图"
+        >
+          <span>外扩净距</span>
+          <input
+            type="range"
+            min={0}
+            max={300}
+            step={5}
+            value={Math.min(300, Math.round((d.static_clearance_m ?? template.clearance) * 1000))}
+            aria-label="静态净距外扩（mm）"
+            onChange={(e) => edit({ static_clearance_m: Number(e.target.value) / 1000 })}
+          />
+          <output>{Math.round((d.static_clearance_m ?? template.clearance) * 1000)} mm</output>
+          {d.static_clearance_m != null && (
+            <button
+              type="button"
+              title="恢复场景默认净距"
+              onClick={() => edit({ static_clearance_m: null })}
+            >
+              <RotateCcw size={12} />
+            </button>
+          )}
+        </label>
         <span style={{ flex: 1 }} />
         {!!plan.jobs.length && (
           <button
@@ -1142,6 +1182,7 @@ export default function Engineering({
               focus,
               layers,
               reset,
+              clearance: d.static_clearance_m ?? template.clearance,
             }}
           />
           <div className="planFoot">
@@ -1275,9 +1316,24 @@ export default function Engineering({
               ) : active === 'traffic' ? (
                 <>
                   <h3>划定通行区域</h3>
-                  <small>禁行区对所有车辆生效。交叉口、通道和退让位用于多车调度。</small>
+                  <small>禁行区对所有车辆生效。交叉口、横纵通道和退让位仅用于多车调度。</small>
+                  {d.mode === 'single' && <>
+                    <button type="button" aria-pressed={tool === 'zone' && kind === 'one_way'}
+                      onClick={() => { zoneType('one_way'); useTool('zone') }}>
+                      绘制单向检查区 · {checks.length}
+                    </button>
+                    <small>沿允许方向拖出矩形，长边决定轴向。单车二维预演检查规划路径和车身中心轨迹。允许横穿，执行中逆向立即中止。</small>
+                    {checks.length > 0 && <label>
+                      <input type="checkbox" checked={!!d.direction_detour} onChange={e => edit({ direction_detour: e.target.checked })} />
+                      规划逆向时尝试绕行
+                    </label>}
+                    {d.direction_detour && <small>Nav2 尝试从首个冲突区的两侧绕行。新路径须通过全部单向区检查，未找到合法路径则中止。仅用于二维预演。</small>}
+                  </>}
+                  {checks.map((z, i) => <button type="button" key={i} onClick={() => pick('zone' + (checkStart + i))}>
+                    单向区 {i + 1} · {directionLabel(z)} · 编辑
+                  </button>)}
                   <div className="areaTools">
-                    {['keep', 'junction', 'lane_x', 'lane_y'].map((k) => (
+                    {(d.mode === 'single' ? ['keep'] : ['keep', 'junction', 'lane_x', 'lane_y']).map((k) => (
                       <button
                         key={k}
                         aria-pressed={tool === 'zone' && kind === k}
@@ -1362,7 +1418,18 @@ export default function Engineering({
                 <>
                   {zone ? (
                     <>
-                      {zone.kind !== 'keep' && (
+                      {check && <label>允许方向 · 地图坐标
+                        <select value={check.axis + check.sign} onChange={e => {
+                          const { value } = e.target
+                          const axis: DirectionZone['axis'] = value[0] === 'x' ? 'x' : 'y'
+                          edit({ direction_checks: setAt(checks, index - checkStart,
+                            { ...check, axis, sign: value.endsWith('-1') ? -1 : 1 }) })
+                        }}>
+                          <option value="x1">→ 向右 +X</option><option value="x-1">← 向左 −X</option>
+                          <option value="y1">↑ 向上 +Y</option><option value="y-1">↓ 向下 −Y</option>
+                        </select>
+                      </label>}
+                      {!check && zone.kind !== 'keep' && (
                         <label>
                           交通区类型
                           <select
@@ -1377,7 +1444,7 @@ export default function Engineering({
                             }
                           >
                             {Object.entries(kinds)
-                              .filter(([k]) => k !== 'keep')
+                              .filter(([k]) => k !== 'keep' && k !== 'one_way')
                               .map(([k, v]) => (
                                 <option value={k} key={k}>
                                   {v}
@@ -1401,7 +1468,7 @@ export default function Engineering({
                         ))}
                       </div>
                       <small>
-                        {zone.kind === 'keep'
+                        {check ? '单车二维预演按地图轴检查逆向位移。允许横穿、原地转向以及沿允许方向倒车。' : zone.kind === 'keep'
                           ? '全部导航试验使用禁行地图，原始地图保持不变。'
                           : '仅多车任务启用通行协调，通道允许同向跟车。'}
                       </small>
@@ -1409,6 +1476,8 @@ export default function Engineering({
                         onClick={() => {
                           if (index < plan.zones.length)
                             fleetEdit({ zones: plan.zones.filter((_, k) => k !== index) })
+                          else if (check) edit({ direction_checks: checks.filter((_, k) => k !== index - checkStart),
+                            direction_detour: checks.length > 1 && !!d.direction_detour })
                           else edit({ keepouts: keep.filter((_, k) => k !== index - plan.zones.length) })
                           pick('car' + car)
                         }}

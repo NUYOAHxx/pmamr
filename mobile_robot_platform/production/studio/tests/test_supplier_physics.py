@@ -1,3 +1,4 @@
+from asyncio import to_thread
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,7 +39,7 @@ class Physics(unittest.TestCase):
 class SupplierAPI(unittest.IsolatedAsyncioTestCase):
     async def test_physics_snapshot_without_model(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-            home = Path(tmp).resolve()
+            home = await to_thread(Path(tmp).resolve)
             app = create_app(home,home/"runs")
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                     base_url="http://127.0.0.1",headers={"X-MRP-Studio":"1"}) as c:

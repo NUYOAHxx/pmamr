@@ -53,7 +53,7 @@ class RingProjection(TestCase):
         for model in (*MODELS.values(), navigation_model()):
             calls = []
 
-            def ray(*args):
+            def ray(*args, calls=calls):
                 calls.append(args)
                 return None, None
 
@@ -85,6 +85,7 @@ class Replanning(Files):
         for key in ('local_costmap', 'global_costmap'):
             cost = params[key][key]['ros__parameters']
             self.assertEqual(cost['plugins'], ['static_layer','obstacle_layer','vehicle_layer','inflation_layer'])
+            # A cell size is not a lower bound on physical clearance.
             self.assertEqual(cost['footprint_padding'], .02)
             self.assertEqual(cost['static_layer']['map_topic'], '/map')
             self.assertEqual(cost['obstacle_layer']['scan']['topic'], '/robot01/scene_scan')

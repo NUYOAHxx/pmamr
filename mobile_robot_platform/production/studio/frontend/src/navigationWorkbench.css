@@ -553,6 +553,7 @@
 .projectNavigation .rehearsalViewport .planCanvas { height: var(--canvas-height); width: 100%; overflow: hidden; border-radius: 13px; }
 .projectNavigation .viewportTools {
   top: 12px; right: 12px; gap: 3px; padding: 4px; border-radius: 12px;
+  max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: end;
   border: 1px solid #ffffffd9;
   background: linear-gradient(168deg, #ffffffc9, #f2f5fad9);
   backdrop-filter: blur(20px) saturate(180%);
@@ -573,10 +574,6 @@
   transform: translateY(-1px) !important;
 }
 .projectNavigation .viewportTools button::after { display: none !important; }
-.projectNavigation .trialFacts {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px; margin: 0 0 10px; align-items: stretch;
-}
 .projectNavigation .trialFacts > span {
   display: flex; flex-direction: column; gap: 3px; min-width: 0;
   padding: 8px 11px; border: 1px solid #e7eaf0; border-radius: 11px;
@@ -876,6 +873,15 @@
 }
 .projectNavigation .runEmpty { color: #9aa4b2; font-size: 12px; }
 .projectNavigation .runVerdictCell { overflow-wrap: anywhere; }
+.projectNavigation .fleetArrival {
+  display: grid;
+  margin-top: 4px;
+  gap: 2px;
+  color: #465973;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.projectNavigation .fleetArrival small { font-size: 11px; }
 .projectNavigation .runVerdict { display: flex; align-items: flex-start; gap: 7px; flex-wrap: wrap; }
 .projectNavigation .verdictBadge {
   display: inline-flex; align-items: center; gap: 5px; flex: none;
@@ -888,24 +894,6 @@
 .projectNavigation .verdictBadge.pass { background: #eaf7ee; color: #1e7b3a; border: 1px solid #c9e8d3; }
 .projectNavigation .verdictBadge.pass::before { background: #30a14e; box-shadow: 0 0 0 2px #30a14e26; }
 .projectNavigation .runReasons { min-width: 0; flex: 1 1 150px; }
-.projectNavigation .reasonDetail { font-size: 11px; }
-.projectNavigation .reasonDetail > summary {
-  display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 6px;
-  border-radius: 6px; background: #fff; border: 1px solid #ecd3ce;
-  cursor: pointer; list-style: none; color: #8f2e24; font-size: 10.5px; font-weight: 620; line-height: 1.4;
-}
-.projectNavigation .reasonDetail > summary::-webkit-details-marker { display: none; }
-.projectNavigation .reasonDetail > summary::before {
-  content: ''; width: 5px; height: 5px; border-right: 1.5px solid #9b4b43; border-bottom: 1.5px solid #9b4b43;
-  transform: rotate(-45deg); transition: transform 0.16s ease;
-}
-.projectNavigation .reasonDetail[open] > summary::before { transform: rotate(45deg) translate(-1px,-1px); }
-.projectNavigation .reasonDetail > code {
-  display: block; margin-top: 5px; padding: 6px 8px; border-radius: 7px;
-  background: #fff; border: 1px solid #f0dedb; color: #6d413c;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
-}
 .projectNavigation .runObs { display: block; margin-top: 4px; font-size: 10px; color: #687385; line-height: 1.45; }
 .projectNavigation .runScan { margin-top: 3px; }
 .projectNavigation .runScan small { font-size: 10px; color: #7a8494; font-variant-numeric: tabular-nums; }
@@ -1024,21 +1012,6 @@
 }
 .projectNavigation .runObs { display: block; margin-top: 4px; font-size: 10px; color: #6b7688; line-height: 1.45; }
 .projectNavigation .runScan { margin-top: 2px; }
-.projectNavigation .runDiagnostics {
-  display: grid; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid #e8edf3;
-}
-.projectNavigation .runDiagnostics .reasonDetail { font-size: 10.5px; }
-.projectNavigation .runDiagnostics .reasonDetail > summary {
-  display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px;
-  border-radius: 8px; background: #fff; border: 1px solid #e6d5d1;
-  color: #7c4039; font-size: 10.5px; font-weight: 620; line-height: 1.4;
-}
-.projectNavigation .runDiagnostics .reasonDetail > code {
-  margin-top: 4px; padding: 8px 9px; max-height: 150px; overflow: auto;
-  border-radius: 8px; background: #fffdfc; border: 1px solid #efdfdc;
-  color: #68443f; font-size: 9.5px; line-height: 1.55;
-}
-.projectNavigation .runDiagnostics .reasonDetail > code + code { margin-top: 3px; }
 @media (max-width: 850px) {
   .projectNavigation .navRunSlot { order: -1; width: 100%; }
   .navRunSlot .runHeader { width: 100%; justify-content: space-between; }
@@ -1240,9 +1213,240 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.projectNavigation .replayPanel:focus { outline: none; }
+.projectNavigation .replayHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+.projectNavigation .replayHeading { display: flex; align-items: center; gap: 8px; }
+.projectNavigation .replayHeading > strong {
+  font-size: 13px;
+  font-weight: 680;
+  color: #1d2736;
+  letter-spacing: 0.01em;
+}
+.projectNavigation .replayPhase {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 640;
+  color: #0a5fc2;
+  background: #eaf3ff;
+  border: 1px solid #cfe2fb;
+}
+.projectNavigation .replayPhase::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0a72e3;
+}
+.projectNavigation .replayPhase[data-fine] {
+  color: #a75604;
+  background: #fff3e2;
+  border-color: #f4d5aa;
+}
+.projectNavigation .replayPhase[data-fine]::before { background: #d56802; }
+.projectNavigation .replayTime {
+  font-size: 11px;
+  font-weight: 620;
+  color: #6a7484;
+  font-variant-numeric: tabular-nums;
+}
+.projectNavigation .replayHeaderTools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.projectNavigation .replaySpeed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #6b7686;
+}
+.studioShell .projectNavigation .replayHeaderTools select {
+  display: inline-block;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 2px 6px;
+  border: 1px solid #e1e6ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #273140;
+  font-size: 11px;
+}
+.studioShell .projectNavigation .replayHeaderTools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 9px !important;
+  border-radius: 8px !important;
+  font-size: 11px;
+  font-weight: 580;
+  white-space: nowrap;
+  color: #3f4958 !important;
+  background: #fff !important;
+  border: 1px solid #e1e6ee !important;
+  box-shadow: 0 1px 2px #1d304f0d !important;
+  backdrop-filter: none !important;
+  transform: none !important;
+}
+.studioShell .projectNavigation .replayHeaderTools button::after { display: none; }
+.studioShell .projectNavigation .replayHeaderTools button:hover {
+  color: #0a5fc2 !important;
+  border-color: #c5daf5 !important;
+}
+.projectNavigation .replayHeaderTools svg { width: 13px; height: 13px; }
+.projectNavigation .replayControls { align-items: center; gap: 8px; }
+.projectNavigation .replayTimelineWrap {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 210px;
+  min-width: 140px;
+}
+.projectNavigation .replayPhaseBar { display: flex; gap: 4px; }
+.projectNavigation .replayPhaseBar span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.projectNavigation .replayPhaseBar .nav { background: #eaf2fd; color: #2c69b3; }
+.projectNavigation .replayPhaseBar .fine { background: #fff2df; color: #a56212; }
+.projectNavigation .replayRange {
+  width: 100%;
+  flex: none;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e9f2;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.projectNavigation .replayRange::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid #0071e3;
+  box-shadow: 0 1px 4px #124a8b55;
+}
+.projectNavigation .replayRange::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid #0071e3;
+  box-shadow: 0 1px 4px #124a8b55;
+}
+.projectNavigation .speedPlotTitle { font-weight: 700; color: #2b3545; margin-right: 2px; }
+.studioShell .projectNavigation .speedLegend button.speedLegendItem {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+  margin: 0;
+  box-shadow: none;
+  font-size: 10.5px;
+}
+.projectNavigation .speedLegendItem.muted { opacity: 0.38; }
+.projectNavigation .speedLegendItem b {
+  margin-left: 3px;
+  color: #273140;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+.projectNavigation .speedChart { position: relative; }
+.projectNavigation .speedChart svg { display: block; }
+.projectNavigation .speedAxisTop,
+.projectNavigation .speedAxisMid,
+.projectNavigation .speedAxisBottom {
+  position: absolute;
+  right: 6px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #ffffffd9;
+  font-size: 9px;
+  color: #98a2b0;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.projectNavigation .speedAxisTop { top: 4%; }
+.projectNavigation .speedAxisMid { top: 44%; }
+.projectNavigation .speedAxisBottom { top: 82%; }
+.projectNavigation .speedTicks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: 9.5px;
+  color: #98a2b0;
+  font-variant-numeric: tabular-nums;
+}
+.projectNavigation .replayReadout { display: flex; flex-wrap: wrap; gap: 6px; }
+.projectNavigation .replayReadout > span { flex: 1 1 104px; min-width: 104px; }
+.projectNavigation .replayReadout > span[data-accent] { border-left-width: 3px; border-left-style: solid; }
+.projectNavigation .replayReadout > span[data-accent=controller] { border-left-color: #824db7; }
+.projectNavigation .replayReadout > span[data-accent=smooth] { border-left-color: #da7310; }
+.projectNavigation .replayReadout > span[data-accent=body] { border-left-color: #0671db; }
+.projectNavigation .replayFineBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: #fff5e6;
+  border: 1px solid #f6dfbe;
+  color: #8c4d05;
+  font-size: 11px;
+}
+.projectNavigation .replayFineBanner span { color: #a56b2c; font-size: 10px; white-space: nowrap; }
+.projectNavigation .steeringReadout { display: flex; flex-wrap: wrap; gap: 6px; }
+.projectNavigation .steeringReadout > span { flex: 1 1 120px; }
+.projectNavigation .steeringReadout > span {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid #e7ebf1;
+  border-radius: 9px;
+  background: #f7f9fb;
+}
+.projectNavigation .steeringReadout small {
+  font-size: 9.5px;
+  font-weight: 620;
+  color: #7b8493;
+  letter-spacing: 0.03em;
+}
+.projectNavigation .steeringReadout b {
+  font-size: 11.5px;
+  font-weight: 660;
+  color: #273140;
+  font-variant-numeric: tabular-nums;
+}
+.projectNavigation .steeringReadout .steeringMode b { color: #0a5fc2; }
+.projectNavigation .steeringReadout[data-mode='1'] .steeringMode b { color: #c76b0c; }
+.projectNavigation .steeringReadout[data-mode='2'] .steeringMode b { color: #b53230; }
 @media (max-width: 640px) {
   .projectNavigation .replayActions { margin-left: 0; width: 100%; }
   .projectNavigation .speedPlot svg { height: 110px; }
+  .projectNavigation .replayHeaderTools { width: 100%; justify-content: space-between; }
 }
 .projectNavigation .runTraceBtn {
   display: inline-flex;
@@ -1374,48 +1578,6 @@
 .projectNavigation .routeInfo p { margin:5px 0; line-height:1.6; }
 .projectNavigation .routeInfo pre { max-height:210px; overflow:auto; background:#f6f8fb; padding:10px; }
 
-.projectNavigation .strategyInspector .navGroupTabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  margin: 10px 12px 8px;
-  padding: 3px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f2f5f9;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button {
-  min-width: 0;
-  width: auto;
-  min-height: 26px;
-  margin: 0;
-  padding: 3px 2px !important;
-  border: 1px solid transparent !important;
-  border-radius: 7px !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  transform: none !important;
-  color: #6b7688 !important;
-  font-size: 10px;
-  font-weight: 580;
-  white-space: nowrap;
-  letter-spacing: -0.01em;
-  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button::after { display: none; }
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button:hover {
-  background: #ffffffb3 !important;
-  color: #364152 !important;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button.on,
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button[aria-selected='true'] {
-  background: linear-gradient(180deg, #fff, #f7faff) !important;
-  border-color: #d3e2f4 !important;
-  color: #0a5fc2 !important;
-  font-weight: 680;
-  box-shadow: 0 2px 5px -3px #1d4f8c66, inset 0 1px 0 #fff !important;
-}
 .projectNavigation .strategyInspector .navParams input[type='search'] {
   display: block;
   width: calc(100% - 24px);
@@ -2835,16 +2997,29 @@
 /* The map and the inspection dock share the available viewport. Only the
    dock body scrolls; status, tabs and the run action stay in view. */
 .projectNavigation .unifiedNav > .runCanvas {
-  display: grid; grid-template-rows: minmax(0,1fr) clamp(172px,24dvh,290px);
+  display: flex; flex-direction: column; container-type: inline-size;
   overflow: hidden; padding: 0; min-width: 0; gap: 0;
 }
-.projectNavigation .navMapStage:not([hidden]) { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; min-width: 0; }
+.projectNavigation .navMapStage:not([hidden]) { flex: 1; display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) 32px; min-height: 0; min-width: 0; }
 .projectNavigation .navMapStage .rehearsalViewport { min-height: 0; margin: 0; border: 0; border-radius: 0; }
 .projectNavigation .navMapStage .planCanvas { min-height: 0; border-radius: 0; }
+.projectNavigation .navMapStage:popover-open {
+  position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+  background: #edf3f7; width: 100%; height: 100%; max-width: none; max-height: none;
+}
+.projectNavigation .navMapStage:popover-open .rehearsalViewport,
+.projectNavigation .navMapStage:popover-open .planCanvas { height: 100%; }
+.projectNavigation .arrivalSummary {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 18px;
+  font-size: 11px; color: #4b6076; font-variant-numeric: tabular-nums;
+}
+.projectNavigation .arrivalSummary > div { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.projectNavigation .arrivalSummary b { color: #183858; font-weight: 620; }
+.projectNavigation .arrivalSummary > div:last-child b { color: #0a6960; }
 .projectNavigation .navMapStage > p { margin: 4px 12px; font-size: 12px; }
 .projectNavigation .mapEmpty { display: grid; place-items: center; color: #697383; background: #f5f7fa; }
 .projectNavigation .navDock { display:grid; grid-template-rows:auto minmax(0,1fr); min-height:0; min-width:0; border-top:1px solid #e3e7ed; }
-.projectNavigation .navDock[data-expanded] { grid-row:1/-1; }
+.projectNavigation .navDock[data-expanded] { flex: 1; }
 .projectNavigation .dockBar, .projectNavigation .strategyHeading, .projectNavigation .paramHeading { display:flex; align-items:center; gap:8px; }
 .projectNavigation .dockBar { padding:0 12px; gap:14px; border-bottom:1px solid #edf0f4; }
 .studioShell .projectNavigation .dockBar button, .studioShell .projectNavigation .checkWarning {
@@ -2870,7 +3045,111 @@
 .studioShell .projectNavigation .scopeSwitch button[aria-pressed=true] { background:white !important; color:#17273e; box-shadow:0 1px 3px #0c203522 !important; }
 .studioShell .projectNavigation .runHeader > button.primary { display:inline-flex; align-items:center; gap:7px; background:#006fde !important; border:0; color:white; box-shadow:none !important; }
 .studioShell .projectNavigation .runHeader > button.primary:disabled { opacity:.48; }
-.projectNavigation .unifiedNav > aside.strategyInspector { background:white; padding:14px 16px; }
+.projectNavigation .unifiedNav > aside.strategyInspector {
+  background:white; padding:0; display:grid; grid-template-rows:auto auto minmax(0,1fr); overflow:hidden;
+}
+.projectNavigation .unifiedNav > aside.strategyInspector[hidden] { display:none; }
+.projectNavigation .unifiedNav[data-map-only] { grid-template-columns:minmax(0,1fr); }
+.projectNavigation .inspectorContent { padding:14px; min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.projectNavigation .inspectorContext {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; padding:13px 15px 10px;
+  background:#f8fafc; color:#486179; font-size:12px;
+}
+.inspectorContext > div { display:grid; gap:3px; min-width:0; }
+.inspectorContext small { color:#58718d; font-weight:550; letter-spacing:.04em; }
+.inspectorContext strong { color:#142e49; font-size:15px; font-weight:680; overflow-wrap:anywhere; }
+.projectNavigation .inspectorContext select { width:auto; max-width:45%; min-height:32px; padding-block:3px; }
+.inspectorSwitch { display:grid; grid-template-columns:repeat(4,1fr); border-bottom:1px solid #dbe3ed; }
+.parameterGroups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:10px 0; }
+.studioShell .projectNavigation :is(.inspectorSwitch,.parameterGroups,.strategyShortcuts) button,
+.studioShell .projectNavigation button.inspectorToggle {
+  display:flex; align-items:center; justify-content:center; gap:5px; width:auto; min-width:0;
+  min-height:34px; margin:0; padding:5px 3px; background:#f4f7fa; color:#425670;
+  border:1px solid transparent; border-radius:7px; box-shadow:none; font-size:12px; font-weight:580;
+}
+.studioShell .projectNavigation .inspectorSwitch button { flex-direction:column; padding:9px 1px; border-radius:0; background:white; }
+.studioShell .projectNavigation button.inspectorToggle { width:34px; border-color:#dce4ee; background:#fff; }
+.studioShell .projectNavigation :is(.inspectorSwitch,.parameterGroups,.strategyShortcuts) button:hover,
+.studioShell .projectNavigation button.inspectorToggle:hover { background:#e8f1fb; color:#1259a5; }
+.studioShell .projectNavigation .inspectorSwitch button[aria-pressed=true] { background:#eff6ff; color:#095eac; box-shadow:inset 0 -2px #0975d8; }
+.studioShell .projectNavigation .parameterGroups button[aria-pressed=true] { border-color:#b5d6f9; background:#e7f2ff; color:#084f99; }
+.projectNavigation .strategySectionTitle { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px; margin:0 0 9px; color:#1b304b; font-size:13px; }
+.strategySectionTitle span { color:#526780; font-size:11px; }
+.projectNavigation .strategyPresetBlock { margin:10px 0; padding-top:10px; border-top:1px solid #e4eaf1; }
+.projectNavigation .strategyPresetHead { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; margin-bottom:6px; color:#425670; font-size:12px; }
+.projectNavigation .strategyPresetHead small { color:#6b7c92; font-size:11px; }
+.projectNavigation .strategyPresetList { display:flex; flex-direction:column; gap:4px; }
+.studioShell .projectNavigation .strategyPresetItem {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:30px;
+  margin:0; padding:5px 8px; border:1px solid #dfe7ef; border-radius:6px; background:#fbfdff;
+  color:#1d334d; font-size:12px; text-align:left; box-shadow:none !important; background-image:none !important;
+}
+.studioShell .projectNavigation .strategyPresetItem:hover { border-color:#b9d3ef; background:#f2f8ff; }
+.studioShell .projectNavigation .strategyPresetItem.is-selected { border-color:#8ebbea; background:#eaf4ff; }
+.studioShell .projectNavigation .strategyPresetItem[aria-expanded=true] { border-color:#3787d5; }
+.studioShell .projectNavigation .strategyPresetToggle {
+  width:100%; min-height:28px; margin:4px 0 0; padding:4px 8px; border:0; border-radius:5px;
+  background:#f2f6fb; color:#185c9c; font-size:11px; box-shadow:none !important;
+}
+.studioShell .projectNavigation .strategyPresetToggle:hover { background:#e6f1fe; }
+.studioShell .projectNavigation :is(.strategyPresetItem,.strategyPresetToggle,.strategyInlineActions button)::after { display:none; }
+.strategyPresetItem .presetMain { display:flex; align-items:center; gap:5px; min-width:0; }
+.strategyPresetItem .presetMain strong { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.strategyPresetItem .presetTag { padding:1px 4px; border-radius:4px; background:#e8f2ff; color:#0d5cab; font-size:10px; font-style:normal; font-weight:600; flex:none; }
+.strategyPresetItem .presetEvidence { flex:none; padding:1px 5px; border-radius:4px; background:#edf2f8; color:#364f6d; font-size:11px; font-style:normal; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.strategyPresetItem .presetEvidence.is-none { background:#f1f4f8; color:#64748b; }
+.projectNavigation .strategyPresetLegend { margin:0 0 6px; color:#526780; font-size:11px; line-height:1.5; }
+.projectNavigation .strategyInlinePanel { margin:4px 0 6px; padding:8px 10px; scroll-margin-block:36px 8px; overflow-wrap:anywhere; border:1px solid #b9d3ef; border-left:3px solid #147bd9; border-radius:6px; background:#f5faff; color:#28425d; font-size:12px; }
+.projectNavigation .strategyInlinePanel strong { display:block; color:#15395e; font-size:12px; }
+.projectNavigation .strategyInlinePanel p { margin:4px 0; line-height:1.55; }
+.projectNavigation .strategyInlineChanges { margin:5px 0; padding-left:16px; max-height:180px; overflow:auto; font-variant-numeric:tabular-nums; font-size:11px; line-height:1.7; color:#3d5570; }
+.projectNavigation .strategyInlineActions { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.studioShell .projectNavigation .strategyInlineActions button { min-height:28px; padding:4px 10px; margin:0; width:auto; border:1px solid #c6d7ea; border-radius:5px; background:#fff; color:#2c4f74; font-size:12px; box-shadow:none !important; }
+.studioShell .projectNavigation .strategyInlineActions button.primary { border-color:#0a66c2; background:#0b6fd4 !important; color:#fff; }
+.strategyShortcuts { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding-top:14px; margin-top:14px; border-top:1px solid #e4eaf1; }
+.strategyShortcuts strong { grid-column:1/-1; margin-bottom:3px; }
+.studioShell .projectNavigation .strategyShortcuts button { padding-inline:9px; justify-content:space-between; }
+.strategyShortcuts span { color:#1970bc; }
+.studioShell .projectNavigation .inspectorContent :is(.customCombo,.strategyNote,.strategyTravel) > button {
+  margin:6px 0 0; min-height:32px; width:100%; padding:6px 9px; color:#0759a9;
+  background:#edf5ff !important; border:1px solid #c9def7 !important; box-shadow:none !important; font-size:12px;
+}
+.studioShell .projectNavigation .inspectorContent :is(.customCombo,.strategyNote,.strategyTravel) > button:hover { background:#dcecff !important; }
+.studioShell .projectNavigation .inspectorSwitch button, .studioShell .projectNavigation .strategyShortcuts button {
+  box-shadow:none !important; background-image:none !important; border-radius:0 !important;
+}
+.studioShell .projectNavigation .inspectorSwitch button[aria-pressed=true] { box-shadow:inset 0 -2px #0975d8 !important; }
+.studioShell .projectNavigation .strategyShortcuts button { border-radius:6px !important; }
+.projectNavigation .navDock .dockBody .runModeBar { margin:0 0 8px; padding:5px 10px; }
+.projectNavigation .navDock .dockBody .checkStrip { margin:6px 0; }
+.projectNavigation .navDock .dockBody .checkCaption { margin:6px 0; padding:6px 10px; }
+.projectNavigation .navDock .dockBody { padding:10px 12px; }
+.projectNavigation .directionViolation {
+  grid-row: 3;
+  display:flex; gap:4px 12px; flex-wrap:wrap; align-items:baseline; padding:7px 10px; border-left:3px solid #c82333; border-radius:5px;
+  background:#fff8f7; color:#92202f; box-shadow:0 2px 8px #38121118; font-size:12px; font-variant-numeric:tabular-nums;
+}
+.projectNavigation .inspectorContent > .navParams { margin:0; padding:0; border:0; background:transparent; }
+.projectNavigation .inspectorContent .navParams .paramHeading { margin:0 0 7px; padding:0; border:0; }
+.projectNavigation .runCanvas .dockBar { position:relative; }
+.dockDivider { position:absolute; inset:-6px 0 auto; height:12px; cursor:row-resize; z-index:4; touch-action:none; }
+.dockDivider::after { content:''; display:block; width:42px; height:4px; margin:4px auto; background:#879fb6; border:1px solid white; border-radius:5px; }
+.dockDivider:hover::after,.dockDivider:focus-visible::after { width:62px; background:#147bd9; }
+.projectNavigation .gridSource {
+  display:flex; align-items:center; gap:8px; position:absolute; bottom:10px; left:10px; padding:5px 9px; border:1px solid #ccd9e4;
+  background:rgb(255 255 255 / 94%); color:#3b536b; font-size:11px; font-variant-numeric:tabular-nums;
+  border-radius:7px; pointer-events:none; max-width:calc(100% - 20px);
+}
+.gridSource strong { color:#104f8d; }
+.projectNavigation .viewportTools button { display:inline-flex; align-items:center; justify-content:center; gap:4px; }
+@container (width < 655px) {
+  .projectNavigation .viewportTools button svg { display:none; }
+  .projectNavigation .viewportTools { max-width:calc(100% - 12px); top:6px; right:6px; }
+}
+@media (max-width:980px) {
+  .projectNavigation .inspectorContent { overflow:visible; }
+  .projectNavigation .inspectorSwitch { position:sticky; top:0; z-index:4; }
+}
 .projectNavigation .strategyHeading, .projectNavigation .paramHeading { justify-content:space-between; color:#5c6675; }
 .projectNavigation .strategyHeading strong, .projectNavigation .paramHeading strong { display:flex; align-items:center; gap:7px; color:#1d2431; font-size:14px; font-weight:650; }
 .projectNavigation .strategyHeading select { width:auto; max-width:60%; height:30px; min-height:30px; font-size:12px; padding-block:3px; }
@@ -2880,8 +3159,6 @@
 .studioShell .projectNavigation .basicStrategy button { margin:0 0 0 auto; padding:5px 10px; height:29px; min-height:0; width:auto; font-size:12px; color:#0060bf; }
 .projectNavigation .strategyInspector .strategyNote { line-height:1.6; font-size:12px; margin:8px 0; }
 .projectNavigation .paramHeading { margin:15px 0 8px; padding-top:14px; border-top:1px solid #e8ebef; }
-.projectNavigation .strategyInspector .navGroupTabs { display:flex; flex-wrap:wrap; padding:0; gap:5px; }
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button { flex:1 0 22%; padding-inline:3px; margin:0; min-width:68px; }
 .projectNavigation .dockBody .navPreview { border:0; padding:0; }
 .projectNavigation .strategyInspector .navParams tr[data-compact] { grid-template-columns:minmax(0,1fr) auto 26px; gap:5px; }
 .projectNavigation .strategyInspector .navParams tr[data-compact] > th { grid-column:auto; min-width:0; }
@@ -2921,51 +3198,6 @@
   .projectNavigation .dockBar { gap:5px; padding:0 6px; flex-wrap:wrap; }
   .projectNavigation .checkStrip { grid-template-columns:1fr 1fr; gap:8px; }
   .projectNavigation .checkStrip > div { padding:0; border:0; }
-}
-/* 导航参数分类：4 + 3 等宽双行分段 */
-.studioShell .projectNavigation .strategyInspector .navGroupTabs {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid #e0e6ef;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #f1f4f8, #edf1f6);
-  box-shadow: inset 0 1px 2px #1d304f0d;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button {
-  grid-column: span 3;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0 !important;
-  min-height: 30px;
-  padding: 4px 0 !important;
-  border-radius: 8px !important;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 1;
-  text-align: center;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button:nth-child(n + 5) {
-  grid-column: span 4;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button:hover {
-  background: #ffffffc9 !important;
-  color: #334155 !important;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button.on,
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button[aria-selected='true'] {
-  background: linear-gradient(180deg, #ffffff, #f5faff) !important;
-  border-color: #c9dcf3 !important;
-  color: #0a5fc2 !important;
-  font-weight: 700;
-  box-shadow: 0 3px 8px -5px #1d4f8c80, inset 0 1px 0 #fff !important;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button::before {
-  display: none !important;
-  content: none !important;
 }
 .studioShell .strategyCombos {
   display: grid;
@@ -3073,23 +3305,6 @@
 }
 
 /* Navigation preview refresh: docking status, strategy chain and compact 4-column parameter tabs. */
-.studioShell .projectNavigation .strategyInspector .navGroupTabs {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  gap: 5px !important;
-  padding: 0 !important;
-}
-.studioShell .projectNavigation .strategyInspector .navGroupTabs button {
-  grid-column: auto !important;
-  flex: none !important;
-  width: auto !important;
-  min-width: 0 !important;
-  min-height: 32px !important;
-  padding: 4px 3px !important;
-  font-size: 11px !important;
-  line-height: 1.2 !important;
-  white-space: nowrap !important;
-}
 .terminalCard {
   margin: 10px 0 4px;
   padding: 11px 12px;
@@ -3591,6 +3806,25 @@
   font-size: 12px;
   font-style: normal;
 }
+.mapHud {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  height: 24px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  white-space: nowrap;
+  align-items: center;
+  gap: clamp(6px, .7vw, 12px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+.mapHud > * { flex: none; }
+.mapHud b { font-weight: 500; color: #344760; white-space: nowrap; }
+.mapHud b[data-alert='true'] { color: #ac400e; font-weight: 700; }
+.projectNavigation .mapHud b[data-stage='precision'] { color: #964500; }
+.projectNavigation .mapHud b[data-stage='precision'] span { color: #964500; background: #fff0de; }
 .projectNavigation .mapHud span {
   display: inline-block;
   margin-right: 7px;
@@ -3632,3 +3866,644 @@
 .projectNavigation .steeringReadout small{color:#6a7890;font-size:10px}
 .projectNavigation .steeringReadout b{color:#1d2733;font-size:11px;font-weight:600}
 @media(max-width:620px){.projectNavigation .steeringReadout{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ── Instrument-panel dock layout: results + pre-run strategy ───────────── */
+.projectNavigation .dockBody .runModeBar {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 10px;
+  margin: 0 0 9px; padding: 7px 10px;
+  border: 1px solid #e3eaf2; border-radius: 11px;
+  background: linear-gradient(180deg, #fff, #fafbfd);
+  box-shadow: 0 1px 2px #1d304f06;
+}
+.projectNavigation .dockBody .runModeLead { flex: 1 1 auto; min-width: 0; }
+.projectNavigation .dockBody .runModeLead strong { font-size: 12.5px; font-weight: 660; color: #162438; }
+.projectNavigation .dockBody .runModeLead small { font-size: 10px; color: #6f7d90; }
+.projectNavigation .dockBody .runModeChip { border-color: #e4e9f0; background: #f5f7fa; color: #5e6c80; }
+.projectNavigation .dockBody .runModeBar > button { margin-left: auto !important; }
+.projectNavigation .dockBody .checkStrip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px; margin: 0 0 9px;
+}
+.projectNavigation .dockBody .checkStrip > div {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 7px 9px; border: 1px solid #e5eaf2; border-left: 1px solid #e5eaf2;
+  border-radius: 9px; background: #f8fafd;
+}
+.projectNavigation .dockBody .checkStrip > div:first-child { padding-left: 9px; }
+.projectNavigation .dockBody .checkStrip span { font-size: 10px; color: #6b7789; }
+.projectNavigation .dockBody .checkStrip strong { font-size: 13px; font-weight: 650; }
+.projectNavigation .dockBody .checkStrip > div[data-tone='fail'] { border-color: #f0cfcb; background: #fff7f6; }
+.projectNavigation .dockBody .checkStrip > div[data-tone='fail'] strong { color: #b53230; }
+.projectNavigation .dockBody .checkStrip > div[data-tone='pass'] { border-color: #d5e9da; background: #f7fcf8; }
+.projectNavigation .dockBody .checkStrip > div[data-tone='pass'] strong { color: #1e7b3a; }
+.projectNavigation .dockBody .checkStrip > div[data-tone='run'] { border-color: #cfe0f6; background: #f5f9ff; }
+.projectNavigation .dockBody .checkStrip > div[data-tone='warn'] { border-color: #f1dcc0; background: #fff9ef; }
+.projectNavigation .resultsHeader {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 2px 0 7px;
+}
+.projectNavigation .resultsTitle { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.projectNavigation .resultsTitle .runResultDot { width: 7px; height: 7px; }
+.projectNavigation .resultsTitle strong { color: #1d2b3e; font-size: 12px; font-weight: 660; white-space: nowrap; }
+.projectNavigation .resultsTitle small { color: #798599; font-size: 10px; }
+.projectNavigation .dockBody .runResult table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  border: 1px solid #e5eaf2; border-radius: 10px; overflow: hidden; background: #fff;
+}
+.projectNavigation .dockBody .runResult thead th {
+  padding: 6px 9px; border: 0; border-bottom: 1px solid #e5eaf2;
+  background: #f5f8fc; color: #5c6a7d; font-size: 10px; font-weight: 650;
+}
+.projectNavigation .dockBody .runResult thead th:nth-child(2),
+.projectNavigation .dockBody .runResult thead th:nth-child(3) { text-align: right; }
+.projectNavigation .dockBody .runResult tbody td {
+  padding: 7px 9px; border: 0; border-bottom: 1px solid #eef1f6;
+}
+.projectNavigation .dockBody .runResult tbody tr:last-child td { border-bottom: 0; }
+.projectNavigation .dockBody .runResult .runErrorCell,
+.projectNavigation .dockBody .runResult .runPrecisionCell {
+  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.projectNavigation .dockBody .runResult .runErrorCell strong,
+.projectNavigation .dockBody .runResult .runPrecisionCell strong { font-size: 12px; font-weight: 650; }
+.projectNavigation .dockBody .runResult .runVerdict { flex-wrap: wrap; align-items: center; gap: 5px; }
+.projectNavigation .dockBody .runResult .runReasonShort { color: #8a4b36; font-size: 10px; }
+.projectNavigation .dockBody .runObsList {
+  margin-top: 5px; padding: 4px 7px; text-align: left;
+  border: 1px solid #e8edf4; border-radius: 7px; background: #fbfcfe;
+}
+.projectNavigation .dockBody .runObsList > summary {
+  cursor: pointer; list-style: none; color: #67778d; font-size: 10px; font-weight: 600;
+}
+.projectNavigation .dockBody .runObsList > summary::-webkit-details-marker { display: none; }
+.projectNavigation .dockBody .runObsList > summary::before {
+  content: '▸'; display: inline-block; margin-right: 5px; transition: transform .15s;
+}
+.projectNavigation .dockBody .runObsList[open] > summary::before { transform: rotate(90deg); }
+.projectNavigation .dockBody .runObsList small { display: block; margin-top: 4px; }
+.projectNavigation .dockBody .runResult .runScan { margin-top: 4px; padding-top: 4px; border-top: 1px dashed #e5eaf2; }
+
+/* ── Structured diagnostics (replaces flat runObs list) ─────────────────── */
+.projectNavigation .dockBody .runObsList > summary {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+}
+.projectNavigation .dockBody .runObsList > summary > span { color: #556579; }
+.projectNavigation .dockBody .runObsList > summary > em {
+  margin-left: auto; padding: 1px 6px; border-radius: 99px; font-style: normal;
+  font-size: 9px; font-weight: 650; letter-spacing: .01em;
+  background: #e8f7ee; color: #1b6b3a;
+}
+.projectNavigation .dockBody .runObsList > summary > em.fail { background: #fdecea; color: #a3291d; }
+.projectNavigation .dockBody .diagBody { display: grid; gap: 6px; margin-top: 6px; }
+.projectNavigation .dockBody .diagGroup {
+  padding: 6px 7px; border: 1px solid #e6ebf2; border-radius: 7px; background: #fff;
+}
+.projectNavigation .dockBody .diagGroup h6 {
+  margin: 0 0 4px; font-size: 9px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: #7d8a9c;
+}
+.projectNavigation .dockBody .diagGroup dl { margin: 0; display: grid; gap: 3px; }
+.projectNavigation .dockBody .diagGroup dl > div {
+  display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 6px; align-items: baseline;
+}
+.projectNavigation .dockBody .diagGroup dt { font-size: 9.5px; color: #7a8697; }
+.projectNavigation .dockBody .diagGroup dd {
+  margin: 0; font-size: 10px; color: #2a3646; line-height: 1.45;
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.projectNavigation .dockBody .diagGroup dd.diagMono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px; color: #42546b;
+}
+.projectNavigation .dockBody .diagGroup dd[data-tone='ok'] { color: #1b6b3a; font-weight: 600; }
+.projectNavigation .dockBody .diagGroup dd[data-tone='fail'] { color: #a3291d; font-weight: 600; }
+.projectNavigation .dockBody .diagGroup.diagFail {
+  border-color: #f2c9c2; background: #fff8f7;
+}
+.projectNavigation .dockBody .diagGroup.diagFail h6 { color: #a3291d; }
+.projectNavigation .dockBody .diagGroup.diagFail code {
+  display: block; margin-top: 3px; padding: 4px 6px; border-radius: 5px;
+  background: #fdeeeb; color: #7e241a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+.projectNavigation .dockBody .navDerived .previewHead { align-items: center; }
+.projectNavigation .dockBody .navDerived .previewHeadTitle strong { font-size: 12.5px; font-weight: 660; }
+.projectNavigation .dockBody .navDerived .previewHeadMeta {
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px;
+}
+.projectNavigation .dockBody .navDerived .previewGoalChip,
+.projectNavigation .dockBody .navDerived .previewSafetyChip {
+  padding: 3px 7px; border-radius: 7px; font-size: 10px; font-weight: 600;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.projectNavigation .dockBody .navDerived .previewGoalChip { background: #eef4fb; color: #24527f; }
+.projectNavigation .dockBody .navDerived .previewSafetyChip { background: #f4f6fa; color: #5d6b7e; }
+.projectNavigation .dockBody .navDerived .previewState { padding: 3px 8px; }
+.projectNavigation .dockBody .navDerived .previewSummary {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
+  margin: 9px 0; padding: 0; overflow: hidden;
+  border: 1px solid #e3eaf3; border-radius: 11px; background: #fbfdff;
+}
+.projectNavigation .dockBody .navDerived .previewSummary > div {
+  position: relative; min-width: 0; padding: 7px 11px;
+  border: 0; border-right: 1px solid #e6ecf4; border-radius: 0; background: transparent;
+}
+.projectNavigation .dockBody .navDerived .previewSummary > div:last-child { border-right: 0; }
+.projectNavigation .dockBody .navDerived .previewSummary > div:not(:last-child)::after {
+  content: ''; position: absolute; right: -5px; top: 50%; width: 8px; height: 8px;
+  border-top: 1.5px solid #c4d2e3; border-right: 1.5px solid #c4d2e3;
+  background: #fff; transform: translateY(-50%) rotate(45deg); z-index: 1;
+}
+.projectNavigation .dockBody .navDerived .previewSummary > div[data-on] { background: #f2f8ff; }
+.projectNavigation .dockBody .navDerived .previewSummary span { font-weight: 600; color: #6d7e94; }
+.projectNavigation .dockBody .navDerived .previewSummary span svg { color: #3b78c4; }
+.projectNavigation .dockBody .navDerived .previewSummary strong { font-weight: 650; }
+.projectNavigation .dockBody .navDerived .terminalPreview {
+  margin: 0 0 8px; padding: 8px 10px;
+  border: 1px solid #e3e9f1; border-radius: 10px; background: #f8fafc;
+}
+.projectNavigation .dockBody .navDerived .terminalPreview.is-off {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px;
+}
+.projectNavigation .dockBody .navDerived .terminalPreview.is-off > header { flex: 1 1 auto; align-items: center; }
+.projectNavigation .dockBody .navDerived .terminalPreview.is-off > header > div {
+  display: flex; align-items: baseline; gap: 7px; min-width: 0;
+}
+.projectNavigation .dockBody .navDerived .terminalPreview.is-off > header strong { font-size: 11px; }
+.projectNavigation .dockBody .navDerived .terminalPreview.is-off > header small {
+  margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.projectNavigation .dockBody .navDerived .terminalPreview.is-off .previewLink { margin: 0 !important; }
+.projectNavigation .dockBody .navDerived .terminalFacts {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 5px !important; margin: 7px 0 0 !important;
+}
+.projectNavigation .dockBody .navDerived .terminalFacts > div {
+  padding: 5px 7px; border: 1px solid #edf1f7; background: #fff; border-radius: 7px;
+}
+.projectNavigation .dockBody .navDerived .navBrake,
+.projectNavigation .dockBody .navDerived .previewAdvanced {
+  margin: 6px 0; padding: 0 10px;
+  border: 1px solid #e5eaf2; border-radius: 9px; background: #fff;
+}
+.projectNavigation .dockBody .navDerived .navBrake > summary,
+.projectNavigation .dockBody .navDerived .previewAdvanced > summary {
+  display: flex; align-items: center; justify-content: flex-start; gap: 0;
+  padding: 6px 0; cursor: pointer; list-style: none;
+  color: #40526a; font-size: 10.5px; font-weight: 600;
+}
+.projectNavigation .dockBody .navDerived .navBrake > summary::-webkit-details-marker,
+.projectNavigation .dockBody .navDerived .previewAdvanced > summary::-webkit-details-marker { display: none; }
+.projectNavigation .dockBody .navDerived .navBrake > summary::before,
+.projectNavigation .dockBody .navDerived .previewAdvanced > summary::before {
+  content: '▸'; display: inline-block; margin-right: 6px; transition: transform .15s;
+}
+.projectNavigation .dockBody .navDerived .navBrake[open] > summary::before,
+.projectNavigation .dockBody .navDerived .previewAdvanced[open] > summary::before { transform: rotate(90deg); }
+.projectNavigation .dockBody .navDerived .previewAdvancedCount {
+  margin-left: auto; padding: 1px 6px; border-radius: 999px;
+  background: #eef3fa; color: #4d6b91; font-size: 9.5px;
+}
+.projectNavigation .dockBody .navDerived .previewFacts {
+  grid-template-columns: minmax(0, 1fr) auto !important; gap: 0 !important;
+  margin: 8px 0 0 !important; padding: 0 !important; overflow: hidden;
+  border: 1px solid #e5eaf2; border-radius: 9px; background: #fff;
+}
+.projectNavigation .dockBody .navDerived .previewFacts dt,
+.projectNavigation .dockBody .navDerived .previewFacts dd {
+  padding: 5px 9px; border-bottom: 1px solid #eef1f6; font-size: 10px;
+}
+.projectNavigation .dockBody .navDerived .previewFacts dt:last-of-type,
+.projectNavigation .dockBody .navDerived .previewFacts dd:last-of-type { border-bottom: 0; }
+@media(max-width:720px) {
+  .projectNavigation .dockBody .runModeBar { flex-wrap: wrap; }
+  .projectNavigation .dockBody .checkStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .projectNavigation .dockBody .navDerived .previewHeadMeta { justify-content: flex-start; }
+}
+
+.projectNavigation .dockBody .strategyChain[data-segments='2'] {
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+}
+.projectNavigation .dockBody .navDerived .previewSummary[data-segments='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Inline action inside the strategy chain card (exact docking settings). */
+.studioShell .projectNavigation .dockBody .navDerived .previewSummary .chainAction {
+  display: inline-flex !important; align-items: center; gap: 3px;
+  width: auto !important; min-height: 0 !important; height: 20px;
+  margin: 5px 0 0 !important; padding: 0 6px !important;
+  border: 1px solid #d2e2f5 !important; border-radius: 6px !important;
+  background: #fff !important; box-shadow: none !important;
+  color: #0a5fc2 !important; font-size: 9.5px !important; font-weight: 600 !important;
+  transform: none !important;
+}
+.studioShell .projectNavigation .dockBody .navDerived .previewSummary .chainAction:hover {
+  background: #f2f8ff !important;
+}
+.studioShell .projectNavigation .dockBody .navDerived .previewSummary .chainAction::after {
+  display: none !important;
+}
+
+/* ── Route tab: route header, chain, legs ──────────────────────────────── */
+.projectNavigation .dockBody .routeHead {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin: 0 0 9px; padding: 9px 11px;
+  border: 1px solid #e3eaf2; border-radius: 11px;
+  background: linear-gradient(180deg, #fff, #fafbfd);
+}
+.projectNavigation .dockBody .routeHeadTitle {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0;
+}
+.projectNavigation .dockBody .routeChassisBadge {
+  padding: 2px 8px; border-radius: 6px; background: #eaf3ff; color: #0a5fc2;
+  font-size: 10.5px; font-weight: 650;
+}
+.projectNavigation .dockBody .routeHeadTitle strong { color: #162438; font-size: 12.5px; font-weight: 660; }
+.projectNavigation .dockBody .routeHeadTitle small { color: #6f7d90; font-size: 10px; }
+.projectNavigation .dockBody .routeHeadMeta { display: flex; flex-wrap: wrap; gap: 5px; }
+.projectNavigation .dockBody .routeHeadMeta > span {
+  padding: 3px 8px; border: 1px solid #e5eaf2; border-radius: 999px;
+  background: #f6f8fb; color: #5d6b7e; font-size: 10px; font-weight: 600;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.projectNavigation .dockBody .routeHeadMeta > span[data-on] {
+  border-color: #c6dbf4; background: #eaf4ff; color: #0a5fc2;
+}
+.projectNavigation .dockBody .strategyChain {
+  display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: stretch; gap: 0; margin: 0 0 9px; padding: 0; overflow: hidden;
+  border: 1px solid #e3eaf3; border-radius: 11px; background: #fbfdff;
+}
+.projectNavigation .dockBody .strategyChain > span {
+  position: relative; flex: none; min-width: 0; padding: 7px 11px;
+  border: 0; border-radius: 0; background: transparent;
+}
+.projectNavigation .dockBody .strategyChain > span[data-on] { background: #f2f8ff; }
+.projectNavigation .dockBody .strategyChain small { font-size: 9.5px; font-weight: 600; color: #6d7e94; }
+.projectNavigation .dockBody .strategyChain b { font-size: 11.5px; font-weight: 650; }
+.projectNavigation .dockBody .strategyChain > i {
+  display: grid; place-items: center; margin: 0; padding: 0;
+  color: #a6b6ca; font-size: 12px; background: linear-gradient(90deg, transparent, #eef3f9 50%, transparent);
+}
+.projectNavigation .dockBody .routeLegs {
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px;
+  margin: 0 0 8px; padding: 8px 10px;
+  border: 1px solid #e5eaf2; border-radius: 10px; background: #fff;
+}
+.projectNavigation .dockBody .routeLegsTitle {
+  display: flex; align-items: center; padding-right: 4px;
+  color: #6d7b8f; font-size: 10px; font-weight: 650; letter-spacing: .04em;
+}
+.projectNavigation .dockBody .routeLegs .runStop {
+  display: grid; gap: 2px; min-width: 0; padding: 5px 9px;
+  border: 1px solid #e8edf4; border-radius: 8px; background: #f8fafd;
+}
+.projectNavigation .dockBody .routeLegs .runStop small { color: #75849a; font-size: 9.5px; font-weight: 600; }
+.projectNavigation .dockBody .routeLegs .runStop b {
+  color: #1c2b40; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.projectNavigation .dockBody .routeLegs .runStopWrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.projectNavigation .dockBody .routeLegs .runStopWrap i { color: #a6b6ca; font-style: normal; font-size: 12px; }
+.projectNavigation .dockBody .routeStudy,
+.projectNavigation .dockBody .runLimits {
+  margin: 6px 0; padding: 0 10px;
+  border: 1px solid #e5eaf2; border-radius: 9px; background: #fff;
+}
+.projectNavigation .dockBody .routeStudy > summary,
+.projectNavigation .dockBody .runLimits > summary {
+  display: flex; align-items: center; justify-content: flex-start; gap: 0;
+  padding: 7px 0; cursor: pointer; list-style: none;
+  color: #40526a; font-size: 10.5px; font-weight: 600; background: none !important; border: 0 !important;
+}
+.projectNavigation .dockBody .routeStudy > summary::-webkit-details-marker,
+.projectNavigation .dockBody .runLimits > summary::-webkit-details-marker { display: none; }
+.projectNavigation .dockBody .routeStudy > summary::before,
+.projectNavigation .dockBody .runLimits > summary::before {
+  content: '▸'; display: inline-block; margin-right: 6px; transition: transform .15s;
+}
+.projectNavigation .dockBody .routeStudy[open] > summary::before,
+.projectNavigation .dockBody .runLimits[open] > summary::before { transform: rotate(90deg); }
+.projectNavigation .dockBody .routeStudy > p,
+.projectNavigation .dockBody .runLimits > p,
+.projectNavigation .dockBody .runLimits > label {
+  margin: 0 0 7px; padding: 0; color: #52627a; font-size: 10.5px; line-height: 1.55;
+}
+.projectNavigation .dockBody .routeStudy pre {
+  margin: 0 0 8px; padding: 8px; border-radius: 7px; background: #f5f8fc;
+  font-size: 10px; line-height: 1.45;
+}
+.projectNavigation .dockBody .runEntryNote {
+  margin: 0 0 6px; padding: 6px 9px; border-left: 2px solid #e0a35a;
+  background: #fffaf3; border-radius: 0 7px 7px 0; color: #7b5a2e; font-size: 10px; line-height: 1.5;
+}
+
+.projectNavigation .dockBody .pointAdvice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  font-size: 12px; overflow-wrap: anywhere;
+}
+.projectNavigation .dockBody .pointAdvice span { flex: 1 1 260px; }
+.projectNavigation .dockBody .pointAdvice button { min-height: 30px; height: auto; white-space: normal; }
+
+/* ── Dock tab strip: stable geometry, clear hover/active feedback ──────── */
+.studioShell .projectNavigation .dockBar {
+  gap: 3px; padding: 0 8px; min-height: 40px;
+  border-bottom: 1px solid #e8ecf2; background: #fbfcfe;
+}
+.studioShell .projectNavigation .dockBar > button {
+  position: relative; height: 32px; min-height: 32px;
+  margin: 4px 0 !important; padding: 0 11px !important;
+  border: 0 !important; border-radius: 8px !important;
+  background: transparent !important; box-shadow: none !important;
+  color: #5d6a7c; font-size: 12px; font-weight: 600;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.studioShell .projectNavigation .dockBar > button:hover:not(:disabled) {
+  background: #eef3fa !important; color: #1d2b3e;
+}
+.studioShell .projectNavigation .dockBar > button::after {
+  display: block; content: ''; position: absolute;
+  left: 11px; right: 11px; bottom: -4px; height: 2px;
+  border-radius: 2px 2px 0 0; background: #0071e3;
+  opacity: 0; transform: scaleX(.5);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.studioShell .projectNavigation .dockBar > button,
+.studioShell .projectNavigation .dockBar > button:hover:not(:disabled),
+.studioShell .projectNavigation .dockBar > button:active:not(:disabled) {
+  transform: none !important;
+  box-shadow: none !important;
+}
+.studioShell .projectNavigation .dockBar > button:active:not(:disabled) {
+  transform: translateY(.5px) !important;
+}
+.studioShell .projectNavigation .dockBar > button[aria-pressed='true'] {
+  background: #eaf3ff !important; color: #0066ce !important; font-weight: 600 !important;
+  transform: none !important; box-shadow: none !important;
+}
+.studioShell .projectNavigation .dockBar > button::after {
+  width: auto !important; left: 11px; right: 11px; bottom: -4px;
+  transform: scaleX(.5) !important;
+}
+.studioShell .projectNavigation .dockBar > button[aria-pressed='true']::after {
+  transform: scaleX(1) !important;
+}
+.studioShell .projectNavigation .dockBar > button[aria-pressed='true']::after {
+  opacity: 1; transform: scaleX(1);
+}
+.studioShell .projectNavigation .dockBar > button.dockToggle {
+  margin-left: auto !important; gap: 4px; padding: 0 9px !important;
+}
+.studioShell .projectNavigation .dockBar > button.dockToggle::after { display: none !important; }
+.studioShell .projectNavigation .dockBar > button:focus-visible {
+  outline: 2px solid #0071e3; outline-offset: -2px;
+}
+.studioShell .projectNavigation .dockBar > button:active:not(:disabled) {
+  background: #dfeafa !important;
+}
+.studioShell .projectNavigation .dockBar > button[aria-pressed='true']:active:not(:disabled) {
+  background: #dce9fb !important;
+}
+.studioShell .projectNavigation .dockBar > button:disabled {
+  opacity: .42; cursor: not-allowed;
+}
+.studioShell .projectNavigation .dockBar > button.dockToggle {
+  min-width: 68px; justify-content: flex-end;
+}
+.studioShell .projectNavigation .dockBar > button b {
+  margin-left: 1px; border-radius: 999px; padding: 0 5px; line-height: 16px;
+}
+@media(max-width:620px) {
+  .studioShell .projectNavigation .dockBar { gap: 2px; padding: 0 5px; flex-wrap: nowrap; overflow-x: auto; }
+  .studioShell .projectNavigation .dockBar > button { padding: 0 4px !important; font-size: 11px; flex-shrink:0; }
+  .studioShell .projectNavigation .dockBar > button.dockToggle { min-width:28px; justify-content:center; }
+  .projectNavigation .navHeadTools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
+  .projectNavigation .navRunSlot { min-width:0; }
+  .projectNavigation .runHeader { gap:4px; flex-wrap:wrap; }
+  .projectNavigation .runHeader .runReadiness { padding-inline:4px; }
+  .projectNavigation .runHeader .runPrecision { gap:4px; padding-inline:5px; }
+  .studioShell .projectNavigation .runHeader > button.primary { padding-inline:8px; gap:4px; }
+}
+@container (width < 440px) {
+  .projectNavigation .viewportTools {
+    display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:calc(100% - 12px);
+  }
+  .projectNavigation .viewportTools > :is(.segment,strong) { grid-column:span 2; justify-content:center; text-align:center; }
+  .projectNavigation .viewportTools button { padding-inline:4px; }
+}
+
+/* ── Strategy picker: current summary, featured recommendation, compact list ── */
+.studioShell .strategyCurrent em,
+.studioShell .strategyRowName em,
+.studioShell .strategyFeaturedTop em {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eaf3ff;
+  color: #1d63b8;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.studioShell .strategyCurrent[data-role='baseline'] em,
+.studioShell .strategyRow[data-role='baseline'] em { background: #eef1f5; color: #536176; }
+.studioShell .strategyCurrent[data-role='experimental'] em,
+.studioShell .strategyRow[data-role='experimental'] em { background: #fff2df; color: #a15c09; }
+.studioShell .strategyCurrent[data-role='alternative'] em,
+.studioShell .strategyRow[data-role='alternative'] em { background: #e9f5f7; color: #2c6b78; }
+.studioShell .strategyApplyRecommended {
+  flex: 0 0 auto;
+  display: inline-flex !important;
+  align-items: center;
+  height: 28px;
+  width: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 11px !important;
+  white-space: nowrap;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: #0071e3 !important;
+  color: #fff !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 6px -2px #0071e380 !important;
+  transform: none !important;
+}
+.studioShell .strategyApplyRecommended:hover { background: #0064c9 !important; }
+.studioShell .strategyApplyRecommended::after,
+.studioShell .strategyFeatured::after,
+.studioShell .strategyMoreToggle::after,
+.studioShell .strategyRow::after { display: none !important; content: none !important; }
+.studioShell .strategyFeatured {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  margin: 0 0 8px !important;
+  padding: 11px 12px !important;
+  border: 1px solid #cfe1f6 !important;
+  border-radius: 13px !important;
+  background: linear-gradient(180deg, #fff, #f4f9ff) !important;
+  box-shadow: 0 3px 10px -7px #1d4f8c66 !important;
+  color: #1d2b3f !important;
+  text-align: left;
+  white-space: normal;
+  transform: none !important;
+  cursor: pointer;
+}
+.studioShell .strategyFeatured:hover { border-color: #a9cbf0 !important; background: #fff !important; }
+.studioShell .strategyFeatured.selected {
+  border-color: #7fb4eb !important;
+  background: linear-gradient(180deg, #fff, #ecf5ff) !important;
+  box-shadow: 0 5px 14px -8px #1d4f8c80, inset 0 0 0 1px #cbe2fa !important;
+}
+.studioShell .strategyFeaturedTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.studioShell .strategyFeaturedTop small {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eaf3ff;
+  color: #0a5fc2;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+.studioShell .strategyFeaturedTop em { background: transparent; color: #7a8699; font-weight: 500; padding: 0; }
+.studioShell .strategyFeatured.selected .strategyFeaturedTop em { color: #0a5fc2; font-weight: 600; }
+.studioShell .strategyFeatured > strong {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #12355f;
+}
+.studioShell .strategyFeaturedChain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #ffffffb3;
+  border: 1px solid #e4edf8;
+}
+.studioShell .strategyFeaturedChain > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.studioShell .strategyFeaturedChain small { font-size: 9px; color: #7a8699; }
+.studioShell .strategyFeaturedChain b { font-size: 11px; font-weight: 600; color: #243b59; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studioShell .strategyFeaturedChain > i { flex: 0 0 auto; font-style: normal; color: #9fb2c9; font-size: 11px; }
+.studioShell .strategyFeatured > small {
+  font-size: 11px;
+  line-height: 1.5;
+  color: #5a6b82;
+}
+.studioShell .strategyMore { margin: 2px 0 10px; }
+.studioShell .strategyMoreToggle {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 6px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #4a5a70 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  transform: none !important;
+}
+.studioShell .strategyMoreToggle:hover { background: #f1f5fa !important; }
+.studioShell .strategyMoreToggle svg { transition: transform .15s ease; }
+.studioShell .strategyMoreToggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+.studioShell .strategyMoreToggle b {
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #5d6c81;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.studioShell .strategyList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 5px;
+}
+.studioShell .strategyRow {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  margin: 0 !important;
+  padding: 7px 9px !important;
+  border: 1px solid #e4e9f1 !important;
+  border-radius: 9px !important;
+  background: #fff !important;
+  box-shadow: none !important;
+  color: #243b59 !important;
+  text-align: left;
+  white-space: normal;
+  transform: none !important;
+  cursor: pointer;
+}
+.studioShell .strategyRow:hover { border-color: #b9d2ef !important; background: #fafcff !important; }
+.studioShell .strategyRow.selected { border-color: #9cc3ec !important; background: #f1f8ff !important; }
+.studioShell .strategyRowName { display: flex; align-items: center; gap: 6px; }
+.studioShell .strategyRowName { flex-wrap: wrap; }
+.studioShell .strategyRowName b { font-size: 11px; line-height: 1.3; font-weight: 600; color: #1d2b3f; }
+.studioShell .strategyRow > small {
+  font-size: 10px;
+  line-height: 1.35;
+  color: #6b788b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studioShell .customCombo {
+  margin: 0 0 2px;
+}
+.studioShell .customCombo .navAlgorithms {
+  display: grid;
+  grid-template-columns: 1.14fr 1fr;
+  gap: 6px;
+}
+.studioShell .customCombo .navAlgorithms:has(.precisionSlot) {
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr) 68px;
+}
+.projectNavigation .strategyInspector .navAlgorithms select { width: 100%; min-width: 0; padding-inline: 5px 15px; }
+.projectNavigation .strategyInspector .precisionSlot .runPrecision {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.precisionSlot .runPrecision span { grid-column: 1 / -1; }
+.precisionSlot .runPrecision input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #146859; }
+.precisionSlot .runPrecision em { line-height: 32px; font-style: normal; }
+.precisionSlot .runPrecision.is-on em { color: #146859; }
+.strategyInspector .approachOptions { margin: 10px 0; font-size: 12px; color: #4c6075; }
+.strategyInspector .approachOptions > summary { cursor: pointer; padding: 6px 0; }
+.strategyInspector .arrivalRule { font-size: 12px; line-height: 1.6; padding: 8px 0; }
+.studioShell .customCombo .strategyTravel { display: block; margin-top: 8px; }
+.studioShell .customCombo .strategyTravel label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.studioShell .customCombo .strategyTravel input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; }

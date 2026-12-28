@@ -1,0 +1,12 @@
+.goalDraw { display: inline-flex; gap: 1px; }
+.navRunSlot .goalDraw > button:first-child { border-radius: 8px 0 0 8px; }
+.navRunSlot .goalDraw > button:last-child { padding-inline: 6px; min-width: 28px; border-radius: 0 8px 8px 0; }
+.goalOptions { width: min(420px, 94vw); margin: auto; color: #1f3047; border: 1px solid #c6d2e0; border-radius: 16px; padding: 22px; box-shadow: 0 20px 68px #081d3938; }
+.goalOptions::backdrop { background: #10223460; }
+.goalOptions form, .goalOptions label { display: grid; gap: 8px; text-align: left; white-space: normal; font-size: 13px; }
+.goalOptions form { gap: 16px; }
+.goalOptions h3, .goalOptions p { margin: 0; }
+.goalOptions select, .goalOptions input { width: 100%; min-width: 0; padding: 8px; border-radius: 7px; border: 1px solid #ccd7e2; color: inherit; background: white; }
+.goalOptions p { color: #546477; line-height: 1.6; }
+.goalOptions p[role=alert] { color: #a43528; }
+.goalOptions footer { display: flex; gap: 8px; justify-content: flex-end; }

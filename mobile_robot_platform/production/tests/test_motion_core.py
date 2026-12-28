@@ -5,7 +5,7 @@ from evaluation.motion import diagnostics
 from evaluation.standard_motion import run
 from vehicle_core.experiments import comparison_grid
 from vehicle_core.model import MODELS, Twist, Pose
-from vehicle_core.travel import TravelSelector
+from vehicle_core.travel import TravelLimiter
 from vehicle_core.perception import ANGLES
 
 
@@ -16,7 +16,7 @@ class MotionCore(TestCase):
         self.assertTrue(result['passed'],[row for row in result['checks'] if not row['passed']])
 
     def test_bend_limit_and_escape(self):
-        s = TravelSelector()
+        s = TravelLimiter()
         m = MODELS['mecanum']
         p = Pose(0,0,0)
         clear = [inf]*len(ANGLES)
@@ -32,14 +32,13 @@ class MotionCore(TestCase):
         s.plan(150000000,[(0,0),(2,0)])
         for i in range(2,20):
             s.update(i*100000000,p,.1,m,clear)
-        self.assertEqual(s.controller,'FollowPath')
         self.assertEqual(s.bound(Twist(.7)),Twist(.7))
 
     def test_grid(self):
         plan=dict(all=True,nav=True,axes=[[0,0,1]]*3)
         def grid(**opts):
             return comparison_grid('differential',[840,510,612],'navfn','dwb',plan,**opts)
-        self.assertEqual(len(grid()['rows']),18)
+        self.assertEqual(len(grid()['rows']),20)
         self.assertEqual(len(grid(fixed=True)['rows']),6)
         plan['axes'][0]=[-100,100,1]
         self.assertEqual(grid(),dict(count_exceeded=True,rows=[]))

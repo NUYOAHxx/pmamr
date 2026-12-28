@@ -1,3 +1,4 @@
+from asyncio import to_thread
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,7 +49,7 @@ class RobotTrials(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp=tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(tmp.cleanup)
-        home=Path(tmp.name).resolve()
+        home = await to_thread(Path(tmp.name).resolve)
         self.runs=home/"runs"
         self.source=home/"robot.usda"
         self.source.write_bytes(SAMPLE.read_bytes())
@@ -125,7 +126,7 @@ class RobotTrials(unittest.IsolatedAsyncioTestCase):
     async def test_mixed_navigation(self):
         from vehicle_core import fleet
         draft = self.data["draft"]
-        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11])]
+        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("ABC",[5,7,11], strict=True)]
         jobs = [[3,1.6,0,5,1.6,0,2],[9,1.6,0,11,1.6,0,1]]
         profiles = [dict(model=m,size=draft["size"],speed=.8,planner=p,controller=c)
                     for m,p,c in [("differential","navfn","rpp"),("mecanum","smac","mppi")]]
@@ -152,7 +153,7 @@ class RobotTrials(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post("/api/fleet/check",json=payload)).status_code,422)
 
     async def test_supplier_patrol(self):
-        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("AB",[5,7])]
+        stops = [dict(id=k,goal_center_map=[x,1.6,0],gap_mm=120) for k,x in zip("AB",[5,7], strict=True)]
         draft = dict(self.data["draft"],start=[3,1.6,0],stops=stops,route=dict(ids=["B","A"],cycles=2))
         p=(await self.client.post("/api/projects",json=draft)).raise_for_status().json()
         result=await self.client.post(f"/api/projects/{p['id']}/prepare?revision=1")
@@ -181,7 +182,7 @@ class RobotTrials(unittest.IsolatedAsyncioTestCase):
         bounds=UsdGeom.BBoxCache(Usd.TimeCode.Default(),["default"]).ComputeWorldBound(
             host.stage.GetPrimAtPath(ROOT)).ComputeAlignedRange()
         self.assertAlmostEqual(bounds.GetMin()[2],.003)
-        for x,y in zip(bounds.GetMidpoint(),self.data["draft"]["start"][:2]):
+        for x,y in zip(tuple(bounds.GetMidpoint())[:2],self.data["draft"]["start"][:2], strict=True):
             self.assertAlmostEqual(x,y)
         self.assertAlmostEqual(bounds.GetSize()[0],.51)
         self.assertEqual(trial.body,ROOT+"/Vehicle/Body")

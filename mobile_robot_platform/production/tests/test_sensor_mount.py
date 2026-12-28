@@ -43,7 +43,7 @@ class Mount(unittest.TestCase):
         axis=transform.TransformDir(Gf.Vec3d(0,0,-1))
         self.assertAlmostEqual(axis[0],cos(radians(15)),places=5)
         self.assertAlmostEqual(axis[2],-sin(radians(15)),places=5)
-        for a,b in zip(transform.ExtractTranslation(),layout(m)['camera']):
+        for a,b in zip(transform.ExtractTranslation(),layout(m)['camera'], strict=True):
             self.assertAlmostEqual(a,b)
         self.assertAlmostEqual(camera.GetHorizontalApertureAttr().Get() / camera.GetFocalLengthAttr().Get(),2.)
 
@@ -130,7 +130,7 @@ class Mount(unittest.TestCase):
                     lo,hi = limits(p)
                     self.assertFalse(lo <= pos[2] <= hi,name)
             for box in solids.values():
-                self.assertFalse(all(lo<=v<=hi for lo,v,hi in zip(box,pos,box[3:])))
+                self.assertFalse(all(lo<=v<=hi for lo,v,hi in zip(box[:3],pos,box[3:], strict=True)))
 
     def test_integrated_cargo_and_space_limits(self):
         spec = self.build(integrated_sensors=True,loaded=True,load_height=500,load_width=700)

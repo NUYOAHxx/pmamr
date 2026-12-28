@@ -24,7 +24,7 @@ controller_server:
     min_theta_velocity_threshold: 0.0001
     progress_checker_plugins: ["progress_checker"]
     goal_checker_plugins: ["goal_checker"]
-    controller_plugins: ["FollowPath", "Maneuver"]
+    controller_plugins: ["FollowPath"]
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.01
@@ -37,44 +37,6 @@ controller_server:
       trans_stopped_velocity: 0.03
       rot_stopped_velocity: 0.05
     FollowPath:
-      plugin: "dwb_core::DWBLocalPlanner"
-      min_vel_x: 0.0
-      max_vel_x: 1.2
-      min_vel_y: 0.0
-      max_vel_y: 0.0
-      max_vel_theta: 1.0471975511965976
-      min_speed_xy: 0.0
-      max_speed_xy: 1.2
-      min_speed_theta: 0.0
-      acc_lim_x: 0.5
-      acc_lim_y: 0.0
-      acc_lim_theta: 2.0
-      decel_lim_x: -0.5
-      decel_lim_y: -0.0
-      decel_lim_theta: -2.0
-      vx_samples: 20
-      vy_samples: 1
-      vtheta_samples: 20
-      sim_time: 1.7
-      linear_granularity: 0.05
-      angular_granularity: 0.025
-      transform_tolerance: 0.2
-      xy_goal_tolerance: 1.0e-05
-      trans_stopped_velocity: 0.03
-      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      ObstacleFootprint.scale: 0.02
-      PathAlign.scale: 32.0
-      GoalAlign.scale: 24.0
-      PathAlign.forward_point_distance: 0.1
-      GoalAlign.forward_point_distance: 0.1
-      PathDist.scale: 32.0
-      GoalDist.scale: 24.0
-      RotateToGoal.scale: 32.0
-      RotateToGoal.slowing_factor: 5.0
-      RotateToGoal.lookahead_time: -1.0
-      debug_trajectory_details: false
-      short_circuit_trajectory_evaluation: true
-    Maneuver:
       plugin: "dwb_core::DWBLocalPlanner"
       min_vel_x: -0.5
       max_vel_x: 1.2
@@ -92,14 +54,14 @@ controller_server:
       decel_lim_theta: -2.0
       vx_samples: 20
       vy_samples: 5
-      vtheta_samples: 20
+      vtheta_samples: 26
       sim_time: 1.7
       linear_granularity: 0.05
       angular_granularity: 0.025
       transform_tolerance: 0.2
       xy_goal_tolerance: 1.0e-05
       trans_stopped_velocity: 0.03
-      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist", "MrpAxis"]
       ObstacleFootprint.scale: 0.02
       PathAlign.scale: 32.0
       GoalAlign.scale: 24.0
@@ -112,6 +74,11 @@ controller_server:
       RotateToGoal.lookahead_time: -1.0
       debug_trajectory_details: false
       short_circuit_trajectory_evaluation: true
+      MrpAxis.class: "mrp_terminal::DwbAxisCritic"
+      MrpAxis.scale: 32.0
+      MrpAxis.straight_length: 1.25
+      MrpAxis.straight_tolerance: 0.1
+      forward_prune_distance: 2.0
 local_costmap:
   local_costmap:
     ros__parameters:
@@ -166,7 +133,7 @@ global_costmap:
       resolution: 0.05
       transform_tolerance: 0.3
       footprint: "[[-0.42, -0.255], [0.42, -0.255], [0.42, 0.255], [-0.42, 0.255]]"
-      footprint_padding: 0.0
+      footprint_padding: 0.01
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       always_send_full_costmap: true

@@ -1,0 +1,5 @@
+<library path="mrp_axis_critics">
+  <class type="mrp_terminal::DwbAxisCritic" base_class_type="dwb_core::TrajectoryCritic">
+    <description>Prefer forward-facing travel along straight path segments.</description>
+  </class>
+</library>

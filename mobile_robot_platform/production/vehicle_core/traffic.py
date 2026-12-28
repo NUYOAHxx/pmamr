@@ -84,7 +84,7 @@ def alignment_box(model, base, goal, phase, actual, demand, active=False):
     for i in range(steps+1):
         c, s = cos(lo+i*step-axis), sin(lo+i*step-axis)
         points.extend((x*c-y*s, x*s+y*c) for x, y in corners)
-    xs, ys = zip(*points)
+    xs, ys = zip(*points, strict=True)
     center = Pose((min(xs)+max(xs))/2, (min(ys)+max(ys))/2, 0.)
     return (base.compose(Pose(0., 0., axis)).compose(center),
             (max(xs)-min(xs))/2 + pad, (max(ys)-min(ys))/2 + pad)
@@ -137,7 +137,7 @@ def add_peers(rings, model, base, peers):
     heights = scan_heights(model)
     for other, pose in peers:
         for index, distance in ray_hits(origin, [other.envelope_pose(pose)]):
-            for ring, height in zip(rings, heights):
+            for ring, height in zip(rings, heights, strict=True):
                 if other.bottom_z <= height <= other.bottom_z + other.envelope_height:
                     ring[index] = min(ring[index] if ring[index] is not None else inf, distance)
     return rings
@@ -164,7 +164,7 @@ def assignment(starts, tasks):
             task = tasks[number]
             if robot not in task['eligible']:
                 continue
-            distance = hypot(*(start - goal for start, goal in zip(starts[robot][:2], task['goal_center_map'][:2])))
+            distance = hypot(*(start - goal for start, goal in zip(starts[robot][:2], task['goal_center_map'][:2], strict=True)))
             if distance <= 0.20:
                 continue
             cost, order = match(index + 1, tuple(item for item in remaining if item != number))
@@ -173,7 +173,7 @@ def assignment(starts, tasks):
 
     total, indices = match(0, tuple(range(len(names))))
     require(total < inf, 'no feasible one-to-one task assignment')
-    return {name: tasks[index] for name, index in zip(names, indices)}
+    return {name: tasks[index] for name, index in zip(names, indices, strict=True)}
 
 
 def segments_close(start, goal, other_start, other_goal, width):
@@ -203,16 +203,17 @@ def schedule(cases, jobs):
         boxes[name] = [case.model.envelope_pose(case.model.base(point))
                        for point in (getattr(case, 'staging', case.start), case.goal)]
     for left, right in combinations(sorted(cases), 2):
-        for index, (first, second) in enumerate(zip(boxes[left], boxes[right])):
+        margin = max(getattr(cases[name], 'settings', {}).get('clearance_m', {}).get('vehicle', .01)
+                     for name in (left, right))
+        for index, (first, second) in enumerate(zip(boxes[left], boxes[right], strict=True)):
             if index and 'patrol' in getattr(cases[left], 'settings', {}).get('fleet', {}):
                 # Intermediate destinations are reserved at runtime. Final parking must be disjoint.
                 a,b = cases[left],cases[right]
                 first,second = (c.model.envelope_pose(c.model.base(Pose(*c.settings['fleet']['patrol'][-1]['goal_center_map'])))
                                 for c in (a,b))
-            margin = getattr(cases[left], 'settings', {}).get('clearance_m', {}).get('vehicle', .01)
             require(not overlap(first, second, max(.03, margin)), f'unsafe parking or staging positions: {left}, {right}')
         first, second = cases[left], cases[right]
-        width = sum(hypot(*boxes[name][0][1:]) for name in (left, right)) + 0.1
+        width = sum(hypot(*boxes[name][0][1:]) for name in (left, right)) + max(.1, margin)
         if segments_close(first.start, first.goal, second.start, second.goal, width):
             resource = f'crossing:{left}:{right}'
             resources[left].add(resource)
@@ -357,7 +358,7 @@ def yield_set(states, order, zones=None, aligning=None, margin=.01, *, queue=Non
                         paths[moving] = [paths[moving][0]] * len(paths[moving])
                 continue
             clearance = margin if overlap(paths[winner][0], paths[loser][0], margin + .07) else margin + .07
-            if not any(overlap(first, second, clearance) for first, second in zip(paths[winner], paths[loser])):
+            if not any(overlap(first, second, clearance) for first, second in zip(paths[winner], paths[loser], strict=True)):
                 continue
             if not any(overlap(position, paths[loser][0], clearance) for position in paths[winner]):
                 hold(loser, winner, '预测轨迹交叉，优先放行')

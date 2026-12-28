@@ -125,8 +125,8 @@ def search(grid, model, goal, preferred, margin, start, capture, parked=(), gap=
     raise ValueError(f'entry footprint is not map-free or cannot align after {attempts} candidates')
 
 
-def straight(model, center, target, phase, slope=0.):
-    if phase not in ('insert','exit','depart') or (slope and not model.holonomic):
+def straight(model, center, target, phase, slope=0., *, xy_tolerance=None):
+    if phase not in ('insert','reverse_insert','exit','depart') or (slope and not model.holonomic):
         raise ValueError('unsupported bay motion')
     relative = target.inverse().compose(center)
     direction = 1 if phase=='insert' else -1
@@ -135,9 +135,12 @@ def straight(model, center, target, phase, slope=0.):
     cross = (relative.y - slope*relative.x)/length
     if abs(cross)>.002 or abs(relative.yaw)>.0006 or remaining<-.002:
         raise ValueError('outside straight approach corridor')
-    # Stop short of the numerical centre tolerance; never reverse through the station.
+    # Reserve part of the requested centre tolerance for cross-track error.
     from vehicle_core.drive import FINE_XY_M
-    if remaining <= (FINE_XY_M / 2 if phase == 'insert' else .00005):
+    stop_band = FINE_XY_M / 2 if phase in ('insert', 'reverse_insert') else .00005
+    if xy_tolerance is not None:
+        stop_band = min(stop_band, xy_tolerance / 4)
+    if remaining <= stop_band:
         return STOP
     speed = min(model.fine_speed, model.reverse, model.forward, remaining*2)
     if slope:

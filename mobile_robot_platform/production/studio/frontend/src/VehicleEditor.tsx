@@ -57,9 +57,9 @@ export default function VehicleEditor(props: Props & { member: boolean }) {
     setProperty('structure')
   }
   useEffect(() => {
+    warn('')
     const ctrl = new AbortController()
     wait(true)
-    warn('')
 
     const timer = setTimeout(async () => {
       try {
@@ -70,12 +70,12 @@ export default function VehicleEditor(props: Props & { member: boolean }) {
       } finally {
         if (!ctrl.signal.aborted) wait(false)
       }
-    }, 210)
+    }, data ? 120 : 0)
     return () => {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [d.model, d.size, d.speed, d.structure, d.source, d.vendor])
+  }, [d.model, d.size, d.speed, d.structure, d.motion, d.source, d.vendor, d.vehicle_source, d.robot_plan, d.design_physics])
   async function zip() {
     busy(true)
     try {

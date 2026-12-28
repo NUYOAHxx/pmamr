@@ -29,7 +29,8 @@ from vehicle_core.nav_config import nav_parameters
 class TerminalTurns(TestCase):
     def test_only_terminal_rotation_and_release(self):
         pose = Pose(0., 0., 0.)
-        def turn(phase, gap, actual=STOP, demand=Twist(0., .3), active=False):
+        rotation = Twist(0., .3)
+        def turn(phase, gap, actual=STOP, demand=rotation, active=False):
             return alignment_box(MODEL, pose, Pose(gap, 0., 1.), phase, actual, demand, active)
         self.assertTrue(turn('nav', .09))
         self.assertTrue(turn('fine', .00004))
@@ -134,6 +135,16 @@ class Traffic(TestCase):
         with self.assertRaises(ValueError):
             assignment(starts, tasks)
 
+    def test_reservation_uses_larger_vehicle_clearance_on_either_route(self):
+        from math import hypot
+        _, x, y = MODEL.envelope_pose(Pose(0, 0, 0))
+        gap = 2*hypot(x, y) + .15
+        cases = {'first': route((-4, 0), (2, 0)), 'second': route((-2, gap), (4, gap))}
+        jobs = {'first': task('one', [], 1), 'second': task('two', [], 2)}
+        self.assertFalse(schedule(cases, jobs)['first'])
+        cases['second'].settings = {'clearance_m': {'vehicle': .2}}
+        self.assertEqual(schedule(cases, jobs)['first'], ['second'])
+
     def test_crossing_and_opposite_resource_order(self):
         cases = {'first': route((-3, 0), (3, 0)), 'second': route((0, -3), (0, 3))}
         jobs = {'first': task('one', [], 1), 'second': task('two', [], 2)}
@@ -227,7 +238,7 @@ class Departures(TestCase):
         self.queue = DepartureQueue(dict(map_from_world=[0, 0, 0], fleet=dict(shared_start=self.policy)),
                                     dict.fromkeys('abc', MODEL))
         self.rows = {name: dict(queued=True, stamp_ns=0, xyz=[-MODEL.center_x, y, 0],
-                                xyzw=[0, 0, 0, 1], drive_vxyw=[0, 0, 0]) for name, y in zip('abc', (0, 2, 4))}
+                                xyzw=[0, 0, 0, 1], drive_vxyw=[0, 0, 0]) for name, y in zip('abc', (0, 2, 4), strict=True)}
         self.assertEqual(self.queue.candidate(self.rows), 'a')
         self.queue.advance()
         self.rows['a'].update(queued=False, phase='nav')

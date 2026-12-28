@@ -17,7 +17,7 @@ class DirectionGuard:
             self.pending = [None, None, None]
         self.last = stamp
         blocked = False
-        for index, (value, threshold) in enumerate(zip(command.vector, (0.015, 0.015, 0.04))):
+        for index, (value, threshold) in enumerate(zip(command.vector, (0.015, 0.015, 0.04), strict=True)):
             if abs(value) < threshold:
                 self.pending[index] = None
                 continue
@@ -80,7 +80,7 @@ class AdaptiveGuard:
         if dt<0:
             raise ValueError('navigation command time regressed')
         self.last, self.last_in = stamp, command
-        for i,(v,eps) in enumerate(zip(command.vector,(.015,.015,.04))):
+        for i,(v,eps) in enumerate(zip(command.vector,(.015,.015,.04), strict=True)):
             if abs(v)>eps:
                 sign = 1 if v>0 else -1
                 if self.signs[i]*sign<0:

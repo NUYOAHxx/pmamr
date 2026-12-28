@@ -294,9 +294,18 @@ Smac 在差速和 Carter 使用 Hybrid，其余使用 2D。MPPI 按车型选 Dif
 
 ### 只允许复制文本时
 
-在允许通过剪贴板传输项目代码的环境中，使用以下方式。发布端运行 `python3 -B tools/pack_offline.py`，会同时生成 ZIP、单文件文本及各自的 SHA256 文件。打包脚本限定收集范围，跳过 legacy、运行记录和官方资产。dist 默认不会进入 Git，发布时需单独选择生成的文本文件。每次改完代码需重新生成。请核对来源与版本，内置校验只能检测传输损坏。
+仅在获准通过剪贴板传输项目代码时使用。发布端在 production 根目录选择一种命令。两种方式都会生成 `production-offline.zip`、`production-copy.txt` 和各自的 `.sha256` 文件。默认输出到 dist，可用 `--output` 指定尚不存在的目录，也可加 `--with-web` 收入已构建的 Studio 页面。
 
-1. 打开已发布版本的 production-copy.txt，选择 Raw，复制全文。在内网开发器新建 `~/mrp.py`，粘贴并保存为纯文本。不要把内容粘贴进 shell。开头应为 `# MRP offline source bundle`，末行应为 `# END OF MRP BUNDLE`。如果剪贴板截断，可分段追加到同一文件。
+```bash
+# 兼容原有 ASCII 渠道，默认 Base85
+python3 -B tools/pack_offline.py
+# 支持 Unicode 且限制字符数的渠道，使用 qntm Base32768
+python3 -B tools/pack_offline.py --encoding base32768 --output dist/base32768
+```
+
+两种文本都内嵌 XZ 压缩数据和 Python 标准库解包器。Base32768 的载荷每字符承载 15 位，字符更少，UTF-8 字节数通常更多。按字节限额、会改写字符或仅支持 ASCII 的渠道优先选 Base85。打包范围排除 legacy、运行记录和官方资产。dist 默认不会进入 Git，发布时需单独选择生成的文件，改完代码后重新生成。
+
+1. 从可信发布版本下载 production-copy.txt、production-copy.txt.sha256 和[离线复制页](tools/offline_copy.html)。在本地浏览器打开 HTML，选择 TXT，核对摘要后点击「复制完整文本」，在下方粘贴检查。复制页不联网，也不执行所选文件。大文件直接打开 Raw 可能长时间排版，也可以使用关闭自动换行的纯文本编辑器全选复制。在内网编辑器新建 `~/mrp.py`，粘贴并保存为 UTF-8 纯文本，保留原换行和字符，关闭自动格式化。不要把内容粘贴进 shell。开头应为 `# MRP offline source bundle`，末行应为 `# END OF MRP BUNDLE`。Base32768 版末行没有换行符，Base85 版保留一个换行符。若剪贴板截断，可分段追加到同一文件。执行前用 `sha256sum "$HOME/mrp.py"` 对照可信发布端提供的 TXT 摘要，若不一致请重新核对或传输。内置校验检查载荷和解出文件，不能证明脚本来源。
 2. 在能同时访问项目和 Isaac 的 Linux 宿主机执行以下命令。Python 需要标准库 lzma。脚本只释放文件，目标目录必须不存在。若仅能在容器内编辑，请把 mrp.py 保存到双方已经共享的目录，在宿主机用其实际路径执行。
 
 ```bash
@@ -308,6 +317,22 @@ python3 -B -m vehicle_core.export_nav2 --check
 ```
 
 3. 下次更新可改用新的版本目录，例如 `$HOME/mrp-deploy/v2/production`，同步更新两端 MRP，重新构建 ROS 包。现场配置放在独立的 INPUT，旧试验留在各自的 RUN。单文件与 ZIP 二选一，仍需准备下节列出的外部依赖。
+
+**发布端可选的浏览器验证**　先运行 `python3 -B tests/test_offline_copy.py` 检查小样编解码、损坏拒绝和解包保护。以下检查另需 Python Playwright 和独立的 Chromium Headless Shell，仅用于发布端。它使用临时配置及无头浏览器的内存剪贴板，不读写系统剪贴板。已有环境可直接指定 Python 解释器 `PY` 和浏览器可执行文件 `SHELL_BIN`，运行最后两条命令。以下为允许联网的发布机准备临时环境的示例。
+
+```bash
+CHECK=$(mktemp -d)
+python3 -m venv "$CHECK/venv"
+PY="$CHECK/venv/bin/python"
+"$PY" -m pip install 'playwright>=1.50'
+PLAYWRIGHT_BROWSERS_PATH="$CHECK/browser" "$PY" -m playwright install --only-shell chromium
+SHELL_BIN=$(find "$CHECK/browser" -type f \( -name chrome-headless-shell -o -name headless_shell \) -print -quit)
+"$PY" -B tests/test_offline_copy.py --browser "$SHELL_BIN"
+# 仅对自己生成且可信的 Base32768 输出目录运行，目录中须有上述四个文件
+"$PY" -B tests/test_offline_copy.py --browser "$SHELL_BIN" dist/base32768
+```
+
+不传目录时只生成两份小样文件作为输入。传目录时不重新打包，先核对两个外部摘要，再通过离线复制页复制、粘贴核对摘要，并粘贴到独立文本框逐字节比较。通过后用 `python -I` 在临时目录执行粘贴的脚本，检查清单并与 ZIP 逐文件比较。该测试不覆盖实际内网传输渠道的长度和编码限制。验证后可删除本次创建的临时环境。
 
 ### 同机宿主机 Isaac 与容器 Nav2
 

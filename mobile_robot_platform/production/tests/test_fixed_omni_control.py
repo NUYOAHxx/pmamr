@@ -104,6 +104,6 @@ class FixedWheelControl(unittest.TestCase):
         for name, scale in [('mecanum',18/21),('orthogonal_omni',1.)]:
             model = MODELS[name]
             applied = saturated(model, model.twist(request.components()))
-            for got,wanted in zip(applied.vector,request.scale(scale).vector):
+            for got,wanted in zip(applied.vector,request.scale(scale).vector, strict=True):
                 self.assertAlmostEqual(got,wanted)
             self.assertLessEqual(max(map(abs, model.wheel_rates(applied))),18.+1e-10)

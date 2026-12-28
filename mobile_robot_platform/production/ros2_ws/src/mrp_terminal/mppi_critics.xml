@@ -1,0 +1,5 @@
+<library path="mrp_axis_critics">
+  <class name="mppi::critics::MrpAxisCritic" type="mrp_terminal::MppiAxisCritic" base_class_type="mppi::critics::CriticFunction">
+    <description>Prefer predicted forward-facing motion along straight path segments.</description>
+  </class>
+</library>

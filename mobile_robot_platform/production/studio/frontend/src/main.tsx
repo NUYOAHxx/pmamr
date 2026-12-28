@@ -6,11 +6,12 @@ import './studioLayout.css'
 import './acceptance.css'
 import { mappingIssue, driveLabel } from './JointMapping'
 import RobotTrial from './RobotTrial'
+import ReviewBrief from './ReviewBrief'
 import Guide from './Guide'
 import Projects from './Projects'
 import { Fleet, snapshot } from './Advanced'
 import Matrix from './Matrix'
-import { lazy, Suspense, memo, type ReactElement, useEffect, useState, useMemo } from 'react'
+import { lazy, Suspense, memo, type ReactElement, useEffect, useState, useMemo, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Undo2,
@@ -35,7 +36,6 @@ import {
   Monitor,
   Save,
   ShieldCheck,
-  TriangleAlert,
   X,
   FlaskConical,
   UsersRound,
@@ -350,13 +350,14 @@ function Environment({ station: s, paths, engine }: { station?: Station; paths?:
     </section>
   )
 }
-// Retain at most one scene while switching design tools. Freeze its props while hidden
+// Keep one scene and one single-vehicle editor. Freeze their props while hidden
 // so editing vehicle dimensions does not rebuild the invisible scene on each keystroke.
 const SceneContents = memo(function SceneContents({ children }: { children: ReactElement; visible: boolean }) {
   return children
 }, (_, next) => !next.visible)
 
 function App() {
+  const [keepVehicle, retainVehicle] = useState(false)
   const [keepPreview, retainPreview] = useState(false)
   const [keepScene, retainScene] = useState(false)
   const [sceneReady, reportScene] = useState(false)
@@ -366,6 +367,7 @@ function App() {
   const [sceneTool, setSceneTool] = useState('')
   const [scenePanel, setScenePanel] = useState<'scene' | 'task'>('scene')
   const [flat, toggleFlat] = useState(false)
+  const [navFlat, toggleNavFlat] = useState(true)
   function arrange(tool: string) {
     nav(6)
     setScenePanel('scene')
@@ -397,6 +399,7 @@ function App() {
       n = 6
     } else if (n === 6) setScenePanel('scene')
     if (n === 6 && !keepScene) reportScene(false)
+    retainVehicle(n === 1 || (isDesign(n) && (keepVehicle || page === 1) && !viewingUsd))
     retainPreview(n === 12 || (isDesign(n) && keepPreview && !viewingUsd))
     retainScene(n === 6 || (isDesign(n) && keepScene && !viewingUsd))
     if (n === 1 || n === 12) editBase(false)
@@ -462,7 +465,7 @@ function App() {
   }, [draft, designDraft, memberIndex])
   const [vehicleStatus, vehicleChecked] = useState<{ input: Draft; error: string }>()
   useEffect(() => {
-    if (page !== 1 || !editing || (editing.vehicle_source === 'supplier' && !editing.robot_plan?.key)) return
+    if (page !== 1 || !editing || (editing === vehicleStatus?.input && !vehicleStatus.error) || (editing.vehicle_source === 'supplier' && !editing.robot_plan?.key)) return
     const ctrl = new AbortController()
     const timer = setTimeout(
       () =>
@@ -473,7 +476,7 @@ function App() {
           .catch((e) => {
             if (!ctrl.signal.aborted) vehicleChecked({ input: editing, error: message(e) })
           }),
-      300,
+      vehicleStatus ? 120 : 0,
     )
     return () => {
       ctrl.abort()
@@ -481,22 +484,24 @@ function App() {
     }
   }, [editing, page])
   useEffect(() => {
-    if (!draft || ![0, 6, 9].includes(page) || draft.mode === 'fleet') return
+    if (!designDraft || ![0, 6, 9].includes(page) || designDraft.mode === 'fleet') return
+    // Reuse an unchanged draft inside the editor. Always revalidate before the run review.
+    if (page !== 9 && validation?.draft === designDraft && validation?.check) return
     const ctrl = new AbortController()
     const id = setTimeout(
       () =>
         api<Check>('check', designDraft, ctrl.signal)
-          .then((check) => validated({ draft, check }))
+          .then((check) => { if (!ctrl.signal.aborted) validated({ draft: designDraft, check }) })
           .catch((e) => {
-            if (!ctrl.signal.aborted) validated({ draft, issue: message(e) })
+            if (!ctrl.signal.aborted) validated({ draft: designDraft, issue: message(e) })
           }),
-      280,
+      validation && page !== 9 ? 120 : 0,
     )
     return () => {
       clearTimeout(id)
       ctrl.abort()
     }
-  }, [draft, page])
+  }, [designDraft, page])
   const t = setup?.templates.find((item) => item.draft.source === draft?.source)
   const dirty = !!draft && draft !== (project?.draft || t?.draft)
   useEffect(() => {
@@ -507,14 +512,8 @@ function App() {
     if (dirty || survey) window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty, survey])
-  if (!setup || !draft || !t)
-    return (
-      <section className="padded">
-        {error || setup?.warnings.join(' · ') || (setup ? '没有可用场景，请检查模板。' : '正在加载项目…')}
-        {(error || setup) && <button onClick={() => window.location.reload()}>重新连接</button>}
-      </section>
-    )
-  const edit = (patch: Partial<Draft>) => {
+  const edit = useCallback((patch: Partial<Draft>) => {
+    if (!draft) return
     // Freeze legacy shared settings before the first edit to the default vehicle.
     const plan = draft.fleet_plan
     const fleet_plan =
@@ -529,7 +528,21 @@ function App() {
     })
     choose('')
     warn('')
-  }
+  }, [draft])
+  const plan = draft?.fleet_plan
+  const profiles = useMemo(() => plan?.profiles ?? plan?.jobs.map(() => snapshot(draft!)) ?? [], [plan, draft])
+  const updateVehicle = useCallback((patch: Partial<Draft>) => {
+    if (memberIndex < 0 || !plan || !editing) return edit(patch)
+    const updated = snapshot({ ...editing, ...patch })
+    edit({ fleet_plan: { ...plan, profiles: profiles.map((p, i) => (i === memberIndex ? updated : p)) } })
+  }, [edit, editing, memberIndex, plan, profiles])
+  if (!setup || !draft || !t)
+    return (
+      <section className="padded">
+        {error || setup?.warnings.join(' · ') || (setup ? '没有可用场景，请检查模板。' : '正在加载项目…')}
+        {(error || setup) && <button onClick={() => window.location.reload()}>重新连接</button>}
+      </section>
+    )
   const props = { draft:designDraft!, edit, template: t }
   const runPrepared = (id: string) => {
     choose(id)
@@ -558,7 +571,7 @@ function App() {
     }
   }
   const singleGoal = draft.single_goal && !draft.route && designDraft?.mode === 'single'
-  const current = validation?.draft === draft ? validation : undefined,
+  const current = validation?.draft === designDraft ? validation : undefined,
     check = current?.check
   const supplier = draft.vehicle_source === 'supplier'
   const activeVehicle = editing!
@@ -566,13 +579,7 @@ function App() {
     mappingIssue(activeVehicle, t.original) ||
     (vehicleStatus?.input === activeVehicle ? vehicleStatus.error : '正在检查车辆参数…')
   const isVendor = activeVehicle.vehicle_source === 'supplier'
-  const plan = draft.fleet_plan
-  const profiles = plan?.profiles ?? plan?.jobs.map(() => snapshot(draft)) ?? []
-  const updateVehicle = (patch: Partial<Draft>) => {
-    if (memberIndex < 0 || !plan) return edit(patch)
-    const updated = snapshot({ ...activeVehicle, ...patch })
-    edit({ fleet_plan: { ...plan, profiles: profiles.map((p, i) => (i === memberIndex ? updated : p)) } })
-  }
+
   const vehicleProps = { draft: activeVehicle, edit: updateVehicle, template: t }
   const vehicleKey = [project?.id, memberIndex, activeVehicle.source, isVendor].join(':')
 
@@ -590,22 +597,19 @@ function App() {
       (models[draft.model] || models[t.original])
     : (draft.design_physics ? '自建 PhysX · ' : '') +
       (draft.vendor?.product || models[draft.model === 'original' ? t.original : draft.model])
-  const xy = (pose: number[]) =>
-    pose
-      .slice(0, 2)
-      .map((v) => v.toFixed(2))
-      .join(', ') + ' m'
   const taskSummary =
     mode === 'fleet'
-      ? (jobs.length || 1) +
-        ' 辆车 · ' +
-        (draft.fleet_plan?.supply
-          ? '双车补料'
-          : !draft.fleet_plan?.routes?.some(Boolean) && !draft.fleet_plan?.auto
-            ? '点到点'
-          : draft.fleet_plan?.dispatch === 'rounds'
-            ? '分轮调度'
-            : '异步巡回')
+      ? jobs.length
+        ? jobs.length +
+          ' 辆车 · ' +
+          (draft.fleet_plan?.supply
+            ? '双车补料'
+            : !draft.fleet_plan?.routes?.some(Boolean) && !draft.fleet_plan?.auto
+              ? '点到点'
+              : draft.fleet_plan?.dispatch === 'rounds'
+                ? '分轮调度'
+                : '异步巡回')
+        : '尚未添加车辆'
       : mode === 'single' && draft.route
         ? draft.route.ids.length + ' 站 × ' + draft.route.cycles + ' 圈 · ' + countVisits(draft.route) + ' 段'
         : stops.length && !singleGoal
@@ -657,6 +661,7 @@ function App() {
         ...d,
         mode: 'fleet',
         fleet_plan: {
+          precision_stop: false,
           jobs: [[...d.start, ...d.goal, 1]],
           profiles: [snapshot(d)],
           routes: [d.route ?? null],
@@ -752,57 +757,6 @@ function App() {
       working('')
     }
   }
-  const preflight = (
-    <div className="card preflight">
-      <h3>
-        {current?.issue ? <TriangleAlert /> : <ShieldCheck />}
-        {check
-          ? mode === 'fleet'
-            ? '默认车型预检通过，实际任务请做全队预检'
-            : '输入预检通过'
-          : current?.issue
-            ? mode === 'fleet'
-              ? '当前为默认车型，车队请以全队预检为准'
-              : '请修正配置'
-            : '校验输入中…'}
-      </h3>
-      {current?.issue && <div className="alert">{current.issue}</div>}
-      {check?.safety_warnings?.map(text=><p key={text} className="safetyWarning">{text}</p>)}
-      {check && (
-        <details className="preflightMore">
-          <summary>
-            <span>查看预检指标与说明</span>
-            <em>包络 {check.envelope_width_mm.toFixed(0)} mm · 旋转 {check.spin_diameter_mm.toFixed(0)} mm</em>
-          </summary>
-          <div className="blocks">
-            {[
-              ['包络宽度', check.envelope_width_mm.toFixed(1) + ' mm'],
-              ['旋转直径', check.spin_diameter_mm.toFixed(1) + ' mm'],
-              ['理想前进制动距离', check.stopping_m.toFixed(2) + ' m'],
-              ['含扫描与更新延迟估算', check.estimated_stop_m?.toFixed(2) + ' m'],
-              ['静态净距要求', +(t.clearance * 1000).toFixed(2) + ' mm'],
-            ].map(([label, val]) => (
-              <div key={label}>
-                <small>{label}</small>
-                <strong>{val}</strong>
-              </div>
-            ))}
-          </div>
-          {page === 0 ? (
-            <>
-              <p>检查配置、车辆和起终点静态空间。路径可达性、碰撞与精停结果需由实际仿真验证。</p>
-              <p>
-                静态净距是现场属性，由场景 course.json 的 <code>clearance_m.static</code>{' '}
-                决定，按包络每侧外扩，用于预检、导航代价地图、停靠换算和验收。项目内不单独调整；修改场景配置后需重启 Studio，重新准备试验后生效。
-              </p>
-            </>
-          ) : (
-            <p>净距取自场景配置，完整说明见面板中的任务设置。路径可达性、碰撞与精停结果仍需由实际仿真验证。</p>
-          )}
-        </details>
-      )}
-    </div>
-  )
   return (
     <>
       <div className={'shell studioShell' + (compact ? ' compact' : '')} inert={!!busy || !!result}>
@@ -873,7 +827,7 @@ function App() {
             )}
             <SystemStatus engine={engine} station={station} nav={nav} />
           </header>
-          <article className={isDesign(page) ? 'designSpace' : inTrials ? 'trialSpace' : page === 5 ? 'monitorSpace' : ''}>
+          <article data-page={page} className={isDesign(page) ? 'designSpace' : inTrials ? 'trialSpace' : page === 5 ? 'monitorSpace' : ''}>
             {!compatible && (
               <div className="alert">页面与后台版本不一致。请重启 Studio 后刷新，暂时仅查看已有记录。</div>
             )}
@@ -980,9 +934,9 @@ function App() {
               </div>
             )}
             {(page===12 || (keepPreview && inDesign)) && !survey && (
-              <div style={{display: page===12 ? 'contents' : 'none'}}>
+              <div style={{ display: page === 12 ? 'contents' : 'none' }}>
               <Suspense fallback={<p>正在载入导航预演…</p>}>
-              <NavigationWorkbench projectDraft={designDraft!} visible={page===12} flat={flat} toggleFlat={toggleFlat} key={project?.id} {...vehicleProps} member={memberIndex>=0} memberIndex={memberIndex} selectCar={selectCar} task={taskSummary} />
+              <NavigationWorkbench projectDraft={designDraft!} editProject={edit} visible={page===12} flat={navFlat} toggleFlat={toggleNavFlat} key={project?.id} {...vehicleProps} member={memberIndex>=0} memberIndex={memberIndex} selectCar={selectCar} task={taskSummary} />
               </Suspense>
               </div>
             )}
@@ -995,7 +949,7 @@ function App() {
               </div>
             )}
             {keepScene && isDesign(page) && (
-              <div hidden={page !== 6 && page!==0}>
+              <div hidden={page !== 6 && page !== 0}>
                 <SceneContents visible={page === 6||page===0}>
               <SceneEditor
                 showTask={scenePanel === 'task'}
@@ -1046,6 +1000,10 @@ function App() {
                 reportScene={reportScene}
                 viewingUsd={viewingUsd}
                 viewUsd={viewUsd}
+                useSlice={template => {
+                  init({...setup, templates: [...setup.templates.filter(t=>t.draft.source !== template.draft.source), template]})
+                  void open(template.draft, undefined, 6)
+                }}
                 check={check}
                 issue={current?.issue}
               />
@@ -1191,92 +1149,56 @@ function App() {
                       </button>
                     </details>
                   )}
-                {isVendor ? (
-                  compatible && (
-                    <RobotTrial key={vehicleKey} {...vehicleProps} page={1} nav={nav} open={runPrepared} />
-                  )
-                ) : (
-                  <div className="workspace vehicleWorkspace" key={vehicleKey}>
-                    <Assembly {...vehicleProps} member={memberIndex >= 0} />
-                  </div>
+                {isVendor && compatible && (
+                  <RobotTrial key={vehicleKey} {...vehicleProps} page={1} nav={nav} open={runPrepared} />
                 )}
               </>
+            )}
+            {!isVendor && (page === 1 || (keepVehicle && inDesign && mode === 'single')) && (
+              <div className="workspace vehicleWorkspace" key={vehicleKey} style={page === 1 ? undefined : { display: 'none' }}>
+                <SceneContents visible={page === 1}>
+                  <Assembly {...vehicleProps} member={memberIndex >= 0} />
+                </SceneContents>
+              </div>
             )}
             {page===9 && (
               <div className="trialReview">
                 <div>
-                    <section className="card padded reviewBrief">
-                      <h3><span className="trialStepNo">1</span>核对{mode === 'matrix' ? '选型基准' : '任务'}</h3>
-                      <strong>{taskSummary}</strong>
-                      <dl>
-                        <dt>项目</dt>
-                        <dd>{draft.name}</dd>
-                        <dt>场景</dt>
-                        <dd>{t.name}</dd>
-                        {!!draft.keepouts?.length && (
-                          <>
-                            <dt>禁行区</dt>
-                            <dd>{draft.keepouts.length} 个 · 写入试验地图</dd>
-                          </>
-                        )}
-                        {mode === 'fleet' ? (
-                          <>
-                            <dt>交通区</dt>
-                            <dd>
-                              {draft.fleet_plan?.zones.length ?? 0} 个
-                              {draft.fleet_plan?.auto ? ' · 自动分析通道' : ''}
-                            </dd>
-                          </>
-                        ) : (
-                          <>
-                            <dt>车辆</dt>
-                            <dd>
-                              {vehicle} · {draft.size.join(' × ')} mm
-                            </dd>
-                            <dt>导航</dt>
-                            <dd>
-                              {draft.planner.toUpperCase()} / {draft.controller.toUpperCase()} · {draft.speed}{' '}
-                              m/s
-                            </dd>
-                            <dt>起点</dt>
-                            <dd>{draft.missing_start?'待放置':xy(draft.start)}</dd>
-                            <dt>目标</dt>
-                            <dd>
-                              {mode === 'single' && draft.route
-                                ? draft.route.ids.join(' → ') + (draft.route.return_home ? ' → 起点' : '')
-                                : stops.length && !singleGoal
-                                  ? stops.map((s) => s.id).join('、')
-                                  : draft.missing_goal?'待放置':xy(draft.goal)}
-                            </dd>
-                          </>
-                        )}
-                      </dl>
-                      {mode === 'matrix' && (
-                        <p>
-                          各方案使用相同起点，{stops.length ? '逐个测试全部工位' : '驶向地图目标'}
-                          。不沿用巡回顺序或车队调度。
-                        </p>
-                      )}
-                      {dirty && (
-                        <p>
-                          {mode === 'single'
-                            ? '准备时将保存当前项目。'
-                            : '设计尚未保存。要下次继续编辑，请先点击顶部「保存项目」。'}
-                        </p>
-                      )}
-                      <div className="actions">
-                        <button onClick={() => nav(0)}>
-                          {mode === 'fleet' ? '编辑车辆与路线' : '修改任务'}
-                        </button>
-                        <button onClick={() => nav(6)}>修改场景与工位</button>
-                      </div>
+                    <ReviewBrief
+                      mode={mode}
+                      draft={draft}
+                      sceneName={t.name}
+                      vehicle={vehicle}
+                      navText={
+                        plannerLabel(
+                          draft.planner,
+                          draft.model === 'original' ? t.original : draft.model,
+                          draft.controller,
+                        ) +
+                        ' / ' +
+                        controllerLabel(draft.controller) +
+                        ' · ' +
+                        draft.speed +
+                        ' m/s'
+                      }
+                      taskSummary={taskSummary}
+                      stops={stops}
+                      plan={plan}
+                      clearance={t.clearance}
+                      dirty={dirty}
+                      survey={!!survey}
+                      compatible={compatible}
+                      check={current?.check}
+                      issue={current?.issue}
+                      nav={nav}
+                    >
                       {supplier && compatible && !survey && mode === 'single' && (
                         <details className="flowExtra">
                           <summary>可选 · 厂商模型物理检查</summary>
                           <RobotTrial {...props} page={9} nav={nav} open={runPrepared} />
                         </details>
                       )}
-                    </section>
+                    </ReviewBrief>
                 </div>
                 <div className="trialControls">
                   {page === 9 && (!compatible || survey) && (
@@ -1293,9 +1215,8 @@ function App() {
                       </button>
                     </section>
                   )}
-                  {page === 9 && mode === 'single' && compatible && !survey && preflight}
                   {mode === 'single' && (
-                    <section className="card padded">
+                    <section className="card padded prepareCard">
                         <>
                           <h3><span className="trialStepNo">2</span>准备单车试验</h3>
                           <p>

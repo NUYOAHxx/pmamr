@@ -66,7 +66,7 @@ class Fleet(BaseModel):
             for i in range(len(plan.jobs)):
                 course.require(i not in plan.missing_starts, f'车 {i+1} 缺少起点，请重新放置')
                 course.require(i not in plan.missing_goals or (routes and routes[i]), f'车 {i+1} 缺少终点，请重新放置或指定工位')
-            for saved, job in zip(plan.jobs, self.jobs):
+            for saved, job in zip(plan.jobs, self.jobs, strict=True):
                 course.require(saved == (*job.start, *job.goal, job.priority), "任务与车辆配置不同步，请刷新后重试")
         def member(i, job):
             update = profiles[i].model_dump() if profiles is not None else {}

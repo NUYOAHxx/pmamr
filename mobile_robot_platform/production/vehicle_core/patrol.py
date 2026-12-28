@@ -29,7 +29,7 @@ def validate(settings, model, grid):
         point = vector(visit['goal_center_map'], 3, 'patrol goal')
         goal = Pose(*point)
         require(abs(goal.yaw) <= pi and hypot(goal.x-previous.x, goal.y-previous.y) > FINE_CAPTURE_M
-                and max(abs(a-b) for a,b in zip(point, target_center(model,target))) < 1e-9,
+                and max(abs(a-b) for a,b in zip(point, target_center(model,target), strict=True)) < 1e-9,
                 'invalid patrol goal or navigation distance')
         if 'station_map' in target:
             require(target['machine_root'] in settings['coverage'].get('machine_roots', []) and

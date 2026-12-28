@@ -27,7 +27,7 @@ def choices(data, entries):
         points = data.get('refined_sizes',product(models,*ranges))
         for name,l,w,h in points:
             require(name in models and all(type(v) is int and a.start<=v<a.stop
-                    for v,a in zip((l,w,h),ranges)), 'refined size outside scan range')
+                    for v,a in zip((l,w,h),ranges, strict=True)), 'refined size outside scan range')
             spec = data.get('site_search',{}).get('base_vehicles',{}).get(name,{'model':name})
             base.append(dict(id=f'{name}_{l}x{w}x{h}',vehicle=deepcopy(spec),dimensions_mm=[l,w,h]))
     if 'loads' in data:
@@ -118,7 +118,7 @@ def comparison_grid(model, size, planner, controller, plan, *, original=None, fi
             if len(rows) >= limit:
                 return dict(count_exceeded=True, rows=[])
             options = dict(tuning_values or {})
-            options.update({axis['key']: value for axis,value in zip(axes,pair)})
+            options.update({axis['key']: value for axis,value in zip(axes,pair, strict=True)})
             if adaptive:
                 options.pop('rpp_lookahead_m', None)
             tuning({'nav_tuning': options})
@@ -151,7 +151,7 @@ def comparison_grid(model, size, planner, controller, plan, *, original=None, fi
                 continue
             if nav['controller']=='nmpc' and actual != 'dual_steer':
                 continue
-            rows.append(dict(model=name,**nav,loaded=loaded,size=[a+b for a,b in zip(size,(length,width,height))]))
+            rows.append(dict(model=name,**nav,loaded=loaded,size=[a+b for a,b in zip(size,(length,width,height), strict=True)]))
     require(rows,'未找到兼容组合，全向底盘请选择 DWB 或 MPPI')
     if sensors is not None:
         layouts = sensor_layouts(sensors)

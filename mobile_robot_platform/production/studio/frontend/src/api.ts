@@ -1,5 +1,7 @@
 export type Block = { x: number; y: number; w: number; h: number; yaw: number }
 export type Layout = {
+  grid_mm?: 10 | 25
+  front_gap_mm?: number | null
   opening_deg: number
   aisle_mm: number
   machine_spacing_mm: number
@@ -78,7 +80,18 @@ export type RobotPlan = {
   duration: string
   rows: string[][]
 }
+export type DirectionZone = { axis: 'x' | 'y'; sign: -1 | 1; bounds: number[] }
+export function directionLabel(zone: DirectionZone) {
+  return zone.axis === 'x' ? zone.sign === 1 ? '→ +X' : '← −X' : zone.sign === 1 ? '↑ +Y' : '↓ −Y'
+}
 export type Draft = {
+  direction_checks?: DirectionZone[]
+  direction_detour?: boolean
+  drive_rise_ms?: number
+  link_grid_goal?: boolean
+  align_before_goal?: boolean
+  straighten_pivot?: boolean
+  hybrid_approach?: 'handoff' | 'corridor' | 'turn' | 'reserve' | null
   missing_start?: boolean
   missing_goal?: boolean
   keepouts?: number[][]
@@ -103,6 +116,7 @@ export type Draft = {
   single_goal?: boolean
   route?: Route | null
   fleet_plan?: {
+    precision_stop?: boolean
     missing_starts?: number[]
     missing_goals?: number[]
     supply?: boolean
@@ -139,9 +153,11 @@ export type Draft = {
   station_repeats?: number
   entry_mm?: number | null
   precision_stop?: boolean | null
+  static_clearance_m?: number | null
 }
 export type Project = { id: string; revision: number; draft: Draft }
 export type NavField = {
+  kind: string
   binding: string
   effect: string
   label: string
@@ -161,12 +177,26 @@ export type StrategyOption = {
   note: string
   docking?: string
   default?: boolean
+  point_default?: boolean
+  precision_stop?: boolean
   nav_tuning?: Record<string, number>
+  evidence?: {
+    basis: string
+    on?: { passed: number; total: number; detail: string }
+    off?: { passed: number; total: number; detail: string }
+    passed?: number
+    total?: number
+    detail?: string
+  }
 }
 export type Template = {
+  new_project?: Draft | null
+  slice?: { name:string; origin:number[]; width:number; height:number; unit:number; up:string; objects:number; triangles:number; config:{geometry:'collision'|'combined'; grid_mm:number; floor_m:number; bottom_m:number; top_m:number}; free:number; occupied:number; unknown:number; bounds_used:string[] } | null
   nav_fields: Record<string, NavField>
   base_strategies: Record<string, Pick<Draft, 'planner' | 'controller' | 'nav_tuning'>>
   strategy_catalog?: Record<string, StrategyOption[]>
+  point_strategies?: Record<string, StrategyOption[]>
+  station_strategies?: Record<string, StrategyOption[]>
   native_target: Record<string, number>
   native_rpp_turn: Record<string, number>
   native_rpp_straight: Record<string, number>

@@ -29,7 +29,7 @@ def project_rings(rings, model, cloud=True):
         raise ValueError('incomplete virtual laser rings')
     ranges = [inf] * SCAN_COUNT
     points = bytearray()
-    for ring, height in zip(rings, heights):
+    for ring, height in zip(rings, heights, strict=True):
         if not isinstance(ring, list) or len(ring) != SCAN_COUNT:
             raise ValueError('incomplete virtual laser ring')
         for index, distance in enumerate(ring):
@@ -52,7 +52,7 @@ def face_ranges(model,ranges):
     def include(name,value):
         if result[name] is None or value<result[name]:
             result[name] = value
-    for r,a in zip(ranges,ANGLES):
+    for r,a in zip(ranges, ANGLES, strict=True):
         if r is None or not isfinite(r):
             continue
         x,y = model.center_x+r*cos(a),model.center_y+r*sin(a)
@@ -70,7 +70,7 @@ def mounted_hits(model, geometry, scans):
         sensor = geometry[topic]
         sx, sy, _ = sensor['origin']
         yaw = radians(sensor['yaw_deg'])
-        for distance, angle in zip(ranges, ANGLES):
+        for distance, angle in zip(ranges, ANGLES, strict=True):
             if not isfinite(distance):
                 continue
             x = sx - model.center_x + distance*cos(angle+yaw)

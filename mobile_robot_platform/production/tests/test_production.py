@@ -318,8 +318,8 @@ class OfflineAcceptance(Files):
             timestamp = NANO + (sequence - 1) * step_ns
             before, old = pose, state
             pose, state, _ = motion_step(model, pose, state, demand, dt)
-            rates = state.rates if model.steering else [(a + b) / 2 for a, b in zip(old.rates, state.rates)]
-            spins = [pos + dt * rate for pos, rate in zip(spins, rates)]
+            rates = state.rates if model.steering else [(a + b) / 2 for a, b in zip(old.rates, state.rates, strict=True)]
+            spins = [pos + dt * rate for pos, rate in zip(spins, rates, strict=True)]
             point = world_from_map.compose(pose)
             phase_stamp = samples[-1]['phase_stamp_ns'] if samples and samples[-1]['phase'] == phase else timestamp
             samples.append({'seq': sequence, 'stamp_ns': timestamp, 'phase_stamp_ns': phase_stamp, 'kind': 'sample',
@@ -327,7 +327,7 @@ class OfflineAcceptance(Files):
                             'phase': phase, 'reset': reset, 'model': model.name, 'actuation': state.mode,
                             'drive_vxyw': state.twist.vector, 'measured_vxyw': measured_twist(before, pose, dt).vector,
                             'demand_vxyw': demand.vector, 'wheel_position_rad': spins, 'wheel_rad_s': state.rates,
-                            'steer_rad': state.steers, 'steer_rad_s': [(b - a) / dt for a, b in zip(old.steers, state.steers)],
+                            'steer_rad': state.steers, 'steer_rad_s': [(b - a) / dt for a, b in zip(old.steers, state.steers, strict=True)],
                             'collision_count': 0, 'coverage_ok': True, 'fault': None,
                             'source_ns': timestamp if phase in ('fine','nav','insert','exit','turn','depart') else None, 'current_hits': [], 'sweep_hits': []})
             if 'entry_options' in case.settings.get('comparison',{}):
@@ -387,7 +387,7 @@ class OfflineAcceptance(Files):
             traverse('exit',case.nav_goal)
             if case.turn:
                 from vehicle_core.slot import departure
-                for phase,target in zip(('turn','depart'),departure(model,case.nav_goal,case.turn)):
+                for phase,target in zip(('turn','depart'),departure(model,case.nav_goal,case.turn), strict=True):
                     sample(phase)
                     event(phase)
                     traverse(phase,target)

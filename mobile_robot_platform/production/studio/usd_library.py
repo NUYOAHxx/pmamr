@@ -18,6 +18,28 @@ from vehicle_core.course import require
 SUFFIXES = {".usd", ".usda", ".usdc", ".usdz"}
 
 
+async def communicate_usd(proc, payload, request, cancelled=None):
+    """The preview and slicer share one slot. Release it promptly on disconnect."""
+    try:
+        async with asyncio.timeout(300):
+            async with asyncio.TaskGroup() as tasks:
+                job = tasks.create_task(proc.communicate(payload))
+                while not job.done():
+                    await asyncio.wait([job], timeout=0.1 if cancelled else 0.5)
+                    if not job.done() and ((cancelled and cancelled.is_set()) or await request.is_disconnected()):
+                        job.cancel()
+                        break
+            if job.cancelled():
+                raise HTTPException(499, "已取消 USD 处理")
+    finally:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            await proc.wait()
+
+
 def pick_file():
     if sys.platform == "darwin":
         command = [
@@ -49,6 +71,8 @@ def mount(app, store, files):
     approved = {}
     picker = asyncio.Lock()
     worker = asyncio.Lock()
+    from . import usd_slice
+    usd_slice.mount(app, store, approved, worker)
 
     def approve(path):
         path = path.expanduser().resolve(strict=True)
@@ -120,23 +144,10 @@ def mount(app, store, files):
                         stderr=log,
                     )
                     try:
-                        async with asyncio.timeout(300):
-                            async with asyncio.TaskGroup() as tasks:
-                                payload = json.dumps(dict(anchors=anchors, machines=machines, region=region)).encode()
-                                job = tasks.create_task(proc.communicate(payload))
-                                while not job.done():
-                                    await asyncio.wait([job], timeout=0.5)
-                                    if not job.done() and await request.is_disconnected():
-                                        job.cancel()
-                                        break
-                            if job.cancelled():
-                                raise HTTPException(499, "已取消场景读取")
+                        payload = json.dumps(dict(anchors=anchors, machines=machines, region=region)).encode()
+                        await communicate_usd(proc, payload, request)
                     except TimeoutError as exc:
                         raise ValueError("场景组合超过 5 分钟，请分区加载") from exc
-                    finally:
-                        if proc.returncode is None:
-                            proc.kill()
-                            await proc.wait()
                     if proc.returncode:
                         log.seek(max(0, log.tell() - 1200))
                         detail = log.read().decode(errors="replace").strip()

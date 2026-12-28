@@ -209,7 +209,7 @@ def main():
                 namespace = 'probe_'+uuid.uuid4().hex[:10]
                 settings = dict(navigation=dict(planner=planner, controller=controller),
                                 nav_tuning=OVERRIDES if args.overrides else {})
-                case = SimpleNamespace(model=models[model], settings=settings, frame=lambda name: namespace+'/'+name)
+                case = SimpleNamespace(model=models[model], settings=settings, frame=lambda name, namespace=namespace: namespace+'/'+name)
                 snapshot = nav_parameters(case)
                 (Path(tmp)/'nav2.yaml').write_text(parameter_yaml(snapshot))
                 path = Path(tmp)/'params.yaml'

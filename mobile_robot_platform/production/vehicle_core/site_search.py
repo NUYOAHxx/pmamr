@@ -96,7 +96,7 @@ def refine(data, frontier, step):
     points = set()
     for row in frontier:
         neighborhoods = []
-        for key,(low,high,stride) in zip(('length_mm','width_mm'),axes):
+        for key,(low,high,stride) in zip(('length_mm','width_mm'),axes, strict=True):
             middle = round(row[key])
             lo,hi = max(low,middle-stride),min(high,middle+stride)
             neighborhoods.append(set(range(lo,hi+1,step))|{middle,hi})

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from itertools import combinations
 import json
-from math import cos, hypot, isfinite, pi, sin
+from math import cos, hypot, isfinite, pi, sin, sqrt
 import os
 from pathlib import Path
 import re
@@ -138,6 +138,23 @@ def read_pgm(path):
     return width, height, pixels
 
 
+def turn_space(grid, base, radius):
+    """Require the full swept disk about base_link, including closed cell edges."""
+    from math import floor
+    r = grid.resolution
+    x, y = base.x - grid.origin[0], base.y - grid.origin[1]
+    radius += 1e-9
+    if min(x, y, grid.width*r-x, grid.height*r-y) <= radius:
+        return False
+    for j in range(floor((y-radius)/r), floor((y+radius)/r)+1):
+        dy = max(j*r-y, y-(j+1)*r, 0.)
+        half = sqrt(max(0., radius*radius-dy*dy))
+        lo, hi = floor((x-half)/r), floor((x+half)/r)
+        if grid.data[j*grid.width+lo:j*grid.width+hi+1].count(1) != hi-lo+1:
+            return False
+    return True
+
+
 @dataclass(frozen=True)
 class Grid:
     width: int
@@ -156,9 +173,27 @@ class Grid:
         return (floor((x - self.origin[0]) / self.resolution),
                 floor((y - self.origin[1]) / self.resolution))
 
+    def available_margin(self, center, model, limit):
+        """Lower bound capped at limit. None means even the bare footprint conflicts."""
+        if not self.footprint_free(center, model):
+            return None
+        if self.footprint_free(center, model, limit):
+            return limit
+        lo, hi = 0., limit
+        for _ in range(16):
+            mid = (lo+hi)/2
+            if self.footprint_free(center, model, mid):
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
     def footprint_free(self, center, model=MODEL, margin=0., *, longitudinal=0., lateral=0.):
         # Separating axis test against occupied and unknown cells, with wheel/steer travel.
         center, a, b = model.envelope_pose(model.base(center))
+        # Closed safety boundary. Guard against rounding on cell edges.
+        if margin > 0:
+            margin += 1e-9
         a, b = a + margin, b + margin
         r = self.resolution / 2
         c, s = cos(center.yaw), sin(center.yaw)
@@ -181,7 +216,7 @@ class Grid:
                 dy = self.origin[1] + (y + 0.5) * self.resolution - center.y
                 projection = r * (abs(c) + abs(s))
                 if (abs(dx) <= extent_x + r and abs(dy) <= extent_y + r
-                        and abs(c * dx + s * dy) <= a + longitudinal + projection
+                        and abs(c * dx + s * dy) <= a + abs(longitudinal) + projection
                         and abs(-s * dx + c * dy) <= b + abs(lateral) + projection
                         and (not lateral or abs(tx*dy-ty*dx) <= normal_limit)):
                     return False
@@ -221,7 +256,9 @@ def load_grid(yaml_file, image_file):
         p = (pixel if negate else 255 - pixel) / 255
         return 101 if p >= occupied else 1 if p <= free else 0
 
-    cells = bytes(occupancy(pixel) for y in reversed(range(height)) for pixel in pixels[y * width:(y + 1) * width])
+    # Classify each possible grayscale value once. Reverse image rows, not pixels within a row.
+    table = bytes(map(occupancy, range(256)))
+    cells = b''.join(pixels[y*width:(y+1)*width].translate(table) for y in reversed(range(height)))
     return Grid(width, height, r, origin, cells)
 
 
@@ -397,7 +434,7 @@ def load_case(path, settings=None, *, grids=None):
     if 'comparison' in settings:
         from vehicle_core.workbench import target_center
         target = settings['comparison']['target']
-        require(max(abs(a-b) for a,b in zip(target_center(model, target),settings['goal_center_map'])) < 1e-9,
+        require(max(abs(a-b) for a,b in zip(target_center(model, target),settings['goal_center_map'], strict=True)) < 1e-9,
                 'comparison target differs from frozen goal')
         if 'station_map' in target:
             require(target['machine_root'] in settings['coverage'].get('machine_roots', []),
@@ -432,7 +469,15 @@ def load_case(path, settings=None, *, grids=None):
         if 'height_profile' in settings:
             audit_grid = projection(profile,assets['usd'],settings,model,source,grids if grids is not None else {})
     for label,pose in (('start',start),('goal',goal)):
-        require(grid.footprint_free(pose,model,gaps['static']),label+' vehicle footprint is not map-free')
+        if not grid.footprint_free(pose, model, gaps['static']):
+            message = label+' vehicle footprint is not map-free'
+            lo = grid.available_margin(pose, model, gaps['static'])
+            if lo is not None:
+                message += (f'（{grid.resolution*1000:g} mm 栅格，要求外扩 {gaps["static"]*1000:g} mm，'
+                            f'该位姿可外扩约 {lo*1000:.2f} mm，请检查工位位姿与机台间距）')
+            else:
+                message += '（未外扩时车体包络已与占用格、未知区或地图边界相交，请复核车身尺寸和位置）'
+            require(False, message)
     group = settings.get('fleet', {})
     if 'shared_start' in group:
         slot = Pose(*vector(group['parking_center_map'], 3, 'parking position'))
@@ -544,8 +589,6 @@ ARRIVAL_CRITERION = 'center-10um-0.01deg-v1'
 
 
 def navigation_tree(settings):
-    if settings.get('travel_policy') == 'adaptive':
-        return 'adaptive.xml'
     options = settings.get('nav_tuning', {})
     if (settings.get('navigation', {}).get('controller') == 'rpp'
             and options.get('terminal_range_m') and options.get('rpp_center_budget')):
@@ -608,12 +651,9 @@ def verify_run(run_dir, verify_assets=True, *, grids=None):
     if not verify_assets:
         return manifest
     case = load_case(run_dir / CASE_NAME, grids=grids)
-    if 'travel_policy' in case.settings:
-        from vehicle_core.nav_config import travel_policy
-        policy = travel_policy(case.model, case.settings)
-        stored = case.settings['travel_policy']
-        require(stored == policy or (policy == 'adaptive' and stored == 'forward'),
-                'frozen travel policy differs from navigation settings')
+    from vehicle_core.nav_config import effective_travel_policy
+    effective_travel_policy(case.model, case.settings)
+    require(manifest['map_data_sha256'] == sha256(case.grid.data).hexdigest(), 'prepared map grid changed')
     require(manifest['map_data_sha256'] == sha256(case.grid.data).hexdigest(), 'prepared map grid changed')
     require(not case.turn or 'entry_plan' in read_json(run_dir / CASE_NAME)['comparison'],
             'adaptive case has no frozen entry plan')

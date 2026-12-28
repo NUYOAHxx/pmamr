@@ -35,7 +35,7 @@ class MechanicalDesign(unittest.TestCase):
                     self.assertAlmostEqual(model.scan_height, base.scan_height)
                     self.assertAlmostEqual(model.center_x, base.center_x)
                     self.assertAlmostEqual(model.track, base.track)
-                    for a, b in zip(model.wheels, base.wheels):
+                    for a, b in zip(model.wheels, base.wheels, strict=True):
                         self.assertAlmostEqual(a.x, b.x)
                         self.assertAlmostEqual(a.y, b.y)
                 edited = load_model(

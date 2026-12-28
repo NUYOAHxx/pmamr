@@ -1,4 +1,5 @@
-"""Select Nav2 constraints from a short section of the path and live scan."""
+"""Limit approach speed using the live scan, predicted turns and braking distance."""
+from itertools import pairwise
 from math import atan2, cos, hypot, isfinite, radians, sin
 
 from vehicle_core.model import wrap
@@ -11,7 +12,7 @@ def path_preview(points, pose, horizon):
         return None, 0.
     # Project onto a segment, including when the planner returns sparse points.
     best = float('inf')
-    for i, ((x, y), (u, v)) in enumerate(zip(points, points[1:])):
+    for i, ((x, y), (u, v)) in enumerate(pairwise(points)):
         dx, dy = u-x, v-y
         length2 = dx*dx + dy*dy
         if length2 < 1e-12:
@@ -51,15 +52,17 @@ def path_preview(points, pose, horizon):
     return headings[0], max(abs(wrap(h-headings[0])) for h in headings)
 
 
-def corridor_gap(model, ranges, angle):
+def corridor_gap(model, ranges, angle, *, scan_at_base=False):
     """Laser clearance in the direction of the route, not the side wall facing the nose."""
     c, s = cos(angle), sin(angle)
-    corners = [(x-model.center_x,y-model.center_y) for x,y in model.footprint]
+    # The bridge synthesizes a centre scan. ProjectField publishes from base_link.
+    corners = model.footprint if scan_at_base else [
+        (x-model.center_x,y-model.center_y) for x,y in model.footprint]
     front = max(c*x+s*y for x,y in corners)
     across = [c*y-s*x for x,y in corners]
     lo, hi = min(across), max(across)
     gap = float('inf')
-    for r, bearing in zip(ranges, ANGLES):
+    for r, bearing in zip(ranges, ANGLES, strict=True):
         if not isfinite(r):
             continue
         along = r*cos(bearing-angle)
@@ -68,14 +71,14 @@ def corridor_gap(model, ranges, angle):
     return gap
 
 
-class TravelSelector:
-    """A selection is a request to Nav2, never a direct velocity override."""
-    def __init__(self):
+class TravelLimiter:
+    """Scale a commanded twist without selecting a controller or changing its direction."""
+    def __init__(self, *, scan_at_base=False):
+        self.scan_at_base = scan_at_base
+        self.fixed_plan = False
+        self.limited_commands = 0
         self.path = ()
         self.plan_stamp = -1
-        self.last_trigger = -1
-        self.controller = 'FollowPath'
-        self.reason = 'start'
         self.limit = float('inf')
         self.updated = -1
         self.turn_horizon = 0.
@@ -83,17 +86,21 @@ class TravelSelector:
     def bound(self, command):
         # Keep the controller's curvature, including lateral and reversing manoeuvres.
         if command.speed > self.limit:
+            self.limited_commands += 1
             return command.scale(self.limit/command.speed)
         return command
 
-    def plan(self, stamp, points):
+    def plan(self, stamp, points, *, fixed=False):
         if stamp >= self.plan_stamp:
+            # A single FollowPath action owns its immutable path until it ends.
+            # Only the streaming planner is expected to refresh a path periodically.
+            self.fixed_plan = fixed
             self.plan_stamp = stamp
             self.path = tuple(points) if all(isfinite(x) and isfinite(y) for x,y in points) else ()
 
-    def update(self, stamp, pose, speed, model, ranges):
+    def update(self, stamp, pose, speed, model, ranges, *, direction=None):
         if stamp < self.updated:
-            return self.controller
+            return
         dt = min(.25,(stamp-self.updated)/1e9) if self.updated>=0 else 0.
         self.updated = stamp
         speed = max(0., speed)
@@ -103,9 +110,14 @@ class TravelSelector:
         horizon = min(2.5, 1.0 + braking)
         # Slowing into a bend must not make the same bend disappear from view.
         horizon = max(horizon, self.turn_horizon)
-        heading, bend = (path_preview(self.path, pose, horizon)
-                         if 0 <= stamp-self.plan_stamp <= 2_000_000_000 else (None, 0.))
-        gap = corridor_gap(model, ranges, heading-pose.yaw if heading is not None else 0.)
+        age = stamp-self.plan_stamp
+        active = age >= 0 and (self.fixed_plan or age <= 2_000_000_000)
+        heading, bend = path_preview(self.path, pose, horizon) if active else (None, 0.)
+        bearing = heading-pose.yaw if heading is not None else (direction or 0.)
+        gap = corridor_gap(model, ranges, bearing, scan_at_base=self.scan_at_base)
+        # A lateral correction or an actual reverse move can point away from the path.
+        if direction is not None and speed > .05 and abs(wrap(direction-bearing)) > radians(10):
+            gap = min(gap, corridor_gap(model, ranges, direction, scan_at_base=self.scan_at_base))
         obstructed = gap <= .45 + .25*speed + braking
         # Slow before the turn. Never suppress yaw-only corrections or force a
         # forward command when the planner needs to back away from an obstacle.
@@ -116,17 +128,4 @@ class TravelSelector:
         if obstructed:
             target = min(target,max(.12,sqrt(2*model.linear_accel*max(0.,gap-.12))))
         self.limit = min(target,self.limit+dt*model.linear_accel)
-        # Enter at the turn threshold, leave only below the slowdown threshold.
-        turning = bend >= radians(12 if self.controller == 'Maneuver' else 25)
-        if turning:
-            self.turn_horizon = horizon
-        if obstructed or turning:
-            if self.controller != 'Maneuver':
-                self.reason = 'obstacle' if obstructed else 'bend'
-            self.last_trigger = stamp
-            self.controller = 'Maneuver'
-        elif self.controller == 'Maneuver' and stamp-self.last_trigger >= 600_000_000:
-            self.controller = 'FollowPath'
-            self.turn_horizon = 0.
-            self.reason = 'clear'
-        return self.controller
+        self.turn_horizon = horizon if bend >= radians(12) else 0.

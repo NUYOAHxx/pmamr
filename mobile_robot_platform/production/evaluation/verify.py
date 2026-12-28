@@ -92,7 +92,7 @@ def check_coverage(preflight, case, manifest):
     results = preflight['probes']
     overlaps = [probe['hits'] for probe in results if probe['probe'] == 'overlap']
     require(len(overlaps) == len(rules['overlap_probes']), 'missing overlap observations')
-    for probe, hits in zip(rules['overlap_probes'], overlaps):
+    for probe, hits in zip(rules['overlap_probes'], overlaps, strict=True):
         expected = probe['expected_obstacle_root']
         require(any(under(hit, expected) for hit in hits) if expected else not hits, 'overlap probe failed')
     require({hit for group in overlaps for hit in group} == {hit for group in colliders['obstacles'].values() for hit in group},
@@ -124,7 +124,7 @@ def check_coverage(preflight, case, manifest):
 
 
 def check_motion(before, sample, dt, model):
-    x, y, z = (a - b for a, b in zip(sample['xyz'], before['xyz']))
+    x, y, z = (a - b for a, b in zip(sample['xyz'], before['xyz'], strict=True))
     old_yaw, new_yaw = (2 * atan2(*row['xyzw'][2:]) for row in (before, sample))
     angle = remainder(new_yaw - old_yaw, 2 * pi)
     max_speed = max(model.forward, model.reverse, model.lateral)
@@ -138,9 +138,9 @@ def check_motion(before, sample, dt, model):
     c, s = cos(average_heading), sin(average_heading)
     observed = ((c * x + s * y) / scale, (-s * x + c * y) / scale, angle / dt)
     old, target = before['drive_vxyw'], sample['drive_vxyw']
-    expected = target if model.steering else [(a + b) / 2 for a, b in zip(old, target)]
-    require((physical or max(abs(a - b) for a, b in zip(observed, expected)) <= 1e-6) and
-            max(abs(a - b) for a, b in zip(observed, sample['measured_vxyw'])) <= 1e-6,
+    expected = target if model.steering else [(a + b) / 2 for a, b in zip(old, target, strict=True)]
+    require((physical or max(abs(a - b) for a, b in zip(observed, expected, strict=True)) <= 1e-6) and
+            max(abs(a - b) for a, b in zip(observed, sample['measured_vxyw'], strict=True)) <= 1e-6,
             'raw GT motion is inconsistent with executed vehicle twist')
     require(hypot(target[0] - old[0], target[1] - old[1]) <= model.linear_accel * dt + 1e-7 and
             abs(target[2] - old[2]) <= model.angular_accel * dt + 1e-7, 'executed acceleration exceeds the vehicle limits')
@@ -216,7 +216,7 @@ def check_sequence(samples, trial, isaac, model, low_rtf=False, interrupted=Fals
         expected = expected[:len(events)]
     require([row['kind'] for row in events] == [name for name, _ in expected], 'ROS trial events incomplete')
     last_seq = 0
-    for row, (_, phase) in zip(events, expected):
+    for row, (_, phase) in zip(events, expected, strict=True):
         seq = row['seq']
         require(last_seq <= seq <= len(samples) and seq > 0, 'ROS event sequence is inconsistent')
         sample = samples[seq - 1]
@@ -250,7 +250,7 @@ def check_retreats(samples,trial,case):
             sequence.append(row)
     logs = trial.get('retreats',[])
     require(len(logs)==len(routes),'missing retreat log')
-    for log,(token,rows) in zip(logs,routes.items()):
+    for log,(token,rows) in zip(logs,routes.items(), strict=True):
         require([r['retreat']['state'] for r in rows]==['retreat','hold','resume']
                 and token==log['token']==rows[0]['stamp_ns'] and log['cancelled'] is True
                 and len({log['original_uuid'],log['detour_uuid'],log['resume_uuid']})==3
@@ -451,7 +451,7 @@ def verify_patrol(run, samples, case, trial, model, preflight, case_hash, patrol
             require(sample['dispatched'] is True, 'patrol moved before destination release')
         segments[index].append(sample)
     results = []
-    for i, (visit, segment, proof) in enumerate(zip(patrol,segments,rows)):
+    for i, (visit, segment, proof) in enumerate(zip(patrol,segments,rows, strict=True)):
         if any(s.get("alternate") for s in segment):
             require(i==3 and case["fleet"].get("standby") and
                     all(s.get("alternate") for s in segment if s["dispatched"]), "invalid standby dispatch")
@@ -611,7 +611,7 @@ def recompute(run):
                 and abs(sum(x*x for x in reference['body_xyzw'])-1)<=1e-5,'物理反馈标定与起点不符')
         for row in samples:
             projected = project(row['physical'],evidence['reference'])
-            require(all(max(abs(a-b) for a,b in zip(row[k],projected[k]))<1e-7 for k in ('xyz','xyzw')),
+            require(all(max(abs(a-b) for a,b in zip(row[k],projected[k], strict=True))<1e-7 for k in ('xyz','xyzw')),
                     '导航位姿与原车刚体实测不符')
         require(any(max(map(abs,row['wheel_rad_s']))>.02 for row in samples if row['phase']=='nav'),
                 '导航阶段无实测轮速反馈')

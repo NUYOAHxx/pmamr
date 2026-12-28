@@ -2,7 +2,6 @@
 from collections import Counter
 from html import escape
 from vehicle_core.course import write_text
-from evaluation.selection import LABELS
 
 
 def generate(root,rows,summary):
