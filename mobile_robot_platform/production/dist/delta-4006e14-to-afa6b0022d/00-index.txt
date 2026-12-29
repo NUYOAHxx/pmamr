@@ -1,0 +1,746 @@
+"""Copy a production Git delta as numbered text. Python 3.9+ and stdlib lzma.
+
+Sender: python3 -I tools/pack_delta.py --base 85ff83a --target HEAD --output NEW
+Receiver: verify the trusted SHA-256 of 00-index.txt before executing it.
+Keep numbered parts beside the index OR concatenate them in order into inbox.txt.
+Run python3 -I 00-index.txt check, verify-base DIR, apply DIR NEW, verify-target NEW.
+Keep the original DIR intact for rollback. Never merge into an existing tree.
+"""
+import argparse
+import base64
+from contextlib import contextmanager, nullcontext
+from hashlib import sha256
+import json
+import lzma
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import unicodedata
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def safe_names(names):
+    """Git names are relative POSIX paths. Reject filesystem aliases before writing."""
+    aliases = {}
+    for name in names:
+        require(isinstance(name, str) and not re.search(r'[\\:\x00-\x1f\x7f]', name),
+                f'Unsafe path: {name!r}')
+        name.encode('utf-8')
+        prefix = ''
+        for component in name.split('/'):
+            require(component and not component.endswith(('.', ' ')) and component.casefold() != '.git',
+                    f'Unsafe path: {name!r}')
+            prefix = prefix + '/' + component if prefix else component
+            key = unicodedata.normalize('NFC', prefix).casefold()
+            require(aliases.setdefault(key, prefix) == prefix, f'Aliased path: {name!r}')
+            require(prefix == name or prefix not in names, f'File/directory conflict: {prefix!r}')
+
+
+def validate_tree(tree):
+    require(isinstance(tree, dict), 'Invalid tree')
+    safe_names(tree)
+    for name, record in tree.items():
+        require(isinstance(record, list) and len(record) == 3 and record[0] in ('100644', '100755')
+                and type(record[1]) is int and record[1] >= 0 and isinstance(record[2], str)
+                and re.fullmatch('[0-9a-f]{64}', record[2]), f'Bad file record: {name!r}')
+
+
+def new_path(path):
+    require(not os.path.lexists(path), f'Refusing to overwrite: {path}')
+    return path.parent.resolve(strict=True) / path.name
+
+
+@contextmanager
+def new_tree(path):
+    """Publish a verified directory in one rename. Never write into the input."""
+    path = new_path(path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        stage = Path(tmp) / 'tree'
+        stage.mkdir()
+        yield stage
+        stage.rename(new_path(path))
+
+
+def transfer(stream, size, output=None):
+    checksum = sha256()
+    while size:
+        block = stream.read(min(size, 1024 * 1024))
+        require(block, 'Truncated file data')
+        size -= len(block)
+        checksum.update(block)
+        if output is not None:
+            output.write(block)
+    return checksum.hexdigest()
+
+
+def verify_tree(root, tree):
+    """A clean exported subtree only, including unchanged files and executable bits."""
+    require(not root.is_symlink() and root.is_dir(), f'Expected a real directory: {root}')
+    dirs = {parent.as_posix() for name in tree for parent in Path(name).parents}
+    pending, found = [root], set()
+    while pending:
+        for path in pending.pop().iterdir():
+            name = path.relative_to(root).as_posix()
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                require(name in dirs, f'Unexpected directory: {name}')
+                pending.append(path)
+                continue
+            require(stat.S_ISREG(info.st_mode) and name in tree, f'Unexpected file or link: {name}')
+            mode, size, checksum = tree[name]
+            require(bool(info.st_mode & stat.S_IXUSR) == (mode == '100755'), f'Mode mismatch: {name}')
+            with path.open('rb') as src:
+                require(info.st_size == size and transfer(src, size) == checksum and not src.read(1),
+                        f'File mismatch: {name}')
+            found.add(name)
+    missing = tree.keys() - found
+    if missing:
+        raise ValueError('Missing file: ' + min(missing))
+
+
+def header(bundle, number, count):
+    return f'MRP-DELTA-1 {bundle} {number:06d}/{count:06d}\n'.encode('ascii')
+
+
+def read_part(src, size, name):
+    # Only newline transport changes are allowed. Keep numbering and wrapping intact.
+    raw = bytearray()
+    while len(raw) < size:
+        line = src.readline(128)
+        require(line, f'Missing or short part: {name}')
+        raw.extend(line.removesuffix(b'\n').removesuffix(b'\r') + b'\n')
+    require(len(raw) == size, f'Invalid part size: {name}')
+    return bytes(raw)
+
+
+def assemble(folder, index, output):
+    parts = index['parts']
+    names = [f'part-{i:06d}.txt' for i in range(1, len(parts)+1)]
+    inbox = folder / 'inbox.txt'
+    files = sorted(p.name for p in folder.glob('part-*.txt'))
+    if os.path.lexists(inbox):
+        require(not files, 'Use inbox.txt or numbered parts, never both')
+        require(stat.S_ISREG(inbox.lstat().st_mode), 'Expected a regular inbox.txt')
+    else:
+        require(files == names, 'Missing or unexpected parts: ' + ', '.join(sorted(set(names) ^ set(files))))
+    text_hash = sha256()
+    with (nullcontext() if files else inbox.open('rb')) as combined:
+        for i, (name, (size, expected)) in enumerate(zip(names, parts), 1):
+            if combined:
+                raw = read_part(combined, size, name)
+            else:
+                require(stat.S_ISREG((folder / name).lstat().st_mode), f'Expected regular file: {name}')
+                with (folder / name).open('rb') as src:
+                    raw = read_part(src, size, name)
+                    require(not src.read(1), f'Extra data: {name}')
+            require(raw.startswith(header(index['bundle_sha256'], i, len(parts))),
+                    f'Wrong order, release or header: {name}')
+            require(digest(raw) == expected, f'SHA-256 mismatch: {name}')
+            text_hash.update(raw)
+            output.write(base64.b64decode(raw.split(b'\n', 1)[1].replace(b'\n', b''), validate=True))
+        require(not combined or not combined.read(1), 'Extra data after last part')
+    require(text_hash.hexdigest() == index['text_sha256'], 'Joined text SHA-256 mismatch')
+
+
+def needs_blob(old, new):
+    # Pure mode changes reuse the verified original bytes.
+    return old is None or old[1:] != new[1:]
+
+
+def restore(payload, base, target, source=None, dest=None):
+    # Only new/modified contents in sorted order. No archive paths or code execution.
+    for name, (mode, size, checksum) in sorted(target.items()):
+        changed = needs_blob(base.get(name), target[name])
+        if dest is None:
+            if changed:
+                require(transfer(payload, size) == checksum, f'Bad delta data: {name}')
+            continue
+        path = dest / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('xb') as out:
+            if changed:
+                actual = transfer(payload, size, out)
+            else:
+                with (source / name).open('rb') as old:
+                    actual = transfer(old, size, out)
+            require(actual == checksum, f'File reconstruction failed: {name}')
+        path.chmod(int(mode, 8) & 0o777)
+    require(not payload.read(1), 'Unexpected trailing delta data')
+
+
+def receive(index):
+    parser = argparse.ArgumentParser(description='Offline production delta. Use only a trusted index.')
+    parser.add_argument('--bundle', type=Path, help='use a previously verified joined XZ instead of parts')
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('check', help='verify all parts, bundle and changed contents')
+    commands.add_parser('join', help='also save the verified binary bundle').add_argument('output', type=Path)
+    for cmd in ('verify-base', 'verify-target', 'apply'):
+        sub = commands.add_parser(cmd)
+        sub.add_argument('directory', type=Path)
+        if cmd == 'apply':
+            sub.add_argument('output', type=Path)
+    args = parser.parse_args()
+    folder = Path(__file__).resolve().parent
+    with tempfile.TemporaryFile() as bundle:
+        if args.bundle:
+            require(stat.S_ISREG(args.bundle.lstat().st_mode), 'Expected a regular bundle')
+            with args.bundle.open('rb') as src:
+                shutil.copyfileobj(src, bundle)
+        else:
+            assemble(folder, index, bundle)
+        bundle.seek(0)
+        require(transfer(bundle, index['bundle_bytes']) == index['bundle_sha256'] and not bundle.read(1),
+                'Bundle SHA-256 mismatch')
+        bundle.seek(0)
+        with lzma.LZMAFile(bundle, 'rb') as payload:
+            raw = payload.read(index['manifest_bytes'])
+            require(digest(raw) == index['manifest_sha256'], 'Manifest SHA-256 mismatch')
+            manifest = json.loads(raw)
+            require(canonical(manifest) == raw and manifest['release'] == index['release'],
+                    'Noncanonical or mismatched release')
+            base, target = manifest['base'], manifest['target']
+            validate_tree(base)
+            validate_tree(target)
+            if args.action == 'apply':
+                source = args.directory
+                require(source.resolve() not in new_path(args.output).parents, 'Output inside baseline')
+                verify_tree(source, base)
+                with new_tree(args.output) as dest:
+                    restore(payload, base, target, source, dest)
+                    verify_tree(dest, target)
+                    verify_tree(source, base)
+            else:
+                restore(payload, base, target)
+                if args.action.startswith('verify-'):
+                    verify_tree(args.directory, base if args.action == 'verify-base' else target)
+                elif args.action == 'join':
+                    bundle.seek(0)
+                    with args.output.open('xb') as out:
+                        shutil.copyfileobj(bundle, out)
+    release = index['release']
+    print('OK', args.action, release['base'], '->', release['target'], 'SHA256', index['bundle_sha256'])
+
+
+def run(function, *args):
+    try:
+        function(*args)
+    except (OSError, ValueError, EOFError, lzma.LZMAError) as error:
+        sys.exit(f'Error: {error}')
+
+
+INDEX = {
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "4006e140638849ac4d326cc9b44f5f92097df9be",
+    "target": "afa6b0022de1f42e85b3cd9a1bb59c0f542e539c",
+    "base_tree": "979098cca4363fc904127fb18a0c0826e682eef2",
+    "target_tree": "b99f16845c4b60c60cda3a28be13f00e97a0452f"
+  },
+  "bundle_bytes": 46049448,
+  "bundle_sha256": "a6f702939128f04f1acdac08a6eee7aee2d7222c561da26be6af5034b9730c36",
+  "manifest_bytes": 181952,
+  "manifest_sha256": "cadf9b05b32f65c472cc99215ce61ab51c675d692e52842f9887d2b959564867",
+  "parts": [
+    [
+      519907,
+      "c1bbd9f26cafbab4be53ecdbd47371024b78295ba412fbc6ce78129d552a7dd0"
+    ],
+    [
+      519907,
+      "078cfe20209a5625e2fee430855c3df2c6df79b0a0dc08e2acc03f23def6d88f"
+    ],
+    [
+      519907,
+      "9307e09f9c263780f8b68898f7e489d8bbae65318b20ad73615a1c4431d6ac14"
+    ],
+    [
+      519907,
+      "f25dcf576bfd20195c15c6c6bf365907cbaa8c249c401777e22a78d728c2ef3d"
+    ],
+    [
+      519907,
+      "b63d796e0a23ac7daddf3d62277bab1e2d15155f41a664dbd6760f1e8897dc8e"
+    ],
+    [
+      519907,
+      "4a655b6b3cbb08fc2af7309083eff88d6203e2ead405954c74521319530279aa"
+    ],
+    [
+      519907,
+      "ba999fa3020c3c0436d4d72f4ee57653971b95a2eb7843348c8d28b30c626a91"
+    ],
+    [
+      519907,
+      "e81b4eb44a137cab69acbd1bd312bc9ad6d2711dc4fe522b4525a81da1e02dff"
+    ],
+    [
+      519907,
+      "7a5d6ab1cc232fb2c2e512a9029f5c28942bfbc3188e570e8db3372280a1d5e4"
+    ],
+    [
+      519907,
+      "7e405888c6656e47f0331cb41c008a31c9b26fd8923b13ab7505ae76f9c265b2"
+    ],
+    [
+      519907,
+      "033e953a49c9d9b12e9e682b2ceaf50b42ab1515a7d02b8d3d1ff44bd82edd48"
+    ],
+    [
+      519907,
+      "bf9cf248c42c375e11e243e11ef3ba82fb562d2d8b008b61d0adc444ad95c442"
+    ],
+    [
+      519907,
+      "a20e3a9b2dd86c9ade8dd2dabbff3bb8d9cf3bef66632a9bc15e5b640bb55051"
+    ],
+    [
+      519907,
+      "afa2eff9de3169e1deb65c9c21c19eac25c1b7602ac2a7caf7b834be033af411"
+    ],
+    [
+      519907,
+      "596127e7ef934f96f8abf91b2c172ee99a339ab32ee55ea3e46e8211902063a3"
+    ],
+    [
+      519907,
+      "a606527b6deb3d17438ea36c953e3298de1904badf3a8a11f310701a05ffa389"
+    ],
+    [
+      519907,
+      "c1d7bee8e112741905d2106d42568fe51e9b0fdeb35ad7a973dde8ad2b39414d"
+    ],
+    [
+      519907,
+      "78a0801cd9f5abb357fdf7220a3c5f5d3da0808ad1e4828e61486d8f4f637ec9"
+    ],
+    [
+      519907,
+      "222d764924548e88bd475224bc4b14c609fd86e484dc5f5a3577118af2ff43c7"
+    ],
+    [
+      519907,
+      "e21698db929c8087bc202475ad1025e894894acca9100b40d95720021bbe7813"
+    ],
+    [
+      519907,
+      "bb6247a8d49dcd1d7a8484316b82005fd53e48ccb06ba4da8aec8ab0b9bd0d90"
+    ],
+    [
+      519907,
+      "f3c3c121ba21545ec6a0f847898ec304db3bfdf22db2162a9d07dba058e50c06"
+    ],
+    [
+      519907,
+      "98ca50955f9136d84e4e23aa78b5889238c5476e4a5a4a82d412fa431bed0f99"
+    ],
+    [
+      519907,
+      "e0b78b422cec061694e910722ceea1528a108132ce4b3084df215c805ac0b20e"
+    ],
+    [
+      519907,
+      "94d20b2e1498eb8c271afc04a93ebe887f544e9b31538f310e6fed856b2337bf"
+    ],
+    [
+      519907,
+      "452d8d44873acf210c0c652a1643495c03b9b0df5309f8abeddde4e3ef049d88"
+    ],
+    [
+      519907,
+      "cbc3f6e8a20e85e47db701c6148763c3d77501e9a7339edc78d235ebbb2174db"
+    ],
+    [
+      519907,
+      "29297ccdd4172774cda99eb994d4c0571c3860ebd2fcbfe289311da96e99350a"
+    ],
+    [
+      519907,
+      "a208f122dd640710171c164ff79d35f03c5facc99ec0fb904d8f4358934cbcc5"
+    ],
+    [
+      519907,
+      "4acaa5159a9a3fb3a85d879a056c7c7cafea7cae2729ebe0a570a681265c08e2"
+    ],
+    [
+      519907,
+      "254bec9b19c1e81a2a186d2546ea95b6c4c243ec55e82f48eb46c41b22a0432e"
+    ],
+    [
+      519907,
+      "6371603d6a83e0f2cf163a75f852fea64fd8bfd2e5226f4f98f330268e463c07"
+    ],
+    [
+      519907,
+      "3945ff6f404c3b56ca1d039fded27a590c736266d649268aac20f125961c4e0f"
+    ],
+    [
+      519907,
+      "07bd5fabe5c0070dcc62426b3940fb7fed1add0142d248538b97563989019b21"
+    ],
+    [
+      519907,
+      "8f1cb97f9da3a7dc6e25f32363b59e13067089c891c79f6bafb7d6e783564cf2"
+    ],
+    [
+      519907,
+      "f14160bbd684270bfe71611d84a8bfc17acd04f5d8230e18b541ec68a08e8aee"
+    ],
+    [
+      519907,
+      "5bf6433b012816ed69e0d48fed8372b4f062d0d21688a2219092297cf1a19b8c"
+    ],
+    [
+      519907,
+      "9c8b47edbdc9127a6cce6c8042b9038069811208a10cbe5ce34a912191450089"
+    ],
+    [
+      519907,
+      "fe63d9f93ce283b4dbd3872b208a357ce4ceff5a2d9d11e4ce0f39f8ad480daf"
+    ],
+    [
+      519907,
+      "7ac1b405d652ce214bbe50deca55c877c7d9e164cc69a3525632cef8ebb1acb1"
+    ],
+    [
+      519907,
+      "c35f29b36212f24ff104ca4671b8f7115512a750252589c028d813419b462bf2"
+    ],
+    [
+      519907,
+      "38eea9ab38aaf0ef5430027eb1d40b5bd8896979eff863738642dc2e80d5e656"
+    ],
+    [
+      519907,
+      "53d97534c56357ef5a31cf0c3416a0fff00dfb5b58a0401e16ea117a49b1f48f"
+    ],
+    [
+      519907,
+      "72cb2a7c16a6c96fc888b78b2964f4ab7332ce1b747e1640620fa8b67e9b2dbf"
+    ],
+    [
+      519907,
+      "890d460d68464ce834994117cb341a2a0a9c6ab68596f60a6b7bf470560b51a2"
+    ],
+    [
+      519907,
+      "a17d2add3f040aa9e1cb043d7981aa6dbb6fd2de3318fa809195bf91920b3b03"
+    ],
+    [
+      519907,
+      "62e5e3e026af0b7d7c9889cd26fb67caaa64879e3ed7c37f97960a59efcc9f98"
+    ],
+    [
+      519907,
+      "c77c1bb9aa911131f54e4a85ce8971624e521ebdfd7d73825f3712818ffcc7b7"
+    ],
+    [
+      519907,
+      "a79280588402b296db2f68fe80d851eb58a121b3505cb8884e0d3bfacddfac01"
+    ],
+    [
+      519907,
+      "f36610fe82766a3c0bd1d7ae0f50ae0ce3cc607613d37ed3c56d6da1086cf69b"
+    ],
+    [
+      519907,
+      "b190cf3b036f0249bbc9801367b4022dc19752747d11c4b0bae6483aac99e4df"
+    ],
+    [
+      519907,
+      "8e5a9abf145128437d4da89b24c441d3a54834e721fbdadae89dbd6a62c9ee20"
+    ],
+    [
+      519907,
+      "ed50fbf96732f84814a55303240ec78b748740dea05f758479ef96cc778fb1c0"
+    ],
+    [
+      519907,
+      "352798d163254fbb7658d812a3b9a0590783eb6ce1b07ff5d1f97b395ea0abf5"
+    ],
+    [
+      519907,
+      "f0e48cbfb6efb696367269487a39e3d5c6bc253cef5aedf1d6a818865135ffb1"
+    ],
+    [
+      519907,
+      "da981ae1e3cd54876a48ad5c95bcb72bc3930d27acfb401b8c81024d0e8a0c20"
+    ],
+    [
+      519907,
+      "36f025539fb487426c4ebd7ec532d1d878dfc2757c8eae19e0e8729e98c6aeb4"
+    ],
+    [
+      519907,
+      "8821c1bd9710ca9068073ca0b67320f61d4a27c854da1e99ac27551c7466e425"
+    ],
+    [
+      519907,
+      "c93043d47667426d90a6412d243430981dfb47028fb897199994db490a9d4a2a"
+    ],
+    [
+      519907,
+      "d379b096e75c47073f7b714d2e53405abab9545cb75093e10491fb4ba5aeaa4e"
+    ],
+    [
+      519907,
+      "e6078df00057c2aa437c90d5e41f62d99603d68f3f55ba1f015d6580181f2407"
+    ],
+    [
+      519907,
+      "51d10ca13fb3ef4fc6c3bc8646fa24efbb8c49a32d34b445e983c82cb9949d79"
+    ],
+    [
+      519907,
+      "d9d00bac1c03c9afe30181c38a6fd491fb6e5ac0d5dafe35dca670569249fd41"
+    ],
+    [
+      519907,
+      "5f60b13386164e0974434918096332e4cd266963ec1cc9684e9bfc74f4b5d70d"
+    ],
+    [
+      519907,
+      "79b3c311c3ddecbc16150908431ae82016ee04d8e7e5dd3e2cfa6b43b0d0cdde"
+    ],
+    [
+      519907,
+      "df55813adca650f5eddc0597a07f0cadabad4d71304c0443e930578eb5318c6d"
+    ],
+    [
+      519907,
+      "924dcd7f624c052f1b9dda2e9e5755811c7ca4183c0aa0d623e0ee9c45585a05"
+    ],
+    [
+      519907,
+      "05c94233ca00af77d1b628aac669c7cf10e3ca72f9d4b2cc25ca9d5633595ad1"
+    ],
+    [
+      519907,
+      "e6d2988e7214970b963a00ed52582743ed5e918cf097b3942bd96198d499663b"
+    ],
+    [
+      519907,
+      "df2f908118eb905268a1e9d220d6afe0ea56d8f7c6131e11f5bb4fdc65f1f27b"
+    ],
+    [
+      519907,
+      "7c4c7a8366b408d4e01bd85c31754a2a63e52be4d60c0c485df255175e84cd83"
+    ],
+    [
+      519907,
+      "8d1c1f90d4b5d34654201a023cc489621bb20fa7959b8a345e8e8a76387ab81e"
+    ],
+    [
+      519907,
+      "6f08596ccc0cf126305f215750ad2668693910f2ff52b6b614b62db7f4abd89e"
+    ],
+    [
+      519907,
+      "f366a0f91a5aff8782af8113dc68aa9a413bd2ee296b9bfbb314a23f4bc74093"
+    ],
+    [
+      519907,
+      "ce8a5d2777b46b787848e650423d0087f08ec68e07c10cb6c013bf3a2e518563"
+    ],
+    [
+      519907,
+      "d682a824de83a8ac6a29a2dd68db71a17192b33887cdffd76c62d3371a0ef11a"
+    ],
+    [
+      519907,
+      "9503d7d1feb7e1d6125175fd261e80ceb449d87b56ea15d89fd7982f40faea0a"
+    ],
+    [
+      519907,
+      "c1d303c0533dfead815712abb3d67ba64f35a89119d50129b32df3887c24c2a5"
+    ],
+    [
+      519907,
+      "3d86c72d4364132302af78a270e2f242a98733aa60373f370cd3229aabb9ddc0"
+    ],
+    [
+      519907,
+      "c57d40fe184d5f0b853f5205eb3e4ec4e129c76537f9eb2c2f4578abcf198423"
+    ],
+    [
+      519907,
+      "883fce79dfd47a0d1fe6bd15ba95f373402dfc06af9ca6ad4ee8d3bee9e33d21"
+    ],
+    [
+      519907,
+      "c6bad23340901ab0b6ad6a558f7ae835c388578599244d8ba9866a9b77b85b75"
+    ],
+    [
+      519907,
+      "93734d51e0f0b92c9da266fc661eb4aac6742c55cfd2c3684ed540b6eb2f3b38"
+    ],
+    [
+      519907,
+      "1bf936216482554bba21943faca02ceefac06d8aca21082405433c0a3080cf2e"
+    ],
+    [
+      519907,
+      "70094e8a915ad01b547fcf290895f2ce12cc2ca99abe573c8819c7a58bd8b6a3"
+    ],
+    [
+      519907,
+      "5ab77a27b7ad641cb5aebeec7937a9ea80622b68e05926d2c2b52a31ab9f9d78"
+    ],
+    [
+      519907,
+      "78d8a1d70939176789736b08d19607df22a01b58130a172c1dcb8b1153e8824d"
+    ],
+    [
+      519907,
+      "cd3657d9b8d022fbb189ec70d69f1ef264e1a9ec719e9c4196a3cd3f4b19da6f"
+    ],
+    [
+      519907,
+      "87a3d28fe49d0bdcacdcccf62c66be808c730a2bbb19396e609465a7a66b33ed"
+    ],
+    [
+      519907,
+      "9e4d2118e291181752790336eabf53269a6d35d8e925939eab0c39c2f977471c"
+    ],
+    [
+      519907,
+      "f956c4a48b33b4c68af1e05b39a8957cd802f0a84655b2084e8c6b167177e70a"
+    ],
+    [
+      519907,
+      "2da626f47f7f42c8b1c3bfed3f8d61c35f4a9257eed83575e66151571e4b1a89"
+    ],
+    [
+      519907,
+      "609e20fc4fdf8fbc59906daff36cc534bb961ac5e316ba17b754d00731b69e22"
+    ],
+    [
+      519907,
+      "4b03c37e0f279eb3bcc1374db442828bdde9ed61eef5eb1861243220a4927279"
+    ],
+    [
+      519907,
+      "39056e9e9c4f36323cb1a4b72a892559343b493d1077048b2ff3271236709f7e"
+    ],
+    [
+      519907,
+      "4baa8602f39e9d2031508be6b3e2c5dcf6e1bf433ecf7adebb10be2d2269da6a"
+    ],
+    [
+      519907,
+      "f429af31e0ff41217295cd26b3428b595c2b0a8e7c92c110cbef9e6ecb93871a"
+    ],
+    [
+      519907,
+      "d669fffc4ec49635e99afb96e6874c3a01860c411fbb7de3f7c18d96d6b3dcce"
+    ],
+    [
+      519907,
+      "348764b3b9effcd3829f581a07018a52197fb3509f6e333c5ffa4b2c2ee07c11"
+    ],
+    [
+      519907,
+      "ce6bf13e3b0845a7ebfbcd54454f25f19989456623cbb4a3000eea385601ac4e"
+    ],
+    [
+      519907,
+      "5398171daf5b9e9716795794ed261c05fa35a730d0de8423ce28add8b715f4ae"
+    ],
+    [
+      519907,
+      "01a3c1b5e623f5f16630f85c73348123fcc9a715bedd6987f1e0b884668f86a4"
+    ],
+    [
+      519907,
+      "88cd8340bbe2af8b65d5d67688d7ca35f05075e29f5146590ac5cb0bcebce5ab"
+    ],
+    [
+      519907,
+      "c9e17e0cb28ce067b68f7ab56fb4d2a47defac7e00efc2acc156548118376d18"
+    ],
+    [
+      519907,
+      "f8e01189d4483465022e8a0cf220f0d3bda238df0b2be918cf29421b5b8de0b2"
+    ],
+    [
+      519907,
+      "0e03653ba4d1ead047a815aa62367d46abe7c3ec9e1a703af4429905278f7ff8"
+    ],
+    [
+      519907,
+      "f56699286009f76fb1f9817a801bc1b6670e281deccffeb9fb9a4f7169f34cd6"
+    ],
+    [
+      519907,
+      "53de65ca22eb8b264fff7949125a168121eb4fe0f93967c2ddab874553e19763"
+    ],
+    [
+      519907,
+      "462353daa231fd58045d0e975ab668e9d1ee8e6318271e8cb19fdeba8f593ede"
+    ],
+    [
+      519907,
+      "86dbcaf48415631ed6ca329f51df05690df883c7760e6b4f1504a3e892f20be8"
+    ],
+    [
+      519907,
+      "d1ccf99fdbf7160aae1022819106f5c4346a623b34414ef4ea8c7df33c6f9103"
+    ],
+    [
+      519907,
+      "7b757ab6756a54b3a71bdaebd11079973f02196225d199bc0e4b0df1702122d6"
+    ],
+    [
+      519907,
+      "02b5542d8adbfde228367682be45b536161f4dd73a2f423d3607ea7671721314"
+    ],
+    [
+      519907,
+      "9ffc65d4950652cc3e85c4e612c9954cb5f1b19ac97d14475af52fc29007616c"
+    ],
+    [
+      519907,
+      "3607861107e9240b333198f82b2186eb589ae187e2faa65d8cef0d4c15796b27"
+    ],
+    [
+      519907,
+      "9dc2d5fe2cf8c005a36471f64649309d86d25cf9e552a28ccb3cc5370f630234"
+    ],
+    [
+      519907,
+      "1a5b195f198a2f96914b78cd4799d79341fa8f67f06fccd557cb807fa2f989a6"
+    ],
+    [
+      519907,
+      "1005ced21c5e54646348409f667cb5bb948af49f135de3240f29682d005e7d86"
+    ],
+    [
+      519907,
+      "e190c5c444fe241d1b4bf7a6252046d70fc03064e49634a69c116ccd42744fc5"
+    ],
+    [
+      52912,
+      "3159d0181d3993c06bde6990f2f9d0638f0daf47521b09354d0462eca6e0e05e"
+    ]
+  ],
+  "text_sha256": "4fb638a0cac7e0fe682e455d3e56e9d49ed9e3afa169be6b5246d0575b9efe58"
+}
+
+if __name__ == "__main__":
+    run(receive, INDEX)
