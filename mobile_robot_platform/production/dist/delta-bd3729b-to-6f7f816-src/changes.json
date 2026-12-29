@@ -1,0 +1,269 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "bd3729bf65826f2234b2b4730283604380230e9a",
+    "target": "6f7f81644ad9d52d081ee723775c2d3f1c685957",
+    "base_tree": "592b0569d8d7e1a0bd515433f47427dd36b64a27",
+    "target_tree": "c2bd4650ea1f3c1ce1462efb0f0de7ced57032c5",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "M",
+      "path": "docs/studio/site33/README.md",
+      "before": [
+        "100644",
+        8026,
+        "c27da97ffdc01c7a6cb3db9fff23c57ed75ce254e490d406dc6884b40e41456f"
+      ],
+      "after": [
+        "100644",
+        9827,
+        "4fd5f2d6641cef26945613df369dc482ab409afe38d95e3c7852efd5ed9fbd6b"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "docs/studio/site33/report.html",
+      "before": [
+        "100644",
+        7407,
+        "dee71518f9f98e960514cbd1668b209ef4794af12d3d329bc7e6f82d28071ed7"
+      ],
+      "after": [
+        "100644",
+        8023,
+        "78fe6850f77c4e86825bb8157cf93c9ea14c920ab78ea5b3df845fb789508637"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/interlock.json",
+      "before": null,
+      "after": [
+        "100644",
+        25646,
+        "040a520643ca90ddfc69b5bfb2748ee695646ca2870a309c0397457f9b89ab3c"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/contracts.csv",
+      "before": null,
+      "after": [
+        "100644",
+        10489,
+        "6335a89fd06b91d26ef72f8d354675db921baa56a81edb375d5ddfb15995473f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/nav2.csv",
+      "before": null,
+      "after": [
+        "100644",
+        9370,
+        "68a81ff1e3d9fd6da316d95cbed2da573109745d43daedf6c2dd47bde97a0f8d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/parity.csv",
+      "before": null,
+      "after": [
+        "100644",
+        31581,
+        "f777d5cdb9ef0f0fd521457c84992e847f70fbc6993233ea391c8b3e601a5920"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/sources.csv",
+      "before": null,
+      "after": [
+        "100644",
+        12262,
+        "fcfbac750b0679e830654842d0a7c110669a1598906595239577f2c223a4d24a"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/summary.json",
+      "before": null,
+      "after": [
+        "100644",
+        9278,
+        "f4d6f89e236367f4b6f972c079155f5dc810d167bab69d9d45c5fda5b2a829ef"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/targets.csv",
+      "before": null,
+      "after": [
+        "100644",
+        67228,
+        "4408165670841568661184b6f9efe75cc4227d27d5b15153ccd2781ecc922426"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_terminal/CMakeLists.txt",
+      "before": [
+        "100644",
+        1396,
+        "42176e7c921cd36adc5859c4be8a1b6f651fff6fe3e5db2e41e0ee662364ed5a"
+      ],
+      "after": [
+        "100644",
+        2124,
+        "54607432a7d4d5214b66a29403bae63afc29e11f641c7fb5b948afbc510f6408"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_terminal/controller.cpp",
+      "before": [
+        "100644",
+        21412,
+        "4330788feb6d04ef5a4211c8a88362f344d17cd8865a3346516dd9977011364a"
+      ],
+      "after": [
+        "100644",
+        21978,
+        "fe383e096f1ba281a296bd10b6cde860e83f72ea894ead5716889b18832db64a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_terminal/package.xml",
+      "before": [
+        "100644",
+        660,
+        "03114043688a82d47184301d4e45317fcfb3fc4de8030940805c25aea58610b9"
+      ],
+      "after": [
+        "100644",
+        724,
+        "81d3727619249e66c5c28195d682c17d4716c371895e64f1c146913cc27ba2a6"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "ros2_ws/src/mrp_terminal/resample_goal.cpp",
+      "before": null,
+      "after": [
+        "100644",
+        1825,
+        "1b5d01a5c32bd75b8c25563ac342cbc0e91ea084aa2fa0676b15ef6009c0c53d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "ros2_ws/src/mrp_terminal/test_resample_goal.cpp",
+      "before": null,
+      "after": [
+        "100644",
+        1562,
+        "c7f2f48f2c4d4abb7e4c680468bb943e2ca8ac9159f5208cd8a8e785c803cb6b"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/execution_review.py",
+      "before": [
+        "100644",
+        48874,
+        "ee60eaad282cc362b58567231e83171d1ead25204bc3377be63fea8f90bdce2d"
+      ],
+      "after": [
+        "100644",
+        50424,
+        "5e4413e78919f9b7862d0990c1bf82238363893b562bc910e837aa39c746b929"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/NavigationPreview.tsx",
+      "before": [
+        "100644",
+        19772,
+        "b550bffce6279247224d2b5b148613913c145f72b033bfa11b79ff950e7508c8"
+      ],
+      "after": [
+        "100644",
+        19967,
+        "a5b3daac9ca4342fb33f3c050c700c6a8fdff41a276c7883ba040bd44981ff79"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/NavigationWorkbench.tsx",
+      "before": [
+        "100644",
+        46229,
+        "9123e4b7c6191433ca9fdfe1523d8dcdd9b5d1eaf9e957d5eee70881cda17a1d"
+      ],
+      "after": [
+        "100644",
+        46570,
+        "a753858263c4a0fbb9c89bef4e76fcc486ea43fae60cb4bca0365ff753b0857c"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/point_matrix.py",
+      "before": [
+        "100644",
+        18125,
+        "3fcc275534003d72239b8c0d5e19031e7b57cc3ea65d2458945ecc00c8302843"
+      ],
+      "after": [
+        "100644",
+        19399,
+        "62826370a7415036b941fdbe0d020f036b02b7328741da51ba6d8c617e4960f9"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_execution_review.py",
+      "before": [
+        "100644",
+        56431,
+        "3edfd385ce7b0c208d752d1a64fe38b65a1b250c3d1548b50885b04dcb16fc33"
+      ],
+      "after": [
+        "100644",
+        57234,
+        "974bf98c999c32501712347a98fdf81e6b4def4c4c009bcc488c163ea8144788"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "tests/test_site34_interlock.py",
+      "before": null,
+      "after": [
+        "100644",
+        2727,
+        "db970e805a3e69bc9726359d38c509e672b19048fed106896f976b03bd83e3bb"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/nav_config.py",
+      "before": [
+        "100644",
+        89385,
+        "27721d0a0b7f4c1c19e8f90685a4bf0513e7eb034b97da88987203a343a1bcfb"
+      ],
+      "after": [
+        "100644",
+        89479,
+        "400e7789c7b6b5014ab907f37485b986f1d419ca4bbc83a32fb1ebf6d093eeda"
+      ]
+    }
+  ]
+}
