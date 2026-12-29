@@ -202,6 +202,7 @@ def runtime_evidence(trace, passed):
         if expected.startswith('mrp_terminal::'):
             matched = matched and observed.get('controller_server.Maneuver.cruise_plugin') == cruise
     confirmed = (passed and matched and trace.get('navigation_passed') is True and
+                 trace.get('near_handoff') is None and trace.get('nav2_action_succeeded', True) is True and
                  trace.get('hold_s', 0) >= .5 and trace.get('takeover_m') is None and
                  not trace.get('clearance_failure') and not trace.get('failures'))
     navigation = native_arrival(trace.get('navigation_outcome'), confirmed and is_official_controller(plugin), options,
@@ -292,7 +293,9 @@ def settled_failures(base_error, yaw_error, outcome, controller, checker, option
 
 def handoff_failures(trace):
     """Recheck the same project stop before insertion and during offline replay."""
-    if (trace.get('failures') or trace.get('navigation_passed') is not True
+    near = trace.get('near_handoff') is not None
+    if (trace.get('failures') or (not near and (trace.get('navigation_passed') is not True
+            or trace.get('nav2_action_succeeded', True) is not True))
             or trace.get('takeover_m') is not None or trace.get('clearance_failure')
             or trace.get('arrival_profile')):
         return ['Navigation failed or incompatible with precision handoff']
@@ -301,26 +304,36 @@ def handoff_failures(trace):
     if any(not commands.get(topic, 0) > 0 for topic in ('cmd_vel_nav', 'cmd_vel_smoothed', 'cmd_vel')):
         return ['Incomplete velocity chain before precision handoff']
     success, settle = trace.get('elapsed_s'), trace.get('settle_s')
-    goal, at = trace.get('goal') or [], trace.get('at_success') or {}
+    goal, at = trace.get('goal') or [], trace.get('at_cancel' if near else 'at_success') or {}
     if (not samples or len(goal) != 3 or cols[:6] != ['seconds', 'x', 'y', 'yaw', 'v', 'w']
             or 'vy' not in cols or trace.get('hold_s') != PROJECT_HOLD_S
             or any(type(t) not in (float, int) or not 0 <= t < math.inf for t in (success, settle))):
         return ['Missing project handoff or stop evidence']
     lateral = cols.index('vy')
-    output = [cols.index(key) for key in ('output_v', 'output_w') if key in cols]
+    output = [cols.index(key) for key in ('output_v', 'output_w', 'output_vy') if key in cols]
     if (any(len(s) != len(cols) or not all(math.isfinite(s[i]) for i in (0, 1, 2, 3, 4, 5, lateral))
             for s in samples) or any(not 0 < b[0]-a[0] <= HEARTBEAT_S for a,b in pairwise(samples))):
         return ['Invalid project handoff samples or heartbeat']
     action = next((s for s in reversed(samples) if s[0] <= success), None)
     if (not action or success-action[0] > HEARTBEAT_S
             or action[1:4] != [at.get(k) for k in ('x', 'y', 'yaw')]):
-        return ['Missing pose at navigation action success']
+        return ['Missing pose at navigation action return']
     last = samples[-1]
     stopped = [s for s in samples if s[0] >= success+settle-1e-8]
     if (not stopped or last[0]-stopped[0][0] < PROJECT_HOLD_S-1e-8
             or any(s[4] or s[5] or s[lateral] or any(s[k] != 0. for k in output)
                    or s[1:4] != last[1:4] for s in stopped)):
         return ['No sustained stop before precision handoff']
+    if 'precision' in trace and trace['precision'].get('start_base') != last[1:4]:
+        return ['Precision did not start at the settled navigation pose']
+    if near:
+        from tools.planar_handoff import check_request
+        try:
+            verify_path_endpoint(trace)
+            check_request(trace, stopped)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            return [f'Invalid near handoff: {exc}']
+        return []
     # Never let the final correction, coasting or a capture radius rescue a miss.
     for pose in (action, last):
         failures = settled_failures(math.dist(pose[1:3], goal[:2]), math.remainder(pose[3]-goal[2], math.tau),
@@ -328,8 +341,6 @@ def handoff_failures(trace):
                                     trace['tuning'], handoff=True)
         if failures:
             return failures
-    if 'precision' in trace and trace['precision'].get('start_base') != last[1:4]:
-        return ['Precision did not start at the settled navigation pose']
     return []
 
 
@@ -441,7 +452,10 @@ def verify_graceful_arrival(trace, packet):
     precision = packet.get('precision_stop') and ('members' not in packet or packet.get('fleet_protocol') == 2)
     staged = (precision and
               (point_handoff(packet) or trace.get('arrival_contract') == 'independent-v1'))
-    if staged:
+    near = trace.get('near_handoff') is not None
+    if near:
+        navigation = staged and trace.get('plugins_matched') and not handoff_failures(trace)
+    elif staged:
         navigation = trace.get('navigation_passed') and trace.get('plugins_matched')
     if (not samples or navigation is not True or trace.get('clearance_failure')
             or trace.get('entry') != entry or trace.get('execution') != 'planner_controller'):
@@ -469,6 +483,9 @@ def verify_graceful_arrival(trace, packet):
             raise ValueError('缺少工位终点车身中心、朝向或停稳证据')
     elif 'precision' in trace:
         raise ValueError('预演追加了未请求的精停')
+
+    if near:
+        return  # The cancellation pose and stationary window were checked above.
 
     # elapsed_s and samples share the timer origin. Do not let coasting rescue a miss.
     success = trace['elapsed_s']
@@ -502,7 +519,12 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
             row['arrival_profile'] = trace['arrival_profile']
         if trace.get('takeover_m') is not None:
             failures.append('Cancelled navigation is not an arrival')
-        if trace.get('navigation_passed') is not True and not (
+        near = trace.get('near_handoff') is not None
+        if near:
+            row['near_handoff'] = trace['near_handoff']
+            if not (precision and scene == 'project' and trace.get('arrival_contract') == 'independent-v1'):
+                failures.append('Near handoff requires project precision mode')
+        elif (trace.get('navigation_passed') is not True or trace.get('nav2_action_succeeded', True) is not True) and not (
                 failures and (trace.get('direction_audit') or {}).get('failure') in failures):
             failures.append('Navigation success not confirmed')
         if not precision and 'precision' in trace:
@@ -527,7 +549,7 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
             dock = trace.get('precision') or {}
             # New project traces use acceptance_failure for the final centre.
             # Only legacy traces and lab fixtures also applied the handoff limits.
-            if (trace.get('navigation_passed') is not True or dock.get('passed') is not True
+            if (dock.get('passed') is not True
                     or not dock.get('hold_s', 0) >= .5
                     or (not independent and (not 0 <= dock.get('center_error_m', 1) <= limit_xy
                                              or not abs(dock.get('yaw_error_rad', 1)) <= limit_yaw))):
@@ -577,10 +599,16 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
         if len(samples) > 1 and samples[-1][0] > samples[0][0]:
             row['measured_hz'] = (len(samples)-1) / (samples[-1][0]-samples[0][0])
             row['max_sample_gap_ms'] = 1000 * max(b[0]-a[0] for a,b in pairwise(samples))
-        row['nav2_action_succeeded'] = bool(trace.get('at_success'))
+        row['nav2_action_succeeded'] = not near and bool(trace.get('at_success')) and trace.get('nav2_action_succeeded', True) is True
         if trace.get('departure_plan'):
             planned = trace['departure_plan']
             row['planned_next'] = dict(label=planned['next']['label'], points=len(planned['path']))
+        sweep = trace.get('rejected_corridor') or (trace.get('departure_plan') or {}).get('corridor')
+        if sweep:
+            row['corridor'] = dict(rejected=bool(trace.get('rejected_corridor')),
+                                   rerouted=sweep.get('rerouted') is True and not trace.get('rejected_corridor'),
+                                   original_points=len(sweep.get('original', [])),
+                                   candidate_points=len(sweep.get('candidate', [])))
         if trace.get('used_preplan'):
             row['used_preplan'] = True
         row.update(navigation_outcome=trace.get('navigation_outcome'), model=trace.get('model'), navigation_passed=trace.get('navigation_passed',not failures),

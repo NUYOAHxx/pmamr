@@ -1,0 +1,179 @@
+"""Conservative pre-departure check of the swept body on a planar path."""
+from dataclasses import replace
+from math import atan2, dist, isfinite, hypot, sqrt
+
+from tools.planar_guard import corner_radius, swept_free
+from vehicle_core.course import turn_space
+from vehicle_core.model import Pose, Twist, wrap
+from vehicle_core.workspace_plan import masked_cells
+
+
+def eligible(packet):
+    # A free-station tour, never a fleet, behaviour tree or one-way rule.
+    return (packet.get('continuous') and packet.get('precision_stop') and not packet.get('members')
+            and (packet.get('entry') or {}).get('strategy') == 'normal' and not packet.get('station')
+            and not packet.get('direction_checks') and not packet.get('link_grid_goal')
+            and not packet.get('controller_turn') and not packet.get('point_alignment')
+            and packet['settings']['clearance_m']['static'] >= .1)
+
+
+def applies(packet, index):
+    """A pair of ordinary free-station gates in the same frozen itinerary."""
+    entries = packet.get('entries') or []
+    flags = packet.get('station_flags') or []
+    return (type(index) is int and 0 < index < min(len(entries), len(flags))
+            and all(not flags[i] and (entries[i] or {}).get('strategy') == 'normal'
+                    for i in (index-1, index))
+            and eligible(packet))
+
+
+def assess(field, points, start, goal):
+    """Check the middle of the path for a swept collision in the tangent frame.
+
+    NavFn and Smac2D orientations can be placeholders. Estimate the travel
+    tangent over several cells. Test the entire translation and yaw between
+    adjacent knots. Gate and launch manoeuvres have separate checks.
+    """
+    radius, grid = corner_radius(field), field.map
+    cell = grid.resolution
+    if (len(points) < 2 or any(len(p)!=2 or not all(map(isfinite, p)) for p in points)
+            or dist(start[:2],points[0]) > sqrt(2)*cell+1e-6
+            or dist(goal[:2],points[-1]) > sqrt(2)*cell+1e-6):
+        raise ValueError('路径首尾未接上当前起点与原目标')
+    if any(dist(a,b) > radius for a,b in zip(points, points[1:])):
+        raise ValueError('路径采样间隔超过车身转动半径')
+    # Exclude only the contiguous launch and arrival regions. A later loop
+    # passing near the launch pose is still part of the middle sweep.
+    first, last = 0, len(points)-1
+    while first <= last and dist(points[first], start[:2]) <= radius:
+        first += 1
+    while last >= first and dist(points[last], goal[:2]) <= radius:
+        last -= 1
+    previous = None
+    for i in range(first, last+1):
+        xy = points[i]
+        a, b = points[max(0,i-4)], points[min(len(points)-1,i+4)]
+        yaw = atan2(b[1]-a[1], b[0]-a[0])
+        here = Pose(*xy,yaw)
+        if previous is not None:
+            delta = previous.inverse().compose(here)
+            # Enclose all orientations over this short chord by one disk
+            # when possible. Otherwise compute separate translation and pivot.
+            if not turn_space(grid, here, radius + hypot(delta.x,delta.y)):
+                turn = Pose(*xy,previous.yaw)
+                if (not swept_free(field, previous, Twist(delta.x,vy=delta.y), 1., radius)
+                        or not swept_free(field, turn, Twist(w=wrap(delta.yaw)), 1., radius)):
+                    return i
+        elif not field.pose_free(here):
+            return i
+        previous = here
+
+
+def barrier(field, points, index, start, goal):
+    """Block four cells at the neck nearest the measured sweep conflict."""
+    grid, radius = field.map, corner_radius(field)
+    def room(xy):
+        lo, hi = 0., radius
+        for _ in range(10):
+            value = (lo+hi)/2
+            if turn_space(grid,Pose(*xy,0.),value):
+                lo = value
+            else:
+                hi = value
+        return lo
+    neighbors = [p for p in points if dist(points[index],p) <= radius and
+                 min(dist(p,start[:2]),dist(p,goal[:2])) > radius + 5*grid.resolution]
+    if not neighbors:
+        return None
+    gap, neck = min((room(p), p) for p in neighbors)
+    half = 2*grid.resolution
+    if gap <= half or gap+grid.resolution >= radius:
+        return None
+    return dict(conflict=index, disk_lower_m=gap, turn_radius_m=radius,
+                avoid=[round(p+s*half,5) for s in (-1,1) for p in neck])
+
+
+def restricted(field, area):
+    from copy import copy
+    other = copy(field)
+    other.map = replace(field.map, data=bytes(masked_cells(field.map,[area])))
+    return other
+
+
+def check_ends(field, points, start, goal):
+    """Sweep both end regions of a replacement route on the restricted grid.
+
+    Permit a transition between tangent and docking heading anywhere in the
+    end region. A rigid-body sweep is only a geometric prerequisite. It is
+    never sent as a lateral motion command to a differential chassis.
+    """
+    from tools.planar_guard import lateral_approach_free
+    radius = corner_radius(field)
+    for end, indices in ((start, range(len(points))), (goal, reversed(range(len(points))))):
+        fixed = Pose(*end)
+        tangent = None
+        for i in indices:
+            xy = points[i]
+            a, b = points[max(0, i-4)], points[min(len(points)-1, i+4)]
+            heading = atan2(b[1]-a[1], b[0]-a[0])
+            nxt, travel = Pose(*xy, end[2]), Pose(*xy, heading)
+            fixed = nxt if fixed and lateral_approach_free(field, fixed, nxt) else None
+            if ((tangent and lateral_approach_free(field, tangent, travel)) or
+                    (fixed and lateral_approach_free(field, fixed, travel))):
+                tangent = travel
+            else:
+                tangent = None
+            if dist(end[:2], xy) > radius or not (fixed or tangent):
+                break
+        if not tangent or dist(end[:2], xy) <= radius:
+            raise ValueError('临时绕行无法衔接起终点的转向扫掠')
+
+
+def check_maneuver(field, packet, plan):
+    """Recheck the frozen next gate, insertion, exit and pivot on the temporary map."""
+    from vehicle_core.slot import turn_clear
+    index = plan['next']['index']
+    action = packet['entries'][index]
+    model = field.model
+    if not action or action.get('strategy') != 'normal' or action['gate'] != plan['next']['center']:
+        raise ValueError('绕行须使用原工位直线切入方案')
+    target = model.base(Pose(*packet['stops'][index][1]))
+    radius = corner_radius(field)
+    departing = index+1 < len(packet['stops'])
+    for name in (('gate', 'exit_gate') if departing else ('gate',)):
+        gate = model.base(Pose(*action[name]))
+        delta = target.inverse().compose(gate)
+        if (abs(wrap(delta.yaw)) > 1e-8 or abs(delta.y) > 1e-8 or delta.x >= 0.
+                or not swept_free(field, target, Twist(delta.x), 1., radius)):
+            raise ValueError('绕行影响下一站切入或退出净距')
+    if departing and not turn_clear(
+            field.map, model, Pose(*action['exit_gate']), action['turn_rad'], field.margin):
+        raise ValueError('绕行影响下一站退站转向')
+
+
+def verify(field, plan, packet=None):
+    """Independently recompute both the trigger and the accepted route."""
+    proof = plan['corridor']
+    start, goal = plan['start'], plan['goal']
+    points = [p[:2] for p in plan['path']]
+    if not isinstance(proof, dict) or proof.get('version') != 1:
+        raise ValueError('缺少路径扫掠复核版本')
+    if proof.get('rerouted') is True:
+        old = proof.get('original')
+        if not isinstance(old, list) or any(not isinstance(p,list) for p in old):
+            raise ValueError('缺少改道前的原始路径')
+        i = assess(field, old, start, goal)
+        if i is None or not proof.get('barrier') or barrier(field,old,i,start,goal) != proof['barrier']:
+            raise ValueError('绕行触发位置与原始路径不符')
+        field = restricted(field,proof['barrier']['avoid'])
+        if packet is not None:
+            check_maneuver(field, packet, plan)
+        if (points != proof.get('candidate') or not field.pose_free(Pose(*start)) or not field.pose_free(Pose(*goal))
+                or dist(points[0],old[0]) > 2*field.map.resolution
+                or dist(points[-1],old[-1]) > 2*field.map.resolution):
+            raise ValueError('绕行会改变出发点或目标')
+        check_ends(field, points, start, goal)
+    elif proof != dict(version=1,rerouted=False):
+        raise ValueError('未确认绕行证据')
+    if assess(field, points, start, goal) is not None:
+        raise ValueError('下一段路径车身扫掠净距不足')

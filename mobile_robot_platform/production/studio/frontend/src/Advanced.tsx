@@ -310,6 +310,7 @@ export function Fleet({
         </span>
       </div>
       {itinerary}
+      {template.site && <p className="flowHint">连续巡回预演支持 2–4 辆车。选择命名自由工位，按分轮调度设置路线，再到「导航预演」启用全队精停。双车补料预演仅模拟回执。</p>}
       <div className="fleetList">
         {profiles.map((m, i) => (
           <button key={i} aria-pressed={selected === i} onClick={() => select(i)}>
@@ -432,7 +433,7 @@ export function Fleet({
               } else edit({ fleet_plan: { ...plan, profiles, standby: null, supply: false } })
             }}
           />
-          双车补料 · 人工回执
+          双车补料 · 正式试验人工回执
         </label>
         {supply ? (
           <>

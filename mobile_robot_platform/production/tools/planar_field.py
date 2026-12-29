@@ -116,6 +116,24 @@ def aligned_insertion(field, model, pose):
             and abs(relative.y) + abs(relative.x * relative.yaw) <= FINE_XY_M / 2)
 
 
+def insertion_goal(field, model, pose, allow_side):
+    """An automatic free gate can be joined partway along its checked stroke."""
+    from vehicle_core.model import Pose
+    goal = Pose(*field.goal)
+    entry = getattr(field, 'entry', None)
+    if (not allow_side or not model.holonomic or not entry or not entry.get('automatic')
+            or field.station or entry.get('strategy') != 'normal' or entry['lateral_m']):
+        return goal
+    along = field.destination.inverse().compose(model.center(pose)).x
+    if not -entry['back_m'] < along <= 0:
+        return goal
+    # Keep the original goal, gate and exit in the packet. Correct the
+    # lateral offset where the vehicle stopped, then finish the shorter stroke.
+    from tools.planar_guard import lateral_approach_free
+    join = model.base(field.destination.compose(Pose(along, 0., 0.)))
+    return join if lateral_approach_free(field, pose, join) else goal
+
+
 def precision_trial(field, model, pose, **options):
     """Solo callers consume the same proposals without a shared-world barrier."""
     steps = precision_steps(field, model, pose, **options)
@@ -134,7 +152,7 @@ def precision_steps(field, model, pose, *, allow_side=True, hold=.5, initial=Non
     from vehicle_core.nav_config import NATIVE_TARGET
     from vehicle_core.course import DT
     from vehicle_core.model import Pose, STOP, wrap
-    goal = Pose(*field.goal)
+    goal = insertion_goal(field, model, pose, allow_side)
     entry = getattr(field, 'entry', None)
     station = getattr(field, 'station', True)
     free_gate = bool(entry and not station and entry.get('strategy') == 'normal')
@@ -249,7 +267,8 @@ def precision_steps(field, model, pose, *, allow_side=True, hold=.5, initial=Non
     center, target = model.center(pose), model.center(goal)
     if entry:
         from vehicle_core.slot import straight
-        gate_error = hypot(center.x-target.x,center.y-target.y)
+        nominal = model.center(Pose(*field.goal))
+        gate_error = hypot(center.x-nominal.x, center.y-nominal.y)
         target = field.destination
         if not failure:
             slope = -entry['lateral_m']/entry['back_m']

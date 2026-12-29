@@ -149,7 +149,8 @@ type ProjectMap = {
     controllers?: { FollowPath?: { plugin?: string; terminal_range?: number; terminal_lateral?: boolean } }
   }
   study?: { hz: number; controller: { v_linear_max: number }; sample_gap_m: number }
-  reservations?: Record<string, { after: string[]; bay: number[] | null }>
+  auto_channel?: { cycles: string[][]; formal_acceptance: false }
+  reservations?: Record<string, { after: string[]; bay: number[] | null; bay_after?: string[] }>
   members?: {
     precision_stop?: boolean
     start: number[]
@@ -172,6 +173,7 @@ type ProjectMap = {
   forward_access?: { start_short: boolean; goal_short: boolean; reverse_m: number | null; can_try_reverse: boolean }
   local_grid_risk?: {cell_m: number; spare_m: number; can_match: boolean}
   station_flags?: boolean[]
+  near_handoff_mm?: number
   precision_stop?: boolean | null
   disturbance?: { sigma_mm: number; delay_ms: number; loss_pct: number } | null
   key: string
@@ -303,7 +305,7 @@ type Job = {
     global_costmap_readback?: GridValues
     axis_critic?: boolean
     speed_limited_steps?: number
-    navigation_guard?: { checks: number; limited: number; brakes: number; held?: number; blocked?: number[] }
+    navigation_guard?: { checks: number; limited: number; brakes: number; held?: number; pivot_steps?: number; axis_steps?: number; blocked?: number[] }
     approach_run_in_m?: number
     longest_step?: {step: number; gap_ms: number; thread_cpu_ms: number; runnable_wait_ms: number | null; stages_ms?: Record<string, number>}
     straight_plan?: {against_path_m?: number; reverse_m?: number; heading_p95_deg: number; forward_within_5deg: number; course_p95_deg: number; cross_track_p95_mm: number; distance_m: number}
@@ -315,6 +317,7 @@ type Job = {
     travel_changes?: { seconds: number; controller: string; reason: string }[]
     departure?: { passed: boolean; reverse_m: number; elapsed_s: number; failure?: string }
     planned_next?: { label: string; points: number }
+    corridor?: { rejected: boolean; rerouted: boolean; original_points: number; candidate_points: number }
     used_preplan?: boolean
     controller_turn?: { endpoint: number[]; control_yaw_rad?: number }
     grid_link?: { length_m?: number }
@@ -340,6 +343,7 @@ type Job = {
     }[]
     traffic?: { event: string; seconds: number }[]
     nav2_action_succeeded?: boolean
+    near_handoff?: { passed: boolean; cancel_confirmed: boolean; distance_m: number; stopped_m?: number; reason: 'slow' | 'stalled' | 'overshoot' }
     navigation_passed: boolean
     navigation_outcome?: { center_error_m: number; yaw_error_rad: number; terminal_active: boolean } | null
     monitor_events?: { seconds: number; action: number; polygon: string }[]
@@ -458,6 +462,7 @@ function useLive() {
   return useSyncExternalStore(subscribeLive, () => liveNow)
 }
 const phases: Record<string, string> = {
+  checking_handoff: '检查接管路径与净距',
   initializing: '准备导航', compute_path_to_pose: '全局规划', follow_path: '路径跟踪',
   navigate_to_pose: '自主导航', settling: '停车确认', waiting: '等待通行', arrived: '到位停稳',
 }
@@ -472,6 +477,12 @@ const maneuverPhases: Record<string, string> = {
   exit: '退出工位', turn: '转向', depart: '倒车离开', hold: '停稳确认',
 }
 
+function navigationLabel(row: Job['rows'][number]) {
+  if (row.near_handoff?.passed) return '平台接管时停稳'
+  if (row.near_handoff) return '接管未完成'
+  return row.navigation_passed ? '导航停稳' : row.nav2_action_succeeded ? '动作成功 · 验收未通过' : '导航末帧'
+}
+
 function ArrivalSummary({ row, precision }: { row: Job['rows'][number]; precision: boolean }) {
   const nav = row.navigation_outcome!
   const fine = row.precision
@@ -480,7 +491,7 @@ function ArrivalSummary({ row, precision }: { row: Job['rows'][number]; precisio
   return (
     <div className="arrivalSummary">
       <div>
-        <span>{row.navigation_passed ? '导航停稳' : row.nav2_action_succeeded ? '动作成功 · 验收未通过' : '导航末帧'}{(row.navigation_to_gate || row.precision?.gate_error_m != null) && ' · 中心距接管点'}{row.final_segment_sampled && ' · 路径加密'}</span>
+        <span>{navigationLabel(row)}{(row.navigation_to_gate || row.precision?.gate_error_m != null) && ' · 中心距接管点'}{row.final_segment_sampled && ' · 路径加密'}</span>
         <b>{pair(nav.center_error_m, nav.yaw_error_rad)}</b>
       </div>
       <div>
@@ -1536,7 +1547,7 @@ function FleetArrival({ row, enabled }: { row: ResultRow; enabled: boolean }) {
   const granted = row.routes?.filter(r => r.granted_s != null).length
   return <div className="fleetArrival">
     <small>
-      {row.navigation_passed ? '导航达标' : '导航未达标'} · {!enabled ? '精停关闭'
+      {row.near_handoff ? navigationLabel(row) : row.navigation_passed ? '导航达标' : '导航未达标'} · {!enabled ? '精停关闭'
         : fine?.passed == null ? (row.navigation_passed ? '精停未完成' : '精停未启动')
         : fine.passed ? (fine.corrected ? '精停达标 · 已修正' : '精停达标 · 仅确认停稳') : '精停未达标'}
       {enabled && fine?.elapsed_s != null && ` · 精停用时 ${fine.elapsed_s.toFixed(2)} s`}
@@ -1893,7 +1904,7 @@ export default function PlanarLab({
   const precisionLocked = Boolean(active || busy || historical || sampling || singleRun)
   useEffect(() => onPrecisionLock?.(precisionLocked), [onPrecisionLock, precisionLocked])
   const precisionReason = historical ? '历史回放为只读快照' : precisionLocked ? '正在运行' :
-    wholeFleet ? '仅影响全队预演。开启后，各车导航达标即独立精停。开关两种状态的最终验收要求相同。' :
+    wholeFleet ? '仅影响全队预演。每辆车在获准的路线上独立接管、精停并停稳，然后释放预约。' :
     '开启后，导航停稳再低速对正。机台工位和自由点巡回会检查切入和退站空间。'
   const activeRows = shown?.rows.length ?? 0
   const directionBlocked = !active && shown?.rows.some(r => r.direction_audit?.violation)
@@ -1901,7 +1912,7 @@ export default function PlanarLab({
     ? `运行中 · ${activeRows}/${shown?.planned ?? '—'} ${wholeFleet ? '辆' : '段'}`
     : historical
       ? ''
-      : !map
+      : !map && !inputError
         ? '载入地图'
         : inputError
           ? '输入待处理'
@@ -2288,18 +2299,26 @@ export default function PlanarLab({
                       {precisionOn && '各车导航达标后独立精停。'}
                       各车按实际规划路线申请通行，获准后出发。联合避碰持续检查车辆间距和制动空间。
                     </p>
+                    {routeMap.auto_channel && <p className="checkCaption">
+                      自动通道预约 · {routeMap.auto_channel.cycles.length
+                        ? `检测到 ${routeMap.auto_channel.cycles.length} 个等待环。依次退让，停稳后放行，按相反顺序恢复。`
+                        : '收到各车实际规划路径后确定通行顺序。'}
+                      仅用于二维预演，不能用于正式签收。
+                    </p>}
                     {Object.entries(routeMap.reservations ?? {}).map(
                       ([id, rule]) =>
                         rule.after.length > 0 && (
                           <small key={id}>
-                            预设顺序 · {carLabel(id)} {rule.bay && `先前往退让位 (${rule.bay.slice(0, 2).join(', ')})，`}
+                            预设顺序 · {carLabel(id)} {rule.bay_after?.length
+                              ? `等${rule.bay_after.map(t => carLabel(t.split(':')[0])).join('、')}在退让位停稳后，` : ''}
+                            {rule.bay && `前往退让位 (${rule.bay.slice(0, 2).join(', ')})，`}
                             等待{' '}
                             {rule.after
                               .map((t) => {
                                 const [peer, event] = t.split(':')
                                 return (
                                   carLabel(peer) +
-                                  (event === 'clear' ? ' 在退让位停稳' : ' 到达终点并通过验收')
+                                  (event === 'clear' ? ' 在退让位停稳' : ' 到达终点并释放预约')
                                 )
                               })
                               .join('、')}
@@ -2411,7 +2430,7 @@ export default function PlanarLab({
                     routeMap.initial_turn_conflicts.counterclockwise && `逆时针 ${routeMap.initial_turn_conflicts.counterclockwise}°`]
                     .filter(Boolean).join('、')} 时检测到静态净距不足。可用键盘试驾检查沿当前车头方向驶离的空间。
                 </p>}
-                {routeMap.hybrid_approach === 'handoff' && <p className="runEntryNote">近点交接 · 导航朝向原目标，15 mm / 0.025 rad 内交给平台精停。最终验收不变。</p>}
+                {routeMap.hybrid_approach === 'handoff' && <p className="runEntryNote">导航朝向原目标，底盘参考点按 15 mm / 0.025 rad 判断到位。最终验收不变。</p>}
                 {routeMap.point_alignment === 'clear' && <p className="runEntryNote">目标处有整圈转向空间，直接导航至目标。</p>}
                 {routeMap.point_alignment === 'unavailable' && <p className="runEntryNote">未找到符合净距的轴向接管点，仍导航至原目标。请留意末段转向空间。</p>}
                 {routeMap.entries?.map((e, i) => !e ? null : e.strategy === 'corridor-v1' || e.strategy === 'turn-v1' ? (
@@ -2532,7 +2551,7 @@ export default function PlanarLab({
                       </strong>
                       <small>
                         {routeMap?.members
-                          ? `实际路线预约 · 联合避碰 · ${precisionOn ? '各车导航达标后独立精停' : '各车导航直达'}`
+                          ? `实际路线预约 · 联合避碰 · ${precisionOn ? '各车独立精停后释放预约' : '各车导航直达'}`
                           : routeMap?.point_alignment?.startsWith('auto-axis-') && routeMap.entries?.[0]
                             ? `接管点距目标 ${Math.round(routeMap.entries[0].back_m * 1000)} mm · 对正后直行入位`
                           : activeTerminal
@@ -2549,6 +2568,22 @@ export default function PlanarLab({
                       核对参数 →
                     </button>
                   </div>
+                  {!historical && !singleRun && template.site && fleet && supportsFleetPrecision(source) && !fleet.standby && (
+                    <p className="checkCaption">
+                      <label>
+                        <input type="checkbox" checked={fleet.auto} disabled={precisionLocked}
+                          onChange={e => {
+                            edit({ fleet_plan: { ...fleet, auto: e.target.checked } })
+                            view('')
+                            plot(undefined)
+                          }} /> 自动通道预约
+                      </label>
+                      {fleet.auto
+                        ? ' · 与车队设置同步。互锁时使用已配置的退让位，放行顺序见「任务路线」。二维预演不可正式签收。'
+                        : ' · 与「场景与任务」中的「自动分析通道」同步。'}
+                    </p>
+                  )}
+                  {historical && routeMap?.auto_channel && <p className="checkCaption">自动通道预约 · 二维预演不可正式签收。</p>}
                   {!historical && preflight.length > 0 && (preflightErrors.length > 0 || preflightWarnings.length > 0) && (
                     <div className="preflightBox" data-tone={preflightErrors.length ? 'error' : 'warning'} role="status">
                       {[...preflightErrors, ...preflightWarnings].map((item) => (
@@ -2556,6 +2591,9 @@ export default function PlanarLab({
                       ))}
                     </div>
                   )}
+                  {precisionOn && routeMap?.near_handoff_mm && <p className="checkCaption">
+                    优先由 Nav2 到位。末段距导航目标 {routeMap.near_handoff_mm} mm 内低速且进展不足时，平台可在跟踪失败前申请接管。确认停稳、净距和修正路径后才启动精停，仍按原终点验收。
+                  </p>}
                   {!!routeMap?.direction_checks?.length && <p className="checkCaption">
                     单车方向检查 · {routeMap.direction_checks.map((z, i) => `区 ${i+1} ${directionLabel(z)}`).join(' · ')} · {routeMap.direction_detour ? '规划逆向时尝试绕行' : '逆向中止，不自动绕行'}
                     {direction?.original_violation && <span> · 原路径在区 {direction.original_violation.zone} 逆向，已试 {direction.attempts?.length ?? 0} 条绕行路径，{direction.rerouted ? '已采用合法绕行路径' : '未找到合法绕行路径'}</span>}
@@ -2881,7 +2919,11 @@ export default function PlanarLab({
                                     °
                                   </small>
                                 )}
-                                {!r.navigation_passed && measured && <small>{r.nav2_action_succeeded ? 'Nav2 动作成功，未通过后续验收。' : '导航失败，误差为末帧值。'}</small>}
+                                {r.near_handoff ? <small>
+                                  {r.near_handoff.reason === 'overshoot' ? '越过末端后误差持续增大' : '末段低速且进展不足'}，距导航目标 {(r.near_handoff.distance_m*1000).toFixed(1)} mm 时申请接管。
+                                  {r.near_handoff.cancel_confirmed ? 'Nav2 已确认取消跟踪。' : '未确认取消跟踪。'}
+                                  {r.near_handoff.passed ? '平台接管，单独验收精停结果。' : '接管未通过。'}
+                                </small> : !r.navigation_passed && measured && <small>{r.nav2_action_succeeded ? 'Nav2 动作成功，未通过后续验收。' : '导航失败，误差为末帧值。'}</small>}
                                 <Diagnostics key={shown.id + '-' + i} failures={r.failures.length}>
                                   {() => <div className="diagBody">
                                     {r.failures.length > 0 && (
@@ -2896,11 +2938,11 @@ export default function PlanarLab({
                                       <h6>位姿验收</h6>
                                       <dl>
                                         <div>
-                                          <dt>{!r.navigation_passed && measured ? '末帧中心误差' : '最终中心误差'}</dt>
+                                          <dt>{!r.navigation_passed && !r.precision?.final_base && measured ? '末帧中心误差' : '最终中心误差'}</dt>
                                           <dd>{measured?.center_error_m == null ? '未测量' : `${(measured.center_error_m * 1000).toFixed(5)} mm`}</dd>
                                         </div>
                                         <div>
-                                          <dt>{!r.navigation_passed && measured ? '末帧航向误差' : '最终航向误差'}</dt>
+                                          <dt>{!r.navigation_passed && !r.precision?.final_base && measured ? '末帧航向误差' : '最终航向误差'}</dt>
                                           <dd>{measured?.yaw_error_rad == null ? '未测量' : `${((Math.abs(measured.yaw_error_rad) * 180) / Math.PI).toFixed(5)}°`}</dd>
                                         </div>
                                         {r.direction_audit?.original_violation && <>
@@ -2919,7 +2961,7 @@ export default function PlanarLab({
                                         )}
                                         {(measured || (member && r.navigation_passed)) && r.navigation_outcome && (
                                           <div>
-                                            <dt>{r.navigation_passed ? '导航停稳' : '导航末帧'} · {r.navigation_to_gate || r.precision?.gate_error_m != null ? '中心距接管点' : '车身中心'}</dt>
+                                            <dt>{navigationLabel(r)} · {r.navigation_to_gate || r.precision?.gate_error_m != null ? '中心距接管点' : '车身中心'}</dt>
                                             <dd>
                                               {(r.navigation_outcome.center_error_m * 1000).toFixed(5)} mm /{' '}
                                               {((Math.abs(r.navigation_outcome.yaw_error_rad) * 180) / Math.PI).toFixed(5)}°
@@ -2964,6 +3006,8 @@ export default function PlanarLab({
                                               ? ` · 干预 ${r.navigation_guard.limited} 步，其中制动 ${r.navigation_guard.brakes} 步`
                                               : ' · 未限速'}
                                             {!!r.navigation_guard.held && ` · 保持静止 ${r.navigation_guard.held} 步`}
+                                            {!!r.navigation_guard.pivot_steps && ` · 停止平移并保留转向 ${r.navigation_guard.pivot_steps} 步`}
+                                            {!!r.navigation_guard.axis_steps && ` · 沿安全方向保留单轴速度 ${r.navigation_guard.axis_steps} 步`}
                                             {r.navigation_guard.blocked && ' · 无安全制动空间，预演中止'}
                                           </dd>
                                         </div>}
@@ -3052,7 +3096,7 @@ export default function PlanarLab({
                                                 : terminal
                                                   ? `连续控制 · ${nmpc ? 'NMPC' : '末段插件'}`
                                                   : r.precision?.passed != null
-                                                    ? `追加精停 · ${r.navigation_passed ? '导航交接成功' : '导航未确认'} · ${r.precision.corrected ? '已执行修正' : '仅停稳确认'}`
+                                                    ? `追加精停 · ${r.near_handoff?.passed ? '平台主动接管' : r.navigation_passed ? '导航交接成功' : '导航未确认'} · ${r.precision.corrected ? '已执行修正' : '仅停稳确认'}`
                                                     : `${r.approach_run_in_m ? 'Nav2 + 进场改线' : r.pivot_chord?.length_m != null ? 'Nav2 + 接管前拉直' : r.grid_link ? 'Nav2 + 平台补线' : r.axis_critic ? 'Nav2 + 平台轨迹评分' : r.navigation_guard?.limited || r.speed_limited_steps ? 'Nav2 + 平台限速' : r.final_segment_sampled ? 'Nav2 + 路径加密' : planner === 'lattice' ? 'State Lattice' : 'Nav2 直达'} · ${(r.strict_target_passed ?? r.native_target_passed) ? '达标' : '未达标'}`}
                                             </dd>
                                           </div>
@@ -3105,6 +3149,11 @@ export default function PlanarLab({
                                         )}
                                         {r.used_preplan && <><dt>本段路径</dt><dd>已核对上一站出口，沿预规划路径跟踪</dd></>}
                                         {r.planned_next && <><dt>退站前规划</dt><dd>至 {r.planned_next.label} · {r.planned_next.points} 个路径点</dd></>}
+                                        {r.corridor && <div><dt>下一段车身扫掠</dt><dd>
+                                          {r.corridor.rejected ? '未找到安全路径，留在本站' : r.corridor.rerouted
+                                            ? `已绕开受限路段，目标不变 · 原路径 ${r.corridor.original_points} 点，绕行 ${r.corridor.candidate_points} 点`
+                                            : '原路径中段通过检查'}
+                                        </dd></div>}
                                         {r.departure && (
                                           <div>
                                             <dt>退站与转向</dt>

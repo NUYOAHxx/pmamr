@@ -111,6 +111,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
         try:
             yield
         finally:
+            tours.close()
             await asyncio.to_thread(lab.close)
             done.set()
             await task
@@ -127,6 +128,8 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
             return scheduler.edit(edit.revision, edit.ids)
     from . import capacity, acceptance
     planar.mount(app,lab,store)
+    from .fleet_tour_api import FleetTours
+    tours = FleetTours(app, lab, store)
     from . import manual
     manual.mount(app, store)
     capacity.mount(app,store)
@@ -541,6 +544,11 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     @app.get("/api/vendor/guide")
     def supplier_guide():
         return Response(Path(__file__).with_name("SUPPLIER.md").read_bytes(), media_type="text/markdown")
+
+    @app.post("/api/site-stations")
+    def search_site_stations(draft: Draft, closest: bool = False, robust: bool = True):
+        from .site_stations import site_stations
+        return site_stations(store, draft, closest=closest, robust=closest and robust, reserve_gate=True)
 
     @app.post("/api/station-fit")
     def station_fit(draft: Draft):

@@ -6,6 +6,7 @@ import NavigationSafety from './NavigationSafety'
 import { NavigationInventory, TurningInfo } from './NavigationInventory'
 import { NavigationTuning } from './NavigationTuning'
 import NavigationPreview, { useNavigationPreview } from './NavigationPreview'
+import FleetTour from './FleetTour'
 import PlanarLab, { chassis } from './PlanarLab'
 import NavPresets from './NavPresets'
 import PlanarResults from './PlanarResults'
@@ -63,6 +64,8 @@ function NavigationWorkbench({
   const [scope, setScope] = useState<'fleet' | 'one'>('fleet')
   const isolated = useMemo(() => scope === 'one' ? isolatedJob(projectDraft, memberIndex) : undefined,
     [scope, projectDraft, memberIndex])
+  const touring = t.site && projectDraft.mode === 'fleet' &&
+    (projectDraft.fleet_plan?.supply || projectDraft.fleet_plan?.routes?.some(Boolean))
   const preview = useNavigationPreview(isolated ?? d)
   const generated = preview?.data
   const canCorridor = isPointGoal(d) && model === 'differential' && d.planner === 'smac' && d.controller === 'graceful'
@@ -226,7 +229,8 @@ function NavigationWorkbench({
           </span>
           <div>
             <h2 id="navTitle">
-              {t.name} · {task}
+              {t.name} · {t.site && projectDraft.fleet_plan?.auto && supportsFleetPrecision(projectDraft)
+                ? `${projectDraft.fleet_plan.jobs.length} 辆车 · 点到点自动预约` : task}
             </h2>
           </div>
         </div>
@@ -241,7 +245,7 @@ function NavigationWorkbench({
       </header>
       <div className="navLayout unifiedNav" data-map-only={!inspector || undefined}>
         <section className="navEditor runCanvas" aria-label="项目地图与运行">
-          <Rehearsal
+          {touring ? <FleetTour draft={projectDraft} edit={editProject} visible={visible} onLock={setPrecisionLocked} /> : <Rehearsal
             {...props}
             draft={projectDraft}
             edit={editProject}
@@ -257,7 +261,7 @@ function NavigationWorkbench({
             setScope={setScope}
             previewResult={preview}
             configPanel={configPanel}
-          />
+          />}
         </section>
         <aside id="navInspector" hidden={!inspector} key={memberIndex} className="navEditor strategyInspector" aria-label="导航策略编辑">
           <div className="inspectorContext">
@@ -302,7 +306,7 @@ function NavigationWorkbench({
           {isolated && <p className="strategyNote arrivalRule">
             仅车 {memberIndex + 1} 按单车单点核对，精停{isolated.precision_stop ? '开启' : '关闭'}。切回全队可调整车队组合预设。单车结果不能代替全队验收。
           </p>}
-          {props.member && !isolated && <p className="strategyNote arrivalRule">
+          {props.member && !isolated && !touring && <p className="strategyNote arrivalRule">
             全队预演支持 2–4 辆车点到点任务。{supportsFleetPrecision(projectDraft) && (projectDraft.fleet_plan?.precision_stop
               ? '全队精停开启，各车导航达标后独立精停。'
               : '全队精停默认关闭，当前不追加精停。')}

@@ -35,6 +35,9 @@ def check_departure_plan(plan, packet, model, exit_state):
         raise ValueError('下一段路径未衔接退站出口或目标')
     if packet.get('direction_checks') and first_conflict(packet['direction_checks'], [point[:2] for point in path]):
         raise ValueError('下一段路径违反单向区规则')
+    if 'corridor' in plan:
+        from tools.planar_corridor import verify
+        verify(ProjectField(packet, model), plan, packet)
 
 
 def check_turn_endpoint(endpoint, target, heading):

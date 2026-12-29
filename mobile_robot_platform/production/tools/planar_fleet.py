@@ -2,6 +2,8 @@
 from contextlib import ExitStack
 from dataclasses import dataclass
 from itertools import combinations
+from math import isfinite
+from vehicle_core.course import require
 from tools.planar_peer_guard import check_peer_braking
 from tools.planar_routes import RouteCoordinator
 import json
@@ -24,41 +26,75 @@ class Proposal:
     brake: object = None
 
 
+def select_brakes(robots, proposals, margin, *, max_trials=256):
+    """Return replacements without committing any proposal.
+
+    Both fleet guards are pairwise. If a pair fails as proposed and braking
+    only B cannot fix it, every solution must brake A. This is a necessary
+    condition only. Check the entire world again, including new conflicts.
+    """
+    require(robots.keys() == proposals.keys() and proposals, 'Incomplete world')
+    models = {n: r.case.model for n,r in robots.items()}
+    boxes = {n: models[n].envelope_pose(p.before) for n,p in proposals.items()}
+
+    def safe(group, *, propagate=False):
+        require(all(isfinite(p.reach) and p.reach >= 0 for p in group.values()), 'Invalid relative sweep')
+        try:
+            check_sweeps({n: (boxes[n],p.reach) for n,p in group.items()}, margin)
+            check_peer_braking({n: (models[n],p.after,p.twist) for n,p in group.items()}, margin)
+        except ValueError as exc:
+            if propagate or not str(exc).startswith(('blocked relative sweep:', 'blocked peer braking sweep:')):
+                raise
+            return False
+        return True
+
+    if not any(p.brake for p in proposals.values()):
+        # Retain the detailed guard error for a world with no alternative.
+        safe(proposals, propagate=True)
+        return {}
+    if safe(proposals):
+        return {}
+    order = sorted((n for n,p in proposals.items() if p.brake),
+                   key=lambda n: (robots[n].case.project['priority'], -int(n[-2:])))
+    brakes = {n: proposals[n].brake() for n in order}
+    require(all(p.before == proposals[n].before for n,p in brakes.items()), 'Brake changed origin')
+    forced = set()
+    for a,b in combinations(proposals, 2):
+        if safe({a: proposals[a], b: proposals[b]}):
+            continue
+        for n,other in ((a,b),(b,a)):
+            if other not in brakes or not safe({k: proposals[k] if k == n else brakes[k] for k in (a,b)}):
+                require(n in brakes, 'Conflict requires an unavailable brake')
+                forced.add(n)
+    remaining = [n for n in order if n not in forced]
+    # Filtering by a mandatory subset preserves world_step's size and tie order.
+    trials = 0
+    for size in range(0 if forced else 1, len(remaining)+1):
+        for extra in combinations(remaining, size):
+            trials += 1
+            require(trials <= max_trials, 'Brake trial budget exhausted, no commit')
+            chosen = {n: brakes[n] for n in order if n in forced or n in extra}
+            if safe(proposals | chosen):
+                return chosen
+    raise ValueError('No safe braking combination')
+
+
 def world_step(robots, now, stamp, margin):
     # Propose, test the whole world, then commit once. A rejected proposal
     # must never reach a peer's scan or appear in a trajectory.
     proposals = {n: r.advance(now) for n, r in robots.items()}
 
-    def validate(group):
-        check_sweeps({n: (robots[n].case.model.envelope_pose(p.before), p.reach)
-                      for n, p in group.items()}, margin)
-        check_peer_braking({n: (robots[n].case.model, p.after, p.twist)
-                            for n, p in group.items()}, margin)
-
-    try:
-        validate(proposals)
-    except ValueError:
-        # Prefer braking the lowest priority follower. Try combinations for
-        # simultaneous conflicts. Each brake is acceleration and map checked.
-        order = sorted((n for n, p in proposals.items() if p.brake),
-                       key=lambda n: (robots[n].case.project['priority'], -int(n[-2:])))
-        brakes = {n: proposals[n].brake() for n in order}
-        for size in range(1, len(order)+1):
-            for group in combinations(order, size):
-                candidate = proposals | {n: brakes[n] for n in group}
-                try:
-                    validate(candidate)
-                except ValueError:
-                    continue
-                proposals = candidate
-                for n in group:
-                    robots[n].case.peer_brakes += 1
-                break
-            else:
-                continue
-            break
-        else:
-            raise
+    selected = select_brakes(robots, proposals, margin)
+    proposals.update(selected)
+    for name, proposal in proposals.items():
+        case = robots[name].case
+        routes = getattr(case, 'routes', None)
+        if getattr(routes, 'automatic', False):
+            # Lifecycle calls can spin the world timer before the common
+            # mission epoch exists. All participants are still parked then.
+            routes.observe(name, proposal, now-getattr(case, 'begin', now))
+    for n in selected:
+        robots[n].case.peer_brakes += 1
     boxes = {n: robots[n].case.model.envelope_pose(p.after) for n, p in proposals.items()}
     for proposal in proposals.values():
         proposal.commit()

@@ -14,6 +14,7 @@ from tools.planar_field import (HEARTBEAT_S, PROJECT_HOLD_S, STANDARD_CLEARANCE_
                                 navigation_outcome, precision_trial, trial_model, MOTION_FIELDS)
 from vehicle_core.drive import Actuation, motion_step
 from tools.planar_guard import NavigationGuard
+from tools import planar_handoff as handoff
 from vehicle_core.model import Pose, Twist as Demand
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import (arrival_limits, check_navigation_identity, effective_travel_policy,
@@ -50,6 +51,63 @@ def action_timeout(case, name, elapsed):
     return min(tracking_budget(settings) if name == 'follow_path' else 110., remaining)
 
 
+def wait_for_follow(handle, result, timeout, begin, probe, note, *, clock=time.monotonic):
+    """Cancel only our executing goal. Neither an ACK nor status alone is a verdict."""
+    started = clock()
+    deadline = started + timeout
+    cancel = None
+    while True:
+        now = clock()
+        if now >= deadline:
+            raise TimeoutError('follow_path: timeout waiting for action or confirmed cancellation')
+        if result.done():
+            reply = result.result()
+            if cancel is None:
+                return reply
+            note.update(status=reply.status, error_code=reply.result.error_code)
+            if reply.status == 4 and not reply.result.error_code:
+                # Natural success won the race. Only the original checker may accept it.
+                note.clear()
+                return reply
+            if reply.status != 5 or reply.result.error_code:
+                return reply  # run() propagates the original Nav2 failure.
+            if cancel.done():
+                ack = cancel.result()
+                if ack.return_code or not any(g.goal_id == handle.goal_id for g in ack.goals_canceling):
+                    raise RuntimeError('FollowPath cancellation was not acknowledged for this goal')
+                note.update(cancel_confirmed=True, canceled_goal_id=bytes(handle.goal_id.uuid).hex())
+                return reply
+        elif cancel is None and handle.status == 2:  # GoalStatus.STATUS_EXECUTING
+            info = probe(started)
+            if info:
+                now = clock()
+                if now >= deadline:
+                    raise TimeoutError('follow_path: timeout before cancellation')
+                if not result.done() and handle.status == 2 and now-begin-info['sample_s'] <= HEARTBEAT_S:
+                    note.update(info, version=1, request_s=now-begin, tracking_s=started-begin,
+                                deadline_s=deadline-begin, goal_id=bytes(handle.goal_id.uuid).hex(),
+                                cancel_confirmed=False, passed=False)
+                    cancel = handle.cancel_goal_async()
+                    deadline = min(deadline, now+2.)
+        # A rejection can precede an already completed success or abort.
+        # Wait for that result within the original (and cancellation) deadlines.
+        yield
+
+
+def stopped_span(frames):
+    """Elapsed common-world time at the last stationary pose, including both endpoints."""
+    if not frames:
+        return 0.
+    last = frames[-1]
+    first = last[0]
+    for row in reversed(frames):
+        if (row[1:4] != last[1:4] or any(row[i] for i in (4, 5, 13))
+                or not 0 <= first-row[0] <= HEARTBEAT_S):
+            break
+        first = row[0]
+    return last[0]-first
+
+
 def planner_points(path):
     """Freeze the selected planner output before any FollowPath-only edits."""
     points = []
@@ -77,6 +135,9 @@ def incoming_points(packet, model, start, steers):
     entry = packet.get('entry')
     following = dict(index=index, label=packet['stops'][index][0],
                      center=entry['gate'] if entry else packet['target'])
+    from tools.planar_corridor import applies
+    if applies(packet, index) and 'corridor' not in incoming:
+        raise ValueError('预规划缺少车身扫掠检查，禁止跟踪下一段')
     check_departure_plan(incoming, dict(packet, next_stop=following), model,
                          dict(passed=True, final_base=[start.x, start.y, start.yaw], final_steers=steers))
     return incoming['path']
@@ -328,6 +389,7 @@ def participant(node, case, call):
     costs = {}
     guard = NavigationGuard(field) if case.project else None
     fine_frames = []
+    near = {}
     fine_step = None
     fine_active = False
     def advance(now):
@@ -367,7 +429,9 @@ def participant(node, case, call):
             raise RuntimeError("Motion requested while parked or awaiting corridor release")
         if not all(map(math.isfinite, demand.vector)) or (not case.model.holonomic and abs(demand.vy) > 1e-6):
             raise ValueError('Invalid body command')
-        demand = rise.apply(demand, dt)
+        # Brake through the actuator and both guards. Keep recording the real
+        # ROS outputs; a synthetic zero cannot establish a stopped handoff.
+        demand = rise.apply(Demand() if near else demand, dt)
         pose_after, candidate, envelope = (guard.step(before, state, demand, dt) if guard else
                                            motion_step(case.model, before, state, demand, dt))
         if getattr(case, 'reservation', None) is not None:
@@ -389,7 +453,7 @@ def participant(node, case, call):
         x, y, yaw = pose_after.x, pose_after.y, pose_after.yaw
         v, w, vy = state.twist.v, state.twist.w, state.twist.vy
         if fine_active:
-            fine_frames.append([now-begin, x, y, yaw, v, w, *([None]*7), vy, None, None, center_distance(x,y,yaw)])
+            fine_frames.append([now-begin, x, y, yaw, v, w, *([None]*7), vy, None, None, center_distance(x,y,yaw), None])
             fine_step = None
             return
         peak = max(peak, abs(v))
@@ -398,7 +462,7 @@ def participant(node, case, call):
         trace.append((now, x, y, yaw, v, w, *stages.get('cmd_vel_nav',(None,None)),
                       *stages.get('cmd_vel_smoothed',(None,None)),
                       *(now-received[k] if k in received else None for k in counts), vy,
-                      *stages.get('cmd_vel', (None, None))))
+                      *stages.get('cmd_vel', (None, None)), command.linear.y))
         costs['motion'] = (time.monotonic()-now)*1000.
 
     def send_frame(frame):
@@ -502,7 +566,7 @@ def participant(node, case, call):
     previous = time.monotonic()
     yield advance, publish, activate
 
-    def run(action, name, goal):
+    def run(action, name, goal, probe=None):
         nonlocal phase
         phase = name
         client = ActionClient(node, action, name)
@@ -519,9 +583,15 @@ def participant(node, case, call):
             yield from wait(sent.done, 4)
             if not sent.result().accepted:
                 raise RuntimeError(name+' rejected')
-            result = sent.result().get_result_async()
-            yield from wait(result.done, timeout)
-            reply = result.result()
+            handle = sent.result()
+            result = handle.get_result_async()
+            if probe:
+                reply = yield from wait_for_follow(handle, result, timeout, begin, probe, near)
+                if near.get('cancel_confirmed') and reply.status == GoalStatus.STATUS_CANCELED:
+                    return reply.result
+            else:
+                yield from wait(result.done, timeout)
+                reply = result.result()
             if reply.status != GoalStatus.STATUS_SUCCEEDED or reply.result.error_code:
                 detail = reply.result.error_msg or ('no Nav2 error detail' if not reply.result.error_code else '')
                 raise ActionFailure(name, reply.result.error_code, reply.status, f'{detail} {counts} x={x}')
@@ -572,6 +642,7 @@ def participant(node, case, call):
             pose.pose.orientation.z, pose.pose.orientation.w = values[2:]
         return pose
 
+    corridor = {}
     def plan_departure(fine):
         nonlocal planning_exit, x, y, yaw, state, selector, plan_revision, preview_points
         from copy import copy, deepcopy
@@ -608,12 +679,48 @@ def participant(node, case, call):
             plan['original_plan'] = []
             route = yield from legal_path(route, request.goal, plan['detour'], plan['original_plan'], plan['start'])
         plan['path'] = planner_points(route)
+        from tools.planar_corridor import applies, assess, barrier, restricted
+        next_index = following.get('index')
+        if applies(case.project, next_index):
+            from tools.planar_project import ProjectField
+            # The temporary mask is confined to this planning request. It
+            # never carries forward to the next departure's search.
+            original_field = ProjectField(case.project, case.model)
+            points = [p[:2] for p in plan['path']]
+            conflict = assess(original_field, points, plan['start'], plan['goal'])
+            corridor.update(version=1, rerouted=False)
+            plan['corridor'] = corridor
+            if conflict is not None:
+                block = barrier(original_field, points, conflict, plan['start'], plan['goal'])
+                corridor.update(original=points, barrier=block)
+                if not block:
+                    raise ValueError('路径扫掠受限且无安全的临时禁行区')
+                alternate = restricted(original_field, block['avoid'])
+                if not alternate.pose_free(Pose(*plan['start'])) or not alternate.pose_free(goal):
+                    raise ValueError('临时禁行区影响出口或目标')
+                world.data = alternate.grid()
+                world.header.stamp = node.get_clock().now().to_msg()
+                grid.publish(world)
+                hz = nav_parameters(case)['global_costmap']['global_costmap']['ros__parameters']['update_frequency']
+                ready = time.monotonic() + 2/hz
+                while time.monotonic() < ready:
+                    yield
+                candidate = (yield from run(ComputePathToPose, 'compute_path_to_pose', request)).path
+                if candidate.header.frame_id != 'map' or len(candidate.poses) < 2:
+                    raise ValueError('临时绕行未返回有效地图路径')
+                plan['path'] = planner_points(candidate)
+                corridor['candidate'] = [p[:2] for p in plan['path']]
+                if assess(alternate, corridor['candidate'], plan['start'], plan['goal']) is not None:
+                    raise ValueError('临时绕行后车身扫掠仍受限')
+                corridor['rerouted'] = True
         check_departure_plan(plan, case.project, case.model, predicted)
         preview_points = [sample[:2] for sample in predicted['samples']] + [point[:2] for point in plan['path']]
         plan_revision += 1
         return plan
 
     def record_navigation(report):
+        if near:
+            report.update(near_handoff=near, nav2_action_succeeded=False, navigation_passed=False)
         if case.settings.get('planar_profile'):
             report.update(planar_profile=case.settings['planar_profile'], final_segment_sampled=sampled,
                           planner_endpoint_m=[path.poses[-1].pose.position.x, path.poses[-1].pose.position.y]
@@ -644,6 +751,8 @@ def participant(node, case, call):
             report['approach_path'] = approach
         if case.project:
             report['arrival_contract'] = 'independent-v1'
+            if case.project.get('depart'):
+                report['departure_sweep_version'] = 1
             report['station'] = field.station
             report['clearance_failure'] = field.clearance_failure
             if case.project.get('arrival_profile'):
@@ -671,11 +780,11 @@ def participant(node, case, call):
                 px, py, report['planner_endpoint_yaw_rad'])
         report.update(plan=[[p.pose.position.x,p.pose.position.y] for p in (path.poses if path else [])],
                       boxes=field.boxes, columns=['seconds','x','y','yaw','v','w','nav_v','nav_w','smooth_v','smooth_w',
-                      'nav_age_s','smooth_age_s','output_age_s','vy','output_v','output_w','center_error_m'], model=case.model.name, footprint=case.model.footprint,
+                      'nav_age_s','smooth_age_s','output_age_s','vy','output_v','output_w','center_error_m','output_vy'], model=case.model.name, footprint=case.model.footprint,
                       monitor_events=[dict(seconds=t-begin, action=a, polygon=p) for t,a,p in events],
                       steering_columns=['seconds','estimated_steer_1','estimated_steer_2','target_steer_1','target_steer_2','wheel_speed_1','wheel_speed_2','mode'],
                       steering=[[t-begin,*rest] for t,*rest in steering if t>=begin],
-                      samples=[[t-begin,*rest,center_distance(*rest[:3])] for t,*rest in trace if t>=begin])
+                      samples=[[t-begin,*rest[:-1],center_distance(*rest[:3]),rest[-1]] for t,*rest in trace if t>=begin])
         report['straight_plan'] = straight_plan_metrics(report, case.model)
 
     def validate_arrival(report):
@@ -910,12 +1019,34 @@ def participant(node, case, call):
             prior_counts = counts.copy()
             tracking_since = None
             steering.clear()
-            yield from run(FollowPath, 'follow_path', FollowPath.Goal(path=path, controller_id='FollowPath', goal_checker_id='goal_checker'))
+            probe = None
+            if (destination is target and case.project and case.precision
+                    and not case.project.get('strict_handoff')
+                    and (reservation is None or (case.project.get('fleet_protocol') == 2
+                         and case.robot in case.routes.active))
+                    and case.project.get('precision_stop') is True and not case.project.get('arrival_profile')
+                    and handoff.eligible(field.station, field.entry, case.settings['navigation']['controller'],
+                                         case.settings['nav_tuning'])):
+                plan = [[p.pose.position.x, p.pose.position.y] for p in path.poses]
+                checker = nav_parameters(case)['controller_server']['ros__parameters']['goal_checker']
+                checked = -math.inf
+                def probe(started):
+                    nonlocal checked
+                    if (not trace or trace[-1][0] < checked+.05 or (events and events[-1][1])
+                            or any(counts[k] == prior_counts[k] for k in counts)):
+                        return
+                    checked = trace[-1][0]
+                    info = handoff.candidate(case.model, field.goal, plan, trace, started, checker)
+                    if info and handoff.reachable(field, Pose(x,y,yaw), state.twist,
+                                                  case.settings['travel_policy'] != 'no_strafe'):
+                        return dict(info, sample_s=checked-begin, center_offset=[case.model.center_x, case.model.center_y])
+            yield from run(FollowPath, 'follow_path', FollowPath.Goal(
+                path=path, controller_id='FollowPath', goal_checker_id='goal_checker'), probe)
         phase = 'settling'
         success = time.monotonic()
         at_success = dict(x=x, y=y, yaw=yaw, speed=state.twist.speed, angular=state.twist.w, distance_m=travel)
         if success-last > .2:
-            raise RuntimeError('Stale final command at action success')
+            raise RuntimeError('Stale final command at action return')
         # A command timeout alone is not a stop. Require an explicit zero and
         # a continuous window of stationary simulated odometry samples.
         deadline = time.monotonic()+4.
@@ -926,7 +1057,8 @@ def participant(node, case, call):
                 continue
             sample = trace[-1]
             if (sample[0] >= success and command.linear.x == command.linear.y == command.angular.z == 0.
-                    and sample[14] == sample[15] == 0.
+                    and (not near or (sample[12] is not None and sample[0]-sample[12] >= begin+near['request_s']))
+                    and sample[14] == sample[15] == sample[16] == 0.
                     and sample[4] == sample[13] == sample[5] == 0.):
                 if quiet is None:
                     quiet = sample[0]
@@ -935,7 +1067,7 @@ def participant(node, case, call):
             else:
                 quiet = None
         else:
-            raise RuntimeError('No sustained stop after action success')
+            raise RuntimeError('No sustained stop after action return')
         if not use_tree and any(counts[k] == prior_counts[k] for k in counts):
             raise RuntimeError('Incomplete velocity chain for FollowPath')
         return success, at_success, quiet
@@ -946,6 +1078,26 @@ def participant(node, case, call):
             case.routes.release(case.robot, Pose(x, y, yaw), stamp)
         case.released[case.robot+':'+event] = stamp
         traffic.append(dict(event=event, seconds=stamp))
+
+    if reservation is not None and reservation.get('hold'):
+        # A tour can leave a participant parked for the entire leg. Keep its
+        # real scans, guard, odometry and shared-world proposals, but no action.
+        others = [n for n, rule in case.routes.rules.items() if not rule.get('hold')]
+        if (not case.project.get('fleet_tour') or not others or reservation['bay'] or reservation['after']
+                or case.project['target'] != case.project['start']):
+            raise ValueError('Invalid tour parking reservation')
+        case.routes.initial.discard(case.robot)
+        phase = 'parked'
+        try:
+            while not all(name+':arrived' in case.released for name in others):
+                yield
+        finally:
+            report = dict(case.settings['navigation'], scene=case.scene, tuning=case.settings['nav_tuning'],
+                          failures=[], navigation_passed=False, peer_beams=case.peer_beams)
+            record_navigation(report)
+            report.update(execution='parked', final_steers=list(state.steers))
+            case.fleet_trace = report
+        return
 
     try:
         if incoming is not None and (not isinstance(incoming, dict) or use_tree or reservation is not None
@@ -990,12 +1142,34 @@ def participant(node, case, call):
                 while time.monotonic() < refreshed:
                     yield
         success, at_success, quiet = yield from navigate(target)
+        if near:
+            phase = 'checking_handoff'
+            near.update(stopped_m=center_distance(x,y,yaw), settled_steers=list(state.steers))
+            if near['stopped_m'] > handoff.FINE_CAPTURE_M:
+                raise RuntimeError('近点交接制动后超过捕获范围')
+            expected = yield from handoff.preview(field, Pose(x,y,yaw), state,
+                                                   case.settings['travel_policy'] != 'no_strafe')
+            near.update(preview_peak_m=expected['peak_distance_m'], passed=True)
     except (RuntimeError, TimeoutError, ValueError) as exc:
         _, angle = field.errors(x,y,yaw)
         distance = center_distance(x, y, yaw)
+        denial = {}
+        if (reservation is not None and case.project.get('fleet_tour', {}).get('supply_stage')
+                and case.parked and not traffic and isinstance(exc, ValueError)
+                and str(exc).startswith('实际路线互锁')):
+            # No FollowPath was admitted. Keep both participants and guards
+            # ticking so an independent review can prove a stationary refusal.
+            denied = time.monotonic()
+            first = len(trace)
+            while len(trace) == first or trace[-1][0] - trace[first][0] < case.hold:
+                if time.monotonic() - denied > case.hold + 2.:
+                    raise TimeoutError('互锁后未取得连续停稳采样') from exc
+                yield
+            denial = dict(denied_s=denied-begin, final_steers=list(state.steers),
+                          tracking_requested=detour['tracking_requested'], commands=counts.copy())
         save(dict(case.settings['navigation'], scene=case.scene, goal=field.goal, tuning=case.settings['nav_tuning'],
                   navigation_passed=False, navigation_outcome=navigation_outcome(case.model, target_base, trace, tracking_since) if trace else None,
-                  final_error_m=distance, yaw_error_rad=angle, final_x=x, final_y=y, failures=[str(exc)]))
+                  final_error_m=distance, yaw_error_rad=angle, final_x=x, final_y=y, failures=[str(exc)], **denial))
         raise
     base_error, yaw_error = field.errors(x,y,yaw)
     error = center_distance(x, y, yaw)
@@ -1016,22 +1190,28 @@ def participant(node, case, call):
                   settle_s=quiet-success, hold_s=case.hold, travel_m=travel, failures=failures)
     outcome = navigation_outcome(case.model, target_base, trace, tracking_since)
     report['navigation_outcome'] = outcome
-    failures.extend(settled_failures(
-        base_error, yaw_error, outcome, case.settings['navigation']['controller'], goal, options,
-        profile=(case.project or {}).get('arrival_profile'), final=bool(case.project and not case.precision),
-        handoff=bool(case.project and case.precision)))
+    report['nav2_action_succeeded'] = not near
+    if near:
+        report['at_cancel'] = report.pop('at_success')
+    else:
+        failures.extend(settled_failures(
+            base_error, yaw_error, outcome, case.settings['navigation']['controller'], goal, options,
+            profile=(case.project or {}).get('arrival_profile'), final=bool(case.project and not case.precision),
+            handoff=bool(case.project and case.precision)))
     if case.settings['nav_tuning'].get('terminal_range_m'):
         if not outcome['terminal_active']:
             failures.append('Missing terminal tracking evidence')
         elif not case.model.holonomic and (outcome['overshoot_m'] > 1e-9 or outcome['reverse_m'] > 1e-9):
             failures.append('Forward approach crossed target or reversed')
-    report['navigation_passed'] = not failures
+    report['navigation_passed'] = not failures and not near
     if case.precision and not failures:
         record_navigation(report)
         reason = acceptance_failure(report, runtime_evidence(report, True), before_precision=True)
         if reason:
             failures.append(reason)
             report['navigation_passed'] = False
+    if near and failures:
+        near['passed'] = False
     if case.precision and not failures:
         requested_xy = options.get('goal_xy_m', goal['xy_goal_tolerance'])
         requested_yaw = options.get('goal_yaw_rad', goal['yaw_goal_tolerance'])
@@ -1067,6 +1247,22 @@ def participant(node, case, call):
                         yield
             except StopIteration as complete:
                 report['precision'] = complete.value
+                # Thirty integrated ticks can span slightly less than 500 ms
+                # on the shared ROS timer. Keep holding the route and voting
+                # in every guarded world step until both clocks are satisfied.
+                if complete.value['passed']:
+                    from vehicle_core.course import DT
+                    deadline = time.monotonic()+case.hold+2.
+                    count = len(fine_frames)
+                    while stopped_span(fine_frames) < case.hold:
+                        if time.monotonic() > deadline or state.twist != Demand():
+                            failures.append('车队共同时间未取得连续停稳采样')
+                            break
+                        phase = 'hold'
+                        fine_step = (*motion_step(case.model, Pose(x, y, yaw), state, Demand(), DT), phase)
+                        while fine_step is not None:
+                            yield
+                    report['channel_hold_ticks'] = len(fine_frames)-count
             except (RuntimeError, TimeoutError, ValueError) as exc:
                 failures.append(str(exc))
                 save(report)
@@ -1079,6 +1275,8 @@ def participant(node, case, call):
             if case.project and field.direction and field.direction.failure:
                 report['precision']['failure'] = field.direction.failure
             failures.append(report['precision']['failure'])
+        elif near and report['precision'] != expected:
+            failures.append('近点精停与停稳后试算不符')
         elif case.project and case.project.get('depart'):
             # A failed arrival must never trigger even the first reverse step.
             validate_arrival(report)
@@ -1087,6 +1285,8 @@ def participant(node, case, call):
             try:
                 report['departure_plan'] = yield from plan_departure(report['precision'])
             except (ValueError, RuntimeError, TimeoutError) as exc:
+                if corridor:
+                    report['rejected_corridor'] = corridor
                 failures.append(f'退站前规划失败，车辆留在本站 · {exc}')
             else:
                 on_step = start_observer() if live_precision else None
@@ -1099,10 +1299,16 @@ def participant(node, case, call):
                 elif (exit_state['final_base'] != report['departure_plan']['start']
                       or exit_state['final_steers'] != report['departure_plan']['steers']):
                     failures.append('实际退站出口或舵角与预规划不符，禁止跟踪下一段')
+    if reservation is not None and case.project.get('fleet_tour'):
+        report['final_steers'] = list(state.steers)
     save(report)
     case.parked = not failures
     if reservation is not None and not failures:
-        release('arrived')
+        try:
+            release('arrived')
+        except ValueError as exc:
+            failures.append(str(exc))
+            raise
     if reservation is None:
         print(json.dumps({k: v for k, v in report.items() if k not in (
             'samples', 'steering', 'plan', 'planner_path', 'navigation_readback')}, allow_nan=False), flush=True)

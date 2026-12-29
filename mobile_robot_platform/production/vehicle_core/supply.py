@@ -18,6 +18,35 @@ STEPS = [
 RELEASE = [1, 2, 4, 7]
 
 
+def receipt_request(index, completed, *, standby=None, previous=None):
+    """Build a JSON-compatible prompt for the simulator, never a clearance signal."""
+    from copy import deepcopy
+    require(type(index) is int and 0 <= index < len(STEPS)-1, "清场只能由实测确认")
+    action, label, stop = STEPS[index]
+    require(type(completed) is int and completed == stop, "回执尚未获准或已过期")
+    choices = [action]
+    if action == "reserve" and standby:
+        choices.append("alternate")
+    return dict(action=action, label=label, choices=choices, completed=completed,
+                previous=deepcopy(previous), standby=standby, source="simulated")
+
+
+class SimulatedReceipts:
+    """Callable adapter for rehearsals. The gate owns timestamps, provenance and clearance."""
+    def __init__(self, *, alternate=False):
+        require(type(alternate) is bool, "备用位选项必须是布尔值")
+        self.alternate = alternate
+
+    def __call__(self, request):
+        action = request["action"]
+        require(request.get("source") == "simulated" and
+                any(key == action and stop == request["completed"] for key, _, stop in STEPS[:-1]),
+                "只能模拟获准的业务回执")
+        choice = "alternate" if self.alternate and action == "reserve" else action
+        require(choice in request["choices"], "备用待命位未配置或回执无效")
+        return choice
+
+
 def validate(settings, models):
     require(set(settings) == {A, B} and all(row["fleet"].get("supply") is True for row in settings.values()),
             "双车补料需要 A、B 两辆车")
@@ -95,8 +124,10 @@ class Supply:
         return {A} if n == 8 else ({B} if n >= RELEASE[ctrl.visit] else set())
 
 
-def verify(events, frames, settings, models):
+def verify(events, frames, settings, models, *, simulated=False):
     """Check each release against the recorded fleet clock and the previous measured arrival."""
+    require(type(simulated) is bool, "补料回执模式无效")
+    receipt_source = "simulated" if simulated else "operator"
     validate(settings, models)
     require(len(events) == len(STEPS), "补料回执不完整")
     stamps = [e["stamp_ns"] for e in events]
@@ -106,7 +137,7 @@ def verify(events, frames, settings, models):
         if key=="reserve" and frames.get("alternate"):
             require("standby" in settings[B]["fleet"],"未预检的待命位")
             key="alternate"
-        require(event["action"] == key and event["source"] == ("measured" if key=="clear" else "operator"),
+        require(event["action"] == key and event["source"] == ("measured" if key=="clear" else receipt_source),
                 "补料回执顺序错误")
         if stop:
             require(frames["arrival"][stop-1] <= stamps[i], "补料确认早于停靠")

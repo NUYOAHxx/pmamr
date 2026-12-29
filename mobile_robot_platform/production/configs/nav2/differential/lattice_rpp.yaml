@@ -17,7 +17,7 @@ controller_server:
     enable_stamped_cmd_vel: true
     odom_topic: "odom"
     costmap_update_timeout: 0.3
-    failure_tolerance: 4.0
+    failure_tolerance: 1.0
     use_realtime_priority: false
     min_x_velocity_threshold: 0.0001
     min_y_velocity_threshold: 0.001

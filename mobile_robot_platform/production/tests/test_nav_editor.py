@@ -23,6 +23,42 @@ class NavigationEditor(unittest.TestCase):
         return (params['planner_server']['ros__parameters']['GridBased'],
                 params['controller_server']['ros__parameters'], text)
 
+    def test_graceful_budgets_reach_each_planner_and_progress_checker(self):
+        from vehicle_core.nav_config import point_strategies, station_strategies, strategy_catalog
+
+        for model in MODELS.values():
+            for catalog in (strategy_catalog, point_strategies, station_strategies):
+                for entry in catalog(model):
+                    if entry['controller'] != 'graceful':
+                        continue
+                    name = entry['planner']
+                    with self.subTest(model=model.name, catalog=catalog.__name__, planner=name):
+                        planner, server, _ = self.render('graceful', entry['nav_tuning'], model, planner=name)
+                        self.assertEqual(server['failure_tolerance'], 1.)
+                        progress = server['progress_checker']
+                        self.assertEqual(progress['required_movement_radius'], .005)
+                        self.assertEqual(progress['movement_time_allowance'], 20.)
+                        if name == 'navfn':
+                            self.assertNotIn('max_planning_time', entry['nav_tuning'])
+                            self.assertNotIn('max_planning_time', planner)
+                        else:
+                            self.assertEqual(planner['max_planning_time'], 8.)
+
+    def test_station_rpp_scales_by_speed_only_when_applied(self):
+        from vehicle_core.nav_config import station_strategies
+        for baseline in (False, True):
+            entry = next(s for s in station_strategies(MODELS['differential'], baseline=baseline)
+                         if s['default'])
+            _, server, _ = self.render('rpp', entry['nav_tuning'], planner='navfn')
+            follow = server['FollowPath']
+            self.assertEqual(follow['use_velocity_scaled_lookahead_dist'], not baseline)
+            if not baseline:
+                self.assertEqual([follow[key] for key in ('min_lookahead_dist', 'lookahead_time',
+                                                          'max_lookahead_dist')], [.2, 1., .6])
+            _, fixed, _ = self.render('rpp', dict(entry['nav_tuning'], rpp_lookahead_m=.48), planner='navfn')
+            self.assertFalse(fixed['FollowPath']['use_velocity_scaled_lookahead_dist'])
+            self.assertEqual(fixed['FollowPath']['lookahead_dist'], .48)
+
     def test_hybrid_and_dwb_weights(self):
         values = dict(angle_quantization_bins=96, smac_cost=3, dwb_obstacle_scale=.04,
                       dwb_path_align_scale=15, dwb_goal_align_scale=12, dwb_path_dist_scale=19,

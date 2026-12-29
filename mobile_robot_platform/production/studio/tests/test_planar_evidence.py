@@ -79,6 +79,17 @@ class PlanarEvidence(unittest.TestCase):
         second = dict(samples=[s.copy() for s in frames])
         verify_fleet_ticks([first, second])
         verify_fleet_precision(first, True)
+        short = [r.copy() for r in frames[1:]]
+        short[-1][0] -= .00004
+        test = dict(first, channel_hold_ticks=0, fleet_precision_samples=short)
+        with self.assertRaisesRegex(ValueError, '共同时间'):
+            verify_fleet_precision(test, True)
+        test['channel_hold_ticks'] = 2
+        short.extend([[i*DT, *frames[-1][1:]] for i in (32,33)])
+        verify_fleet_precision(test, True)
+        short[-1][4] = .00001
+        with self.assertRaisesRegex(ValueError, '共同时间'):
+            verify_fleet_precision(test, True)
         with self.assertRaises(ValueError):
             verify_fleet_precision(first, False)
         frames[-2][1] += .001
@@ -373,6 +384,8 @@ class PlanarEvidence(unittest.TestCase):
         self.assertNotIn('original_tail', row)
         self.assertFalse(row['native_target_passed'])
         for changed in (dict(native_target_passed=True), dict(navigation_guard=dict(stats, limited=1)),
+                        dict(navigation_guard=dict(stats, pivot_steps=1)),
+                        dict(navigation_guard=dict(stats, pivot_steps=-1)),
                         dict(approach_path=dict(info, original_tail=[])),
                         dict(plan=trace['plan'][:-2]+[[.1,.1],trace['plan'][-1]])):
             with self.assertRaises(ValueError):

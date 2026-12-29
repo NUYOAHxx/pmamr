@@ -1,0 +1,1343 @@
+{
+  "map": "fab_map_true",
+  "site": {
+    "sha256": {
+      "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+      "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+    },
+    "resolution": 0.025,
+    "width": 1502,
+    "height": 974,
+    "origin": [
+      -6.475,
+      -6.475,
+      0.0
+    ],
+    "clearance_m": {
+      "static": 0.1,
+      "vehicle": 0.05
+    }
+  },
+  "mode": "offline_world_step",
+  "nav2_closed_loop": false,
+  "studio_auto_compiler_enabled": false,
+  "distinct_cases": 17,
+  "regression": 153,
+  "negative": [
+    {
+      "negative": "one_bay",
+      "denied": true,
+      "reason": "No safe pullout for wait cycle: robot01 -> robot02 -> robot01"
+    },
+    {
+      "negative": "duplicate_bays",
+      "denied": true,
+      "reason": "No safe pullout for wait cycle: robot01 -> robot02 -> robot01"
+    },
+    {
+      "negative": "wall",
+      "denied": true,
+      "reason": "No safe pullout for wait cycle: robot01 -> robot02 -> robot01"
+    },
+    {
+      "negative": "unreleased_first_bay",
+      "denied": true,
+      "reason": "Early channel grant"
+    },
+    {
+      "negative": "short_hold",
+      "denied": true,
+      "reason": "Motion before channel release"
+    },
+    {
+      "negative": "miss_11_um",
+      "denied": true,
+      "reason": "Missed channel precision target"
+    },
+    {
+      "negative": "yaw_0.0101_deg",
+      "denied": true,
+      "reason": "Missed channel precision target"
+    },
+    {
+      "negative": "blocked_resume",
+      "denied": true,
+      "reason": "robot04: parked peer robot03 blocks grant"
+    },
+    {
+      "negative": "fake_wait_graph",
+      "denied": true,
+      "reason": "Channel allocation or wait graph changed"
+    },
+    {
+      "negative": "early_request",
+      "denied": true,
+      "reason": "Goal requested before release"
+    },
+    {
+      "negative": "erase_actual_order",
+      "denied": true,
+      "reason": "Changed actual channel precedence"
+    },
+    {
+      "negative": "erase_priority_cycle",
+      "denied": true,
+      "reason": "Changed priority cycle or channel precedence"
+    },
+    {
+      "negative": "missing_16th_brake",
+      "denied": true,
+      "reason": "Conflict requires an unavailable brake"
+    },
+    {
+      "negative": "exhausted_brake_budget_16",
+      "denied": true,
+      "reason": "Brake trial budget exhausted, no commit"
+    }
+  ],
+  "random_brake_trials": {
+    "count": 400,
+    "seed": 300491,
+    "equals_exhaustive": true,
+    "results": {
+      "0": 136,
+      "infeasible": 257,
+      "2": 2,
+      "1": 5
+    }
+  },
+  "code": {
+    "tools/planar_routes.py": "91542c606c36e5dc2d02e20c8fce1c8f22e4f0663487b48ed8372f30d58064d6",
+    "tools/planar_fleet.py": "8f6044dd1a563aaff0a182070e11195e78cf43091940a5e7e02916b5f8a26f7a",
+    "tools/planar_traffic_stress.py": "84a1cc8d026b2931c8a241b97009e4a1c832253888b522ed164cdcf8d0986ee9",
+    "tests/test_planar_channels.py": "2ca101bd0cf55fe9ec06e7a6b90c4698c8396750307c1ddc35876e1cf998adf1"
+  },
+  "cases": {
+    "parked": {
+      "metrics": {
+        "case": "parked",
+        "vehicles": 2,
+        "ticks": 207,
+        "simulated_s": 3.4499999999999997,
+        "peak_moving": 1,
+        "pair_ticks": 207,
+        "intervention": [
+          {
+            "tick": 100,
+            "seconds": 1.6666666666666667,
+            "brakes": [
+              "robot01"
+            ],
+            "cause": "blocked peer braking sweep: robot01 / robot02"
+          }
+        ],
+        "min_sample_gap_m": 0.0875000000000028,
+        "completed": 0,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "b7c206b5df5daaa89821a4bf89bf2e5b3b62869a700d7c9cbe909da9bbd4e3cf",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.1366250216960907,
+          "intervention_ms": 0.2357920166105032,
+          "max_tick": 2,
+          "thread_ms_at_max": 0.6951249999999978,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.6954999407753348,
+          "world_s": 0.019219119916670024
+        }
+      }
+    },
+    "crossing": {
+      "metrics": {
+        "case": "crossing",
+        "vehicles": 2,
+        "ticks": 223,
+        "simulated_s": 3.716666666666667,
+        "peak_moving": 2,
+        "pair_ticks": 223,
+        "intervention": [
+          {
+            "tick": 115,
+            "seconds": 1.9166666666666667,
+            "brakes": [
+              "robot02"
+            ],
+            "cause": "blocked peer braking sweep: robot01 / robot02"
+          }
+        ],
+        "min_sample_gap_m": 0.11986392748075704,
+        "completed": 0,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "75393076d4559fd5428e545df89e6b049d947d66f510388e32cdd03f33afc11e",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.24645798839628696,
+          "intervention_ms": 0.49400003626942635,
+          "max_tick": 30,
+          "thread_ms_at_max": 0.8343749999999983,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.8347500115633011,
+          "world_s": 0.03183661971706897
+        }
+      }
+    },
+    "head_on": {
+      "metrics": {
+        "case": "head_on",
+        "vehicles": 2,
+        "ticks": 248,
+        "simulated_s": 4.133333333333333,
+        "peak_moving": 2,
+        "pair_ticks": 248,
+        "intervention": [
+          {
+            "tick": 141,
+            "seconds": 2.35,
+            "brakes": [
+              "robot01",
+              "robot02"
+            ],
+            "cause": "blocked peer braking sweep: robot01 / robot02"
+          }
+        ],
+        "min_sample_gap_m": 0.12666666666667736,
+        "completed": 0,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "2e51805b3372006e114376d7787a97b44a357a4fa86670ae0a6c53b29059b3e3",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.17795793246477842,
+          "intervention_ms": 0.6481250748038292,
+          "max_tick": 141,
+          "thread_ms_at_max": 0.6479159999999984,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.6481250748038292,
+          "world_s": 0.03118945681490004
+        }
+      }
+    },
+    "junction": {
+      "metrics": {
+        "case": "junction",
+        "vehicles": 2,
+        "ticks": 1354,
+        "simulated_s": 22.566666666666666,
+        "peak_moving": 1,
+        "pair_ticks": 1354,
+        "intervention": [],
+        "min_sample_gap_m": 1.159999999999937,
+        "completed": 2,
+        "conflicts": 1,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 1,
+        "max_wait_s": 11.283333333333333
+      },
+      "sha256": "e180006a50f014cff7a900377c75a0298681903aade12359747b55304cd5826c",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.13516598846763372,
+          "intervention_ms": null,
+          "max_tick": 1143,
+          "thread_ms_at_max": 2.3911670000000274,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.391457906924188,
+          "world_s": 0.14860467379912734
+        }
+      }
+    },
+    "exchange": {
+      "metrics": {
+        "case": "exchange",
+        "vehicles": 2,
+        "ticks": 1612,
+        "simulated_s": 26.866666666666667,
+        "peak_moving": 1,
+        "pair_ticks": 1612,
+        "intervention": [],
+        "min_sample_gap_m": 0.7900000000000301,
+        "completed": 2,
+        "conflicts": 1,
+        "wait_cycle": [
+          "robot01",
+          "robot02",
+          "robot01"
+        ],
+        "pullout": {
+          "owner": "robot02",
+          "bay": [
+            5.5,
+            6.95,
+            0.0
+          ],
+          "out": [
+            [
+              5.5,
+              5.65
+            ],
+            [
+              5.5,
+              6.95
+            ]
+          ],
+          "resume": [
+            [
+              5.5,
+              6.95
+            ],
+            [
+              2.4,
+              6.95
+            ],
+            [
+              2.4,
+              5.65
+            ]
+          ]
+        },
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "0a341e4ce97c0b276803cb712fb2bfbbaf4aaf3fd74c021e8e608ce4949f4e66",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.11625001206994057,
+          "intervention_ms": null,
+          "max_tick": 852,
+          "thread_ms_at_max": 0.2107089999999756,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.21091592498123646,
+          "world_s": 0.17343503842130303
+        }
+      }
+    },
+    "parallel_8": {
+      "metrics": {
+        "case": "parallel_8",
+        "vehicles": 8,
+        "ticks": 188,
+        "simulated_s": 3.1333333333333333,
+        "peak_moving": 8,
+        "pair_ticks": 5264,
+        "intervention": [],
+        "min_sample_gap_m": 0.7899999999999999,
+        "completed": 8,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "e4958b6dda7683492d9ecc0aff99a300b250ad95bb6f1be21015f3bfa8eb5ddb",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.6830829661339521,
+          "intervention_ms": null,
+          "max_tick": 87,
+          "thread_ms_at_max": 0.7597920000000924,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.7600839016959071,
+          "world_s": 0.10836790304165334
+        }
+      }
+    },
+    "parallel_16": {
+      "metrics": {
+        "case": "parallel_16",
+        "vehicles": 16,
+        "ticks": 188,
+        "simulated_s": 3.1333333333333333,
+        "peak_moving": 16,
+        "pair_ticks": 22560,
+        "intervention": [],
+        "min_sample_gap_m": 0.7899999999999999,
+        "completed": 16,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "0c8d2a0b8245a5421ab52d6e0c709b87f6b61246eb4ad74fe995c71c795880c9",
+      "runs": {
+        "general": {
+          "world_ms_p95": 1.371583086438477,
+          "intervention_ms": null,
+          "max_tick": 38,
+          "thread_ms_at_max": 4.349292000000116,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 4.349750000983477,
+          "world_s": 0.22588925680611283
+        }
+      }
+    },
+    "parallel_32": {
+      "metrics": {
+        "case": "parallel_32",
+        "vehicles": 32,
+        "ticks": 188,
+        "simulated_s": 3.1333333333333333,
+        "peak_moving": 32,
+        "pair_ticks": 93248,
+        "intervention": [],
+        "min_sample_gap_m": 0.7899999999999999,
+        "completed": 32,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "36442766d54d7daf809fc4b043aab5dc3f04fa88b1dfb0a2e432c94bcf7e113a",
+      "runs": {
+        "general": {
+          "world_ms_p95": 3.029832965694368,
+          "intervention_ms": null,
+          "max_tick": 61,
+          "thread_ms_at_max": 5.530707999999995,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 5.531041068024933,
+          "world_s": 0.46980387705843896
+        }
+      }
+    },
+    "queue_8": {
+      "metrics": {
+        "case": "queue_8",
+        "vehicles": 8,
+        "ticks": 7442,
+        "simulated_s": 124.03333333333333,
+        "peak_moving": 2,
+        "pair_ticks": 208376,
+        "intervention": [],
+        "min_sample_gap_m": 0.32999999999999985,
+        "completed": 8,
+        "conflicts": 12,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 6,
+        "max_wait_s": 93.01666666666667
+      },
+      "sha256": "0142fe606b70c3ab878ac4d17489599d19ce9e66cf1b7b455f86ff0b5a2b951d",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.35508291330188513,
+          "intervention_ms": null,
+          "max_tick": 5632,
+          "thread_ms_at_max": 4.989375000000074,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 4.989749984815717,
+          "world_s": 2.389745198772289
+        }
+      }
+    },
+    "queue_16": {
+      "metrics": {
+        "case": "queue_16",
+        "vehicles": 16,
+        "ticks": 14884,
+        "simulated_s": 248.06666666666666,
+        "peak_moving": 2,
+        "pair_ticks": 1786080,
+        "intervention": [],
+        "min_sample_gap_m": 0.32999999999999985,
+        "completed": 16,
+        "conflicts": 56,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 14,
+        "max_wait_s": 217.04999999999998
+      },
+      "sha256": "569ca4dbc625cbff64ccb873999f5a0e75502618f0d56c1f248bcc76ada8ab94",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.602958956733346,
+          "intervention_ms": null,
+          "max_tick": 12507,
+          "thread_ms_at_max": 18.942374999999956,
+          "over_period": 1,
+          "over_heartbeat": 0,
+          "world_ms_max": 18.942959024570882,
+          "world_s": 8.363430686527863
+        }
+      }
+    },
+    "queue_24": {
+      "metrics": {
+        "case": "queue_24",
+        "vehicles": 24,
+        "ticks": 14884,
+        "simulated_s": 248.06666666666666,
+        "peak_moving": 3,
+        "pair_ticks": 4107984,
+        "intervention": [],
+        "min_sample_gap_m": 0.32999999999999985,
+        "completed": 24,
+        "conflicts": 84,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 21,
+        "max_wait_s": 217.04999999999998
+      },
+      "sha256": "ffd98b8c4ea6f662e629633e2405748f2e9333606c4f118eee4b474f5f97b9ac",
+      "runs": {
+        "general": {
+          "world_ms_p95": 0.9760420070961118,
+          "intervention_ms": null,
+          "max_tick": 13731,
+          "thread_ms_at_max": 33.59687499999353,
+          "over_period": 5,
+          "over_heartbeat": 0,
+          "world_ms_max": 33.597375033423305,
+          "world_s": 13.392062402796
+        }
+      }
+    },
+    "ring_8": {
+      "metrics": {
+        "case": "ring_8",
+        "vehicles": 8,
+        "ticks": 7631,
+        "simulated_s": 127.18333333333334,
+        "peak_moving": 1,
+        "pair_ticks": 213668,
+        "intervention": [],
+        "min_sample_gap_m": 0.7900000000000301,
+        "completed": 8,
+        "conflicts": 8,
+        "wait_cycle": [
+          "robot01",
+          "robot02",
+          "robot03",
+          "robot04",
+          "robot05",
+          "robot06",
+          "robot07",
+          "robot08",
+          "robot01"
+        ],
+        "pullout": {
+          "owner": "robot08",
+          "bay": [
+            24.1,
+            6.95,
+            0.0
+          ],
+          "out": [
+            [
+              24.1,
+              5.65
+            ],
+            [
+              24.1,
+              6.95
+            ]
+          ],
+          "resume": [
+            [
+              24.1,
+              6.95
+            ],
+            [
+              2.4,
+              6.95
+            ],
+            [
+              2.4,
+              5.65
+            ]
+          ]
+        },
+        "queued": 6,
+        "max_wait_s": 54.4
+      },
+      "sha256": "035812c8e127273adb1ced2d1dab4394ec4fca94aee2caa23fa41ee3f675eea1",
+      "runs": {
+        "ring": {
+          "world_ms_p95": 0.310625066049397,
+          "intervention_ms": null,
+          "max_tick": 6364,
+          "thread_ms_at_max": 4.894457999999879,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 4.904749919660389,
+          "world_s": 2.0785083626396954
+        }
+      }
+    },
+    "burst_8": {
+      "metrics": {
+        "case": "burst_8",
+        "vehicles": 8,
+        "ticks": 248,
+        "simulated_s": 4.133333333333333,
+        "peak_moving": 8,
+        "pair_ticks": 6944,
+        "intervention": [
+          {
+            "tick": 141,
+            "seconds": 2.35,
+            "brakes": [
+              "robot01",
+              "robot02",
+              "robot03",
+              "robot04",
+              "robot05",
+              "robot06",
+              "robot07",
+              "robot08"
+            ],
+            "cause": "blocked peer braking sweep: robot01 / robot02"
+          }
+        ],
+        "min_sample_gap_m": 0.1266666666665619,
+        "completed": 0,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "af726eb41499c0b3d961b7c2eeb2e902f059ed9f1320f3b8d986a9e6d85f395d",
+      "runs": {
+        "burst-1": {
+          "world_ms_p95": 0.6559159373864532,
+          "intervention_ms": 2.6986250886693597,
+          "max_tick": 141,
+          "thread_ms_at_max": 2.6982080000000073,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.6986250886693597,
+          "world_s": 0.12440042046364397
+        },
+        "burst-2": {
+          "world_ms_p95": 0.646832981146872,
+          "intervention_ms": 2.69520899746567,
+          "max_tick": 141,
+          "thread_ms_at_max": 2.694917000000019,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.69520899746567,
+          "world_s": 0.12401487375609577
+        },
+        "burst-3": {
+          "world_ms_p95": 0.6500829476863146,
+          "intervention_ms": 2.717916970141232,
+          "max_tick": 141,
+          "thread_ms_at_max": 2.7177090000000126,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.717916970141232,
+          "world_s": 0.12431728770025074
+        }
+      },
+      "studio_clock": true,
+      "baseline_folder": "/tmp/mrp-site29/traffic/optimized/before-1",
+      "before_world_step_ms": 83.51699996273965,
+      "after_world_step_median_ms": 2.6986250886693597,
+      "matches_before_trace": true
+    },
+    "burst_16": {
+      "metrics": {
+        "case": "burst_16",
+        "vehicles": 16,
+        "ticks": 248,
+        "simulated_s": 4.133333333333333,
+        "peak_moving": 16,
+        "pair_ticks": 29760,
+        "intervention": [
+          {
+            "tick": 141,
+            "seconds": 2.35,
+            "brakes": [
+              "robot01",
+              "robot02",
+              "robot03",
+              "robot04",
+              "robot05",
+              "robot06",
+              "robot07",
+              "robot08",
+              "robot09",
+              "robot10",
+              "robot11",
+              "robot12",
+              "robot13",
+              "robot14",
+              "robot15",
+              "robot16"
+            ],
+            "cause": "blocked peer braking sweep: robot01 / robot02"
+          }
+        ],
+        "min_sample_gap_m": 0.1266666666665619,
+        "completed": 0,
+        "conflicts": 0,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 0,
+        "max_wait_s": 0.0
+      },
+      "sha256": "966cd22730907f1455dead48af38b56c334b71a771274f42473c5e86f08071f2",
+      "runs": {
+        "burst-1": {
+          "world_ms_p95": 1.294707995839417,
+          "intervention_ms": 6.001417059451342,
+          "max_tick": 141,
+          "thread_ms_at_max": 6.0011249999999965,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 6.001417059451342,
+          "world_s": 0.2570025308523327
+        },
+        "burst-2": {
+          "world_ms_p95": 1.2975409626960754,
+          "intervention_ms": 5.922459065914154,
+          "max_tick": 141,
+          "thread_ms_at_max": 5.922082999999967,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 5.922459065914154,
+          "world_s": 0.25688449980225414
+        },
+        "burst-3": {
+          "world_ms_p95": 1.46566703915596,
+          "intervention_ms": 5.987667012959719,
+          "max_tick": 141,
+          "thread_ms_at_max": 5.987416000000023,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 5.987667012959719,
+          "world_s": 0.26522438367828727
+        }
+      },
+      "studio_clock": true,
+      "baseline_folder": "/tmp/mrp-site29/traffic/optimized/before-1",
+      "before_world_step_ms": 29479.0588329779,
+      "after_world_step_median_ms": 5.987667012959719,
+      "matches_before_trace": true
+    },
+    "channel_detour": {
+      "metrics": {
+        "case": "channel_detour",
+        "vehicles": 2,
+        "ticks": 1834,
+        "simulated_s": 30.566666666666666,
+        "peak_moving": 1,
+        "pair_ticks": 1834,
+        "intervention": [],
+        "min_sample_gap_m": 0.36000000000000737,
+        "completed": 2,
+        "conflicts": 1,
+        "wait_cycle": [],
+        "pullout": null,
+        "queued": 1,
+        "max_wait_s": 15.5,
+        "wait_cycles": [],
+        "intent_conflicts": [],
+        "bay_grants": [],
+        "arrivals": [
+          [
+            15.5,
+            "robot02"
+          ],
+          [
+            30.566666666666666,
+            "robot01"
+          ]
+        ]
+      },
+      "sha256": "04afbab5bd30d4c3718e644559198be894a725a35abea3ecff7ccd16ed6b3682",
+      "runs": {
+        "channels": {
+          "world_ms_p95": 0.1344160409644246,
+          "intervention_ms": null,
+          "max_tick": 694,
+          "thread_ms_at_max": 0.383207999999996,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.3951250109821558,
+          "world_s": 0.21159798884764314
+        },
+        "repeat": {
+          "world_ms_p95": 0.12850004713982344,
+          "intervention_ms": null,
+          "max_tick": 58,
+          "thread_ms_at_max": 0.2375420000000003,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 0.2763329539448023,
+          "world_s": 0.20839316537603736
+        }
+      },
+      "studio_clock": true,
+      "studio_motion": true,
+      "measured_stops": [
+        {
+          "robot": "robot01",
+          "center_mm": 4.1744385725905886e-11,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 0.0,
+              "granted_s": 15.5,
+              "released_s": 30.566666666666666,
+              "blockers": [
+                "robot02"
+              ],
+              "points": 6,
+              "path": [
+                [
+                  2.4,
+                  5.82
+                ],
+                [
+                  3.6,
+                  5.82
+                ],
+                [
+                  3.6,
+                  6.3
+                ],
+                [
+                  4.3,
+                  6.3
+                ],
+                [
+                  4.3,
+                  5.82
+                ],
+                [
+                  5.5,
+                  5.82
+                ]
+              ],
+              "channel_after": [
+                "robot02:arrived"
+              ]
+            }
+          ]
+        },
+        {
+          "robot": "robot02",
+          "center_mm": 4.1744385725905886e-11,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 0.0,
+              "granted_s": 0.0,
+              "released_s": 15.5,
+              "blockers": [],
+              "points": 6,
+              "path": [
+                [
+                  2.4,
+                  6.87
+                ],
+                [
+                  3.6,
+                  6.87
+                ],
+                [
+                  3.6,
+                  6.3
+                ],
+                [
+                  4.3,
+                  6.3
+                ],
+                [
+                  4.3,
+                  6.87
+                ],
+                [
+                  5.5,
+                  6.87
+                ]
+              ],
+              "channel_after": []
+            }
+          ]
+        }
+      ]
+    },
+    "double_exchange": {
+      "metrics": {
+        "case": "double_exchange",
+        "vehicles": 4,
+        "ticks": 3050,
+        "simulated_s": 50.833333333333336,
+        "peak_moving": 2,
+        "pair_ticks": 18300,
+        "intervention": [],
+        "min_sample_gap_m": 0.5399999999999723,
+        "completed": 4,
+        "conflicts": 4,
+        "wait_cycle": [
+          "robot01",
+          "robot02",
+          "robot01"
+        ],
+        "pullout": null,
+        "queued": 1,
+        "max_wait_s": 4.0,
+        "wait_cycles": [
+          [
+            "robot01",
+            "robot02",
+            "robot01"
+          ],
+          [
+            "robot03",
+            "robot04",
+            "robot03"
+          ]
+        ],
+        "intent_conflicts": [
+          [
+            "robot01",
+            "robot02"
+          ],
+          [
+            "robot03",
+            "robot04"
+          ]
+        ],
+        "bay_grants": [
+          [
+            0.0,
+            4.0,
+            "robot02"
+          ],
+          [
+            4.0,
+            8.0,
+            "robot04"
+          ]
+        ],
+        "arrivals": [
+          [
+            17.066666666666666,
+            "robot01"
+          ],
+          [
+            21.383333333333333,
+            "robot03"
+          ],
+          [
+            38.266666666666666,
+            "robot04"
+          ],
+          [
+            50.833333333333336,
+            "robot02"
+          ]
+        ]
+      },
+      "sha256": "c9bf88e0217173d407c942e6f0618a00e9e620253c4ac0c4049d2970fc8a6312",
+      "runs": {
+        "channels": {
+          "world_ms_p95": 0.22533407900482416,
+          "intervention_ms": null,
+          "max_tick": 1827,
+          "thread_ms_at_max": 2.6411669999999443,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.6415000902488828,
+          "world_s": 0.5371445252094418
+        },
+        "repeat": {
+          "world_ms_p95": 0.22849999368190765,
+          "intervention_ms": null,
+          "max_tick": 1827,
+          "thread_ms_at_max": 2.874833000000021,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.8751249192282557,
+          "world_s": 0.5391339136986062
+        }
+      },
+      "studio_clock": true,
+      "studio_motion": true,
+      "measured_stops": [
+        {
+          "robot": "robot01",
+          "center_mm": 1.1546319456101628e-11,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 8.0,
+              "granted_s": 8.0,
+              "released_s": 17.066666666666666,
+              "blockers": [],
+              "points": 2,
+              "path": [
+                [
+                  2.4,
+                  5.82
+                ],
+                [
+                  5.5,
+                  5.82
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "robot": "robot02",
+          "center_mm": 1.3557455178480057e-11,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "bay",
+              "requested_s": 0.0,
+              "granted_s": 0.0,
+              "released_s": 4.0,
+              "blockers": [],
+              "points": 2,
+              "path": [
+                [
+                  5.5,
+                  5.82
+                ],
+                [
+                  5.5,
+                  6.87
+                ]
+              ]
+            },
+            {
+              "kind": "goal",
+              "requested_s": 38.266666666666666,
+              "granted_s": 38.266666666666666,
+              "released_s": 50.833333333333336,
+              "blockers": [],
+              "points": 3,
+              "path": [
+                [
+                  5.5,
+                  6.869999999999973
+                ],
+                [
+                  2.4,
+                  6.869999999999973
+                ],
+                [
+                  2.4,
+                  5.82
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "robot": "robot03",
+          "center_mm": 1.1013412404281553e-10,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 8.0,
+              "granted_s": 8.0,
+              "released_s": 21.383333333333333,
+              "blockers": [],
+              "points": 2,
+              "path": [
+                [
+                  10.55,
+                  5.82
+                ],
+                [
+                  15.4,
+                  5.82
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "robot": "robot04",
+          "center_mm": 1.103630933628286e-10,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "bay",
+              "requested_s": 0.0,
+              "granted_s": 4.0,
+              "released_s": 8.0,
+              "blockers": [
+                "robot02"
+              ],
+              "points": 2,
+              "path": [
+                [
+                  15.4,
+                  5.82
+                ],
+                [
+                  15.4,
+                  6.87
+                ]
+              ]
+            },
+            {
+              "kind": "goal",
+              "requested_s": 21.383333333333333,
+              "granted_s": 21.383333333333333,
+              "released_s": 38.266666666666666,
+              "blockers": [],
+              "points": 3,
+              "path": [
+                [
+                  15.4,
+                  6.869999999999973
+                ],
+                [
+                  10.55,
+                  6.869999999999973
+                ],
+                [
+                  10.55,
+                  5.82
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "priority_cycle": {
+      "metrics": {
+        "case": "priority_cycle",
+        "vehicles": 3,
+        "ticks": 4469,
+        "simulated_s": 74.48333333333333,
+        "peak_moving": 1,
+        "pair_ticks": 13407,
+        "intervention": [],
+        "min_sample_gap_m": 0.5400000000000913,
+        "completed": 3,
+        "conflicts": 3,
+        "wait_cycle": [
+          "robot01",
+          "robot03",
+          "robot02",
+          "robot01"
+        ],
+        "pullout": null,
+        "queued": 2,
+        "max_wait_s": 36.016666666666666,
+        "wait_cycles": [
+          [
+            "robot01",
+            "robot03",
+            "robot02",
+            "robot01"
+          ]
+        ],
+        "intent_conflicts": null,
+        "bay_grants": [],
+        "arrivals": [
+          [
+            7.033333333333333,
+            "robot03"
+          ],
+          [
+            36.016666666666666,
+            "robot01"
+          ],
+          [
+            74.48333333333333,
+            "robot02"
+          ]
+        ]
+      },
+      "sha256": "b1fba89a9b20d5d210ed9d067ce9794b9b50f5d16a6f6930e2188132a8ea96de",
+      "runs": {
+        "priority": {
+          "world_ms_p95": 0.1587499864399433,
+          "intervention_ms": null,
+          "max_tick": 4419,
+          "thread_ms_at_max": 2.2041670000000346,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.2044579964131117,
+          "world_s": 0.5962969909887761
+        },
+        "priority-repeat": {
+          "world_ms_p95": 0.14908297453075647,
+          "intervention_ms": null,
+          "max_tick": 4419,
+          "thread_ms_at_max": 2.2318749999999943,
+          "over_period": 0,
+          "over_heartbeat": 0,
+          "world_ms_max": 2.2322910372167826,
+          "world_s": 0.5886593549512327
+        }
+      },
+      "studio_clock": true,
+      "studio_motion": true,
+      "measured_stops": [
+        {
+          "robot": "robot01",
+          "center_mm": 4.0323300254385686e-10,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 0.0,
+              "granted_s": 7.033333333333333,
+              "released_s": 36.016666666666666,
+              "blockers": [
+                "robot03"
+              ],
+              "points": 3,
+              "path": [
+                [
+                  2.4,
+                  5.82
+                ],
+                [
+                  10.55,
+                  5.82
+                ],
+                [
+                  7.9,
+                  5.82
+                ]
+              ],
+              "priority_cycle": [
+                "robot01",
+                "robot03",
+                "robot02",
+                "robot01"
+              ],
+              "channel_after": [
+                "robot03:arrived"
+              ]
+            }
+          ]
+        },
+        {
+          "robot": "robot02",
+          "center_mm": 6.928360995408551e-11,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 0.0,
+              "granted_s": 36.016666666666666,
+              "released_s": 74.48333333333333,
+              "blockers": [
+                "robot01",
+                "robot03"
+              ],
+              "points": 5,
+              "path": [
+                [
+                  5.5,
+                  4.3
+                ],
+                [
+                  5.5,
+                  6.87
+                ],
+                [
+                  10.55,
+                  6.87
+                ],
+                [
+                  5.5,
+                  6.87
+                ],
+                [
+                  5.5,
+                  8.1
+                ]
+              ],
+              "priority_cycle": [
+                "robot01",
+                "robot03",
+                "robot02",
+                "robot01"
+              ],
+              "channel_after": [
+                "robot03:arrived",
+                "robot01:arrived"
+              ]
+            }
+          ]
+        },
+        {
+          "robot": "robot03",
+          "center_mm": 1.7763568394002505e-12,
+          "yaw_deg": 0.0,
+          "hold_s": 0.5,
+          "routes": [
+            {
+              "kind": "goal",
+              "requested_s": 0.0,
+              "granted_s": 0.0,
+              "released_s": 7.033333333333333,
+              "blockers": [],
+              "points": 2,
+              "path": [
+                [
+                  10.55,
+                  5.82
+                ],
+                [
+                  10.55,
+                  8.1
+                ]
+              ],
+              "priority_cycle": [
+                "robot01",
+                "robot03",
+                "robot02",
+                "robot01"
+              ],
+              "channel_after": []
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

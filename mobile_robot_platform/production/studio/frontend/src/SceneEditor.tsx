@@ -530,8 +530,10 @@ export default function SceneEditor({
         {!stop && (
           <>
             {' '}
-            <p>自由点适合通道和等待区，机台工位适合对接设备。</p>
-            {t.synthetic ? null : !s.roots.length ? (
+            {t.site && single ? (
+              <p>搜索只使用现场二维地图，无需 USD。加入后可在地图上拖动自由工位，或在属性中修改名称和朝向。</p>
+            ) : <p>自由点适合通道和等待区，机台工位适合对接设备。</p>}
+            {t.synthetic || (t.site && single && !s.roots.length) ? null : !s.roots.length ? (
               <p>当前场景未配置已审核机台，不能添加表面工位。</p>
             ) : (
               <button className="wide" disabled={loading || !!error || stops.length >= 24} onClick={newStop}>

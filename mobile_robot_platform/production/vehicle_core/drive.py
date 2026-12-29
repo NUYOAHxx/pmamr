@@ -348,6 +348,9 @@ class PrecisionApproach:
         for x in sorted(candidates, key=duration):
             setup = rel if x == rel.x else Pose(x, rel.y, 0.)
             if self.pose_free is None or self._point_clear(rel, setup):
+                if (self.pose_free and not self.gate and self.model.reverse > 0
+                        and self._closer_diagonal(rel, setup)):
+                    return
                 self.run_in = 0.
                 self.back = -x
                 self.leg = 'back' if x != rel.x else 'diagonal'
@@ -369,6 +372,38 @@ class PrecisionApproach:
                         self.leg = 'offset' if first else 'diagonal'
                         return
         self.leg = 'blocked'
+
+    def _closer_diagonal(self, rel, setup):
+        """Limit the swing of an offset body centre during a point correction.
+
+        A direct move to the axle goal can swing the centre farther away
+        than its original error. Compare short final straight segments within
+        that error budget. Keep the direct manoeuvre if it already fits.
+        """
+        target = self.model.center(Pose(0., 0., 0.))
+        def distance(p):
+            center = self.model.center(p)
+            return hypot(center.x-target.x, center.y-target.y)
+        budget = distance(rel)
+        if budget < FINE_XY_M:
+            return False
+        def peak(start, end_x):
+            yaw = atan2(-start.y, end_x-start.x)
+            if start.x > end_x:
+                yaw = wrap(yaw+pi)
+            return max(distance(start), distance(Pose(start.x, start.y, yaw)),
+                       distance(Pose(end_x, 0., yaw)), abs(end_x))
+        if peak(setup, 0.) <= budget + FINE_XY_M:
+            return False
+        options = [sign*budget*i/16 for sign in (-1, 1) for i in range(1, 17)]
+        for end in sorted(options, key=lambda e: peak(rel, e)):
+            if peak(rel, end) > budget + FINE_XY_M:
+                break
+            if self._point_clear(rel, rel, end):
+                self.run_in = -end
+                self.leg = 'diagonal'
+                return True
+        return False
 
     def _point_clear(self, rel, setup, end_x=0.):
         yaw = atan2(-setup.y, end_x-setup.x)

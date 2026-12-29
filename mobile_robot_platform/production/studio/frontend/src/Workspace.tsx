@@ -242,7 +242,7 @@ export function isPointGoal(d: Draft) {
 
 function pointJobs(source: Draft) {
   const fleet = source.mode === 'fleet' && source.fleet_plan
-  if (!fleet || fleet.auto || fleet.zones?.length || fleet.supply || fleet.routes?.some(Boolean)) return
+  if (!fleet || fleet.zones?.length || fleet.supply || fleet.routes?.some(Boolean) || (fleet.auto && fleet.standby)) return
   return fleet
 }
 
@@ -339,11 +339,14 @@ export function NavigationChoices({ draft: d, edit, template: t, precisionSlot, 
   const precision = d.mode === 'fleet' ? !!d.fleet_plan?.precision_stop : d.precision_stop ?? (gate && (!graceful || !!d.entry_mm))
   const stationEntry = gate && precision && (d.precision_stop === true || !!d.entry_mm)
   const showSamples = pointTask || stationEntry
+  const siteTour = t.site && stationEntry
   // Sort display rows only. Keep the catalog order for defaults, ties and unmeasured combinations.
   const rows = strategies.map(strategy => ({
     strategy,
     sample: showSamples ? strategySample(strategy.evidence, gate, precision) : undefined,
   })).sort((a, b) => {
+    // Old synthetic six-stop scores do not rank the new site preset.
+    if (siteTour && !!a.strategy.default !== !!b.strategy.default) return a.strategy.default ? -1 : 1
     if (!a.sample || !b.sample) return Number(!!b.sample) - Number(!!a.sample)
     return b.sample.passed / b.sample.total - a.sample.passed / a.sample.total
   })
@@ -573,7 +576,7 @@ export function NavigationChoices({ draft: d, edit, template: t, precisionSlot, 
           </div>
           {showSamples && (
             <p className="strategyPresetLegend">
-              {gate ? '精停开启 · 按一次巡回完成的站数排序，未执行站计入六站总数。' : `精停${precision ? '开启' : '关闭'} · 按历史四个目标的通过数排序（固定两点、切片两点）。`}
+              {siteTour ? '首项为工位建议组合，其余按历史六站完成数排序。' : gate ? '精停开启 · 按一次巡回完成的站数排序，未执行站计入六站总数。' : `精停${precision ? '开启' : '关闭'} · 按历史四个目标的通过数排序（固定两点、切片两点）。`}
               历史合成场和切片样本仅供对照，不能代表当前地图的成功率。
             </p>
           )}
@@ -596,12 +599,13 @@ export function NavigationChoices({ draft: d, edit, template: t, precisionSlot, 
                   >
                     <span className="presetMain">
                       <strong>{s.name}</strong>
+                      {siteTour && s.default && <em className="presetTag">工位建议</em>}
                       {chosen && <em className="presetTag">{matches ? '参数一致' : '当前组合'}</em>}
                     </span>
                     {showSamples && (sample ? (
                       <em className="presetEvidence">{gate ? '六站' : '单点'} {sample.passed}/{sample.total}</em>
                     ) : (
-                      <em className="presetEvidence is-none">{gate ? '暂无巡回样本' : '暂无单点样本'}</em>
+                      <em className="presetEvidence is-none">{gate ? '无同参数六站样本' : '暂无单点样本'}</em>
                     ))}
                   </button>
                   {open && sample && <p className="strategyPresetLegend">{sample.detail}</p>}

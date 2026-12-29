@@ -1,0 +1,139 @@
+/* Keep the search action labelled when the rest of the toolbar switches to icons. */
+.engineering .planBar > button.siteSearchTool {
+  width: auto;
+  padding-inline: 9px !important;
+  font-size: 12.5px !important;
+  gap: 5px !important;
+  color: #0756aa;
+}
+.siteSearch {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.siteSearchHead,
+.siteSearchRow label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.siteSearchHead {
+  justify-content: space-between;
+}
+.siteSearch .siteSearchScope {
+  display: block;
+  padding: 7px 9px;
+  background: #eef5fe;
+  border-radius: 7px;
+  color: #314f70;
+  font-size: 12px;
+}
+.siteSearchHead button,
+.siteSearchRow button.ghost {
+  padding: 4px 6px;
+  min-height: 30px;
+  min-width: 30px;
+  font-size: 12px;
+  color: #0756aa;
+}
+.siteSearchMode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  background: #edf1f6;
+  border-radius: 8px;
+}
+.siteSearchMode button {
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.siteSearchMode button[aria-pressed=true] {
+  color: #0756aa;
+  background: white;
+  box-shadow: 0 1px 3px #14284120;
+}
+.siteSearchRow .siteDistances {
+  display: block;
+  color: #314f70;
+}
+.siteSearchActions {
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 6px;
+  padding-block: 7px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.siteSearchActions button {
+  min-height: 36px;
+  padding: 6px 3px;
+  font-size: 12px;
+}
+.siteSearchActions button.primary:not(:disabled) {
+  color: white;
+  background: #0765c7;
+}
+.siteSearchActions button.primary:hover:not(:disabled) {
+  background: #0056ac;
+}
+.siteSearchActions button.primary::before,
+.siteSearchActions button.primary::after {
+  display: none;
+}
+.siteSearchGroup > strong {
+  display: block;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #eff3f8;
+  color: #44536a;
+  font-size: 12px;
+}
+.siteSearchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 38px;
+  align-items: center;
+  column-gap: 4px;
+  padding: 4px 3px 7px 7px;
+  border-radius: 7px;
+  scroll-margin-block: 56px 8px;
+}
+.siteSearchRow[data-active],
+.siteSearchRow:has(input:checked) {
+  background: #eff6ff;
+}
+.siteSearchRow[data-active] {
+  box-shadow: inset 3px 0 #0071e3;
+}
+.siteSearchRow label {
+  min-height: 30px;
+  color: #293343;
+  cursor: pointer;
+}
+.siteSearchRow label:has(input:disabled) {
+  cursor: default;
+}
+.siteSearchRow span {
+  font-size: 12px;
+  color: #586579;
+}
+.siteSearchRow[data-state="可用"] span {
+  color: #007363;
+}
+.siteSearchRow small {
+  display: block;
+  grid-column: 1 / -1;
+  padding-right: 4px;
+}
+.siteSearchRow[data-state="受限"] :is(small, span),
+.siteSearch [role="alert"] {
+  color: #b32538;
+}

@@ -49,7 +49,7 @@ class SiteMap(TestCase):
         for path, contents in values.items():
             self.assertEqual((export_nav2.OUTPUT/path).read_text(), contents)
             self.assertEqual(contents.count('resolution: 0.025\n'), 2)
-            self.assertIn('failure_tolerance: 4.0', contents)
+            self.assertIn('failure_tolerance: 1.0\n', contents)
             self.assertIn('footprint_padding: 0.1', contents)
 
     def test_example_references_and_endpoints(self):
@@ -96,8 +96,20 @@ class SiteMap(TestCase):
             self.assertEqual(view['resolution'], .025)
             self.assertTrue(all(c['status'] == 'ok' for c in view['preflight']))
             self.assertTrue(all(m['settings']['nav_tuning']['local_resolution_m'] == .025 for m in payload['members']))
-        draft.fleet_plan.auto = True
-        with self.assertRaisesRegex(ValueError, '自动通道'):
+            self.assertNotIn('auto_channel', payload)
+            self.assertFalse(any('channel' in rule for rule in payload['reservations'].values()))
+            draft.fleet_plan.auto = True
+            preview, automatic, _ = compile_project(self.store, draft)
+            self.assertEqual(automatic['members'], payload['members'])
+            self.assertEqual(preview['preflight'], view['preflight'])
+            self.assertEqual(preview['auto_channel'], automatic['auto_channel'])
+            self.assertFalse(preview['auto_channel']['formal_acceptance'])
+            self.assertTrue(all(rule['channel'] == 1 for rule in automatic['reservations'].values()))
+            self.assertNotEqual(view['key'], preview['key'])
+            draft.fleet_plan.auto = False
+            self.assertEqual(compile_project(self.store, draft)[1], payload)
+        draft.fleet_plan.zones = [{'kind': 'junction'}]
+        with self.assertRaisesRegex(ValueError, '交通区'):
             compile_project(self.store, draft)
 
     def test_frozen_readback_rejects_missing_and_changed_values(self):
@@ -144,6 +156,26 @@ class SiteAPI(IsolatedAsyncioTestCase):
                 site, sample = start['templates'][:2]
                 self.assertTrue(site['site'] and sample['synthetic'])
                 draft = site['draft']
+                result = (await client.post('/api/site-stations', json=draft)).raise_for_status().json()
+                self.assertEqual([r['id'] for r in result['rows'] if r['status'] == 'ok'],
+                                 ['A1', 'A2', 'A3', 'B1', 'B3', 'C1', 'C2', 'C3'])
+                self.assertEqual(result['clearance_mm'], 100)
+                self.assertFalse(result['closest'])
+                close = (await client.post('/api/site-stations?closest=true', json=draft)).raise_for_status().json()
+                self.assertTrue(close['closest'])
+                self.assertTrue(close['robust'])
+                self.assertEqual([r['id'] for r in close['rows'] if r['gate_reserve_mm']],
+                                 ['A3', 'B3', 'C3'])
+                self.assertEqual(close['clearance_mm'], 100)
+                self.assertTrue(all(r['status'] == 'ok' for r in close['rows']))
+                self.assertEqual([s['id'] for s in close['rows']], [s['id'] for s in result['rows']])
+                for row in close['rows']:
+                    if row['status'] == 'ok':
+                        self.assertGreater(row['machine_gap_mm'], 100)
+                        self.assertGreater(row['margin_mm'], 100)
+                        self.assertGreater(row['exit_mm'], 0)
+                        self.assertGreater(row['entry_mm'], 0)
+                        self.assertGreaterEqual(row['gate_min_margin_mm'], 100)
                 self.assertEqual(draft['start'], [1.5, 6., 0.])
                 self.assertEqual(draft['goal'], [5., 6., 0.])
                 scene = (await client.post('/api/scene/'+draft['source'])).raise_for_status().json()

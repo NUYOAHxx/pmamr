@@ -1,0 +1,14 @@
+{"negative": "one_bay", "denied": true, "reason": "No safe pullout for wait cycle: robot01 -> robot02 -> robot01"}
+{"negative": "duplicate_bays", "denied": true, "reason": "No safe pullout for wait cycle: robot01 -> robot02 -> robot01"}
+{"negative": "wall", "denied": true, "reason": "No safe pullout for wait cycle: robot01 -> robot02 -> robot01"}
+{"negative": "unreleased_first_bay", "denied": true, "reason": "Early channel grant"}
+{"negative": "short_hold", "denied": true, "reason": "Motion before channel release"}
+{"negative": "miss_11_um", "denied": true, "reason": "Missed channel precision target"}
+{"negative": "yaw_0.0101_deg", "denied": true, "reason": "Missed channel precision target"}
+{"negative": "blocked_resume", "denied": true, "reason": "robot04: parked peer robot03 blocks grant"}
+{"negative": "fake_wait_graph", "denied": true, "reason": "Channel allocation or wait graph changed"}
+{"negative": "early_request", "denied": true, "reason": "Goal requested before release"}
+{"negative": "erase_actual_order", "denied": true, "reason": "Changed actual channel precedence"}
+{"negative": "erase_priority_cycle", "denied": true, "reason": "Changed priority cycle or channel precedence"}
+{"negative": "missing_16th_brake", "denied": true, "reason": "Conflict requires an unavailable brake"}
+{"negative": "exhausted_brake_budget_16", "denied": true, "reason": "Brake trial budget exhausted, no commit"}

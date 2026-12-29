@@ -160,6 +160,7 @@ class FreeRoute(unittest.TestCase):
         expected = [s['gate'] for s in check['stations'] for _ in range(2)]
         self.assertEqual([p['gate'] for p in data['entries']], expected)
         self.assertEqual(data['station_flags'], [False]*4)
+        self.assertTrue(all('turn_rad' not in e and 'exit_gate' not in e for e in data['entries']))
         for i in range(4):
             self.assertFalse(project_leg(data, view['key'], i)['depart'])
 
@@ -178,6 +179,26 @@ class FreeRoute(unittest.TestCase):
             self.assertTrue(fine['passed'], fine['failure'])
             self.assertLess(fine['reverse_m'], .1)
             self.assertLessEqual(fine['center_error_m'], .00001)
+
+    def test_omni_joins_remaining_automatic_stroke_without_backing_up(self):
+        from tools.planar_field import insertion_goal
+        for name in ('mecanum', 'orthogonal_omni', 'dual_steer'):
+            with self.subTest(model=name):
+                view, data, model = compile_project(self.store, self.draft(model=name))
+                field = ProjectField(project_leg(data, view['key'], 0), model)
+                self.assertTrue(field.entry['automatic'])
+                start = model.base(field.destination.compose(Pose(-.068, .008, .217)))
+                original = Pose(*field.goal)
+                self.assertEqual(insertion_goal(field, model, start, False), original)
+                fine = precision_trial(field, model, start)
+                self.assertTrue(fine['passed'], fine['failure'])
+                self.assertLessEqual(fine['peak_distance_m'], fine['start_distance_m']+1.e-5)
+                self.assertAlmostEqual(fine['gate_error_m'], .012, delta=1.e-5)
+                self.assertEqual(Pose(*field.goal), original)
+                self.assertTrue(departure_trial(field, model, fine)['passed'])
+                view, data, model = compile_project(self.store, self.draft(model=name, entry_mm=80))
+                explicit = ProjectField(project_leg(data, view['key'], 0), model)
+                self.assertEqual(insertion_goal(explicit, model, start, True), original)
 
     def test_home_is_direct_every_cycle_even_with_a_namesake(self):
         stop = dict(self.stops[0], id='返回起点')
@@ -238,6 +259,8 @@ class FreeRoute(unittest.TestCase):
                              columns=['seconds','x','y','yaw','v','w','vy'],
                              samples=[[i/60., *field.goal, 0., 0., 0.] for i in range(31)])
                 verify_project_trace(trace, leg, True)
+                with self.assertRaisesRegex(ValueError, '扫掠证据'):
+                    verify_project_trace(dict(trace, departure_sweep_version=1), leg, True)
                 for bad in (dict(start=fine['final_base']), dict(steers=[99.]), dict(goal=data['stops'][1][1])):
                     with self.assertRaises(ValueError):
                         advance_route(data, leg, dict(trace, departure_plan=plan | bad), True)

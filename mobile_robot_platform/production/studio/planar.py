@@ -140,7 +140,8 @@ def fleet_rows(path, code, payload, key):
         for trace in packet['members']:
             if type(trace.get('peer_brakes')) is not int or trace['peer_brakes'] < 0:
                 raise ValueError('缺少车队联合制动记录')
-            verify_fleet_precision(trace, payload['precision_stop'])
+            parked = payload.get('fleet_tour') and payload['reservations'][trace['robot']].get('hold')
+            verify_fleet_precision(trace, payload['precision_stop'] and not parked)
         verify_routes(packet['members'], payload)
     if 'reservations' in payload:
         verify_reservations(packet['members'], payload['reservations'])
@@ -170,13 +171,18 @@ def fleet_rows(path, code, payload, key):
         if payload.get('fleet_protocol') == 2:
             verify_fleet_readback(trace, member, model)
         verify_guard(trace, member, model, not trace.get('failures'))
+        if payload.get('fleet_tour') and payload['reservations'][name].get('hold'):
+            from .fleet_tour import verify_parked
+            verify_parked(trace, member, packet['members'])
+            rows.append(dict(robot=name, parked=True, passed=None, failures=[]))
+            continue
         dest = path.parent/f'{i+1}-project.json'
         with dest.open('x') as out:
             json.dump(trace, out, allow_nan=False)
         row = result(dest, 0, 'project', **config['navigation'], tuning=config['nav_tuning'], model=model.name,
                      precision=member.get('precision_stop', False))
         if row['passed']:
-            verify_arrival_samples(trace, member, model)
+            verify_arrival_samples(trace, payload | member, model)
             if trace.get('precision', {}).get('smooth_approach'):
                 from .planar_evidence import verify_smooth_approach
                 verify_smooth_approach(trace['precision'], payload | member, model)

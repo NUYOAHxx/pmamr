@@ -230,10 +230,19 @@ class PointStrategies(unittest.TestCase):
 
         points = []
         tours = []
+        live = station_strategies(MODELS['differential'])
+        rpp = next(s for s in live if s['default'])
+        self.assertNotIn('evidence', with_samples('differential', [rpp], station=True)[0])
         with patch('vehicle_core.nav_config.graceful_profile', recorded_graceful):
             for name, model in MODELS.items():
                 points.extend(with_samples(name, point_strategies(model)))
-                tours.extend(with_samples(name, station_strategies(model), station=True))
+                recorded = station_strategies(model)
+                # The six-station recordings predate speed-scaled lookahead.
+                for item in recorded:
+                    if name == 'differential' and item['default']:
+                        for key in ('rpp_min_m', 'rpp_time_s', 'rpp_max_m'):
+                            item['nav_tuning'].pop(key)
+                tours.extend(with_samples(name, recorded, station=True))
         self.assertEqual(len(points), 49)
         for mode, expected in [('on', 100), ('off', 37)]:
             matched = [item['evidence'][mode] for item in points if mode in item['evidence']]

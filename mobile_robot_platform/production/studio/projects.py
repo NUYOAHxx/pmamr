@@ -413,10 +413,23 @@ class Projects:
 
     def list(self, archived=False):
         with closing(sqlite3.connect(self.db)) as db:
-            return [
+            rows = [
                 {"id": i, "revision": r, "draft": json.loads(d)}
                 for i, r, d in db.execute("SELECT * FROM trash ORDER BY rowid DESC" if archived else "SELECT p.* FROM projects p JOIN revisions r ON p.id=r.id AND p.revision=r.revision ORDER BY r.rowid DESC")
             ]
+        if archived or len(rows) < 2:
+            return rows
+
+        # List-only metadata. Keep the source, nested names and older draft
+        # fields exactly as saved, without loading assets or applying defaults.
+        for row in rows:
+            draft = row["draft"]
+            if not draft.get("source"):
+                continue
+            config = {k: v for k, v in draft.items() if k != "name"}
+            encoded = json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
+            row["group_id"] = sha256(encoded).hexdigest()
+        return rows
 
     def save(self, draft, project=None, revision=0):
         self.source(draft.source)
@@ -835,7 +848,7 @@ class Projects:
                 case, stations = single(path, raw, draft, plan, None)
             elif plan:
                 specs = plan.pop("targets")
-                for case in scenes.station_cases(path, raw, specs, plan, planar=True):
+                for case in scenes.station_cases(path, raw, specs, plan, planar=True, reset_free=draft.mode == 'single'):
                     gate = case.nav_goal
                     comp = case.settings["comparison"]
                     stations.append(

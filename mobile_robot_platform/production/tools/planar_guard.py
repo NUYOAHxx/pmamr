@@ -36,6 +36,15 @@ def swept_free(field, start, velocity, seconds, radius, depth=0):
             and swept_free(field, middle, velocity, half, radius, depth+1))
 
 
+def lateral_approach_free(field, start, goal):
+    """Check the translation at the current yaw and the subsequent pivot."""
+    radius = corner_radius(field)
+    delta = start.inverse().compose(goal)
+    return (swept_free(field, start, Twist(delta.x, vy=delta.y), 1., radius)
+            and swept_free(field, Pose(goal.x, goal.y, start.yaw),
+                           Twist(w=wrap(goal.yaw-start.yaw)), 1., radius))
+
+
 def braking_arc(model, twist):
     """Equivalent constant-twist time enclosing the acceleration-limited stop.
 
@@ -81,8 +90,30 @@ class NavigationGuard:
         # Check both braking immediately after this tick and holding the
         # request for another control period, including ongoing acceleration.
         rejected = None
-        for scale in (1., .5, .25, .125, 0.) if demand != STOP else (0.,):
-            cmd = demand.scale(scale)
+        # A coupled speed scale can suppress the requested turn forever at a
+        # bend. Once translation has stopped, try just the controller's yaw
+        # command before holding still. Never invent a turn or change its sign.
+        # Fixed-axis omni wheels can pivot too, even when the rejected
+        # translation was purely lateral. Do not switch steering targets.
+        pivot = (not model.steering and not current.twist.speed and demand.speed and demand.w)
+        scales = (1., .5, .25, .125) if demand != STOP else ()
+        # At an inside corner uniform scaling can pin an omni chassis even
+        # though one requested component still moves along the free edge.
+        # Only drop components. Never reverse or introduce a steering target.
+        axes = ()
+        if model.holonomic and not model.steering and demand.v and demand.vy:
+            # Once moving along the free axis we may keep it, but must
+            # brake before switching axes. Never override a requested stop.
+            if current.twist.speed == 0.:
+                axes = tuple(sorted((Twist(demand.v), Twist(vy=demand.vy)),
+                                    key=lambda value: -value.speed))
+            elif not current.twist.vy and current.twist.v*demand.v > 0.:
+                axes = (Twist(demand.v),)
+            elif not current.twist.v and current.twist.vy*demand.vy > 0.:
+                axes = (Twist(vy=demand.vy),)
+        for scale in scales + ((None,) if pivot else ()) + axes + (0.,):
+            slide = isinstance(scale, Twist)
+            cmd = scale if slide else Twist(w=demand.w) if scale is None else demand.scale(scale)
             trial = direct if cmd == demand else motion_step(model, before, current, cmd, dt)
             if trial == rejected:
                 continue
@@ -90,18 +121,23 @@ class NavigationGuard:
                 rejected = trial
                 continue
             after, new, _ = trial
-            if scale:
+            if scale != 0.:
                 held = motion_step(model, after, new, cmd, REACTION_S)
                 if not self.safe(after, new, REACTION_S, held):
                     continue
-            if scale < 1. and demand != STOP:
+            if scale != 1. and demand != STOP:
                 self.stats['limited'] += 1
+                if scale is None:
+                    self.stats['pivot_steps'] = self.stats.get('pivot_steps', 0) + 1
+                if slide:
+                    self.stats['axis_steps'] = self.stats.get('axis_steps', 0) + 1
                 if scale == 0.:
                     self.stats['held' if current.twist == STOP else 'brakes'] += 1
                 if not self.stats['first']:
                     self.stats['first'] = dict(base=[before.x, before.y, before.yaw],
                                                twist=current.twist.vector, request=demand.vector,
-                                               dt=dt, scale=scale)
+                                               dt=dt, scale=0. if slide else scale or 0., pivot=scale is None,
+                                               axis=cmd.vector if slide else None)
             return trial
         self.stats['blocked'] = [before.x, before.y, before.yaw]
         raise RuntimeError('预测制动扫掠无法保证静态净距，已中止本步')

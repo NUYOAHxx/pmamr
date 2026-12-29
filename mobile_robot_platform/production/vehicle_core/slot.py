@@ -152,7 +152,8 @@ def search_free(grid, model, goal, preferred_mm, margin, start, capture, *, auto
                 or (parked and not clear_peers(model, goal, gate, None, parked, gap))):
             return None
         return dict(strategy='normal', back_m=back, lateral_m=0.,
-                    gate=[gate.x, gate.y, gate.yaw], preferred_mm=preferred_mm)
+                    gate=[gate.x, gate.y, gate.yaw], preferred_mm=preferred_mm,
+                    **({'automatic': True} if automatic and model.holonomic else {}))
 
     # Prefer the shortest safe automatic stroke. An explicit preference can
     # shrink, but never put a gate behind the start of a short navigation leg.
@@ -168,13 +169,23 @@ def search_free(grid, model, goal, preferred_mm, margin, start, capture, *, auto
 
     turns = [angle for angle in (pi/2, -pi/2, pi/4, -pi/4, pi/6, -pi/6)
              if reachable(Twist(w=angle))]
+    from vehicle_core.course import turn_space
+    radius = max(hypot(abs(x)+margin+.004, abs(y)+margin+.004) for x, y in model.footprint)
 
     def exit_at(distance):
         swivel = entry(goal, distance)
+        fallback = None
         for turn in turns:
             if (turn_clear(grid, model, swivel, turn, margin+.004)
                     and (not parked or clear_peers(model, goal, swivel, turn, parked, gap))):
-                return dict(exit_gate=[swivel.x, swivel.y, swivel.yaw], turn_rad=turn)
+                candidate = dict(exit_gate=[swivel.x, swivel.y, swivel.yaw], turn_rad=turn)
+                # A safe reverse stroke can still leave the next controller
+                # facing a wall. Prefer room to turn about the actual axle
+                # without lengthening the exit or overriding a custom stroke.
+                if not automatic or turn_space(grid, model.base(departure(model, swivel, turn)[1]), radius):
+                    return candidate
+                fallback = fallback or candidate
+        return fallback
 
     # A clear pivot beyond an obstacle is unreachable. Test the whole reverse
     # stroke, including the section between the entry gate and the pivot.

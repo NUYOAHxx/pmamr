@@ -120,8 +120,11 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, s
 
 
 def run(path, packet, spec, domain, *, on_worker=None):
+    from contextlib import nullcontext
+    from .batch_admission import admission
+    gate = admission(os.getenv('MRP_PLANAR_CONTAINER', 'local')) if on_worker is None else nullcontext()
     args = [*command(spec, 'project', domain=domain), '--trace-only']
-    with path.with_suffix('.log').open('x') as log, subprocess.Popen(
+    with gate, path.with_suffix('.log').open('x') as log, subprocess.Popen(
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True,
             env=dict(os.environ, ROS_DOMAIN_ID=str(domain))) as proc:
         # The worker takes EOF as cancellation. Keep stdin open until the trace arrives.
@@ -187,6 +190,8 @@ def measurement(row):
               'planner_endpoint_error_m', 'planner_endpoint_center_error_m', 'planner_endpoint_yaw_error_rad', 'tuning')
     if 'path_points' in row:
         fields += ('path_points',)
+    if row.get('near_handoff'):
+        fields += ('near_handoff',)
     if row.get('arrival_profile'):
         fields += ('arrival_profile',)
     return dict({k: row.get(k) for k in fields}, navigation=errors(nav), final=errors(final),

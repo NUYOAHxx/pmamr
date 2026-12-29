@@ -1514,9 +1514,11 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run['planner']['minimum_turning_radius'], preview['inventory']['turn']['auto'])
             self.assertEqual(opts['goal_xy_m'], .000005)
             self.assertEqual(opts['goal_yaw_rad'], 4e-05)
-            self.assertEqual(opts['progress_radius_m'], .001)
-            self.assertEqual(opts['progress_timeout_s'], 90.)
-            self.assertEqual(run['planner']['max_planning_time'], 30.)
+            self.assertEqual(opts['progress_radius_m'], .005)
+            self.assertEqual(opts['progress_timeout_s'], 20.)
+            self.assertEqual(preview['progress']['required_movement_radius'], .005)
+            self.assertEqual(preview['progress']['movement_time_allowance'], 20.)
+            self.assertEqual(run['planner']['max_planning_time'], 8.)
             self.assertFalse(opts.get('terminal_range_m'))
             self.assertFalse(run['settings']['low_rtf'])
             self.assertNotIn('yaw_samples', opts)
@@ -1531,11 +1533,15 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(opts.get('travel_mode'), 2 if model in ('mecanum','orthogonal_omni','dual_steer') else None)
             mismatch = await self.client.post('/api/planar/project', json=dict(key=regular['key'], draft=d))
             self.assertEqual(mismatch.status_code, 409)
-            d['nav_tuning'].update(graceful_speed_mps=.19, minimum_turning_radius=1.12)
+            d['nav_tuning'].update(graceful_speed_mps=.19, minimum_turning_radius=1.12,
+                                   progress_radius_m=.001, progress_timeout_s=90., max_planning_time=30.)
             edited = (await self.client.post('/api/planar/preview', json=d)).raise_for_status().json()
             self.assertNotEqual(edited['key'], run['key'])
             self.assertEqual(edited['study']['controller']['v_linear_max'], .19)
             self.assertEqual(edited['settings']['nav_tuning']['minimum_turning_radius'], 1.12)
+            self.assertEqual(edited['settings']['nav_tuning']['progress_radius_m'], .001)
+            self.assertEqual(edited['settings']['nav_tuning']['progress_timeout_s'], 90.)
+            self.assertEqual(edited['planner']['max_planning_time'], 30.)
 
     async def test_retired_low_rtf_does_not_change_new_project_trials(self):
         for saved in [True, False]:

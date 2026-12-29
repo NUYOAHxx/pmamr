@@ -55,8 +55,12 @@ def compile_fleet(store, draft, stress):
         raise ValueError('多车项目预演需要 2–4 辆车')
     if plan.missing_starts or plan.missing_goals:
         raise ValueError('车队存在未放置的起点或终点')
-    if plan.auto or plan.zones or plan.supply or any(plan.routes or []):
-        raise ValueError('多车项目预演只支持点到点预约，不能忽略交通区、自动通道、补给或巡回路线')
+    if plan.zones or plan.supply or any(plan.routes or []) or (plan.auto and plan.standby):
+        raise ValueError('多车点到点预演不能忽略交通区、补给、备用位或巡回路线')
+    if plan.auto:
+        from vehicle_core.course import SITE
+        if store.source(draft.source)[0] != SITE or draft.layout is not None:
+            raise ValueError('二维自动通道仅支持 fab_map_true 现场地图的点到点任务')
     members, display, starts, preflight = [], [], {}, []
     for i, job in enumerate(plan.jobs):
         profile = plan.profiles[i].model_dump() if plan.profiles else {}
@@ -78,6 +82,7 @@ def compile_fleet(store, draft, stress):
                             target=data['stops'][0][1], station=False, priority=job[6]))
         box, w, h = model.envelope_pose(Pose(0.,0.,0.))
         display.append(dict(study=view.get('study'), precision_stop=plan.precision_stop, settings=data['settings'], model=model.name, start=data['start'], footprint=model.footprint,
+                            near_handoff_mm=view.get('near_handoff_mm'),
                             center=[model.center_x, model.center_y], box=[box.x, box.y, 2*w, 2*h],
                             goal_mm=view['goal_mm'], goal_yaw_rad=view['goal_yaw_rad'], terminal=view.get('terminal', False),
                             **data['settings']['navigation']))
@@ -87,10 +92,36 @@ def compile_fleet(store, draft, stress):
     from vehicle_core.reservations import reserve
     grid = Grid(payload['width'], payload['height'], payload['resolution'], payload['origin'],
                 zlib.decompress(base64.b64decode(payload['cells'])))
-    reservations = reserve(members, grid, [list(point) for point in plan.bays])
+    bays = [list(point) for point in plan.bays]
+    if plan.auto:
+        from tools.planar_routes import channel_reservations
+        from vehicle_core.recovery import validate_bays
+        from types import SimpleNamespace
+        from vehicle_core.model import load_model
+
+        gaps = payload['settings']['clearance_m']
+        if gaps['static'] < .1 or gaps['vehicle'] < .05:
+            raise ValueError('自动通道要求静态净距至少 100 mm，车间净距至少 50 mm')
+        if bays:
+            cases = {f'robot{i:02}': SimpleNamespace(grid=grid, model=load_model(m['vehicle']),
+                                                      settings=m['settings'])
+                     for i,m in enumerate(members,1)}
+            validate_bays({name:bays for name in cases}, cases)
+        channels = dict(version=1, bays=bays, formal_acceptance=False)
+        try:
+            reservations = channel_reservations(members, grid, bays, evidence=channels)
+        except ValueError as exc:
+            if str(exc).startswith('No safe pullout'):
+                raise ValueError(f'自动通道互锁，请在通道外增设可达的退让位或调整起终点。{exc}') from exc
+            raise
+        # Bind even unused candidates to the draft used by the start request.
+        payload['auto_channel'] = summary['auto_channel'] = channels
+    else:
+        reservations = reserve(members, grid, bays)
     payload.update(members=members, stops=stops, reservations=reservations, fleet_protocol=2)
     summary.pop('settings', None)
     summary.pop('study', None)
+    summary['near_handoff_mm'] = next((m['near_handoff_mm'] for m in display if m['near_handoff_mm']), None)
     summary['reservations'] = reservations
     key = project_key(payload)
     summary.update(members=display, stops=stops, key=key, preflight=preflight)
@@ -198,7 +229,7 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
                 cases = [next(scenes.station_cases(path, raw, [t], plan if 'station_map' in t else {}, planar=True))
                          for t in targets]
             else:
-                cases = list(scenes.station_cases(path, raw, targets, plan, planar=True))
+                cases = list(scenes.station_cases(path, raw, targets, plan, planar=True, reset_free=True))
             case = cases[0]
             station_flags = ['station_map' in c.settings['comparison']['target']
                              for c in cases for _ in range(draft.station_repeats)]
@@ -310,6 +341,8 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
             data['direction_detour'] = True
         if draft.direction_checks:
             data['direction_checks'] = [z.model_dump(mode='json') for z in draft.direction_checks]
+        if draft.hybrid_approach == 'handoff':
+            data['strict_handoff'] = True
         key = project_key(data)
         summary = dict(key=key, navigation_identity=identity, arrival_profile=profile,
                        planner=snapshot['planner_server']['ros__parameters']['GridBased'], disturbance=disturbance, model=model.name, footprint=model.footprint, start=data['start'],
@@ -319,6 +352,11 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
                        goal_mm=params['goal_checker']['xy_goal_tolerance']*1000,
                        goal_yaw_rad=params['goal_checker']['yaw_goal_tolerance'],
                        stopped='trans_stopped_velocity' in params['goal_checker'], terminal=terminal)
+        if precision_stop and not profile and not data.get('strict_handoff'):
+            from tools.planar_handoff import eligible, FINE_CAPTURE_M
+            if any(eligible(flag, entries[i] if entries else None, draft.controller, settings['nav_tuning'])
+                   for i, flag in enumerate(station_flags)):
+                summary['near_handoff_mm'] = FINE_CAPTURE_M * 1000
         summary.update(settings=settings, static_clearance_m=settings['clearance_m']['static'], center=[model.center_x, model.center_y],
                        preflight=preflight_grid(grid, model, data['start'], stops, settings['clearance_m']['static']))
         if not fleet_member and len(stops) == 1 and not any(station_flags):

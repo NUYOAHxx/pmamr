@@ -3,7 +3,7 @@ from itertools import pairwise
 import math
 
 from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S, MOTION_FIELDS
-from tools.planar_matrix import verify_graceful_arrival
+from tools.planar_matrix import handoff_failures, verify_graceful_arrival
 from vehicle_core.course import DT
 from vehicle_core.direction import DirectionCheck, first_conflict
 from vehicle_core.model import Pose, STOP, Twist, load_model, wrap
@@ -75,7 +75,10 @@ def navigation_stop(trace):
     """Return the last drive-base pose only after proving the full stationary window."""
     samples = trace.get('samples') or []
     columns = trace.get('columns') or []
-    if not samples or not trace.get('at_success') or not all(
+    near = trace.get('near_handoff') is not None
+    if near and (failures := handoff_failures(trace)):
+        raise ValueError(failures[0])
+    if not samples or (not near and not trace.get('at_success')) or not all(
             key in columns for key in ('seconds', 'x', 'y', 'yaw', 'v', 'vy', 'w')):
         raise ValueError('缺少导航动作或停稳采样证据')
     t, x, y, yaw, *vel = [columns.index(key) for key in ('seconds', 'x', 'y', 'yaw', 'v', 'vy', 'w')]
@@ -126,6 +129,11 @@ def verify_arrival_samples(trace, packet, model):
         required = bool(packet.get('station') or packet.get('entry'))
     if bool(fine) != required:
         raise ValueError('实际精停阶段与项目设置不符')
+    if trace.get('near_handoff') is not None:
+        from tools.planar_handoff import verify_map
+        if not fine:
+            raise ValueError('近点交接缺少精停')
+        verify_map(trace, packet, model)
     if fine:
         if fine.get('start_base') != end:
             raise ValueError('精停起点与导航停稳位姿不符')
@@ -557,7 +565,10 @@ def verify_guard(trace, packet, model, passed):
     if (not isinstance(stats, dict) or stats.get('version') not in (1, 2)
             or any(type(stats.get(k)) is not int for k in ('checks', 'limited', 'brakes'))
             or type(stats.get('held', 0)) is not int or stats.get('held', 0) < 0
-            or not 0 <= stats['brakes'] <= stats['limited'] - stats.get('held', 0)
+            or type(stats.get('pivot_steps', 0)) is not int or stats.get('pivot_steps', 0) < 0
+            or type(stats.get('axis_steps', 0)) is not int or stats.get('axis_steps', 0) < 0
+            or (stats.get('axis_steps') and (not model.holonomic or model.steering))
+            or not 0 <= stats['brakes'] <= stats['limited'] - sum(stats.get(k, 0) for k in ('held', 'pivot_steps', 'axis_steps'))
             or stats['limited'] > stats['checks'] or stats['checks'] < len(trace.get('samples', []))
             or bool(stats['limited']) != bool(stats.get('first'))
             or (passed and stats.get('blocked'))
@@ -637,7 +648,12 @@ def verify_project_trace(trace, packet, passed):
             verify_directions(trace, packet, model)
     if packet.get('depart') and passed:
         departure = trace.get('departure') or {}
+        from tools.planar_corridor import applies
         from tools.planar_project import check_departure_plan
+        if ('departure_sweep_version' in trace and (trace['departure_sweep_version'] != 1 or
+                (applies(packet, packet['next_stop']['index']) and
+                 'corridor' not in (trace.get('departure_plan') or {})))):
+            raise ValueError('缺少退站前车身扫掠证据')
         check_departure_plan(trace.get('departure_plan'), packet, model, departure)
         samples = departure.get('samples') or []
         from itertools import groupby
@@ -683,6 +699,16 @@ def verify_fleet_precision(trace, required):
         raise ValueError('车队精停开关与运行记录不符')
     if not fine or not fine.get('passed'):
         return
+    if 'channel_hold_ticks' in trace:
+        from tools.nav2_planar import stopped_span
+        count = trace['channel_hold_ticks']
+        if (type(count) is not int or not 0 <= count < len(frames)
+                or stopped_span(frames) < PROJECT_HOLD_S
+                or (count and any(s[1:4] != fine['final_base'] or any(s[i] for i in (4,5,13))
+                                  for s in frames[-count:]))):
+            raise ValueError('车队共同时间缺少完整停稳窗口')
+        if count:
+            frames = frames[:-count]
     tail = fine.get('hold_samples') or []
     if (not frames or not tail or not math.isclose(len(frames)*DT, fine.get('elapsed_s', -1))
             or frames[-1][1:4] != fine.get('final_base') or tail[-1][0] != len(frames)
@@ -800,6 +826,11 @@ def verify_reservations(traces, plan):
         events = trace['traffic']
         kinds = [e['event'] for e in events]
         arrived = trace['navigation_passed'] and not trace.get('failures')
+        if trace.get('near_handoff') is not None and not trace.get('failures'):
+            # Cancellation alone never releases the route. Full fleet motion,
+            # time, readback and frozen-map verification remain mandatory.
+            arrived = bool(trace.get('precision', {}).get('passed') and
+                           trace.get('fleet_precision_samples') and not handoff_failures(trace))
         if (trace['reservation'] != rule or kinds != expected[:len(kinds)] or
                 arrived != (kinds == expected)):
             raise ValueError(f'{name}: reservation sequence mismatch')

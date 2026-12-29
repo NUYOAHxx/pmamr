@@ -284,6 +284,11 @@ def station_strategies(model, *, baseline=False):
         if item['precision_stop'] and controller != 'graceful':
             options.update(goal_xy_m=.05, goal_yaw_rad=.08)
         if not baseline:
+            if model.name == 'differential' and planner == 'navfn' and controller == 'rpp':
+                # Keep the original 0.6 m horizon at cruise and shorten it
+                # as RPP slows for bends. Only an explicit station preset
+                # enables speed scaling, never a map or a station id.
+                options.update(rpp_min_m=.2, rpp_time_s=1., rpp_max_m=.6)
             if planner == 'navfn' and controller == 'dwb' and model.holonomic:
                 options.update(dwb_forward_ratio=.3, dwb_goal_forward_m=.01,
                                dwb_path_forward_m=.01, dwb_goal_dist_scale=48.)
@@ -300,6 +305,8 @@ def station_strategies(model, *, baseline=False):
             note += ' · ' + _AXIS_NOTE
         elif main:
             note += ' · 到点转向'
+            if scaled_rpp_lookahead(options):
+                note += ' · 前视距离随车速调整'
         if options.get('path_xy_reserve_m'):
             note += ' · 给规划终点预留 20 mm'
         elif options.get('path_yaw_reserve_rad'):
@@ -1019,8 +1026,8 @@ def graceful_profile(model):
         raise ValueError('此底盘尚无 Graceful 预演模板')
     # Keep the FAB experiment explicit. Selecting only the plugin retains its defaults.
     options = dict(goal_xy_m=.000005, goal_yaw_rad=.00004, goal_stopped=1, goal_linear_mps=.000001,
-                   smoothing_hz=100., local_resolution_m=.01, progress_radius_m=.001, progress_timeout_s=90.,
-                   hybrid_forward=1, max_planning_time=30.,
+                   smoothing_hz=100., local_resolution_m=.01, progress_radius_m=.005, progress_timeout_s=20.,
+                   hybrid_forward=1, max_planning_time=8.,
                    graceful_min_m=.15, graceful_max_m=.55, graceful_slowdown_m=.32, graceful_yaw_rps=.8,
                    graceful_min_yaw=.000001, graceful_rotation_scale=2., graceful_initial_yaw=.42,
                    # Prefer a final in-place turn. Explicit project overrides still win.
@@ -1200,7 +1207,7 @@ def nav_parameters(case):
             controller_frequency=20.0, enable_stamped_cmd_vel=True, odom_topic='odom',
             # Jazzy retries NoValidControl with zero commands. Downstream speed
             # limiting and the progress check have separate timing contracts.
-            costmap_update_timeout=0.3, failure_tolerance=4.0, use_realtime_priority=False,
+            costmap_update_timeout=0.3, failure_tolerance=1.0, use_realtime_priority=False,
             min_x_velocity_threshold=0.0001, min_y_velocity_threshold=0.001, min_theta_velocity_threshold=0.0001,
             progress_checker_plugins=['progress_checker'], goal_checker_plugins=['goal_checker'],
             controller_plugins=['FollowPath'], progress_checker={

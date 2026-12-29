@@ -207,7 +207,8 @@ def targets(stops, raw, synthetic, layout):
     return entries(result, stations=True)
 
 
-def station_cases(path, raw, specs, approach, *, planar=False):
+def station_cases(path, raw, specs, approach, *, planar=False, reset_free=False):
+    require(not reset_free or planar, '逐站复位的自由点切入只用于二维预演')
     model = load_model(raw["vehicle"])
     grids = {}
     for spec in specs:
@@ -220,7 +221,26 @@ def station_cases(path, raw, specs, approach, *, planar=False):
                 f"机台净距须大于静态净距 {clearance * 1000:g} mm，且不超过测量范围 {limit * 1000:g} mm",
             )
             settings["goal_center_map"] = target_center(model, spec)
-            settings["comparison"] = {"target": spec, "variant": "studio", "repeat": 1, **approach}
+            comparison = {"target": spec, "variant": "studio", "repeat": 1}
+            if reset_free and 'goal_center_map' in spec and approach.get('adaptive_entry'):
+                # Nothing departs from a reset goal. A machine's mandatory
+                # 90-degree exit would reject safe insertions in narrow bays.
+                from vehicle_core.course import FINE_CAPTURE_M
+                from vehicle_core.slot import search_free
+                from vehicle_core.traffic import parked_vehicles
+                settings["comparison"] = comparison
+                case = load_case(path, settings, grids=grids, planar=True)
+                mm = round(approach['entry_distance_m'] * 1000)
+                require(80 <= mm <= 600 and mm % 10 == 0 and mm/1000 == approach['entry_distance_m'],
+                        '自由点切入距离须在 80–600 mm 内，以 10 mm 为步长')
+                parked = [m.envelope_pose(base) for m, base in parked_vehicles(settings).values()]
+                entry = search_free(case.planning_grid, model, case.goal, mm, clearance, case.start,
+                                    FINE_CAPTURE_M, automatic=False, depart=False, parked=parked,
+                                    gap=settings['clearance_m']['vehicle'])
+                case.settings['comparison'].update(approach, entry_plan=entry)
+                yield case
+                continue
+            settings["comparison"] = {**comparison, **approach}
             yield load_case(path, settings, grids=grids, planar=planar)
         except ValueError as exc:
             raise ValueError(f"{spec['id']}：{exc}") from exc

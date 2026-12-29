@@ -35,6 +35,7 @@ import { api, message, models, directionLabel, type DirectionZone, type Draft, t
 import { snapshot } from './Advanced'
 import { Numeric, type Props } from './Workspace'
 import PlanCanvas, { type Mark, type PathLine } from './PlanCanvas'
+import SiteStationSearch, { useSiteStations } from './SiteStationSearch'
 import type { AssemblyData } from './VehicleStage'
 import './engineering.css'
 
@@ -239,9 +240,14 @@ export default function Engineering({
       list.scrollTop += item.top - bounds.top - (bounds.height - item.height) / 2
   }, [active, showTree, query])
   const inspector = useRef<HTMLElement>(null)
+  const canSearchSite = !!template.site && (d.mode ?? 'single') === 'single'
+  const site = useSiteStations(
+    d,
+    canSearchSite && active === 'stations' && tool === 'select' && showProperties && !inTask,
+  )
   useEffect(() => {
     if (inspector.current) inspector.current.scrollTop = 0
-  }, [active, tool])
+  }, [active, tool, site.open])
   const plan = d.fleet_plan ?? { jobs: [], zones: [], auto: false, dispatch: 'async' as const }
   const fleet = d.mode === 'fleet',
     members = !!(fleet && plan.jobs.length)
@@ -359,6 +365,13 @@ export default function Engineering({
     useTool('select')
     warn('')
     if (/^(car|goal)/.test(key)) choose(+key.replace(/\D/g, ''))
+  }
+  function toggleSiteSearch() {
+    pick('stations')
+    if (site.open) return site.close()
+    toggle(true)
+    home(reset + 1)
+    site.search()
   }
   const startTool = (s: string) => {
     onShowTask?.(false)
@@ -745,6 +758,18 @@ export default function Engineering({
   const SelectedIcon = objectIcons[selected.layer]
   const currentRoute = route(car)
   const vehicle = displayed[car]
+  const canvasMarks = marks.filter((m) => layers[m.layer] && !unplaced(m.key))
+  // Search previews stay out of the editable object tree and layout checks.
+  canvasMarks.push(...site.marks)
+  if (site.active && shapes[keys[car]]) {
+    canvasMarks.push({
+      ...site.active,
+      key: 'site-ghost',
+      title: '',
+      ghost: true,
+      assembly: shapes[keys[car]],
+    })
+  }
   return (
     <div ref={editor} className="engineering" data-task={inTask || undefined}>
       <div className="planBar">
@@ -774,12 +799,25 @@ export default function Engineering({
         <button
           title="添加工位"
           aria-label="添加工位"
-          className={active === 'stations' ? 'on' : ''}
-          onClick={() => pick('stations')}
+          className={active === 'stations' && !site.open ? 'on' : ''}
+          onClick={() => { site.close(); pick('stations') }}
         >
-              <MapPin />
-              工位
-            </button>
+          <MapPin />
+          工位
+        </button>
+        {canSearchSite && (
+          <button
+            type="button"
+            className={'siteSearchTool' + (site.open ? ' on' : '')}
+            aria-expanded={site.open}
+            aria-controls="planProperties"
+            title="在现场二维地图上按标注区域搜索工位"
+            onClick={toggleSiteSearch}
+          >
+            <Search />
+            搜索工位
+          </button>
+        )}
             <button
               title="添加车辆"
               aria-label="添加车辆"
@@ -1142,11 +1180,13 @@ export default function Engineering({
             {error ||
               live ||
               hiddenHint ||
-              (tool === 'select' && active === 'stations'
-                ? '在属性中选择自由工位或机台面，再到画布上放置。'
-                : tool === 'select' && active === 'equipment'
-                  ? '设备编辑已开启。选择车辆或结束编辑即可重新锁定设备。'
-                  : hints[tool])}{' '}
+              (site.open
+                ? '静态进退预览 · 绿色可用，蓝色已勾选，红色受限。点标记查看详情。'
+                : tool === 'select' && active === 'stations'
+                  ? canSearchSite ? '按标注区域搜索工位，或在地图上放置自由工位。' : '在属性中选择自由工位或机台面，再到画布上放置。'
+                  : tool === 'select' && active === 'equipment'
+                    ? '设备编辑已开启。选择车辆或结束编辑即可重新锁定设备。'
+                    : hints[tool])}{' '}
             {tool !== 'select' && (
               <button onClick={() => startTool(tool)}>
                 {repeatPlacement && ['stop', 'face'].includes(tool) ? '完成放置' : '取消'}
@@ -1160,11 +1200,12 @@ export default function Engineering({
               matrix,
               flat,
               fine,
-              marks: marks.filter((m) => layers[m.layer] && !unplaced(m.key)),
+              marks: canvasMarks,
               lines,
-              active: ['equipment', 'stations', 'traffic'].includes(active) ? active : selected.key,
+              active: site.active?.key ?? (['equipment', 'stations', 'traffic'].includes(active) ? active : selected.key),
               tool,
               pick: (key) => {
+                if (key.startsWith('site-')) return site.highlight(key)
                 setQuery('')
                 pick(key)
               },
@@ -1381,6 +1422,25 @@ export default function Engineering({
               ) : active === 'stations' ? (
                 <>
                   <h3>添加工位 · {stops.length} / 24</h3>
+                  {canSearchSite && (
+                    <button type="button" className="actionPrimary" aria-expanded={site.open} onClick={toggleSiteSearch}>
+                      <Search />搜索工位 · 二维地图
+                      {site.open ? <ChevronDown /> : <ChevronRight />}
+                    </button>
+                  )}
+                  {site.open && (
+                    <SiteStationSearch
+                      search={site}
+                      stops={stops}
+                      add={(items) => {
+                        edit({ stops: [...stops, ...items] })
+                        if (inspector.current) inspector.current.scrollTop = 0
+                      }}
+                      locate={() => locate(focus + 1)}
+                      editStop={(i) => { pick('stop' + i); locate(focus + 1) }}
+                      task={taskPanel && onShowTask ? () => onShowTask(true) : undefined}
+                    />
+                  )}
                   <label className="toggle">
                     <input
                       type="checkbox"

@@ -121,6 +121,17 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(guard.stats['held'], 1)
         self.assertEqual(guard.stats['brakes'], 0)
 
+    def test_keep_only_requested_yaw_if_turn_and_brake_fit_at_rest(self):
+        field = scene(obstacles=[(.435, .3)])
+        start = Pose(.022, 0., 0.)
+        state = Actuation.stopped(field.model)
+        for yaw in (.25, -.25):
+            guard = NavigationGuard(field)
+            step = guard.step(start, state, Twist(.5, yaw), DT)
+            expected = Twist(w=yaw) if yaw > 0 else STOP
+            self.assertEqual(step, motion_step(field.model, start, state, expected, DT))
+            self.assertEqual(guard.stats.get('pivot_steps', 0), int(yaw > 0))
+
     def test_short_hook_hidden_by_averaged_heading(self):
         field = scene(obstacles=[(.435, .12)])
         # The one-cell chord is horizontal. The last oblique segment would
@@ -131,6 +142,33 @@ class GuardTests(unittest.TestCase):
         tail, info = approach_path(field, points, .4)
         self.assertEqual(tail[-1], points[-1])
         self.assertEqual(info['original_tail'][-2], points[-2])
+
+    def test_omni_blocked_strafe_keeps_only_safe_requested_turn(self):
+        for name in ('mecanum', 'orthogonal_omni'):
+            field = scene(name, [(-.41, .38)])
+            start = Pose(0., .019, 0.)
+            state = Actuation.stopped(field.model)
+            for yaw in (.2, -.2, 0.):
+                guard = NavigationGuard(field)
+                step = guard.step(start, state, Twist(w=yaw, vy=.4), DT)
+                expected = Twist(w=yaw) if yaw > 0 else STOP
+                self.assertEqual(step, motion_step(field.model, start, state, expected, DT))
+                self.assertEqual(guard.stats.get('pivot_steps', 0), int(yaw > 0))
+
+    def test_omni_slides_along_edge_only_when_the_controller_requests_it(self):
+        for name in ('mecanum', 'orthogonal_omni'):
+            field = scene(name, [(-.01, .38)])
+            pose = Pose(0., .019, 0.)
+            state = Actuation.stopped(field.model)
+            guard = NavigationGuard(field)
+            for _ in range(12):
+                pose, state, _ = guard.step(pose, state, Twist(.25, vy=.4), DT)
+                self.assertTrue(field.pose_free(pose))
+                self.assertEqual(pose.y, .019)
+            self.assertGreater(pose.x, .002)
+            self.assertEqual(guard.stats['axis_steps'], 12)
+            self.assertEqual(guard.step(pose, state, STOP, DT),
+                             motion_step(field.model, pose, state, STOP, DT))
 
     def test_end_turn_replacement_is_conditional_and_preserves_goal(self):
         # An oblique approach puts the front corner over the boundary.
