@@ -172,6 +172,14 @@ def batch_records(directory, settings):
                 if (packet['key'] != row['key'] or packet.get('entry') != row.get('entry')
                         or packet['settings']['nav_tuning'] != row['tuning']):
                     raise ValueError('Site project snapshot mismatch: '+row['trace'])
+                if any(row.get(k) is not None for k in ('platform_passed', 'task_passed', 'point_comparison_passed', 'acceptance')):
+                    from .planar_evidence import project_verdict
+                    derived = ('platform_passed', 'task_passed', 'point_comparison_passed', 'acceptance')
+                    checked = {k: v for k, v in row.items() if k not in derived}
+                    project_verdict(checked, trace, packet)
+                    for field in derived:
+                        if encode(checked.get(field)) != encode(row.get(field)):
+                            raise ValueError(f'{field} 与原始轨迹复核不符')
             yield row, data, inherited
 
 
@@ -181,6 +189,8 @@ def measurement(row, batch, params):
     return {**{k:row[k] for k in ('model','planner','controller','mode','site')}, 'batch':batch,
             'start':encode(start), 'goal':encode(goal),
             'arrival_profile': row.get('arrival_profile') or 'strict',
+            'platform_passed': row.get('platform_passed') if row.get('scene') == 'site' else None,
+            'point_comparison_passed': row.get('point_comparison_passed'),
             **{k:row[k] for k in ('name','planner_plugin','controller_plugin','cruise_plugin','preset_precision',
                 'passed','nav2_action_succeeded','navigation_passed','strict_navigation_passed','terminal_active',
                 'precision_started','corrected','elapsed_s','precision_s','hold_s','max_sample_gap_ms','readback_status')},
@@ -226,7 +236,8 @@ def export(folder, defaults, destination, retry=None):
             trial = combo, row['site']
             if batch == 'first':
                 first[trial] = row
-            elif trial not in first or first[trial]['passed'] or first[trial]['key'] != row['key']:
+            elif (trial not in first or first[trial]['key'] != row['key'] or
+                  (first[trial]['passed'] and not (scene == 'site' and first[trial].get('platform_passed') is False))):
                 raise ValueError(f'missing identical failed baseline for retry: {trial}')
             results.append(measurement(row, batch, data))
             if combo in snapshots:

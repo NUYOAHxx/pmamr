@@ -18,7 +18,7 @@ from tools.planar_matrix import result
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import point_strategies
 from .planar import Trial, command, project_leg
-from .planar_evidence import verify_project_trace
+from .planar_evidence import project_verdict
 from .projects import Draft, FAB, SITE, Projects
 from .rehearsal import compile_project
 from .scenes import new_fab_layout
@@ -145,7 +145,7 @@ def run(path, packet, spec, domain, *, on_worker=None):
                     failures=[f'No project trace (exit {code}): {detail}'])
     row = result(path, code, 'project', spec.planner, spec.controller, spec.overrides,
                  model=spec.model, precision=spec.precision)
-    verify_project_trace(json.loads(path.read_text()), packet, row['passed'])
+    project_verdict(row, json.loads(path.read_text()), packet)
     return row
 
 
@@ -188,6 +188,8 @@ def measurement(row):
               'strict_navigation_passed', 'navigation_passed', 'local_costmap_readback', 'steering_modes',
               'final_segment_sampled', 'elapsed_s', 'hold_s', 'measured_hz', 'max_sample_gap_ms', 'longest_step',
               'planner_endpoint_error_m', 'planner_endpoint_center_error_m', 'planner_endpoint_yaw_error_rad', 'tuning')
+    if 'acceptance' in row:
+        fields += ('task_passed', 'platform_passed', 'point_comparison_passed', 'acceptance')
     if 'path_points' in row:
         fields += ('path_points',)
     if row.get('near_handoff'):
@@ -269,6 +271,12 @@ def trial(store, name, strategy, site, mode, vehicle, repeat, out, domain, *, ch
     return key, row
 
 
+def trial_passed(row):
+    """A point comparison or a historic success cannot certify a site trial."""
+    return (row.get('passed') is True and
+            (row.get('scene') != 'site' or row.get('platform_passed') is True))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_scene_argument(parser)
@@ -319,9 +327,11 @@ def main():
                     for site in args.site:
                         key, row = trial(store, name, strategy, site, mode, vehicle, repeat, args.out,
                                          args.domain, check=args.check)
-                        failed += row.get('passed') is False
+                        ok = row.get('preflight') is True if args.check else trial_passed(row)
+                        failed += not ok
                         print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream, flush=True)
-                        print(key, row.get('passed', 'preflight'), str(row.get('failures', []))[:96], flush=True)
+                        reason = row.get('failures') or (row.get('acceptance') or {}).get('reason', '')
+                        print(key, 'preflight' if args.check else 'result', ok, str(reason)[:96], flush=True)
     return int(bool(failed))
 
 

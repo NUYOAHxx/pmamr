@@ -24,3 +24,13 @@
   padding: 10px 0 0; border-top: 1px solid #dce4ed; gap: 8px; font-variant-numeric: tabular-nums;
 }
 .fleetTour .tourRow b { color: #356495; }
+.fleetTour .tourChannel { border-left: 3px solid #48759f; padding-left: 10px; }
+.fleetTour .tourChannel label { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.fleetTour .tourIntent { grid-column: 1 / -1; color: #546c84; }
+.fleetTour .tourResult > details { width: 100%; min-width: 0; }
+.fleetTour .tourResult summary { cursor: pointer; }
+.fleetTour .tourResult details small { margin-top: 6px; font-family: monospace; }
+.fleetTour .tourRow > div { min-width: 0; }
+.fleetTour .tourRow small + small { margin-top: 3px; }
+.fleetTour .tourResult[data-state='cancelled'] { background: #f3f4f6; }
+.fleetTour .tourVerdict { color: #14684e; font-weight: 600; }

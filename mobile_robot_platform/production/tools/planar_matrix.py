@@ -1,6 +1,7 @@
 """Run isolated multi-chassis Nav2 regressions; keep failed trials in the denominator."""
 from itertools import pairwise
 import argparse
+from functools import lru_cache
 import json
 import math
 import os
@@ -401,6 +402,47 @@ def hybrid_heading(packet, endpoint, goal):
     return dict(planner_yaw_rad=yaw, control_yaw_rad=goal[2])
 
 
+@lru_cache(maxsize=12)
+def _lattice_headings(file):
+    return tuple(json.loads((Path(__file__).resolve().parents[1]/file).read_text())['lattice_metadata']['heading_angles'])
+
+
+def lattice_heading(field, packet, endpoint):
+    """Use the requested gate yaw for a quantized holonomic lattice endpoint.
+
+    Preserve the complete planner trajectory. Only the last controller
+    orientation can change, and only after a swept check at that exact XY.
+    """
+    from tools.planar_guard import corner_radius, swept_free
+    from vehicle_core.model import Pose, Twist, wrap
+    from vehicle_core.nav_config import lattice_filepath
+    settings = packet['settings']
+    nav = settings['navigation']
+    if (nav['planner'] != 'lattice' or nav['controller'] not in ('mppi', 'dwb')
+            or not packet.get('precision_stop') or packet.get('station')
+            or not packet.get('continuous') or (packet.get('entry') or {}).get('strategy') != 'normal'
+            or field.model.name not in ('mecanum', 'orthogonal_omni') or field.margin < .1
+            or settings['nav_tuning'].get('terminal_range_m')
+            or any(packet.get(k) for k in ('members', 'direction_checks', 'controller_turn',
+                                           'link_grid_goal', 'straighten_pivot', 'strict_handoff'))):
+        return None
+    goal = field.goal
+    x, y, z, w = endpoint
+    if math.hypot(x-goal[0], y-goal[1]) > .0005 or abs(math.hypot(z,w)-1) > 1e-6:
+        return None
+    yaw = math.atan2(2*w*z, 1-2*z*z)
+    delta = wrap(goal[2]-yaw)
+    if abs(delta) < 1e-6:
+        return None
+    file = lattice_filepath(field.model, field.map.resolution)
+    angles = _lattice_headings(file)
+    if (min(abs(wrap(yaw-a)) for a in angles) > 1e-6
+            or abs(delta) > min(abs(wrap(goal[2]-a)) for a in angles) + 1e-6
+            or not swept_free(field, Pose(x,y,yaw), Twist(w=delta), 1., corner_radius(field))):
+        return None
+    return dict(kind='lattice_gate', planner_yaw_rad=yaw, control_yaw_rad=goal[2])
+
+
 def verify_path_endpoint(trace):
     """Compare the raw planner pose, actual FollowPath end and allowed changes."""
     raw, control = trace.get('planner_path') or [], trace.get('control_endpoint') or []
@@ -416,7 +458,16 @@ def verify_path_endpoint(trace):
             or not same_angle(trace.get('planner_endpoint_yaw_rad'), yaw)):
         raise ValueError('原始规划路径与终点记录不符')
     note = trace.get('heading_correction')
-    if note:
+    if note and note.get('kind') == 'lattice_gate':
+        if (trace.get('planner') != 'lattice' or trace.get('controller') not in ('dwb', 'mppi')
+                or trace.get('model') not in ('mecanum', 'orthogonal_omni') or trace.get('station')
+                or trace.get('native_target_passed') or trace.get('reservation') is not None
+                or (trace.get('entry') or {}).get('strategy') != 'normal'
+                or math.dist([x,y], trace['goal'][:2]) > .0005
+                or not same_angle(note.get('planner_yaw_rad'), yaw)
+                or not same_angle(note.get('control_yaw_rad'), trace['goal'][2])):
+            raise ValueError('Lattice 航向修正与原接管点不符')
+    elif note:
         observed = (trace.get('navigation_readback') or {}).get('observed', {})
         settings = dict(navigation=trace, nav_tuning=trace['tuning'], planar_profile=trace.get('planar_profile'))
         expected = hybrid_heading(dict(settings=settings), raw[-1], trace['goal'])
@@ -510,6 +561,9 @@ def verify_graceful_arrival(trace, packet):
 def result(path, code, scene, planner, controller, tuning, *, model=None, precision=False):
     row = dict(scene=scene, planner=planner, controller=controller, tuning=tuning,
                trace=path.name, exit_code=code, passed=False)
+    if scene == 'project':
+        # Only a verifier with the frozen map and vehicle may issue the verdict.
+        row['platform_passed'] = None
     try:
         trace = json.loads(path.read_text())
         if any(trace[k] != row[k] for k in ('scene', 'planner', 'controller', 'tuning')):

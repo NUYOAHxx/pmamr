@@ -3,7 +3,9 @@
     python -B -m studio.fleet_tour --scenario patrol --plan-only --out /tmp/tour-plan
     python -B -m studio.fleet_tour --scenario patrol --domain ID --out /tmp/tour-run
     python -B -m studio.fleet_tour --scenario patrol3 --domain ID --out /tmp/tour-three
-    python -B -m studio.fleet_tour --scenario patrol4 --domain ID --out /tmp/tour-four
+    python -B -m studio.fleet_tour --scenario patrol4 --auto-channel --domain ID --out /tmp/tour-four
+    python -B -m studio.fleet_tour --scenario patrol5 --auto-channel --domain ID --out /tmp/tour-five
+    python -B -m studio.fleet_tour --scenario crossing --auto-channel --plan-only --out /tmp/tour-crossing
     python -B -m studio.fleet_tour --scenario supply --simulate-receipts --domain ID --out /tmp/supply-run
     python -B -m studio.fleet_tour --verify /tmp/tour-run
 
@@ -23,21 +25,26 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import RLock
 import time
+from types import SimpleNamespace
+from uuid import uuid4
 import zlib
 
-from tools.planar_field import PROJECT_HOLD_S
-from tools.planar_routes import Corridor, RouteCoordinator
+from tools.nav2_planar import stopped_span
+from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S
+from tools.planar_routes import Corridor, RouteCoordinator, channel_reservations
 from vehicle_core import supply
 from vehicle_core.course import Grid, digest, read_json, require
 from vehicle_core.drive import Actuation
 from vehicle_core.model import Pose, load_model
 from vehicle_core.nav_config import within_target
+from vehicle_core.recovery import validate_bays
 from vehicle_core.reservations import reserve
 from vehicle_core.supply import A, B
 from vehicle_core.traffic import check_sweeps, overlap
 
-from .planar import Trial, command, fleet_rows, project_leg
+from .planar import ROOT, Trial, command, fleet_rows, project_leg
 from .planar_evidence import fleet_samples, verify_start_pose
 from .projects import Draft, Projects, SITE
 from .rehearsal import compile_project, project_key
@@ -54,25 +61,34 @@ def _write(path, obj):
 
 def example(store, scenario):
     """Free waypoints on fab_map_true, in map metres. No machine insertion."""
+    if scenario == 'crossing':
+        from .site_fleet import example as site_example
+        data = site_example(store, 'crossing').model_dump(mode='json')
+        plan = data['fleet_plan']
+        data['stops'] = [dict(id=k, goal_center_map=j[3:6], gap_mm=150)
+                         for k, j in zip('AB', plan['jobs'], strict=True)]
+        plan.update(dispatch='rounds', routes=[dict(ids=[k], return_home=True) for k in 'AB'])
+        return Draft.model_validate(data)
     source = next(key for key, (path, _) in store.sources.items() if path == SITE)
     template = store.template(source)['draft']
     feeding = scenario == 'supply'
-    require(scenario in ('supply', 'patrol', 'patrol3', 'patrol4'), '未知巡回示例')
+    require(scenario in ('supply', 'patrol', 'patrol3', 'patrol4', 'patrol5'), '未知巡回示例')
     if feeding:
         jobs = [[7., 7.15, 0., 10., 7.15, 0., 10], [1.5, 6., 0., 3., 6., 0., 20]]
         points = dict(pickup=[3., 6., 0.], wait=[5., 6., 0.], exchange=[7., 6., 0.],
                       standby=[9., 6., 0.], spare=[11., 6., 0.])
         routes = [None, dict(ids=['pickup', 'wait', 'exchange', 'standby'])]
         models = ['differential', 'differential']
-    elif scenario in ('patrol3', 'patrol4'):
+    elif scenario in ('patrol3', 'patrol4', 'patrol5'):
         # Separate sections of the main aisle. All vehicles move in each round.
         size = int(scenario[-1])
         jobs, points, routes = [], {}, []
-        for i, prefix in enumerate('ABCD'[:size]):
-            x = 1.5 + 6.5*i
-            jobs.append([x, 6., 0., x+1.5, 6., 0., 10*(size-i)])
+        spacing, step = (5., 1.2) if size == 5 else (6.5, 1.5)
+        for i, prefix in enumerate('ABCDE'[:size]):
+            x = 1.5 + spacing*i
+            jobs.append([x, 6., 0., x+step, 6., 0., 10*(size-i)])
             ids = [prefix+str(j) for j in range(1, 4)]
-            points.update({k: [x+1.5*j, 6., 0.] for j, k in enumerate(ids, 1)})
+            points.update({k: [x+step*j, 6., 0.] for j, k in enumerate(ids, 1)})
             routes.append(dict(ids=ids))
         models = ['differential']*size
     else:
@@ -85,7 +101,7 @@ def example(store, scenario):
                 for m in models]
     return Draft.model_validate(dict(template.model_dump(), mode='fleet', name='现场补料' if feeding else '现场巡回',
         stops=[dict(id=k, goal_center_map=v, gap_mm=150) for k, v in points.items()],
-        fleet_plan=dict(jobs=jobs, profiles=profiles, routes=routes, precision_stop=True, auto=False, zones=[],
+        fleet_plan=dict(jobs=jobs, profiles=profiles, routes=routes, precision_stop=True, auto=scenario=='patrol5', zones=[],
                         dispatch='async' if feeding else 'rounds', supply=feeding, standby='spare' if feeding else None)))
 
 
@@ -95,10 +111,14 @@ def _visit(label, center, cycle=1):
 
 def _visits(draft):
     plan = draft.fleet_plan
-    require(draft.mode == 'fleet' and plan and 2 <= len(plan.jobs) <= 4, '巡回预演需要 2–4 辆车')
-    require(not plan.auto and not plan.zones and not plan.missing_starts and not draft.route
+    require(draft.mode == 'fleet' and plan and 2 <= len(plan.jobs) <= 5, '巡回预演需要 2–5 辆车')
+    if len(plan.jobs) == 5:
+        require(plan.auto and not plan.bays and not plan.supply and plan.routes
+                and len(plan.routes) == len(plan.jobs) and all(plan.routes),
+                '五车巡回仅支持全员自动通道，不支持换位、补料或缺少路线')
+    require(not plan.zones and not plan.missing_starts and not draft.route
             and not draft.direction_checks and not draft.direction_detour and not draft.drive_rise_ms,
-            '不支持自动通道、交通区、单向区、单车路线、建速扰动或缺少起点')
+            '不支持交通区、单向区、单车路线、建速扰动或缺少起点')
     require(plan.precision_stop and plan.routes and any(plan.routes), '请设置车队巡回路线并启用全队精停')
     require(not draft.entry_mm and draft.station_repeats == 1, '仅支持自由工位，圈数请在各车路线设置')
     points = {}
@@ -129,6 +149,8 @@ def _visits(draft):
             visits.extend(_visit(k, points[k], cycle) for k in route.ids)
             if route.return_home:
                 visits.append(_visit('返回起点', job[:3], cycle))
+    if len(plan.jobs) == 5:
+        require(len(set(map(len, paths.values()))) == 1, '五车巡回要求各车段数相同')
     return paths, _visit(plan.standby, points[plan.standby]) if plan.standby else None
 
 
@@ -150,13 +172,13 @@ class Tour:
     """Freeze each target's real controller settings and one immutable roster before dispatch."""
     def __init__(self, store, draft):
         path, raw = store.source(draft.source)
-        require(path == SITE and raw.get('map_yaml') == '../maps/fab_map_true.yaml'
+        require(path == SITE and draft.layout is None and raw.get('map_yaml') == '../maps/fab_map_true.yaml'
                 and raw.get('map_pgm') == '../maps/fab_map_true.pgm',
                 '现场巡回仅支持 fab_map_true')
         require(draft.static_clearance_m in (None, .1) and raw['clearance_m']['static'] == .1,
                 '现场巡回静态净距须为 100 mm')
         self.paths, self.spare = _visits(draft)
-        self.plan = draft.fleet_plan
+        self.plan = draft.fleet_plan.model_copy(deep=True)
         self.draft = draft.model_dump(mode='json')
         self.key = project_key(self.draft)
         self.count = 5 if self.plan.supply else max(map(len, self.paths.values()))
@@ -192,6 +214,13 @@ class Tour:
                 start = target
         self.grid = Grid(self.world['width'], self.world['height'], self.world['resolution'], self.world['origin'],
                          zlib.decompress(base64.b64decode(self.world['cells'])))
+        self.bays = [list(b) for b in self.plan.bays]
+        if self.plan.auto:
+            require(self.gaps['vehicle'] >= .05, '自动通道要求车间净距至少 50 mm')
+            if self.bays:
+                cases = {name: SimpleNamespace(grid=self.grid, model=model, settings={'clearance_m': self.gaps})
+                         for name, model in self.models.items()}
+                validate_bays({name: self.bays for name in cases}, cases)
         if self.plan.supply:
             self.settings = self._supply_settings()
             supply.validate(self.settings, self.models)
@@ -244,7 +273,24 @@ class Tour:
                 pose = Pose(*m[key])
                 boxes[m['robot']] = model.envelope_pose(pose if key == 'base' else model.base(pose)), 0.
             check_sweeps(boxes, max(.03, self.gaps['vehicle']))
-        rules = _reservations(members, self.grid, self.plan.bays)
+        channel = {}
+        if self.plan.auto:
+            moving = [m for m in members if m['visit']]
+            parked = [m['robot'] for m in members if not m['visit']]
+            evidence = dict(version=1, bays=self.bays, formal_acceptance=False)
+            try:
+                # Pullouts may need a parked peer to move. Never issue an
+                # exchange in a mixed round. Supply retreat is a separate leg.
+                rules = channel_reservations(moving, self.grid, [] if parked else self.bays,
+                    names=[m['robot'] for m in moving], evidence=evidence)
+                if parked:
+                    evidence['parked'] = parked
+                    rules.update({n: dict(hold=True, after=[], bay=None, channel=1) for n in parked})
+            except ValueError as exc:
+                raise ValueError(f'第 {index+1} 轮自动通道预约失败，请检查退让位和起终点 · {exc}') from exc
+            channel['auto_channel'] = evidence
+        else:
+            rules = _reservations(members, self.grid, self.bays)
         head = members[0]
         identity = dict(version=1, draft_key=self.key, leg=index+1, previous=previous)
         if stage:
@@ -255,7 +301,7 @@ class Tour:
             navigation_identity=head['navigation_identity'], stops=[[m['robot'], m['target']] for m in members],
             station_flags=[False]*len(members), entries=[], continuous=False, precision_stop=True,
             members=members, reservations=rules, fleet_protocol=2,
-            fleet_tour=identity))
+            fleet_tour=identity, **channel))
 
 
 def _stationary(trace, member):
@@ -297,6 +343,8 @@ def _denied_resume(project, packet):
     book = RouteCoordinator(project)
     book.initial.discard(B)
     book.request(A, 'goal', route['path'], route['requested_s'])
+    require(all(route.get(k) == book.records[A][0].get(k) for k in ('channel_after', 'sweep_heading_rad')),
+            '互锁路线预约顺序不符')
     try:
         book.grant(A, {}, trace['denied_s'])
     except ValueError as exc:
@@ -360,12 +408,18 @@ def review_leg(folder, project):
                 and trace['start_base'] == m['base'] and _steers(model, trace['start_steers']) == m['start_steers'],
                 f'{name} 车辆身份、实测起点或交接舵角不符')
         require(trace.get('navigation_guard') and not trace.get('clearance_failure'), f'{name} 缺少静态制动保护')
-        final = fleet_samples(trace)[-1]
+        samples = fleet_samples(trace)
+        final = samples[-1]
         state = dict(robot=name, vehicle_key=project_key(m['vehicle']), base=final[1:4],
                      steers=_steers(model, trace['final_steers']))
         if m['visit']:
             verify_start_pose(trace['goal'], _xyz(model.base(Pose(*m['target']))))
         if m['visit'] and not blocked:
+            gap_ms = (trace.get('longest_step') or {}).get('gap_ms')
+            require(type(gap_ms) in (float, int) and 0 < gap_ms <= 1000*HEARTBEAT_S,
+                    f'{name} 缺少有效心跳记录或超过 250 ms')
+            require(row.get('platform_passed') is True,
+                    f'{name} 未通过统一验收 · {row.get("acceptance", {}).get("reason") or row["failures"]}')
             require(row['passed'] is True and trace['execution'] == 'planner_controller'
                     and trace.get('nav2_action_succeeded') is (trace.get('near_handoff') is None)
                     and trace['precision']['passed'] is True and trace['precision']['final_base'] == state['base']
@@ -375,8 +429,13 @@ def review_leg(folder, project):
                     f'{name} 未通过导航、路权或精停复核 {row["failures"]}')
             center = model.center(Pose(*state['base']))
             x, y, yaw = m['target']
-            require(within_target(math.hypot(center.x-x, center.y-y), math.remainder(center.yaw-yaw, math.tau))
-                    and trace['precision']['hold_s'] >= PROJECT_HOLD_S,
+            xy = math.hypot(center.x-x, center.y-y)
+            heading = math.remainder(center.yaw-yaw, math.tau)
+            fine = trace['precision']
+            require(within_target(xy, heading)
+                    and math.isclose(xy, fine['center_error_m'], abs_tol=1e-12)
+                    and math.isclose(heading, fine['yaw_error_rad'], abs_tol=1e-12)
+                    and fine['hold_s'] >= PROJECT_HOLD_S and stopped_span(samples) >= PROJECT_HOLD_S,
                     f'{name} 实测车身中心、航向或停稳窗口不合格')
             before = Pose(*m['base'])
             for route in trace['routes']:
@@ -391,6 +450,9 @@ def review_leg(folder, project):
             require(row.get('parked') is True, f'{name} 缺少驻车证明')
         states[name] = state
         receipts.append(dict(robot=name, visit=m['visit'], namespace=trace['namespace'], start_base=trace['start_base'],
+            platform_passed=row.get('platform_passed') if m['visit'] else None,
+            max_tick_s=max(s[0] - (samples[i-1][0] if i else 0.) for i, s in enumerate(samples)),
+            stopped_s=stopped_span(samples), reservation=trace['reservation'],
             readback_status=trace['navigation_readback']['status'], near_handoff=bool(trace.get('near_handoff')),
             nav2_action_succeeded=trace.get('nav2_action_succeeded'),
             start_steers=trace['start_steers'], final=state, traffic=trace['traffic'], last_sample_s=final[0],
@@ -487,38 +549,83 @@ class SupplyGate:
         self.completed += 1
 
 
-def _worker(folder, project, domain):
-    """Use the same stdin cancellation contract as Studio. Never close it between send and TRACE."""
+def _worker(folder, project, domain, *, control=None, make_command=None):
+    """Keep stdin open until TRACE. The worker reaps its own node group on EOF."""
+    control = control or RunControl()
     spec = Trial(model=project['vehicle']['model'], scene='straight', **project['settings']['navigation'],
                  overrides=project['settings']['nav_tuning'], precision=True)
-    args = command(spec, 'project', domain=domain)
-    packet = project_leg(project, project_key(project), 0)
-    with (folder/'worker.log').open('x') as log, subprocess.Popen(
-            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True,
-            env=dict(os.environ, ROS_DOMAIN_ID=str(domain), PYTHONDONTWRITEBYTECODE='1')) as proc:
-        try:
-            proc.stdin.write(json.dumps(packet, allow_nan=False)+'\n')
-            proc.stdin.flush()
-            for line in proc.stdout:
-                if line.startswith('TRACE '):
-                    with (folder/'fleet.json').open('x') as out:
-                        out.write(line[6:])
-                elif not line.startswith(('LIVE ', 'GRID ')):
-                    log.write(line)
-        finally:
-            proc.stdin.close()
-            code = proc.wait()
-            with (folder/'exit.txt').open('x') as out:
-                out.write(str(code))
+    args = (make_command or command)(spec, 'project', domain=domain)
+    packet = json.dumps(project_leg(project, project_key(project), 0), allow_nan=False)+'\n'
+    with (folder/'worker.log').open('x') as log:
+        with control.lock:
+            control.check()
+            proc = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=log, text=True, env=dict(os.environ, ROS_DOMAIN_ID=str(domain), PYTHONDONTWRITEBYTECODE='1'))
+        with proc:
+            try:
+                control.check()
+                proc.stdin.write(packet)
+                proc.stdin.flush()
+                with control.lock:
+                    control.pipe = proc.stdin
+                    if control.cancelled:
+                        control.close_pipe()
+                for line in proc.stdout:
+                    if line.startswith('TRACE '):
+                        with (folder/'fleet.json').open('x') as out:
+                            out.write(line[6:])
+                    elif not line.startswith(('LIVE ', 'GRID ')):
+                        log.write(line)
+            finally:
+                with control.lock:
+                    control.pipe = proc.stdin
+                    control.close_pipe()
+                code = proc.wait()
+                with (folder/'exit.txt').open('x') as out:
+                    out.write(str(code))
+        control.check()
+
+
+class RunControl:
+    """One-shot cancellation. A committed terminal event wins over a late stop."""
+    def __init__(self, lock=None):
+        self.lock = lock or RLock()
+        self.cancelled = self.closed = False
+        self.pipe = None
+
+    def close_pipe(self):
+        if self.pipe is not None:
+            try:
+                self.pipe.close()
+            except BrokenPipeError:
+                pass  # The process already exited. Its owner still waits and records the exit code.
+            self.pipe = None
+
+    def cancel(self):
+        with self.lock:
+            if self.closed:
+                return False
+            self.cancelled = True
+            self.close_pipe()
+            return True
+
+    def check(self):
+        with self.lock:
+            if self.cancelled:
+                raise InterruptedError('巡回已取消')
+            require(not self.closed, '该批次已结束，请为重启创建新批次')
 
 
 class Journal:
     """Replay expects the same event sequence, leg hashes, observed transitions and receipts."""
-    def __init__(self, root, replay, on_event=None):
+    def __init__(self, root, replay, on_event=None, control=None):
         self.path = root/'events.jsonl'
         self.on_event = on_event
+        self.control = control or RunControl()
+        self.spare_selected = False
         self.dispatched = []
         self.verified = []
+        self.rounds = []
         self.records = [json.loads(s) for s in self.path.read_text().splitlines()] if replay else []
         self.replay, self.index, self.last = replay, 0, -1
         if not replay:
@@ -529,6 +636,12 @@ class Journal:
         return self.records[self.index]
 
     def emit(self, kind, check=None, **fields):
+        with self.control.lock:
+            if kind not in ('failed', 'cancelled'):
+                self.control.check()
+            return self._append(kind, check, fields)
+
+    def _append(self, kind, check, fields):
         stamp = self.expect()['stamp_ns'] if self.replay else time.monotonic_ns()
         require(type(stamp) is int and stamp > self.last, '巡回时序异常')
         event = dict(kind=kind, stamp_ns=stamp, **fields)
@@ -545,6 +658,11 @@ class Journal:
             self.dispatched.append(event['leg'])
         elif kind == 'verified':
             self.verified.append(event['leg'])
+            self.rounds.append(round_result(event))
+        elif kind == 'select_spare':
+            self.spare_selected = True
+        elif kind in ('complete', 'failed', 'cancelled'):
+            self.control.closed = True
         if self.on_event is not None:
             # The observer is not a control channel. Never expose mutable evidence
             # or allow a disconnected subscriber to change an execution verdict.
@@ -556,6 +674,20 @@ class Journal:
         return stamp
 
 
+def round_result(event):
+    """Only verified attempts produce display rows. Retain anchors for raw trace replay."""
+    fields = ('robot', 'visit', 'precision', 'max_tick_s', 'stopped_s', 'reservation', 'routes',
+              'readback_status', 'near_handoff', 'nav2_action_succeeded')
+    cars = [{k: v[k] for k in fields} for v in event['vehicles']]
+    if 'platform_passed' in event['vehicles'][0]:
+        for car, vehicle in zip(cars, event['vehicles'], strict=True):
+            car['platform_passed'] = vehicle['platform_passed']
+    result = dict(leg=event['leg'], key=event['key'], trace_sha256=event['trace_sha256'], cars=cars)
+    if 'platform_passed' in cars[0]:
+        result['platform_passed'] = all(c['platform_passed'] is True for c in cars if c['visit'])
+    return result
+
+
 def _operator(key, tour):
     require(sys.stdin.isatty(), '人工回执需要交互终端，模拟预演请显式传 --simulate-receipts')
     label = next(label for action, label, _ in supply.STEPS if action == key)
@@ -563,11 +695,37 @@ def _operator(key, tour):
     return input(f'{label}，输入 {key}{choice} 确认，其他输入停止 > ').strip()
 
 
+def _confirm(gate, previous, batch, journal, adapter):
+    journal.control.check()
+    tour = gate.tour
+    request = supply.challenge(len(gate.events), gate.completed, batch=batch, draft_key=tour.key,
+                               previous=previous, source=gate.source, standby=tour.spare['id'] if tour.spare else None)
+    if journal.replay:
+        reply = supply.receipt_reply(request, journal.expect()['action'])
+    elif not gate.simulated:
+        reply = supply.receipt_reply(request, _operator(gate.action, tour))
+    elif hasattr(adapter, 'confirm'):
+        require(getattr(adapter, 'source', None) == 'simulated', '预演拒绝外部或冒用人工来源的回执')
+        reply = adapter.confirm(deepcopy(request))
+    else:
+        # Legacy callables are untrusted simulators, even when called "operator".
+        reply = supply.receipt_reply(request, adapter(deepcopy(request)))
+    action = supply.check_reply(request, reply)
+    journal.emit('confirmation', check=lambda t: gate.confirm(action, t), previous=previous, **reply)
+
+
 def _walk(tour, root, domain, journal, worker, receipt_adapter, simulated, auto_spare):
     require(type(simulated) is bool and (not simulated or tour.plan.supply), '仅补料预演支持模拟回执')
     require(type(auto_spare) is bool and (not auto_spare or simulated), '自动退让仅限模拟补料预演')
     gate = SupplyGate(tour, simulated) if tour.plan.supply else None
-    mode = dict(receipt_source=gate.source) if gate else {}
+    mode = {}
+    # Preserve the exact journal and summary of pre-column site31 experiments.
+    # review_leg still requires a fresh platform verdict for every moving member.
+    if not journal.replay or 'verdict_version' in journal.expect():
+        mode['verdict_version'] = 1
+    if gate:
+        batch = journal.expect()['receipt_batch'] if journal.replay else uuid4().hex
+        mode.update(receipt_source=gate.source, receipt_batch=batch, receipt_contract=supply.RECEIPT_CONTRACT)
     if auto_spare:
         mode['auto_spare'] = True
     states, previous = tour.initial, None
@@ -575,41 +733,39 @@ def _walk(tour, root, domain, journal, worker, receipt_adapter, simulated, auto_
     if gate:
         gate.frames['first'] = stamp
     for seq in range(tour.count + (2 if auto_spare else 0)):
+        journal.control.check()
         index = min(seq, tour.count-1)
         stage = ('resume', 'retreat', 'retry')[seq-4] if auto_spare and seq >= 4 else None
         folder = root/f'leg{seq+1:04d}'
         if gate:
             while gate.action:
-                if journal.replay:
-                    action = journal.expect()['action']
-                elif simulated:
-                    request = supply.receipt_request(len(gate.events), gate.completed, previous=previous,
-                                                     standby=tour.spare['id'] if tour.spare else None)
-                    allowed = tuple(request['choices'])
-                    action = receipt_adapter(request)
-                    require(type(action) is str and action in allowed, '模拟回执无效，禁止发车')
-                    if worker is _worker:
-                        print('模拟回执 · '+action, file=sys.stderr, flush=True)
-                else:
-                    action = _operator(gate.action, tour)
-                require(type(action) is str, '补料回执类型错误')
-                journal.emit('confirmation', check=lambda t: gate.confirm(action, t),
-                             action=action, source=gate.source, previous=previous)
+                _confirm(gate, previous, batch, journal, receipt_adapter)
+                if simulated and worker is _worker:
+                    print('模拟回执 · '+gate.events[-1]['action'], file=sys.stderr, flush=True)
+        journal.control.check()
         project = tour.leg(index, states, previous, alternate=bool(gate and gate.frames['alternate']), stage=stage)
         key = project_key(project)
         if not journal.replay:
+            journal.control.check()
             folder.mkdir()
             _write(folder/'project.json', project)
         dispatch = (lambda t: gate.dispatch(index, t)) if gate and seq == index else None
         journal.emit('dispatch', check=dispatch, leg=seq+1, key=key, previous=previous,
                      active=[m['robot'] for m in project['members'] if m['visit']])
         if not journal.replay:
+            journal.control.check()
             if worker is _worker:
                 tasks = ', '.join(m['robot']+' → '+(m['visit']['id'] if m['visit'] else '驻车')
                                   for m in project['members'])
                 print(f'域 {domain} · 第 {seq+1} 段 · {tasks}', file=sys.stderr, flush=True)
-            worker(folder, project, domain)
+                worker(folder, project, domain, control=journal.control)
+            else:
+                worker(folder, project, domain)
+            journal.control.check()
         measured, receipts, trace_hash, refusal = review_leg(folder, project)
+        if 'verdict_version' not in mode:
+            for receipt in receipts:
+                del receipt['platform_passed']
         if previous:
             journal.emit('handoff', leg=seq+1, previous=previous, key=key, trace_sha256=trace_hash,
                          vehicles=[dict(from_state=states[r['robot']], robot=r['robot'],
@@ -647,15 +803,18 @@ def _walk(tour, root, domain, journal, worker, receipt_adapter, simulated, auto_
         require(journal.index == len(journal.records), '存在额外巡回事件')
     if gate and gate.blocked_route:
         mode.update(attempts=seq+1, retreat=tour.spare)
-    return dict(status='passed', legs=tour.count+int('retreat' in mode), domain=domain, draft_key=tour.key, final=states,
+    if 'verdict_version' in mode:
+        mode['platform_passed'] = all(row['platform_passed'] for row in journal.rounds)
+    return dict(status='passed', legs=len(journal.verified), rounds=journal.rounds,
+                domain=domain, draft_key=tour.key, final=states,
                 supply=gate.events if gate else [], events_sha256=digest(journal.path), **mode)
 
 
 def run_tour(tour, root, domain, *, worker=_worker, operator=_operator, simulated=False,
-             receipt_adapter=None, on_event=None):
+             receipt_adapter=None, on_event=None, control=None):
     """Blocking UI entry point. Use an exclusive run directory and a background thread.
 
-    Pass supply.SimulatedReceipts() or a callable accepting a request dict and
+    Pass a simulated supply.ReceiptAdapter or a callable accepting a request dict and
     returning one of its choices. All injected responses are simulated. An
     invalid response or exception stops dispatch. on_event receives a detached
     copy after each journal append. Verification never invokes either callback.
@@ -664,7 +823,9 @@ def run_tour(tour, root, domain, *, worker=_worker, operator=_operator, simulate
     require(type(simulated) is bool, '补料回执模式无效')
     require(on_event is None or callable(on_event), '需要可调用的事件订阅器')
     if receipt_adapter is not None:
-        require(callable(receipt_adapter) and operator is _operator, '回执适配器无效或来源冲突')
+        require(operator is _operator and getattr(receipt_adapter, 'source', 'simulated') == 'simulated'
+                and (callable(getattr(receipt_adapter, 'confirm', None)) or callable(receipt_adapter)),
+                '仅允许模拟回执适配器，不接入外部回执或冒用人工来源')
         simulated = True
     elif simulated:
         receipt_adapter = supply.SimulatedReceipts()
@@ -673,23 +834,30 @@ def run_tour(tour, root, domain, *, worker=_worker, operator=_operator, simulate
         # terminal input can carry the legacy operator label.
         require(callable(operator), '补料回执适配器不可调用')
         simulated = True
-        receipt_adapter = lambda request: operator(request['action'], tour)
+        def receipt_adapter(request):
+            return operator(request['action'], deepcopy(tour))
     require(not simulated or tour.plan.supply, '仅补料预演支持模拟回执')
     root = Path(root)
     root.mkdir(parents=True, exist_ok=False)
     _write(root/'draft.json', tour.draft)
-    log = Journal(root, False, on_event)
+    log = Journal(root, False, on_event, control)
     try:
         summary = _walk(tour, root, domain, log, worker, receipt_adapter, simulated, simulated)
     except (Exception, KeyboardInterrupt) as exc:
         remaining = [dict(leg=i+1, visits=tour.jobs(i)) for i in range(tour.count)
                      if i+1 not in log.dispatched]
-        failure = dict(reason=str(exc) or type(exc).__name__, dispatched=log.dispatched,
-                       verified=log.verified, not_executed=remaining)
+        if log.spare_selected:
+            remaining.extend(dict(leg=i, visits=tour.jobs(3, True) if i == 6 else tour.jobs(4))
+                             for i in (6, 7) if i not in log.dispatched)
+        failure = dict(reason=str(exc) or type(exc).__name__, dispatched=log.dispatched, platform_passed=False,
+                       verified=log.verified, rounds=log.rounds, not_executed=remaining,
+                       unverified=[leg for leg in log.dispatched if leg not in log.verified])
         if tour.plan.supply:
             failure['receipt_source'] = 'simulated' if simulated else 'operator'
-        log.emit('failed', **failure)
-        _write(root/'summary.json', dict(status='failed', **failure, domain=domain,
+        with log.control.lock:
+            status = 'cancelled' if log.control.cancelled or isinstance(exc, KeyboardInterrupt) else 'failed'
+            log.emit(status, **failure)
+        _write(root/'summary.json', dict(status=status, **failure, domain=domain,
                                          draft_key=tour.key, events_sha256=digest(log.path)))
         raise
     _write(root/'summary.json', summary)
@@ -712,7 +880,7 @@ def preview(tour, alternate=False):
     states, legs = deepcopy(tour.initial), []
     for index in range(tour.count):
         project = tour.leg(index, states, None, alternate=alternate)
-        legs.append(dict(leg=index+1, reservations=project['reservations'],
+        legs.append(dict(leg=index+1, reservations=project['reservations'], auto_channel=project.get('auto_channel'),
                          vehicles=[{k: m[k] for k in ('robot', 'visit', 'start', 'target')} for m in project['members']]))
         for member in project['members']:
             name = member['robot']
@@ -727,12 +895,15 @@ def main(argv=None):
     mode.add_argument('--domain', type=int, help='已分配给本次 Nav2 预演的独立域')
     mode.add_argument('--verify', type=Path, help='从已完成目录只读重算')
     source = parser.add_mutually_exclusive_group()
-    source.add_argument('--scenario', choices=['patrol', 'patrol3', 'patrol4', 'supply'])
+    source.add_argument('--scenario', choices=['patrol', 'patrol3', 'patrol4', 'patrol5', 'crossing', 'supply'])
     source.add_argument('--draft', type=Path, help='Studio 现场车队草稿 JSON')
+    parser.add_argument('--auto-channel', action='store_true', help='在巡回或补料示例中启用实际路径自动通道预约')
     parser.add_argument('--out', type=Path, help='本次独占的新目录')
     parser.add_argument('--simulate-receipts', action='store_true',
                         help='仅补料，按实测停稳顺序模拟七次回执，允许互锁后退至已配置备用位，无真人签收')
     args = parser.parse_args(argv)
+    if args.auto_channel and (args.verify or args.draft):
+        parser.error('--auto-channel 只用于示例，草稿和复核以冻结配置为准')
     if args.simulate_receipts and args.domain is None:
         parser.error('--simulate-receipts 仅用于 --domain 补料预演')
     if bool(args.verify) == bool(args.out) or (args.verify and (args.draft or args.scenario)):
@@ -745,6 +916,8 @@ def main(argv=None):
             else:
                 draft = (Draft.model_validate(read_json(args.draft)) if args.draft
                          else example(store, args.scenario or 'patrol'))
+                if args.auto_channel:
+                    draft.fleet_plan.auto = True
                 tour = Tour(store, draft)
                 if args.plan_only:
                     summary = dict(status='planned', draft_key=tour.key, legs=preview(tour),

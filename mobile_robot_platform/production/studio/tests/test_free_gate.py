@@ -180,6 +180,30 @@ class FreeRoute(unittest.TestCase):
             self.assertLess(fine['reverse_m'], .1)
             self.assertLessEqual(fine['center_error_m'], .00001)
 
+    def test_differential_free_stroke_never_increases_distance_or_moves_target(self):
+        from studio.planar_evidence import verify_smooth_approach
+        from tools.planar_handoff import preview
+        from vehicle_core.drive import Actuation
+        view, data, model = compile_project(self.store, self.draft())
+        packet = project_leg(data, view['key'], 0)
+        field = ProjectField(packet, model)
+        field.join_free_stroke = True
+        for sign in (-1, 1):
+            pose = model.base(field.destination).compose(Pose(-.106, -.048*sign, .985*sign))
+            actuation = Actuation.stopped(model)
+            trial = preview(field, pose, actuation, False)
+            with self.assertRaises(StopIteration) as done:
+                while True:
+                    next(trial)
+            fine = done.exception.value
+            self.assertTrue(fine['passed'] and fine['smooth_approach'])
+            self.assertEqual(fine['reverse_m'], 0.)
+            self.assertLessEqual(fine['peak_distance_m'], fine['start_distance_m']+1e-5)
+            self.assertLessEqual(fine['center_error_m'], .00001)
+            verify_smooth_approach(fine, packet, model)
+            with self.assertRaises(ValueError):
+                verify_smooth_approach(dict(fine, insert_from=1), packet, model)
+
     def test_omni_joins_remaining_automatic_stroke_without_backing_up(self):
         from tools.planar_field import insertion_goal
         for name in ('mecanum', 'orthogonal_omni', 'dual_steer'):

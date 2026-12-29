@@ -6,12 +6,23 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from studio.navigation_tuning import main, sites
+from studio.navigation_tuning import admissible, main, sites
 from studio.point_matrix import AISLES, GOALS
 from vehicle_core.model import MODELS
 
 
 class ScreeningScenes(unittest.TestCase):
+    def test_site_screen_needs_strict_platform_evidence_even_when_precision_is_off(self):
+        row = dict(scene='site', site='site-open', passed=True, requested_precision=False,
+                   precision_started=False, verified=True, plugins_matched=True, nav2_action_succeeded=True,
+                   readback_status='matched', max_sample_gap_ms=25., elapsed_s=10., intervention_s=0.,
+                   translation=dict(reverse_m=0.), arrival_profile='point-3mm-v1',
+                   navigation=dict(center_mm=.005, yaw_deg=.002), final=dict(center_mm=.005, yaw_deg=.002))
+        self.assertFalse(admissible(row))
+        self.assertFalse(admissible(dict(row, platform_passed=False)))
+        self.assertTrue(admissible(dict(row, platform_passed=True)))
+        self.assertFalse(admissible(dict(row, platform_passed=True, final=dict(center_mm=2., yaw_deg=1.))))
+
     def test_screen_and_challenge_are_separate_on_each_map(self):
         model = MODELS['mecanum']
         for heading in (False, True):

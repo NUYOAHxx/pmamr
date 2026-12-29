@@ -1,6 +1,6 @@
 """Offline comparison of Studio rehearsal packets and formal planning inputs.
 
-python -B -m studio.execution_review --compact --out /tmp/mrp-stage30/my-review
+python -B -m studio.execution_review --compact --out /tmp/mrp-stage31/parity/my-review
 Optional --draft accepts saved SITE draft JSON files, not RUNs or live databases.
 No worker, stage, RUN, service or control command is opened by this review.
 """
@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 import zlib
 
 from evaluation.verify import arrival_limits as formal_limits
+from tools import planar_field
 from vehicle_core import course, nav_config as nav, supply, traffic
 from vehicle_core.live_bay import options as gate_options
 from vehicle_core.model import Pose, load_model
@@ -35,6 +36,7 @@ MAP_HASHES = {
 }
 RESTRICTED = (4.28, 8.86, -2.5307274)  # docs/studio/site-map-review.md
 RUNTIME = {
+    'heartbeat': ACCEPTANCE_ONLY['heartbeat'],
     'frozen_run': '未冻结或复核 RUN、资源摘要、配准及碰撞覆盖（vehicle_core/course.py）',
     'station': '未核实站点心跳、ROS 域、导航组件与节点参数回读（studio/preflight.py、studio/bridge.py）',
     'authorization': '无本次挂载、任务所有权、有效控制令牌、初始停止状态和启动回执（studio/bridge.py）',
@@ -129,7 +131,12 @@ def _fleet(store, draft, folder, result):
             raw['comparison'] = dict(target=target, variant=name, repeat=1)
             raw['fleet']['patrol'] = [dict(goal_center_map=raw['goal_center_map'], comparison=raw['comparison'])]
         cases[name] = course.load_case(path, raw, planar=True)
-        jobs[name] = dict(priority=job[6], resources=[])
+        jobs[name] = dict(id=f'{name}_01_01' if plan.dispatch == 'async' else f'T{i+1}',
+                          priority=job[6], resources=[], eligible=[name], goal_center_map=list(job[3:6]))
+        if plan.dispatch == 'async':
+            jobs[name].update(comparison=raw['comparison'], after=[])
+    jobs = traffic.assignment({k: c.settings['start_center_map'] for k, c in cases.items()}, list(jobs.values()))
+    zones = {}
     if plan.auto:
         # Mirror prepare_fleet's static analysis only. Never import the preview
         # reservations, grant motion or substitute a suggested pullout.
@@ -139,22 +146,26 @@ def _fleet(store, draft, folder, result):
                            first.settings['clearance_m'], {})
         zones = traffic.validate_zones(analysis['zones'], jobs)
         result['formal_auto_zones'] = dict(count=len(zones), grid_sha256=analysis['grid_sha256'])
-        for case in cases.values():
-            case.settings['fleet']['zones'] = zones
     result['formal_schedule'] = traffic.schedule(cases, jobs)
     validate_bays(bays, cases)
+    for name, case in cases.items():
+        case.settings['fleet'].update(roster=sorted(cases), task=jobs[name], clock_owner=min(cases),
+                                      conflicts=result['formal_schedule'][name], zones=zones)
     result['formal_dispatch'] = plan.dispatch
     yield from cases.items()
 
 
 def _params(case, *, formal=False):
     params = course.formal_parameters(case) if formal else nav.nav_parameters(case)
+    if not formal:
+        course.check_site_costmaps(case, params)
     groups = nav.parameter_groups(params)
     return dict(
         yaml_sha256=sha256(nav.parameter_yaml(params).encode()).hexdigest(),
         identity=nav.navigation_identity(case.model, params, case.robot),
         planner=groups['planner_server']['GridBased.plugin'],
         controller=groups['controller_server']['FollowPath.plugin'],
+        terminal_band_m=groups['controller_server'].get('FollowPath.terminal_band'),
         goal_checker=params['controller_server']['ros__parameters']['goal_checker'],
         costmaps={k: {field: fields[field] for field in ('resolution', 'footprint_padding', 'plugins')}
                   for k, fields in groups.items() if 'costmap/' in k},
@@ -189,12 +200,13 @@ def _field_reasons(case, packet, left, changes):
             key, limit = ('goal_yaw_rad', nav.GOAL_YAW_RAD) if 'yaw' in field else ('goal_xy_m', nav.GOAL_XY_M)
             if key in options:
                 expected['controller_server.' + field] = (options[key], limit, 'dwb_checker')
-    return {key: expected[key][2] if key in expected and
-            (pair['planar'], pair['formal']) == expected[key][:2] else 'other'
+    return {key: expected[key][2] if key in expected and all(
+            type(pair[side]) is type(value) and pair[side] == value
+            for side, value in zip(('planar', 'formal'), expected[key][:2], strict=True)) else 'other'
             for key, pair in changes.items()}
 
 
-def _navigation(case, packet):
+def _preview_parameters(case, packet):
     # Generate both with the same robot namespace. Compare actual dotted
     # fields as well as the canonical identities emitted by Studio.
     planar = replace(case, model=load_model(packet['vehicle']),
@@ -202,6 +214,19 @@ def _navigation(case, packet):
     planar.settings['travel_policy'] = nav.effective_travel_policy(planar.model, planar.settings)
     preview, left = _params(planar)
     course.require(preview['identity'] == packet['navigation_identity'], '二维参数重新生成与编译摘要不一致')
+    if 'fleet' in case.settings:
+        for name in ('global_costmap', 'local_costmap'):
+            fields = left[f'{name}/{name}']
+            course.require('vehicle_layer' not in fields['plugins']
+                           and 'obstacle_layer' in fields['plugins'] and fields['obstacle_layer.enabled'] is True
+                           and fields['obstacle_layer.scan.topic'] == f'/{case.robot}/scan'
+                           and fields['obstacle_layer.scan.marking'] is True
+                           and fields['obstacle_layer.scan.clearing'] is True,
+                           f'二维车队 {name} 合并扫描与实际发布源不一致')
+    return preview, left
+
+
+def _navigation(case, packet, preview, left):
     settings = dict(case.settings, travel_policy=nav.travel_policy(case.model, case.settings))
     packages = _navigation_packages(settings, case.model)
     formal, right = _params(replace(case, settings=settings), formal=True)
@@ -209,7 +234,7 @@ def _navigation(case, packet):
     for node in sorted(left.keys() | right.keys()):
         a, b = left.get(node, {}), right.get(node, {})
         for field in sorted(a.keys() | b.keys()):
-            if field not in a or field not in b or a[field] != b[field]:
+            if field not in a or field not in b or type(a[field]) is not type(b[field]) or a[field] != b[field]:
                 changes[node + '.' + field] = dict(planar=a.get(field), formal=b.get(field))
     return dict(planar=preview, formal=formal, changes=changes, reasons=_field_reasons(case, packet, left, changes),
                 tree=course.navigation_tree(settings),
@@ -246,6 +271,52 @@ def _planar_legs(view, data):
                    gate=entry and entry['gate'], entry=entry, departure=packet.get('depart', False))
 
 
+def _check_planar_intent(draft, data, legs, margin):
+    """A packet and its digest can both be consistent with the wrong request."""
+    draft = draft.rehearsal_scope()
+    fleet = draft.mode == 'fleet'
+    course.require(('members' in data) == fleet, '二维单车与车队模式不一致')
+    for i, packet in enumerate(data.get('members', [data])):
+        profile = draft.fleet_plan.profiles[i] if fleet and draft.fleet_plan.profiles else draft
+        settings = packet['settings']
+        course.require(settings['navigation'] == dict(planner=profile.planner, controller=profile.controller)
+                       and settings.get('planar_profile') == ('graceful-v1' if profile.controller == 'graceful' else None),
+                       '二维规划器、控制器或 Graceful 重采样设置与项目不一致')
+        course.require(packet['settings']['clearance_m']['static'] == margin >= course.SITE_MIN_STATIC_M,
+                       '二维静态净距与项目不一致')
+    if fleet:
+        course.require(data['precision_stop'] is draft.fleet_plan.precision_stop
+                       and all(m['precision_stop'] is data['precision_stop'] and not m.get('arrival_profile')
+                               for m in data['members']) and not data.get('arrival_profile'),
+                       '二维车队成员精停或验收标准与车队设置不一致')
+        return
+    course.require(data['continuous'] is bool(draft.route) and data.get('arrival_profile') == draft.arrival_profile(),
+                   '二维连续运行或验收标准与项目不一致')
+    preferred = draft.station_entry_mm()
+    precision = draft.precision_stop
+    if precision is None and draft.controller == 'graceful':
+        precision = bool(preferred)
+    course.require(data['precision_stop'] is precision, '二维精停开关与项目不一致')
+    if not preferred:
+        return  # A free single point can still acquire an automatic alignment.
+    for i, leg in enumerate(legs, 1):
+        # Synthetic home is determined by its position in each cycle, never by name.
+        home = draft.route and draft.route.return_home and i % (1 + len(draft.route.ids)) == 0
+        required = not home and bool(draft.route or draft.entry_mm or leg['machine'])
+        depart = required and bool(draft.route) and i < len(legs)
+        entry = leg['entry']
+        course.require(bool(entry) == required and leg['departure'] == depart
+                       and (not required or (entry['preferred_mm'] == preferred and entry['gate']
+                                             and (not depart or 'turn_rad' in entry))),
+                       f'第 {i} 站二维切入、退站或接管距离与项目不一致')
+        if required:
+            from vehicle_core.slot import entry as gate_pose
+            distance = course.finite(entry['back_m'], 'back_m')
+            gate = gate_pose(Pose(*leg['target']), distance, course.finite(entry['lateral_m'], 'lateral_m'))
+            course.require(.08 <= distance <= preferred / 1000 and entry['gate'] == [gate.x, gate.y, gate.yaw],
+                           f'第 {i} 站二维接管位与目标和切入距离不一致')
+
+
 def _clearances(store, draft, fixed, raw):
     grid, _ = store.grid(draft.source, image=False)
     if draft.keepouts:
@@ -280,7 +351,7 @@ def review(store, draft, *, fixed_targets=None):
     """
     result = dict(status='blocked', runnable=False, authorized=False, formal_acceptance=False, mode=draft.mode,
                   model=draft.model, planner=draft.planner, controller=draft.controller,
-                  blockers=dict(RUNTIME), differences=[], targets=[], navigation=[],
+                  blockers=dict(RUNTIME), differences=[], targets=[], navigation=[], planar_parameters={},
                   planar_compiled=False, formal_projected=False, fixed_verified=False)
     blocked, differences = result['blockers'], result['differences']
     if draft.mode == 'fleet' and draft.fleet_plan and draft.fleet_plan.supply:
@@ -301,6 +372,9 @@ def review(store, draft, *, fixed_targets=None):
                 result.update(requested=fixed, locked=locked)
                 blocked['target_changed'] = '目标标识、站序、坐标或航向与锁定目标不一致，拒绝替换'
                 return result
+        if 'reduced_clearance' in blocked:
+            result['requested_static_m'] = draft.static_clearance_m
+            return result  # No footprint or gate credit at a sub-floor margin.
         grid, margin, rows = _clearances(store, draft, fixed, raw)
         result.update(targets=rows, static_mm=margin*1000, peer_mm=raw['clearance_m']['vehicle']*1000,
                       starts=[list(j[:3]) for j in draft.fleet_plan.jobs] if draft.mode == 'fleet' else [list(draft.start)],
@@ -322,6 +396,7 @@ def review(store, draft, *, fixed_targets=None):
                        (grid.width, grid.height, grid.resolution, grid.origin)
                        and zlib.decompress(base64.b64decode(data['cells'])) == grid.data, '预演地图与固定点地图不同')
         preview = list(_planar_legs(view, data))
+        _check_planar_intent(draft, data, preview, margin)
         result.update(planar_key=view['key'], planar_legs=preview,
                       preflight=view['preflight'], near_handoff_mm=view.get('near_handoff_mm'))
         if any(c['status'] != 'ok' for c in view['preflight']):
@@ -373,7 +448,7 @@ def review(store, draft, *, fixed_targets=None):
     if not (result['planar_compiled'] and result['formal_projected']) or 'target_changed' in blocked:
         return result
     result['fixed_verified'] = True
-    differences.append('execution_path')
+    differences.extend(('execution_path', 'heartbeat'))
     if fleet:
         differences.append('fleet_dispatch')
     for p, f in zip(preview, formal, strict=True):
@@ -393,12 +468,20 @@ def review(store, draft, *, fixed_targets=None):
     if limits != frozen:
         differences.append('arrival_limits')
         blocked['arrival_limits'] = result['execution_blockers']['arrival_limits'] = ACCEPTANCE_ONLY['arrival_limits']
-    for (_, case), packet in zip(cases if fleet else cases[:1], data.get('members', [data]), strict=True):
+    participants = cases if fleet else cases[:1]
+    result['robots'] = [case.robot for _, case in participants]
+    for (_, case), packet in zip(participants, data.get('members', [data]), strict=True):
         try:
-            if packet['settings']['clearance_m'] != case.settings['clearance_m']:
-                blocked['clearance_settings'] = '二维与正式净距不一致'
-            comparison = _navigation(case, packet)
+            course.require(packet['settings']['clearance_m'] == case.settings['clearance_m'],
+                           '二维与正式净距不一致')
+            # Keep independently reproducible planar evidence even when the
+            # formal controller is unsupported. Never invent a formal YAML.
+            params, left = _preview_parameters(case, packet)
+            result['planar_parameters'][case.robot] = params
+            comparison = _navigation(case, packet, params, left)
             result['navigation'].append(dict(robot=case.robot, **comparison))
+            if 'other' in comparison['reasons'].values():
+                blocked['unexplained_' + case.robot] = '存在未归类的 Nav2 参数差异，不得按已知差异放行'
             if comparison['changes'] or comparison['planar']['identity'] != comparison['formal']['identity']:
                 differences.append('nav2_parameters')
         except ERRORS as exc:
@@ -477,9 +560,18 @@ def build_report(drafts=(), positions=None):
             draft = Draft.model_validate_json(content)
             cases.append(dict(case=path.parent.name + '/' + path.stem, input_sha256=sha256(content).hexdigest(),
                               **_snapshot(store, draft, locks)))
+    xy, yaw = nav.arrival_limits()
+    fx, fy = formal_limits(dict(arrival_criterion=course.ARRIVAL_CRITERION))
     return dict(status='blocked', runnable=False, authorized=False, formal_acceptance=False, scope='offline_map_only',
                 course='configs/' + SITE.name, course_sha256=course.digest(SITE),
                 map_sha256=MAP_HASHES, positions_sha256=lock_digest, references=locks, cases=cases,
+                acceptance=dict(static_floor_m=course.SITE_MIN_STATIC_M,
+                                planar_precision_mm_deg=[1000 * xy, degrees(yaw)],
+                                formal_mm_deg=[1000 * fx, degrees(fy)],
+                                planar_hold_s=planar_field.PROJECT_HOLD_S, formal_hold_s=course.SETTLED_SECONDS,
+                                planar_heartbeat_s=planar_field.HEARTBEAT_S,
+                                formal_feedback_timeout_s=course.FEEDBACK_TIMEOUT,
+                                formal_heartbeat_250ms_verified=False),
                 blockers=RUNTIME, supply=SUPPLY, margin_cap_mm=2000,
                 counts=dict(cases=len(cases), target_rows=sum(len(r['targets']) for r in cases),
                             fixed_verified_cases=sum(r['fixed_verified'] for r in cases),
@@ -493,6 +585,7 @@ def build_report(drafts=(), positions=None):
                     'execution_blockers': '包含预演不能用于正式签收的原因。formal_run_blockers 仅列独立运行时'
                                           '无法执行的项目要求。列表为空也仍需正式冻结、预检、授权和实测。',
                     'auto_channel': ACCEPTANCE_ONLY['auto_channel'],
+                    'heartbeat': ACCEPTANCE_ONLY['heartbeat'],
                     'controller': 'Graceful 依赖 tools/nav2_planar.py 的 sample_final_segment。'
                                   '正式 replan.xml 没有该重采样步骤，冻结和预检均禁止替换或运行。',
                     'nmpc_handoff': '二维 NMPC 以 3 mm、3° 交接给追加精停。正式自由点直接到达后只保持停稳，'
@@ -528,8 +621,39 @@ def build_report(drafts=(), positions=None):
                 })
 
 
+def _contracts(folder, rows):
+    """Export actual generated values by vehicle. No formal fields for unsupported controllers."""
+    with (folder / 'contracts.csv').open('x', encoding='utf-8', newline='') as out:
+        writer = csv.writer(out, lineterminator='\n')
+        fields = ['global_padding_m', 'local_padding_m', 'checker_m', 'checker_rad', 'terminal_band_m']
+        writer.writerow(['case', 'robot', 'comparison', 'planar_final_mm', 'planar_final_deg',
+                         'formal_final_mm', 'formal_final_deg',
+                         *(side + '_' + k for side in ('planar', 'formal') for k in fields), 'blocker'])
+        for row in rows:
+            compared = {p['robot']: p for p in row['navigation']}
+            limits = row.get('acceptance', {})
+            for robot, preview in row.get('planar_parameters', {}).items():
+                pair = compared.get(robot)
+                state = '未比较' if not pair else (
+                    '差异' if pair['changes'] or preview['identity'] != pair['formal']['identity'] else '参数一致')
+                values = []
+                for params in (preview, pair and pair['formal']):
+                    if not params:
+                        values.extend([None] * len(fields))
+                        continue
+                    checker = params['goal_checker']
+                    values.extend(params['costmaps'][scope + '/' + scope]['footprint_padding']
+                                  for scope in ('global_costmap', 'local_costmap'))
+                    values.extend([checker['xy_goal_tolerance'], checker['yaw_goal_tolerance'],
+                                   params['terminal_band_m']])
+                writer.writerow([row['case'], robot, state, *limits['planar_mm_deg'], *limits['formal_mm_deg'],
+                                 *values, row['blockers'].get('navigation_' + robot)
+                                 or row['blockers'].get('unexplained_' + robot)])
+
+
 def _compact(folder, data):
     """Keep per-case digests and all raw changes. Store each target only in targets.csv."""
+    _contracts(folder, data['cases'])
     with (folder / 'parity.csv').open('x', encoding='utf-8', newline='') as file, \
          (folder / 'nav2.csv').open('x', encoding='utf-8', newline='') as fields:
         cases = csv.writer(file, lineterminator="\n")
@@ -540,12 +664,15 @@ def _compact(folder, data):
         changes.writerow(['case', 'robot', 'field', 'planar', 'formal', 'reason'])
         for row in data['cases']:
             params = row['navigation']
+            by_robot = {p['robot']: p for p in params}
+            robots = row.get('robots', [])
             cases.writerow([row['case'], row['model'], row.get('planner'), row.get('controller'),
                             row['fixed_verified'], row['runnable'], '|'.join(row['blockers']),
                             '|'.join(row['differences']), len(row['targets']),
-                            '|'.join(str(len(p['changes'])) for p in params),
+                            '|'.join(str(len(by_robot[k]['changes'])) if k in by_robot else '' for k in robots),
                             '|'.join(row.get('execution_blockers', {})), row.get('planar_key'), row.get('input_sha256'),
-                            *('|'.join(p[side]['yaml_sha256'] for p in params) for side in ('planar', 'formal')),
+                            '|'.join(row['planar_parameters'].get(k, {}).get('yaml_sha256', '') for k in robots),
+                            '|'.join(by_robot[k]['formal']['yaml_sha256'] if k in by_robot else '' for k in robots),
                             '|'.join(row.get('formal_run_blockers', {})), row['formal_acceptance']])
             for p in params:
                 for key, pair in p['changes'].items():
@@ -557,11 +684,12 @@ def _compact(folder, data):
     summary['acceptance_only'] = ACCEPTANCE_ONLY
     summary['fleet_scan_fields'] = {row['case']: row['fleet_scan_fields'] for row in data['cases']
                                     if 'fleet_scan_fields' in row}
-    xy, yaw = formal_limits(dict(arrival_criterion=course.ARRIVAL_CRITERION))
-    summary['acceptance'] = dict(formal_mm_deg=[1000 * xy, degrees(yaw)], formal_hold_s=course.SETTLED_SECONDS)
     inputs = [row for row in data['cases'] if 'input_sha256' in row]
     summary['drafts'] = dict(
         count=len(inputs), fixed_verified=sum(row['fixed_verified'] for row in inputs),
+        planar_parameters=sum(bool(row.get('planar_parameters')) for row in inputs),
+        compared=sum(bool(row['navigation']) and len(row['navigation']) == len(row['robots'])
+                     for row in inputs),
         targets=sum(len(row['targets']) for row in inputs),
         blocked_by_intent=sum(bool(row.get('formal_run_blockers')) for row in inputs),
         matching_parameters=sum(bool(row['navigation']) and 'nav2_parameters' not in row['differences']
@@ -581,14 +709,15 @@ def main(argv=None):
     parser.add_argument('--positions', type=Path,
                         help='site_matrix positions.json, lock the SITE start and all named centres per chassis')
     parser.add_argument('--require-ready', action='store_true', help='return 2 for blocked execution')
-    parser.add_argument('--compact', action='store_true', help='write summary.json, parity.csv, nav2.csv and targets.csv')
+    parser.add_argument('--compact', action='store_true', help='write summary.json, parity.csv, contracts.csv, nav2.csv and targets.csv')
     args = parser.parse_args(argv)
     if any(p.suffix != '.json' for p in args.draft) or (args.positions and args.positions.suffix != '.json'):
         parser.error('只接受 JSON 项目草稿')
     args.out.mkdir(parents=True, exist_ok=True)
     report = args.out / ('summary.json' if args.compact else 'report.json')
     table = args.out / 'targets.csv'
-    if any((args.out / name).exists() for name in ('report.json', 'summary.json', 'targets.csv', 'parity.csv', 'nav2.csv')):
+    if any((args.out / name).exists() for name in ('report.json', 'summary.json', 'targets.csv',
+                                                   'parity.csv', 'contracts.csv', 'nav2.csv')):
         parser.error('请使用新的输出目录，保留既有审查记录')
     data = build_report(args.draft, args.positions)
     with report.open('x', encoding='utf-8') as file:

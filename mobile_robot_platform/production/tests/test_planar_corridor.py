@@ -33,6 +33,56 @@ class PreplannedBend(unittest.TestCase):
         self.initial = route((-3., 0.), (3., 0.))
         self.alternate = route((-3., 0.), (-2., -1.5), (2., -1.5), (3., 0.))
 
+    def test_align_to_first_chord_never_changes_exit_or_steering_chassis(self):
+        from math import pi
+        from tools.planar_corridor import align_to_route, launch_turn
+        packet = dict(continuous=True, precision_stop=True, entry=dict(strategy='normal'),
+                      settings=dict(clearance_m=dict(static=.1), nav_tuning=dict(hybrid_forward=1),
+                                    navigation=dict(planner='navfn', controller='dwb')))
+        a, b = [-3., -1., pi/2], [3., -1., 0.]
+        path = route(a[:2], b[:2])
+        alignment = align_to_route(self.field, packet, a, path)
+        self.assertAlmostEqual(alignment['turn'], -pi/2)
+        plan = dict(start=[*a[:2], 0.], goal=b, path=path,
+                    corridor=dict(version=1, rerouted=False, alignment=alignment))
+        verify(self.field, plan, packet)
+        for bad in ([a[0]+.001, a[1], 0.], a):
+            with self.assertRaises(ValueError):
+                verify(self.field, dict(plan, start=bad), packet)
+        self.field.model = MODELS['dual_steer']
+        self.assertIsNone(align_to_route(self.field, packet, a, path))
+        self.field.model = MODELS['orthogonal_omni']
+        self.assertIsNone(launch_turn(self.field, packet, a, b))
+        packet['settings']['navigation'].update(planner='smac', controller='graceful')
+        self.assertAlmostEqual(launch_turn(self.field, packet, a, b), -pi/2)
+        self.assertIsNone(launch_turn(self.field, packet, [0.,0.,pi/2], b))
+        self.assertIsNone(launch_turn(self.field, dict(packet, members=[{}]), a, b))
+
+    def test_lattice_heading_needs_nearest_bin_and_clear_pivot(self):
+        from math import cos, sin
+        from tools.planar_matrix import lattice_heading, verify_path_endpoint
+        packet = dict(continuous=True, precision_stop=True, entry=dict(strategy='normal'),
+                      settings=dict(nav_tuning={}, navigation=dict(planner='lattice', controller='mppi')))
+        self.field.goal = goal = [-3., 0., .12]
+        endpoint = [-3.,0.,0.,1.]
+        correction = lattice_heading(self.field, packet, endpoint)
+        self.assertEqual(correction['control_yaw_rad'], goal[2])
+        trace = dict(model='mecanum', planner='lattice', controller='mppi', entry=packet['entry'],
+                     goal=goal, planner_path=[[-3.1,0.,0.,1.],endpoint], control_endpoint=goal,
+                     plan=[[-3.1,0.],goal[:2]], planner_endpoint_m=goal[:2],
+                     planner_endpoint_yaw_rad=0., heading_correction=correction)
+        verify_path_endpoint(trace)
+        for bad in (dict(native_target_passed=True), dict(controller='graceful'),
+                    dict(control_endpoint=[-3.,0.,0.]), dict(goal=[-2.99,0.,.12])):
+            with self.assertRaises(ValueError):
+                verify_path_endpoint(dict(trace, **bad))
+        for bad in (dict(continuous=False), dict(station=True), dict(precision_stop=False)):
+            self.assertIsNone(lattice_heading(self.field, dict(packet, **bad), endpoint))
+        for bad in ([-2.999,0.,0.,1.], [-3.,0.,sin(.05),cos(.05)], [-3.,0.,1.,0.]):
+            self.assertIsNone(lattice_heading(self.field, packet, bad))
+        self.field.goal = [0.,0.,.12]
+        self.assertIsNone(lattice_heading(self.field, packet, [0.,0.,0.,1.]))
+
     def test_block_only_the_conflict_and_verify_both_routes(self):
         i = assess(self.field, self.initial, self.start, self.goal)
         block = barrier(self.field, self.initial, i, self.start, self.goal)

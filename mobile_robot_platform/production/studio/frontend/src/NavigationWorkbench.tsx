@@ -314,7 +314,7 @@ function NavigationWorkbench({
             {(d.hybrid_approach || d.align_before_goal || d.link_grid_goal || d.straighten_pivot) && '单车草稿的路径实验已保留，不参与车队预演。'}
           </p>}
           {generated && (!props.member || isolated) && <p className="strategyNote arrivalRule">
-            最终按车身中心验收。{generated.arrival_profile === 'point-3mm-v1' ? '位置 ≤ 3 mm，航向 ≤ 3°' : '位置 ≤ 0.01 mm，航向 ≤ 0.01°'}，连续停稳至少 0.5 秒。
+            平台验收要求原目标车身中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳至少 0.5 秒，静态净距至少 100 mm。{generated.arrival_profile === 'point-3mm-v1' && '关闭追加精停时，另列 3 mm / 3° 普通对照。'}
           </p>}
           {!props.member && (canAlign || canLink || canCorridor || d.hybrid_approach || d.align_before_goal || d.link_grid_goal) &&
             <details className="approachOptions" open={!!(d.hybrid_approach || d.align_before_goal || d.link_grid_goal) || undefined}>
@@ -326,13 +326,13 @@ function NavigationWorkbench({
               onChange={e => edit({ hybrid_approach: (e.target.value || null) as Props['draft']['hybrid_approach'] })}>
               <option value="">默认进场</option>
               {!d.precision_stop && <option value="reserve">允许规划终点的航向取整</option>}
-              {d.precision_stop && <option value="handoff">距目标 15 mm 内交给精停</option>}
+              {d.precision_stop && <option value="handoff">导航交接容差 15 mm / 1.43°</option>}
               <option value="corridor">沿净空较长的方向接近，再转向</option>
               <option value="turn">先检查转向空间，再选接近方向</option>
             </select>
             <p id="approachHint">{!d.hybrid_approach ? (d.precision_stop ? '靠近障碍时自动检查短距离直线入位。' : '按指定目标和朝向规划。')
               : d.hybrid_approach === 'reserve' ? '规划器将航向取整到最近的 1°。允许路径末端与原目标间最多约 0.52° 的取整偏差，控制器仍需跟紧路径。最终按原目标验收。'
-              : d.hybrid_approach === 'handoff' ? '保留目标朝向。底盘参考点误差不超过 15 mm、航向误差不超过 1.43° 后，平台执行精停。'
+              : d.hybrid_approach === 'handoff' ? '保留目标朝向。15 mm / 0.025 rad 是导航请求值，实际判据见参数核对。低速停滞时还可走近点接管检查。'
               : d.precision_stop ? '平台先选可接近的方向，导航停稳后再由精停对正原目标。'
               : '平台只调整规划朝向。Graceful 在目标轮轴位置转回原朝向，全程不追加精停。'}</p>
           </section>}

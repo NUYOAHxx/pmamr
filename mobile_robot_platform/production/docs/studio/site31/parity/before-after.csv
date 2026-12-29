@@ -1,0 +1,35 @@
+测试方法,反例参数,afa6b00,本次
+ExecutionReview.test_rehashed_packet_cannot_drop_precision_or_gates,{'swap': {'precision_stop': False}},漏检,已拦截
+ExecutionReview.test_rehashed_packet_cannot_drop_precision_or_gates,{'swap': {'entries': []}},漏检,已拦截
+ExecutionReview.test_rehashed_packet_cannot_drop_precision_or_gates,{'swap': {'continuous': False}},漏检,已拦截
+ExecutionReview.test_rehashed_packet_cannot_drop_precision_or_gates,{'swap': {'arrival_profile': 'point-3mm-v1'}},漏检,已拦截
+ExecutionReview.test_site_floor_at_planar_compile_including_masked_map_and_fleet,{'mode': []},漏检,已拦截
+ExecutionReview.test_site_floor_at_planar_compile_including_masked_map_and_fleet,{'mode': ['keepouts']},漏检,已拦截
+ExecutionReview.test_site_floor_at_planar_compile_including_masked_map_and_fleet,"{'mode': ['mode', 'fleet_plan']}",漏检,已拦截
+ExecutionReview.test_rehashed_motion_and_fleet_scan_contracts_are_independently_checked,{'kind': 'gate'},漏检,已拦截
+ExecutionReview.test_rehashed_motion_and_fleet_scan_contracts_are_independently_checked,{'kind': 'profile'},漏检,已拦截
+ExecutionReview.test_rehashed_motion_and_fleet_scan_contracts_are_independently_checked,{'kind': 'precision'},漏检,已拦截
+ExecutionReview.test_rehashed_motion_and_fleet_scan_contracts_are_independently_checked,{'kind': 'scan'},漏检,已拦截
+FormalSitePreflight.test_preview_only_fields_cannot_survive_as_inert_formal_settings,{'change': {'planar_profile': 'graceful-v1'}},漏检,已拦截
+FormalSitePreflight.test_preview_only_fields_cannot_survive_as_inert_formal_settings,{'change': {'strict_handoff': True}},漏检,已拦截
+FormalSitePreflight.test_preview_only_fields_cannot_survive_as_inert_formal_settings,{'change': {'comparison': {'arrival_profile': 'point-3mm-v1'}}},漏检,已拦截
+FormalSitePreflight.test_preview_only_fields_cannot_survive_as_inert_formal_settings,{'change': {'fleet': {'reservations': {'robot01': {'after': []}}}}},漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'global_costmap', 'defect': 'padding'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'global_costmap', 'defect': 'merged'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'global_costmap', 'defect': 'topic'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'global_costmap', 'defect': 'disabled'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'global_costmap', 'defect': 'marking'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'local_costmap', 'defect': 'padding'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'local_costmap', 'defect': 'merged'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'local_costmap', 'defect': 'topic'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'local_costmap', 'defect': 'disabled'}",漏检,已拦截
+FormalSitePreflight.test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts,"{'scope': 'local_costmap', 'defect': 'marking'}",漏检,已拦截
+FormalSitePreflight.test_fixed_fleet_cannot_lose_scans_or_add_async_destinations,{'defect': 'merged'},漏检,已拦截
+FormalSitePreflight.test_fixed_fleet_cannot_lose_scans_or_add_async_destinations,{'defect': 'rounds'},漏检,已拦截
+FormalSitePreflight.test_fixed_fleet_cannot_lose_scans_or_add_async_destinations,{'defect': 'extra'},漏检,已拦截
+FormalSitePreflight.test_fixed_fleet_cannot_lose_scans_or_add_async_destinations,{'defect': 'priority'},漏检,已拦截
+FormalSitePreflight.test_fixed_fleet_cannot_lose_scans_or_add_async_destinations,{'defect': 'roster'},漏检,已拦截
+FormalSitePreflight.test_nmpc_generated_handoff_cannot_replace_a_strict_request,{'defect': 'terminal_band'},漏检,已拦截
+FormalSitePreflight.test_nmpc_generated_handoff_cannot_replace_a_strict_request,{'defect': 'xy'},漏检,已拦截
+FormalSitePreflight.test_nmpc_generated_handoff_cannot_replace_a_strict_request,{'defect': 'yaw'},漏检,已拦截
+FormalSitePreflight.test_nmpc_generated_handoff_cannot_replace_a_strict_request,{'defect': 'controller'},漏检,已拦截

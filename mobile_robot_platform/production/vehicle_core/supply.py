@@ -1,4 +1,9 @@
 """Two-robot replenishment with explicit operator acknowledgements and measured stops."""
+from copy import deepcopy
+import hashlib
+import json
+from typing import Literal, Protocol, TypedDict
+
 from vehicle_core.course import require, write_json
 from vehicle_core.model import Pose
 from vehicle_core.traffic import overlap
@@ -16,11 +21,29 @@ STEPS = [
     ("clear", "已退出交接位，释放工位并放行 A", 4),
 ]
 RELEASE = [1, 2, 4, 7]
+RECEIPT_CONTRACT = "mrp.supply.receipt.v1"
+
+
+class ReceiptReply(TypedDict):
+    contract: str
+    request_id: str
+    source: str
+    action: str
+
+
+class ReceiptAdapter(Protocol):
+    """One synchronous business reply per challenge. Never a motion or clearance channel.
+
+    External transports must supply their own authenticated integration. The
+    rehearsal runner does not authorize external sources or accept credentials.
+    """
+    source: Literal["simulated", "operator", "external"]
+
+    def confirm(self, request: dict) -> ReceiptReply: ...
 
 
 def receipt_request(index, completed, *, standby=None, previous=None):
     """Build a JSON-compatible prompt for the simulator, never a clearance signal."""
-    from copy import deepcopy
     require(type(index) is int and 0 <= index < len(STEPS)-1, "清场只能由实测确认")
     action, label, stop = STEPS[index]
     require(type(completed) is int and completed == stop, "回执尚未获准或已过期")
@@ -31,8 +54,34 @@ def receipt_request(index, completed, *, standby=None, previous=None):
                 previous=deepcopy(previous), standby=standby, source="simulated")
 
 
+def challenge(index, completed, *, batch, draft_key, source, previous, standby):
+    """Correlation only, not authentication. Bind the exact previous stop and batch."""
+    require(source in ("simulated", "operator"), "预演未接入外部实物回执")
+    require(isinstance(batch, str) and len(batch) == 32 and all(c in "0123456789abcdef" for c in batch),
+            "回执批次无效")
+    request = receipt_request(index, completed, previous=previous, standby=standby)
+    request.update(contract=RECEIPT_CONTRACT, batch=batch, draft_key=draft_key, source=source, sequence=index+1)
+    encoded = json.dumps(request, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+    request["request_id"] = hashlib.sha256(encoded).hexdigest()
+    return request
+
+
+def receipt_reply(request, action) -> ReceiptReply:
+    return dict(contract=RECEIPT_CONTRACT, request_id=request["request_id"], source=request["source"], action=action)
+
+
+def check_reply(request, reply):
+    require(type(reply) is dict and all(type(v) is str for v in reply.values())
+            and reply.get("action") in request["choices"]
+            and reply == receipt_reply(request, reply["action"]),
+            "模拟回执或人工回执无效、过期或来源不符，禁止发车")
+    return reply["action"]
+
+
 class SimulatedReceipts:
     """Callable adapter for rehearsals. The gate owns timestamps, provenance and clearance."""
+    source = "simulated"
+
     def __init__(self, *, alternate=False):
         require(type(alternate) is bool, "备用位选项必须是布尔值")
         self.alternate = alternate
@@ -45,6 +94,9 @@ class SimulatedReceipts:
         choice = "alternate" if self.alternate and action == "reserve" else action
         require(choice in request["choices"], "备用待命位未配置或回执无效")
         return choice
+
+    def confirm(self, request):
+        return receipt_reply(request, self(request))
 
 
 def validate(settings, models):

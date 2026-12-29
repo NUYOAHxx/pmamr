@@ -1,0 +1,1136 @@
+{
+  "基线": "afa6b00",
+  "ROS域": 78,
+  "地图": "fab_map_true",
+  "原包SHA256": "44900d6268d8f709f86c67d1cb250030e6ac7b20aec1a509a7433932c8357447",
+  "关键帧SHA256": "95b6636c80a61f6767ee26955b4f8e7c93fa7207f32c7e5e1532ecba0ca6b876",
+  "全包SHA256": "0f9e0f8dce5443f7709effdbfba9ba58da7bc8a74e04f859d1eb16d6918835c8",
+  "实验": {
+    "baseline_crossing": {
+      "原始轨迹SHA256": "794106b7be711aefeb577038396fbbe98f4ef7b46b4c51f9bd901639a027ef45",
+      "原始项目SHA256": "d40daafd79201be473e78b480a93909e36345b2d9d295e518194e3a8ce716690",
+      "退出码": 0,
+      "项目键": "2364bd79c6dd9ce41240429439421d41ffbceeb17730d1a03ede037984c36427",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        0,
+        0
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [
+            "robot01:arrived"
+          ],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    },
+    "baseline_mecanum_dwb": {
+      "原始轨迹SHA256": "28288a4e51142d27c17036639d75649c0babb7d9cd27051dab367d189ac73647",
+      "原始项目SHA256": "74c8a81675626de25595c8bc8e6b530d1d875c7d33fde5ec5d67ba631581317e",
+      "退出码": 0,
+      "项目键": "113d1bd5f3c4bafd4d9247020679aa7886a52d0a0282376619037b1c70ec9092",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        0,
+        0
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    },
+    "baseline_mecanum_mppi": {
+      "原始轨迹SHA256": "beec3d738b4c84456eeeae1833e2122ed4a908fd1eeb2a3b79c3731de047f24a",
+      "原始项目SHA256": "f62cb0ffb8097263c7feb95156b02f6971e65da815a4cec09d48cd2433b230e1",
+      "退出码": 0,
+      "项目键": "4f23282659054a1675acb2343ae3e5495132f16a4fcd4b5b4e0fd82909da7299",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        6,
+        16
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    },
+    "east_stress": {
+      "原始轨迹SHA256": "3c785ad7bd3d88943784c54280531d001ac4f7cb4b8935960ad3d63fa1c0c60a",
+      "原始项目SHA256": "1771daad150c3106e5ddd42d97582a9efdf4d97b2d0edada60a9f10511dce38b",
+      "退出码": 0,
+      "项目键": "4e422419f92449806f3a30fd12da32b2b3c4f1c0c61835ab9ce3cc75151ec99e",
+      "扫描扰动": {
+        "sigma_mm": 10,
+        "delay_ms": 100,
+        "loss_pct": 5,
+        "seed": 42
+      },
+      "失败": [],
+      "触发次数": [
+        0,
+        1
+      ],
+      "监控事件数": [
+        2,
+        2
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "仅 robot02 在原有 50 ms 制动扫掠触发，不能证明双车制动恢复"
+    },
+    "final_east": {
+      "原始轨迹SHA256": "a00d4016543ae75655032a858541f7b47e553e3edbc3a93506b8fd48544e936c",
+      "原始项目SHA256": "c6fd10c40003172241ba5036378fbca7cdaba1b9dca02f9c3946401210a3e712",
+      "退出码": 0,
+      "项目键": "51acb5bb082ba0937eb43d76eebd563052f9afaaa839c76450213e1dd9dae544",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        1,
+        1
+      ],
+      "监控事件数": [
+        2,
+        6
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "复核结果": {
+        "project_key": "51acb5bb082ba0937eb43d76eebd563052f9afaaa839c76450213e1dd9dae544",
+        "site": {
+          "sha256": {
+            "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+            "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+          },
+          "resolution": 0.025,
+          "width": 1502,
+          "height": 974,
+          "origin": [
+            -6.475,
+            -6.475,
+            0.0
+          ],
+          "clearance_m": {
+            "static": 0.1,
+            "vehicle": 0.05
+          }
+        },
+        "disturbance": null,
+        "frames": 314,
+        "members": [
+          {
+            "robot": "robot01",
+            "peer_brakes": 1,
+            "peer_beams": 3586,
+            "max_gap_ms": 30.4346720004105,
+            "final_mm": 0.009669239576792958,
+            "final_deg": 0.0030134447335164335,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 208,
+              "cmd_vel_smoothed": 415,
+              "cmd_vel": 415
+            },
+            "granted_s": 0.03485955300129717,
+            "arrived_s": 19.48908129699703,
+            "monitor_events": 2
+          },
+          {
+            "robot": "robot02",
+            "peer_brakes": 1,
+            "peer_beams": 5275,
+            "max_gap_ms": 43.24506600096356,
+            "final_mm": 0.009512674302612933,
+            "final_deg": 0.009622398148125788,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 232,
+              "cmd_vel_smoothed": 467,
+              "cmd_vel": 467
+            },
+            "granted_s": 0.025112246999924537,
+            "arrived_s": 23.647042593998776,
+            "monitor_events": 6
+          }
+        ],
+        "min_sample_axis_gap_m": 0.25272529614118155,
+        "triggers": [
+          {
+            "seconds": 6.812262304003525,
+            "selected": [
+              "robot02"
+            ],
+            "predicted_gap_m": 0.022781211348936594,
+            "omit_one_gap_m": {
+              "robot02": 0.022781211348936594
+            },
+            "committed_forecast_m": 0.06343675045326322,
+            "nav_v": [
+              1.176388888888888,
+              1.1759484781604466
+            ],
+            "output_v": [
+              1.176388888888888,
+              1.1611074826366807
+            ],
+            "actual_v": [
+              1.176388888888888,
+              1.1527866178045016
+            ]
+          },
+          {
+            "seconds": 6.8289490370007115,
+            "selected": [
+              "robot01"
+            ],
+            "predicted_gap_m": 0.04484958397584634,
+            "omit_one_gap_m": {
+              "robot01": 0.04484958397584634
+            },
+            "committed_forecast_m": 0.06552259207791508,
+            "nav_v": [
+              1.176388888888888,
+              1.1751460078580707
+            ],
+            "output_v": [
+              1.176388888888888,
+              1.169440815970014
+            ],
+            "actual_v": [
+              1.1722172056395914,
+              1.148614934555205
+            ]
+          }
+        ],
+        "same_tick_joint": false,
+        "stopped_s": 11.52877566099778,
+        "hold_s": 0.5000969710017671,
+        "released_brake_s": 12.028872631999548,
+        "resumed": [
+          {
+            "seconds": 12.06215276599687,
+            "nav_v": 0.06710526315789478,
+            "output_v": 0.10766666666666729,
+            "actual_v": 0.008320033499330748,
+            "remaining_m": 0.13813518486067444
+          },
+          {
+            "seconds": 12.045521740998083,
+            "nav_v": 0.1565789473684211,
+            "output_v": 0.09975000000000096,
+            "actual_v": 0.004162277249633917,
+            "remaining_m": 0.24740700624273515
+          }
+        ]
+      },
+      "结论": "先后触发、共同停稳并恢复"
+    },
+    "final_west": {
+      "原始轨迹SHA256": "881f15cc2936be96094d6481cb2e89fd6254176596bf9aa12073de468f368c96",
+      "原始项目SHA256": "3287ddfba19d189795fd5cfbd914175665afb0133f7cb9d049e4ddaa31820961",
+      "退出码": 0,
+      "项目键": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        1,
+        1
+      ],
+      "监控事件数": [
+        6,
+        8
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "复核结果": {
+        "project_key": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+        "site": {
+          "sha256": {
+            "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+            "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+          },
+          "resolution": 0.025,
+          "width": 1502,
+          "height": 974,
+          "origin": [
+            -6.475,
+            -6.475,
+            0.0
+          ],
+          "clearance_m": {
+            "static": 0.1,
+            "vehicle": 0.05
+          }
+        },
+        "disturbance": null,
+        "frames": 313,
+        "members": [
+          {
+            "robot": "robot01",
+            "peer_brakes": 1,
+            "peer_beams": 4754,
+            "max_gap_ms": 28.331667999736965,
+            "final_mm": 0.009766536747360915,
+            "final_deg": 0.00975725861227652,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 218,
+              "cmd_vel_smoothed": 437,
+              "cmd_vel": 437
+            },
+            "granted_s": 0.03359184299915796,
+            "arrived_s": 22.267514924998977,
+            "monitor_events": 6
+          },
+          {
+            "robot": "robot02",
+            "peer_brakes": 1,
+            "peer_beams": 5012,
+            "max_gap_ms": 28.331667999736965,
+            "final_mm": 0.009626575954879481,
+            "final_deg": 0.009552137660344262,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 216,
+              "cmd_vel_smoothed": 437,
+              "cmd_vel": 437
+            },
+            "granted_s": 0.027711084003385622,
+            "arrived_s": 22.85695500500151,
+            "monitor_events": 8
+          }
+        ],
+        "min_sample_axis_gap_m": 0.24776384386546388,
+        "triggers": [
+          {
+            "seconds": 6.7663492819992825,
+            "selected": [
+              "robot01",
+              "robot02"
+            ],
+            "predicted_gap_m": 0.026901452519712734,
+            "omit_one_gap_m": {
+              "robot01": 0.04738391208932476,
+              "robot02": 0.04739508066528749
+            },
+            "committed_forecast_m": 0.06787754023489953,
+            "nav_v": [
+              1.176388888888889,
+              1.1757137217312756
+            ],
+            "output_v": [
+              1.176388888888889,
+              1.1757137217312756
+            ],
+            "actual_v": [
+              1.1722534033886611,
+              1.1715782362310474
+            ]
+          }
+        ],
+        "same_tick_joint": true,
+        "stopped_s": 11.466346697001427,
+        "hold_s": 0.5000559499967494,
+        "released_brake_s": 11.966402646998176,
+        "resumed": [
+          {
+            "seconds": 11.999751452000055,
+            "nav_v": 0.11184210526315794,
+            "output_v": 0.11000000000000099,
+            "actual_v": 0.008337201250469661,
+            "remaining_m": 0.19682049906063703
+          },
+          {
+            "seconds": 12.03322059000493,
+            "nav_v": 0.11184210526315794,
+            "output_v": 0.10908333333333431,
+            "actual_v": 0.01670448575168848,
+            "remaining_m": 0.19630527459954375
+          }
+        ]
+      },
+      "结论": "同帧双车制动、停稳并恢复"
+    },
+    "final_west2": {
+      "原始轨迹SHA256": "cf598704e79cadbdbc2b8576a432509d952c86604de0032ae8a47429ac09935f",
+      "原始项目SHA256": "3287ddfba19d189795fd5cfbd914175665afb0133f7cb9d049e4ddaa31820961",
+      "退出码": 0,
+      "项目键": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        1,
+        1
+      ],
+      "监控事件数": [
+        2,
+        8
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "复核结果": {
+        "project_key": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+        "site": {
+          "sha256": {
+            "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+            "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+          },
+          "resolution": 0.025,
+          "width": 1502,
+          "height": 974,
+          "origin": [
+            -6.475,
+            -6.475,
+            0.0
+          ],
+          "clearance_m": {
+            "static": 0.1,
+            "vehicle": 0.05
+          }
+        },
+        "disturbance": null,
+        "frames": 315,
+        "members": [
+          {
+            "robot": "robot01",
+            "peer_brakes": 1,
+            "peer_beams": 4046,
+            "max_gap_ms": 21.952783994493075,
+            "final_mm": 0.009670460239857471,
+            "final_deg": 0.009774567384118643,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 208,
+              "cmd_vel_smoothed": 406,
+              "cmd_vel": 406
+            },
+            "granted_s": 0.023865118993853685,
+            "arrived_s": 20.66939323099359,
+            "monitor_events": 2
+          },
+          {
+            "robot": "robot02",
+            "peer_brakes": 1,
+            "peer_beams": 5416,
+            "max_gap_ms": 21.952783994493075,
+            "final_mm": 0.00975237737665673,
+            "final_deg": 0.009495192586771567,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 240,
+              "cmd_vel_smoothed": 476,
+              "cmd_vel": 476
+            },
+            "granted_s": 0.01894906999950763,
+            "arrived_s": 23.96944330999395,
+            "monitor_events": 8
+          }
+        ],
+        "min_sample_axis_gap_m": 0.25177549837498814,
+        "triggers": [
+          {
+            "seconds": 6.818814801998087,
+            "selected": [
+              "robot02"
+            ],
+            "predicted_gap_m": 0.025829966104437076,
+            "omit_one_gap_m": {
+              "robot02": 0.025829966104437076
+            },
+            "committed_forecast_m": 0.06647467414128791,
+            "nav_v": [
+              1.176388888888888,
+              1.1750741412524495
+            ],
+            "output_v": [
+              1.176388888888888,
+              1.158620125860385
+            ],
+            "actual_v": [
+              1.176388888888888,
+              1.1461048175266593
+            ]
+          },
+          {
+            "seconds": 6.83545366099861,
+            "selected": [
+              "robot01"
+            ],
+            "predicted_gap_m": 0.047940833976816886,
+            "omit_one_gap_m": {
+              "robot01": 0.047940833976816886
+            },
+            "committed_forecast_m": 0.06855453151635324,
+            "nav_v": [
+              1.176388888888888,
+              1.1750741412524495
+            ],
+            "output_v": [
+              1.176388888888888,
+              1.158620125860385
+            ],
+            "actual_v": [
+              1.1722291741387574,
+              1.1419451027765286
+            ]
+          }
+        ],
+        "same_tick_joint": false,
+        "stopped_s": 11.537486152999918,
+        "hold_s": 0.5145762839965755,
+        "released_brake_s": 12.052062436996493,
+        "resumed": [
+          {
+            "seconds": 12.101984262997576,
+            "nav_v": 0.06710526315789478,
+            "output_v": 0.1080000000000012,
+            "actual_v": 0.01248045650027052,
+            "remaining_m": 0.11801556738258157
+          },
+          {
+            "seconds": 12.085423403994355,
+            "nav_v": 0.20131578947368425,
+            "output_v": 0.10267105263157893,
+            "actual_v": 0.008340241749465349,
+            "remaining_m": 0.26862046823329955
+          }
+        ]
+      },
+      "结论": "先后触发、共同停稳并恢复"
+    },
+    "guard_clean": {
+      "原始轨迹SHA256": "4d63be7d8e393d49c25f44a74aab0043d5011818c137db1b619a9c42f5429b8b",
+      "原始项目SHA256": "3287ddfba19d189795fd5cfbd914175665afb0133f7cb9d049e4ddaa31820961",
+      "退出码": 0,
+      "项目键": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        1,
+        1
+      ],
+      "监控事件数": [
+        2,
+        8
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "复核结果": {
+        "project_key": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+        "site": {
+          "sha256": {
+            "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+            "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+          },
+          "resolution": 0.025,
+          "width": 1502,
+          "height": 974,
+          "origin": [
+            -6.475,
+            -6.475,
+            0.0
+          ],
+          "clearance_m": {
+            "static": 0.1,
+            "vehicle": 0.05
+          }
+        },
+        "disturbance": null,
+        "frames": 316,
+        "members": [
+          {
+            "robot": "robot01",
+            "peer_brakes": 1,
+            "peer_beams": 3727,
+            "max_gap_ms": 33.47776000009617,
+            "final_mm": 0.009795684211025425,
+            "final_deg": 0.009655421264946899,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 196,
+              "cmd_vel_smoothed": 401,
+              "cmd_vel": 401
+            },
+            "granted_s": 0.02901258700148901,
+            "arrived_s": 19.917298806998588,
+            "monitor_events": 2
+          },
+          {
+            "robot": "robot02",
+            "peer_brakes": 1,
+            "peer_beams": 5426,
+            "max_gap_ms": 33.47776000009617,
+            "final_mm": 0.009720722085818501,
+            "final_deg": 0.009640625264049766,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 231,
+              "cmd_vel_smoothed": 479,
+              "cmd_vel": 479
+            },
+            "granted_s": 0.03390071900503244,
+            "arrived_s": 24.083912014000816,
+            "monitor_events": 8
+          }
+        ],
+        "min_sample_axis_gap_m": 0.2513866849195396,
+        "triggers": [
+          {
+            "seconds": 6.8164836060022935,
+            "selected": [
+              "robot02"
+            ],
+            "predicted_gap_m": 0.044236069627279516,
+            "omit_one_gap_m": {
+              "robot02": 0.044236069627279516
+            },
+            "committed_forecast_m": 0.08505030305486719,
+            "nav_v": [
+              1.176388888888888,
+              1.1750149631202735
+            ],
+            "output_v": [
+              1.176388888888888,
+              1.1668127037358098
+            ],
+            "actual_v": [
+              1.176388888888888,
+              1.1542369185681394
+            ]
+          },
+          {
+            "seconds": 6.8499006159981946,
+            "selected": [
+              "robot01"
+            ],
+            "predicted_gap_m": 0.04782746692054104,
+            "omit_one_gap_m": {
+              "robot01": 0.04782746692054104
+            },
+            "committed_forecast_m": 0.06828294719273828,
+            "nav_v": [
+              1.1763888888888885,
+              1.1750076861615342
+            ],
+            "output_v": [
+              1.176388888888888,
+              1.1750076861615342
+            ],
+            "actual_v": [
+              1.1722611013900144,
+              1.1458826660691641
+            ]
+          }
+        ],
+        "same_tick_joint": false,
+        "stopped_s": 11.550149316004536,
+        "hold_s": 0.516358216998924,
+        "released_brake_s": 12.06650753300346,
+        "resumed": [
+          {
+            "seconds": 12.083101642005204,
+            "nav_v": 0.06710526315789478,
+            "output_v": 0.10908333333333414,
+            "actual_v": 0.004148527250436018,
+            "remaining_m": 0.11892729033757554
+          },
+          {
+            "seconds": 12.116461110003002,
+            "nav_v": 0.20131578947368425,
+            "output_v": 0.10267105263157893,
+            "actual_v": 0.01248839424988546,
+            "remaining_m": 0.2685373993423978
+          }
+        ]
+      },
+      "结论": "先后触发、共同停稳并恢复"
+    },
+    "guard_east": {
+      "原始轨迹SHA256": "cccf1cbd810634352745bc3c303be6ea067b212a8584f86314b935ede271f503",
+      "原始项目SHA256": "f16d99f5d4cb2dc3e4131b1730778466fc74d32ea43930829456888cfde21267",
+      "退出码": 0,
+      "项目键": "5672145fe675e8c968dfe4f34da1752a92b0022997c9394395b215df6cacad0a",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        1,
+        1
+      ],
+      "监控事件数": [
+        2,
+        6
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "复核结果": {
+        "project_key": "5672145fe675e8c968dfe4f34da1752a92b0022997c9394395b215df6cacad0a",
+        "site": {
+          "sha256": {
+            "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+            "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+          },
+          "resolution": 0.025,
+          "width": 1502,
+          "height": 974,
+          "origin": [
+            -6.475,
+            -6.475,
+            0.0
+          ],
+          "clearance_m": {
+            "static": 0.1,
+            "vehicle": 0.05
+          }
+        },
+        "disturbance": null,
+        "frames": 314,
+        "members": [
+          {
+            "robot": "robot01",
+            "peer_brakes": 1,
+            "peer_beams": 3973,
+            "max_gap_ms": 39.82439399987925,
+            "final_mm": 0.009514802048362385,
+            "final_deg": 0.00951228749274422,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 200,
+              "cmd_vel_smoothed": 404,
+              "cmd_vel": 404
+            },
+            "granted_s": 0.03930551800294779,
+            "arrived_s": 20.452306070001214,
+            "monitor_events": 2
+          },
+          {
+            "robot": "robot02",
+            "peer_brakes": 1,
+            "peer_beams": 5331,
+            "max_gap_ms": 39.82439399987925,
+            "final_mm": 0.009730958149246256,
+            "final_deg": 0.009664968785245476,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 233,
+              "cmd_vel_smoothed": 472,
+              "cmd_vel": 472
+            },
+            "granted_s": 0.032828007999341935,
+            "arrived_s": 23.724676033001742,
+            "monitor_events": 6
+          }
+        ],
+        "min_sample_axis_gap_m": 0.2539803361439316,
+        "triggers": [
+          {
+            "seconds": 6.817971044001752,
+            "selected": [
+              "robot02"
+            ],
+            "predicted_gap_m": 0.04868291935732024,
+            "omit_one_gap_m": {
+              "robot02": 0.04868291935732024
+            },
+            "committed_forecast_m": 0.05566324981780809,
+            "nav_v": [
+              1.176388888888889,
+              1.152770508660339
+            ],
+            "output_v": [
+              1.176388888888889,
+              1.152770508660339
+            ],
+            "actual_v": [
+              1.176388888888889,
+              1.1513361611903576
+            ]
+          },
+          {
+            "seconds": 6.834631611003715,
+            "selected": [
+              "robot01"
+            ],
+            "predicted_gap_m": 0.037105229351732515,
+            "omit_one_gap_m": {
+              "robot01": 0.037105229351732515
+            },
+            "committed_forecast_m": 0.057745820693055304,
+            "nav_v": [
+              1.176388888888889,
+              1.1759466578389417
+            ],
+            "output_v": [
+              1.176388888888889,
+              1.1611038419936723
+            ],
+            "actual_v": [
+              1.172223747138398,
+              1.1471710194398668
+            ]
+          }
+        ],
+        "same_tick_joint": false,
+        "stopped_s": 11.534925571999338,
+        "hold_s": 0.5164472410033341,
+        "released_brake_s": 12.051372813002672,
+        "resumed": [
+          {
+            "seconds": 12.11814978899929,
+            "nav_v": 0.06710526315789478,
+            "output_v": 0.10625000000000032,
+            "actual_v": 0.016694243999154423,
+            "remaining_m": 0.11876029246249864
+          },
+          {
+            "seconds": 12.084688613998878,
+            "nav_v": 0.1565789473684211,
+            "output_v": 0.09864473684210519,
+            "actual_v": 0.008328950249051559,
+            "remaining_m": 0.2581225062469983
+          }
+        ]
+      },
+      "结论": "先后触发、共同停稳并恢复"
+    },
+    "guard_stress": {
+      "原始轨迹SHA256": "3cdcec82966a4a290810c26659187fa09b6ff6d91d077a93556c18c6cc6d7f1a",
+      "原始项目SHA256": "0ed447299912dd01fa56d965e1ddad83ece1cbfd5dbd530c0560e9b5b1da12c4",
+      "退出码": 0,
+      "项目键": "e236f2785f8896c2e0be6bca981cd259833eef78ff5fa80c71dd7545c50b9c18",
+      "扫描扰动": {
+        "sigma_mm": 10,
+        "delay_ms": 100,
+        "loss_pct": 5,
+        "seed": 42
+      },
+      "失败": [],
+      "触发次数": [
+        1,
+        1
+      ],
+      "监控事件数": [
+        6,
+        10
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "复核结果": {
+        "project_key": "e236f2785f8896c2e0be6bca981cd259833eef78ff5fa80c71dd7545c50b9c18",
+        "site": {
+          "sha256": {
+            "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+            "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+          },
+          "resolution": 0.025,
+          "width": 1502,
+          "height": 974,
+          "origin": [
+            -6.475,
+            -6.475,
+            0.0
+          ],
+          "clearance_m": {
+            "static": 0.1,
+            "vehicle": 0.05
+          }
+        },
+        "disturbance": {
+          "sigma_mm": 10,
+          "delay_ms": 100,
+          "loss_pct": 5,
+          "seed": 42
+        },
+        "frames": 314,
+        "members": [
+          {
+            "robot": "robot01",
+            "peer_brakes": 1,
+            "peer_beams": 4791,
+            "max_gap_ms": 44.797317998018116,
+            "final_mm": 0.009540402053167396,
+            "final_deg": 0.009501530004314392,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 217,
+              "cmd_vel_smoothed": 439,
+              "cmd_vel": 439
+            },
+            "granted_s": 0.04349119099788368,
+            "arrived_s": 22.431034282002656,
+            "monitor_events": 6
+          },
+          {
+            "robot": "robot02",
+            "peer_brakes": 1,
+            "peer_beams": 4847,
+            "max_gap_ms": 44.797317998018116,
+            "final_mm": 0.009588446565089006,
+            "final_deg": 0.00955394836554375,
+            "hold_s": 0.5,
+            "commands": {
+              "cmd_vel_nav": 212,
+              "cmd_vel_smoothed": 436,
+              "cmd_vel": 436
+            },
+            "granted_s": 0.03358000900334446,
+            "arrived_s": 22.514439826001762,
+            "monitor_events": 10
+          }
+        ],
+        "min_sample_axis_gap_m": 0.25090963931570415,
+        "triggers": [
+          {
+            "seconds": 6.796991556002467,
+            "selected": [
+              "robot01",
+              "robot02"
+            ],
+            "predicted_gap_m": 0.020676906598524027,
+            "omit_one_gap_m": {
+              "robot01": 0.041433640281137794,
+              "robot02": 0.04145532433257756
+            },
+            "committed_forecast_m": 0.06221205801519133,
+            "nav_v": [
+              1.1763888888888894,
+              1.1759588263191922
+            ],
+            "output_v": [
+              1.176388888888889,
+              1.1750960026481294
+            ],
+            "actual_v": [
+              1.1721959346376227,
+              1.1709030483968632
+            ]
+          }
+        ],
+        "same_tick_joint": true,
+        "stopped_s": 11.496942299003422,
+        "hold_s": 0.5170070399981341,
+        "released_brake_s": 12.013949339001556,
+        "resumed": [
+          {
+            "seconds": 12.046951556003478,
+            "nav_v": 0.11184210526315794,
+            "output_v": 0.10666666666666763,
+            "actual_v": 0.00825055425048049,
+            "remaining_m": 0.19692167508254066
+          },
+          {
+            "seconds": 12.080288065997593,
+            "nav_v": 0.11184210526315794,
+            "output_v": 0.10000000000000078,
+            "actual_v": 0.016584681749009178,
+            "remaining_m": 0.19037086823304275
+          }
+        ]
+      },
+      "结论": "同帧双车制动、停稳并恢复"
+    },
+    "long_clean": {
+      "原始轨迹SHA256": "2d826f9f6ee2c9879d97bfcedec8949fede9b04205e7e657672897a71f1183a3",
+      "原始项目SHA256": "3287ddfba19d189795fd5cfbd914175665afb0133f7cb9d049e4ddaa31820961",
+      "退出码": 0,
+      "项目键": "4caafe611a02cbb7ec83be78d891310395cf1ec24ba320ffd74767cf018746cf",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        2,
+        2
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    },
+    "long_stress": {
+      "原始轨迹SHA256": "95a9771ddfda94da1d58a61f25020b79e3cc3ee988932b006487b509150d3c79",
+      "原始项目SHA256": "0ed447299912dd01fa56d965e1ddad83ece1cbfd5dbd530c0560e9b5b1da12c4",
+      "退出码": 0,
+      "项目键": "e236f2785f8896c2e0be6bca981cd259833eef78ff5fa80c71dd7545c50b9c18",
+      "扫描扰动": {
+        "sigma_mm": 10,
+        "delay_ms": 100,
+        "loss_pct": 5,
+        "seed": 42
+      },
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        2,
+        2
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    },
+    "rated_.25": {
+      "原始轨迹SHA256": "11d571cca294c7e5fc485f4805ed6ffcebc1d2ebfe0acad6e62b04c2fe3a4413",
+      "原始项目SHA256": "39e30c46aba9d086904d2500bf982015f0d148745210644c1236be9c8867c209",
+      "退出码": 0,
+      "项目键": "3d0b27f1ccf52b16616aa64e04b4fd92bdf397e8ca9501bc8961cdd73341d1d6",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        2,
+        2
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    },
+    "rated_.30": {
+      "原始轨迹SHA256": "1602116de665d18826c7a6238b38a77de2a9508e72247d87e2b8e3f61f9d8919",
+      "原始项目SHA256": "57a8a743e2d9e295d50badc0f51911a99bf04c47892d8e013b95194f907b6cc4",
+      "退出码": 0,
+      "项目键": "825f1fc8722b725258738274a3b0244f4bf85710340cc6ad920ea1541a067e9e",
+      "扫描扰动": null,
+      "失败": [],
+      "触发次数": [
+        0,
+        0
+      ],
+      "监控事件数": [
+        2,
+        2
+      ],
+      "预约": {
+        "robot01": {
+          "after": [],
+          "bay": null
+        },
+        "robot02": {
+          "after": [],
+          "bay": null
+        }
+      },
+      "结论": "无联合制动"
+    }
+  }
+}

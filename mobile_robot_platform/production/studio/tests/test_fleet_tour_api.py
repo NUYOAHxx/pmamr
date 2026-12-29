@@ -59,12 +59,15 @@ class FleetTourApi(TestCase):
                 self.assertEqual(started.status_code, 202, started.text)
                 job = self.wait()
             self.assertEqual(job['state'], 'finished', job)
+            self.assertIs(job['platform_passed'], True)
             self.assertEqual(job['key'], body['key'])
             self.assertEqual(len(job['rows']), legs)
             root = self.home/'fleet-tours'/job['id']
             self.assertEqual(ft.verify_tour(self.store, root)['events_sha256'], job['events_sha256'])
             for row in job['rows']:
+                self.assertIs(row['platform_passed'], True)
                 for car in row['cars']:
+                    self.assertIs(car['platform_passed'], True if car['visit'] else None)
                     if car['visit']:
                         p = car['precision']
                         self.assertLessEqual(p['center_error_m'], .00001)
@@ -131,6 +134,131 @@ class FleetTourApi(TestCase):
             job = self.wait()
         self.assertEqual((job['state'], job['name']), ('finished', body['draft']['name']))
         self.assertEqual(len(list((self.home/'fleet-tours').iterdir())), 1)
+
+    def test_channel_preview_binds_rounds_and_replays_actual_results(self):
+        draft = self.draft('patrol4')
+        plan = draft['fleet_plan']
+        plan['auto'] = True
+        first = self.api.post(URL+'/preview', json=draft).raise_for_status().json()
+        self.assertTrue(first['automatic'])
+        self.assertFalse(first['formal_acceptance'])
+        self.assertTrue(all(len(r['reservations']) == 4 and r['auto_channel'] for r in first['legs']))
+        plan['auto'] = False
+        body = dict(draft=draft, key=first['key'])
+        self.assertEqual(self.api.post(URL, json=body).status_code, 409)
+        plan['auto'] = True
+        with patch.object(FleetTours, 'run_leg', side_effect=simulated_worker):
+            self.api.post(URL, json=body).raise_for_status()
+            job = self.wait()
+        self.assertEqual(job['state'], 'finished', job)
+        self.assertTrue(job['replayed'] and job['automatic'])
+        self.assertEqual(job['rows'], ft.read_json(self.home/'fleet-tours'/job['id']/'summary.json')['rounds'])
+        self.assertEqual(job['rows'][0]['cars'][0]['routes'][0]['channel_after'], [])
+        plan['routes'][0]['ids'].pop()
+        mixed = self.api.post(URL+'/preview', json=draft).raise_for_status().json()
+        self.assertEqual(mixed['legs'][-1]['auto_channel']['parked'], ['robot01'])
+        supply = self.draft('supply')
+        supply['fleet_plan']['auto'] = True
+        delivery = self.api.post(URL+'/preview', json=supply).raise_for_status().json()
+        self.assertTrue(delivery['automatic'] and delivery['simulated'])
+        self.assertTrue(all(len(r['auto_channel']['parked']) == 1 for r in delivery['legs']))
+        self.command.assert_not_called()
+
+    def test_cancel_before_receipt_restart_mints_fresh_batch_rejects_late_stop(self):
+        body = self.request('supply')
+        self.assertEqual(self.api.post(URL, json=body | dict(restart_of='0'*32)).status_code, 409)
+        opened, release = threading.Event(), threading.Event()
+        original = ft.supply.SimulatedReceipts.confirm
+
+        def hold(adapter, request):
+            opened.set()
+            release.wait(5)
+            return original(adapter, request)
+
+        with patch.object(ft.supply.SimulatedReceipts, 'confirm', hold):
+            started = self.api.post(URL, json=body).raise_for_status().json()
+            old = started['id']
+            try:
+                self.assertTrue(opened.wait(5))
+                for _ in range(2):
+                    self.assertEqual(self.api.post(URL+'/stop', json={'id': old}).json()['state'], 'stopping')
+                self.assertEqual(self.api.post(URL, json=body | dict(restart_of=old)).status_code, 409)
+            finally:
+                release.set()
+            cancelled = self.wait()
+        self.assertEqual((cancelled['state'], cancelled['confirmations'], cancelled['not_executed']),
+                         ('cancelled', [], [1, 2, 3, 4, 5]))
+        prior = self.home/'fleet-tours'/old
+        before = ft.digest(prior/'events.jsonl')
+        self.assertEqual(ft.read_json(prior/'summary.json')['status'], 'cancelled')
+        self.assertIs(cancelled['platform_passed'], False)
+        self.assertFalse((prior/'leg0001').exists())
+        self.command.assert_not_called()
+        retry = body | dict(restart_of=old)
+        self.assertEqual(self.api.post(URL, json=retry | dict(simulate_receipts=False)).status_code, 422)
+        with patch.object(FleetTours, 'run_leg', side_effect=simulated_worker) as worker:
+            new = self.api.post(URL, json=retry).raise_for_status().json()
+            self.assertNotEqual(new['id'], old)
+            self.assertEqual(self.api.post(URL+'/stop', json={'id':old}).status_code, 409)
+            done = self.wait()
+            self.assertEqual(worker.call_count, 5)
+        self.assertEqual((done['state'], done['restart_of']), ('finished', old))
+        result = ft.read_json(self.home/'fleet-tours'/done['id']/'summary.json')
+        self.assertNotEqual(result['receipt_batch'], json.loads((prior/'events.jsonl').read_text().splitlines()[0])['receipt_batch'])
+        self.assertEqual(ft.digest(prior/'events.jsonl'), before)
+        self.assertEqual(self.api.post(URL, json=retry).status_code, 409)
+
+    def test_cancel_during_review_cannot_publish_verified_or_another_leg(self):
+        body = self.request()
+        original = ft.review_leg
+        entered, release = threading.Event(), threading.Event()
+
+        def hold(folder, project):
+            result = original(folder, project)
+            entered.set()
+            release.wait(5)
+            return result
+
+        with patch.object(ft, 'review_leg', side_effect=hold), patch.object(
+                FleetTours, 'run_leg', side_effect=simulated_worker) as worker:
+            job = self.api.post(URL, json=body).raise_for_status().json()
+            try:
+                self.assertTrue(entered.wait(5))
+                self.api.post(URL+'/stop', json=dict(id=job['id'])).raise_for_status()
+            finally:
+                release.set()
+            done = self.wait()
+            self.assertEqual(worker.call_count, 1)
+        self.assertEqual((done['state'], done['rows'], done['unverified']), ('cancelled', [], [1]))
+        self.assertNotIn('events_sha256', done)
+        root = self.home/'fleet-tours'/job['id']
+        self.assertEqual(ft.read_json(root/'summary.json')['status'], 'cancelled')
+        self.assertFalse((root/'leg0002').exists())
+
+    def test_late_stop_cannot_reverse_terminal_event_and_replay_detects_changed_earlier_file(self):
+        original = ft.verify_tour
+        entered, release = threading.Event(), threading.Event()
+
+        def hold(store, root):
+            entered.set()
+            release.wait(5)
+            return original(store, root)
+
+        with patch.object(ft, 'verify_tour', side_effect=hold), patch.object(
+                FleetTours, 'run_leg', side_effect=simulated_worker):
+            job = self.api.post(URL, json=self.request()).raise_for_status().json()
+            try:
+                self.assertTrue(entered.wait(5))
+                response = self.api.post(URL+'/stop', json=dict(id=job['id'])).raise_for_status().json()
+                self.assertEqual(response['state'], 'verifying')
+                with (self.home/'fleet-tours'/job['id']/'leg0001/fleet.json').open('a') as stream:
+                    stream.write('\n')
+            finally:
+                release.set()
+            done = self.wait()
+        self.assertEqual(done['state'], 'error')
+        self.assertNotIn('replayed', done)
+        self.assertNotIn('events_sha256', done)
 
     def test_eof_cancel_is_job_scoped_and_shares_slot(self):
         body = self.request()

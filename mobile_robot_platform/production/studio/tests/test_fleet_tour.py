@@ -50,7 +50,8 @@ def synthetic_member(project, m):
                  disturbance=None, start_base=start, start_steers=m['start_steers'], final_steers=m['start_steers'],
                  destination=m['target'], reservation=project['reservations'][name], plan=[], traffic=[], routes=[],
                  columns=cols.split(), peer_beams=1, peer_brakes=0, navigation_passed=False, failures=[],
-                 navigation_guard=dict(version=2, checks=200, limited=0, brakes=0), fleet_precision_samples=[])
+                 navigation_guard=dict(version=2, checks=200, limited=0, brakes=0), fleet_precision_samples=[],
+                 longest_step=dict(gap_ms=100.))
     if not m['visit']:
         return trace
     goal = list(field.goal)
@@ -92,6 +93,22 @@ def synthetic_member(project, m):
 
 def simulated_worker(folder, project, domain):
     members = [synthetic_member(project, m) for m in project['members']]
+    if project.get('auto_channel'):
+        # Only for the disjoint straight-line fixtures. Let the production
+        # coordinator recompute precedence from all requested paths.
+        book = RouteCoordinator(project)
+        for t in members:
+            if t['robot'] in book.holds:
+                book.initial.discard(t['robot'])
+                continue
+            book.request(t['robot'], 'goal', t['plan'], t['routes'][0]['requested_s'])
+        for t in members:
+            if t['robot'] in book.holds:
+                continue
+            assert book.grant(t['robot'], {}, t['routes'][0]['granted_s'])
+            t['routes'][0]['channel_after'] = book.records[t['robot']][0]['channel_after']
+            if t['robot'] in book.parallel:
+                t['routes'][0]['sweep_heading_rad'] = book.parallel[t['robot']]
     ticks = ft.fleet_samples(next(t for t in members if t['navigation_passed']))
     for t in members:
         if t['execution'] == 'parked':
@@ -544,7 +561,7 @@ class FleetTour(TestCase):
             tour.leg(1, states, {'key': ft.project_key(project)})
 
     def test_no_silent_loss_of_traffic_precision_or_unknown_stations(self):
-        for field, value in [('auto', True), ('precision_stop', False), ('dispatch', 'async'), ('zones', [{}])]:
+        for field, value in [('precision_stop', False), ('dispatch', 'async'), ('zones', [{}])]:
             draft = ft.example(self.store, 'patrol')
             setattr(draft.fleet_plan, field, value)
             with self.assertRaises(ValueError):
@@ -553,6 +570,304 @@ class FleetTour(TestCase):
         draft.fleet_plan.routes[1].ids[2] = 'unknown'
         with self.assertRaisesRegex(ValueError, '工位不存在'):
             ft.Tour(self.store, draft)
+
+    def test_automatic_four_recomputes_grants_and_rejects_edited_evidence(self):
+        draft = ft.example(self.store, 'patrol4')
+        draft.fleet_plan.auto = True
+        tour = ft.Tour(self.store, draft)
+        draft.fleet_plan.auto = False
+        for leg in ft.preview(tour):
+            self.assertIs(leg['auto_channel']['formal_acceptance'], False)
+            self.assertEqual([r['channel'] for r in leg['reservations'].values()], [1]*4)
+        result = ft.run_tour(tour, self.root, 80, worker=simulated_worker)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root))
+        self.assertEqual([r['leg'] for r in result['rounds']], [1, 2, 3])
+        for row in result['rounds']:
+            folder = self.root/f"leg{row['leg']:04d}"
+            self.assertEqual(row['trace_sha256'], ft.digest(folder/'fleet.json'))
+            self.assertEqual(row['key'], ft.project_key(ft.read_json(folder/'project.json')))
+            for car in row['cars']:
+                self.assertLessEqual(car['max_tick_s'], .250)
+                self.assertGreaterEqual(car['stopped_s'], .5)
+                self.assertEqual(car['routes'][0]['channel_after'], [])
+                self.assertTrue(car['reservation']['channel'])
+        folder = self.root/'leg0002'
+        project = ft.read_json(folder/'project.json')
+        trace = ft.read_json(folder/'fleet.json')
+        for change in ('after', 'rule', 'tick', 'window', 'error', 'heartbeat'):
+            with self.subTest(change=change):
+                packet = deepcopy(trace)
+                member = packet['members'][0]
+                if change == 'after':
+                    member['routes'][0]['channel_after'] = [B+':arrived']
+                elif change == 'rule':
+                    member['reservation'].pop('channel')
+                elif change == 'heartbeat':
+                    member['longest_step']['gap_ms'] = 250.001
+                elif change == 'tick':
+                    for t in packet['members']:
+                        t['samples'][1][0] = .351
+                elif change == 'window':
+                    for t in packet['members']:
+                        for s in t['fleet_precision_samples']:
+                            s[0] = 11.1+(s[0]-11.1)*.01
+                else:
+                    member['precision']['center_error_m'] = 0.
+                (folder/'fleet.json').write_text(json.dumps(packet))
+                with self.assertRaises(ValueError):
+                    ft.review_leg(folder, project)
+        (folder/'fleet.json').write_text(json.dumps(trace, ensure_ascii=False))
+        result['rounds'][1]['cars'][0]['max_tick_s'] = .001
+        (self.root/'summary.json').write_text(json.dumps(result))
+        with self.assertRaisesRegex(ValueError, '摘要不符'):
+            ft.verify_tour(self.store, self.root)
+
+    def test_automatic_crossing_all_requests_precede_grant(self):
+        draft = ft.example(self.store, 'crossing')
+        draft.fleet_plan.auto = True
+        tour = ft.Tour(self.store, draft)
+        self.assertEqual([r['auto_channel']['intent_conflicts'] for r in ft.preview(tour)], [[[A,B]], [[A,B]]])
+        book = RouteCoordinator(tour.leg(0, tour.initial, None))
+        for name, member in book.members.items():
+            path = [book.models[name].base(Pose(*member[k])) for k in ('start', 'target')]
+            book.request(name, 'goal', [[p.x, p.y] for p in path], .1)
+            if name == A:
+                self.assertFalse(book.grant(A, {}, .1))
+        self.assertEqual(book.records[B][0]['channel_after'], [A+':arrived'])
+        self.assertFalse(book.grant(B, {}, .12))
+        self.assertTrue(book.grant(A, {}, .13))
+        with self.assertRaisesRegex(ValueError, 'Unverified channel release'):
+            book.grant(B, {A+':arrived': .14}, .15)
+
+    def test_missing_or_false_platform_verdict_never_advances(self):
+        from unittest.mock import patch
+        original = ft.fleet_rows
+        tour = self.tour()
+        for verdict in (None, False, 1):
+            def changed(*args):
+                rows = original(*args)
+                if verdict is None:
+                    rows[0].pop('platform_passed')
+                else:
+                    rows[0]['platform_passed'] = verdict
+                return rows
+            with self.subTest(verdict=verdict), patch.object(ft, 'fleet_rows', side_effect=changed):
+                root = self.root.parent/str(verdict)
+                with self.assertRaisesRegex(ValueError, '统一验收'):
+                    ft.run_tour(tour, root, 80, worker=simulated_worker)
+                result = ft.read_json(root/'summary.json')
+                self.assertIs(result['platform_passed'], False)
+                self.assertEqual(result['dispatched'], [1])
+                self.assertEqual(result['rounds'], [])
+
+    def test_automatic_two_cycles_with_home_preserve_every_measured_start(self):
+        draft = ft.example(self.store, 'patrol4')
+        draft.fleet_plan.auto = True
+        for route in draft.fleet_plan.routes:
+            route.cycles = 2
+            route.return_home = True
+        tour = ft.Tour(self.store, draft)
+        result = ft.run_tour(tour, self.root, 80, worker=simulated_worker)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root))
+        self.assertEqual(result['legs'], 8)
+        for index, row in enumerate(result['rounds']):
+            self.assertEqual(len(row['cars']), 4)
+            for car in row['cars']:
+                self.assertEqual(car['visit']['cycle'], 1 + index//4)
+                if index % 4 == 3:
+                    self.assertEqual(car['visit']['id'], '返回起点')
+        handoffs = [e for e in self.events() if e['kind'] == 'handoff']
+        self.assertEqual(len(handoffs), 7)
+        for handoff in handoffs:
+            for car in handoff['vehicles']:
+                self.assertEqual(car['from_state']['base'], car['observed_base'])
+                self.assertEqual(car['from_state']['steers'], car['observed_steers'])
+
+    def test_two_exchange_cycles_need_both_pullouts_in_every_round(self):
+        from studio.site_fleet import example
+        from tools.planar_traffic_stress import fixture, simulate, site
+        from tools.planar_routes import verify_routes
+        spec = fixture('double_exchange')
+        data = example(self.store, 'mixed').model_dump(mode='json')
+        plan = data['fleet_plan']
+        plan.update(auto=True, dispatch='rounds', bays=spec['bays'], profiles=[plan['profiles'][1]]*4,
+                    jobs=[[*m['start'], *m['target'], m['priority']+1] for m in spec['members']],
+                    routes=[dict(ids=[k], return_home=True) for k in 'ABCD'])
+        data['stops'] = [dict(id=k, goal_center_map=j[3:6], gap_mm=150)
+                         for k, j in zip('ABCD', plan['jobs'], strict=True)]
+        tour = ft.Tour(self.store, ft.Draft.model_validate(data))
+        legs = ft.preview(tour)
+        self.assertEqual(len(legs), 2)
+        for leg in legs:
+            self.assertEqual(len(leg['auto_channel']['cycles']), 2)
+            self.assertEqual(leg['reservations']['robot04']['bay_after'], [B+':clear'])
+        traces = simulate('double_exchange', *site())[0]['traces']
+        project = tour.leg(0, tour.initial, None)
+        verify_routes(traces, project)
+        traces[3]['routes'][0]['granted_s'] = 0.
+        with self.assertRaisesRegex(ValueError, 'Early channel grant'):
+            verify_routes(traces, project)
+        plan['bays'].pop()
+        with self.assertRaisesRegex(ValueError, '退让位'):
+            ft.preview(ft.Tour(self.store, ft.Draft.model_validate(data)))
+
+    def test_automatic_mixed_roster_keeps_parked_car_and_original_ids(self):
+        for scenario in ('patrol', 'supply'):
+            draft = ft.example(self.store, scenario)
+            draft.fleet_plan.auto = True
+            if scenario == 'patrol':
+                draft.fleet_plan.routes[0].ids.pop()
+            tour = ft.Tour(self.store, draft)
+            preview = ft.preview(tour)
+            leg = preview[-1] if scenario == 'patrol' else preview[0]
+            self.assertEqual(leg['auto_channel']['parked'], [A])
+            self.assertTrue(leg['reservations'][A]['hold'])
+            self.assertEqual(leg['auto_channel']['wait'], {B: []})
+            if scenario == 'supply':
+                project = tour.leg(0, tour.initial, None)
+                book = RouteCoordinator(project)
+                with self.assertRaisesRegex(ValueError, 'Parked member'):
+                    book.request(A, 'goal', DETOUR, 0.)
+                project['members'][0]['target'] = project['members'][1]['target']
+                with self.assertRaisesRegex(ValueError, 'roster'):
+                    RouteCoordinator(project)
+
+    def test_auto_round_with_parked_robots_replays_and_rejects_fake_release(self):
+        from tools.planar_routes import verify_routes
+        draft = ft.example(self.store, 'patrol4')
+        draft.fleet_plan.auto = True
+        for i in [0, 2]:
+            draft.fleet_plan.routes[i].ids.pop()
+        tour = ft.Tour(self.store, draft)
+        result = ft.run_tour(tour, self.root, 80, worker=simulated_worker)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root))
+        folder = self.root/'leg0003'
+        project = ft.read_json(folder/'project.json')
+        traces = ft.read_json(folder/'fleet.json')['members']
+        self.assertEqual([len(t['routes']) for t in traces], [0, 1, 0, 1])
+        traces[0]['traffic'].append(dict(event='arrived', seconds=.1))
+        with self.assertRaisesRegex(ValueError, 'Parked member'):
+            verify_routes(traces, project)
+
+    def test_no_auto_fallback_for_bad_bays_or_missing_route(self):
+        draft = ft.example(self.store, 'patrol4')
+        draft.fleet_plan.auto = True
+        draft.fleet_plan.bays = [(0., 0., 4.)]
+        with self.assertRaisesRegex(ValueError, '退让位'):
+            ft.Tour(self.store, draft)
+        draft.fleet_plan.jobs.append(draft.fleet_plan.jobs[0])
+        draft.fleet_plan.bays.clear()
+        with self.assertRaisesRegex(ValueError, '五车'):
+            ft.Tour(self.store, draft)
+
+    def test_five_vehicle_scope_and_replay(self):
+        draft = ft.example(self.store, 'patrol5')
+        result = ft.run_tour(ft.Tour(self.store, draft), self.root, 80, worker=simulated_worker)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root))
+        self.assertEqual([len(r['cars']) for r in result['rounds']], [5]*3)
+        draft.fleet_plan.routes[1].ids.pop()
+        with self.assertRaisesRegex(ValueError, '段数相同'):
+            ft.Tour(self.store, draft)
+        draft.fleet_plan.auto = False
+        with self.assertRaisesRegex(ValueError, '五车'):
+            ft.Tour(self.store, draft)
+        draft.fleet_plan.jobs.append(draft.fleet_plan.jobs[0])
+        with self.assertRaisesRegex(ValueError, '2–5'):
+            ft.Tour(self.store, draft)
+
+    def test_auto_supply_parallel_sweep_and_retreat(self):
+        draft = ft.example(self.store, 'supply')
+        draft.fleet_plan.auto = True
+        result = ft.run_tour(ft.Tour(self.store, draft), self.root, 80,
+                             worker=interlocked_worker, simulated=True)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root))
+        self.assertEqual((result['attempts'], result['legs']), (7, 6))
+        folder = self.root/'leg0005'
+        project = ft.read_json(folder/'project.json')
+        book = RouteCoordinator(project)
+        book.request(A, 'goal', DETOUR, 0.)
+        self.assertEqual(book.parallel[A], 0.)
+        self.assertFalse(book.grant(A, {}, .1))
+        base = book.parked[A]
+        with self.assertRaisesRegex(ValueError, 'heading sweep'):
+            book.observe(A, SimpleNamespace(before=Pose(base.x,base.y,1.5), reach=.01), .2)
+        project['members'][0]['target'][2] = 1.
+        with self.assertRaisesRegex(ValueError, 'map clearance'):
+            RouteCoordinator(project).request(A, 'goal', DETOUR, 0.)
+        trace = ft.read_json(folder/'fleet.json')
+        trace['members'][0]['routes'][0]['sweep_heading_rad'] = .2
+        with self.assertRaisesRegex(ValueError, '预约顺序'):
+            ft._denied_resume(ft.read_json(folder/'project.json'), trace)
+
+    def test_receipt_contract_binds_batch_action_and_stop(self):
+        tour = self.tour('supply')
+        requests = []
+
+        class Simulator:
+            source = 'simulated'
+
+            def confirm(self, request):
+                requests.append(deepcopy(request))
+                return ft.supply.receipt_reply(request, request['action'])
+
+        adapter = Simulator()
+        result = ft.run_tour(tour, self.root, 80, worker=simulated_worker, receipt_adapter=adapter)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root))
+        self.assertEqual(len(requests), 7)
+        self.assertEqual([r['sequence'] for r in requests], list(range(1, 8)))
+        self.assertEqual({r['batch'] for r in requests}, {result['receipt_batch']})
+        self.assertEqual(len({r['request_id'] for r in requests}), 7)
+        self.assertEqual([e['request_id'] for e in self.events() if e['kind'] == 'confirmation'],
+                         [r['request_id'] for r in requests])
+        old = ft.supply.receipt_reply(requests[0], 'request')
+        for i, invalid in enumerate((old, old | dict(source='operator'), old | dict(action='clear'),
+                                     old | dict(contract='other'), old | dict(stamp_ns=1))):
+            with self.subTest(reply=i):
+                adapter.confirm = lambda request: invalid
+                worker = Mock()
+                with self.assertRaisesRegex(ValueError, '回执'):
+                    ft.run_tour(tour, self.root.parent/f'reject{i}', 80, worker=worker, receipt_adapter=adapter)
+                worker.assert_not_called()
+                if i:
+                    with self.assertRaises(ValueError):
+                        ft.supply.check_reply(requests[0], invalid)
+        for source in ('external', 'operator', 'real'):
+            adapter.source = source
+            with self.assertRaisesRegex(ValueError, '模拟回执'):
+                ft.run_tour(tour, self.root.parent/source, 80, receipt_adapter=adapter, worker=Mock())
+            self.assertFalse((self.root.parent/source).exists())
+
+    def test_cancel_during_ack_or_between_legs_prevents_more_actions(self):
+        tour = self.tour('supply')
+        for kind, count in [('reply', 0), ('verified', 1), ('select_spare', 5), ('recheck_clear', 6)]:
+            with self.subTest(kind=kind):
+                self.root = self.root.parent/kind
+                control = ft.RunControl()
+
+                def respond(request):
+                    if kind == 'reply':
+                        control.cancel()
+                    return request['action']
+
+                def observe(event):
+                    if event['kind'] == kind:
+                        control.cancel()
+
+                worker = Mock(side_effect=interlocked_worker)
+                with self.assertRaises(InterruptedError):
+                    ft.run_tour(tour, self.root, 80, receipt_adapter=respond, on_event=observe,
+                                worker=worker, control=control)
+                self.assertEqual(worker.call_count, count)
+                self.assertEqual(self.events()[-1]['kind'], 'cancelled')
+                summary = ft.read_json(self.root/'summary.json')
+                self.assertEqual(summary['status'], 'cancelled')
+                self.assertEqual([r['leg'] for r in summary['not_executed']],
+                                 list(range(count+1, 8 if count >= 5 else 6)))
+                self.assertEqual(summary['unverified'], [5] if count >= 5 else [])
+                self.assertFalse((self.root/f'leg{count+1:04d}').exists())
+                self.assertFalse(control.cancel())
+                with self.assertRaisesRegex(ValueError, '未完成'):
+                    ft.verify_tour(self.store, self.root)
 
     def test_parked_movement_or_missing_tail_is_rejected(self):
         tour = self.tour('supply')

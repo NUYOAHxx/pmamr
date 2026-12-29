@@ -1,6 +1,6 @@
 """Exclusive grants on the actual FollowPath polylines, including pullouts."""
 from itertools import combinations, pairwise
-from math import atan2, hypot, inf, isfinite, pi
+from math import atan2, cos, hypot, inf, isfinite, pi, sin
 
 from vehicle_core.course import Grid, require, turn_space
 from vehicle_core.model import Pose, load_model, wrap
@@ -59,7 +59,16 @@ def _precedence(wait, rank):
     return order, []
 
 
-def channel_plan(members, paths, margin, *, clear, pullouts=()):
+def _channel_names(members, names):
+    if names is None:
+        return [f'robot{i:02}' for i in range(1, len(members)+1)]
+    names = list(names)
+    require(len(members) == len(names) == len(set(names)) and
+            all(m.get('robot') == n for n,m in zip(names, members)), 'Changed channel identities')
+    return names
+
+
+def channel_plan(members, paths, margin, *, clear, pullouts=(), names=None):
     """Opt-in batch admission for a fresh set of stopped vehicles.
 
     paths are actual base polylines keyed by robotNN. clear(name, corridor)
@@ -68,7 +77,7 @@ def channel_plan(members, paths, margin, *, clear, pullouts=()):
     Return ordinary reservation rules, never controller grants. Callers still
     request each leg through RouteCoordinator and keep the world guards live.
     """
-    names = [f'robot{i:02}' for i in range(1, len(members)+1)]
+    names = _channel_names(members, names)
     if not names or set(names) != set(paths) or not isfinite(margin) or margin < 0:
         raise ValueError('Invalid route set or vehicle clearance')
     models, start, goal, rank, routes = {}, {}, {}, {}, {}
@@ -196,7 +205,42 @@ def _map_clear(grid, model, corridor, margin):
     return True
 
 
-def channel_reservations(members, grid, bays, *, evidence=None):
+def _parallel_sweep(grid, model, corridor, margin):
+    """Prove one feasible orientation along every edge, including connectors.
+
+    Only for a single mover with stationary peers and equal end headings.
+    Never claim the body can spin freely. The live guard and trace replay
+    additionally enclose the actual turn and translation at every step.
+    """
+    yaw = corridor.edges[0][0].yaw
+    delta = abs(wrap(corridor.edges[-1][1].yaw-yaw))
+    if delta > 1e-9:
+        return False
+    c, s = cos(yaw), sin(yaw)
+    radius = max(hypot(abs(x)+margin, abs(y)+margin) for x,y in model.footprint)
+    for a,b in corridor.edges:
+        mid = Pose((a.x+b.x)/2, (a.y+b.y)/2, yaw)
+        dx,dy = (b.x-a.x)/2, (b.y-a.y)/2
+        if not grid.footprint_free(model.center(mid), model, margin+radius*delta,
+                                   longitudinal=c*dx+s*dy, lateral=c*dy-s*dx):
+            return False
+    return True
+
+
+def _check_turn(grid, model, margin, yaw, before, reach):
+    # The proposal bounds the unpadded body. Enlarge its angular travel
+    # for the farthest padded corner. Arc length bounds corner displacement.
+    radius = max(hypot(abs(x)+margin, abs(y)+margin) for x,y in model.footprint)
+    require(0 <= reach < inf, 'Invalid channel travel')
+    travel = reach * radius / max(hypot(x,y) for x,y in model.footprint)
+    if not turn_space(grid, before, radius+travel):
+        extra = radius*abs(wrap(before.yaw-yaw)) + travel
+        anchor = Pose(before.x, before.y, yaw)
+        require(grid.footprint_free(model.center(anchor), model, margin+extra),
+                'Channel heading sweep lacks map clearance')
+
+
+def channel_reservations(members, grid, bays, *, evidence=None, names=None):
     """Compile protocol-2 point-to-point rules from stops and bay centres only.
 
     Initial chords describe intent only. Check parking poses here, certify
@@ -207,8 +251,7 @@ def channel_reservations(members, grid, bays, *, evidence=None):
     require(.1 <= gaps['static'] < inf and .05 <= gaps['vehicle'] < inf
             and all(m['settings']['clearance_m'] == gaps for m in members), 'Unsafe channel clearance')
     models, endpoints, paths, choices = {}, {}, {}, []
-    for i, member in enumerate(members, 1):
-        n = f'robot{i:02}'
+    for n, member in zip(_channel_names(members, names), members):
         model = models[n] = load_model(member['vehicle'])
 
         start, target = (Pose(*member[k]) for k in ('start','target'))
@@ -231,7 +274,7 @@ def channel_reservations(members, grid, bays, *, evidence=None):
                        for p in endpoints[n])
         return _map_clear(grid, models[n], corridor, gaps['static'])
 
-    plan = channel_plan(members, paths, gaps['vehicle'], clear=clear, pullouts=choices)
+    plan = channel_plan(members, paths, gaps['vehicle'], clear=clear, pullouts=choices, names=names)
     if evidence is not None:
         evidence.update(cycles=plan.get('cycles', [plan['cycle']] if plan['cycle'] else []),
                         intent_conflicts=plan['conflicts'], wait=plan['wait'])
@@ -247,11 +290,17 @@ def channel_reservations(members, grid, bays, *, evidence=None):
 
 def _priority_cycle(book):
     """Reorder soft priority ties only when they close a real wait cycle."""
-    hard = {n: {token.split(':')[0] for token in rule['after']} for n,rule in book.rules.items()}
+    moving = [n for n in book.members if n not in book.holds]
+    hard = {n: {token.split(':')[0] for token in book.rules[n]['after']} for n in moving}
     starts = {n: book.models[n].envelope_pose(p) for n,p in book.parked.items()}
     ends = {n: book.models[n].envelope_pose(path.edges[-1][1]) for n,path in book.pending.items()}
+    # A parked tour member never requests a path or releases a token.
+    # It remains a physical obstacle, never a vertex we can reorder away.
+    if any(hard[n].intersection(book.holds) or
+           any(book.pending[n].blocks(starts[p], book.margin) for p in book.holds) for n in moving):
+        return
     crossings = []
-    for a,b in combinations(book.members,2):
+    for a,b in combinations(moving,2):
         for n,p in ((a,b),(b,a)):
             if book.pending[n].blocks(starts[p],book.margin):
                 hard[n].add(p)
@@ -290,14 +339,28 @@ class RouteCoordinator:
         self.exchange = any(rule['bay'] for rule in self.rules.values())
         self.initial = set() if self.exchange else set(self.members)
         self.automatic = any('channel' in r for r in self.rules.values())
-        self.resolve_priority = (not self.automatic and not self.exchange and not project.get('fleet_tour')
-                                 and project.get('fleet_protocol') == 2 and 3 <= len(self.members) <= 4
-                                 and all(not r.get('hold') for r in self.rules.values()))
+        self.holds = {n for n,rule in self.rules.items() if rule.get('hold')}
+        ordinary = not project.get('fleet_tour') and not self.holds
+        parked_tour = (project.get('fleet_tour') and len(self.holds) == 1 and
+                       all(self.members[n]['start'] == self.members[n]['target'] and
+                           not self.rules[n]['after'] for n in self.holds))
+        self.resolve_priority = bool(not self.automatic and not self.exchange and (ordinary or parked_tour)
+                                     and project.get('fleet_protocol') == 2 and len(self.members) <= 4
+                                     and len(self.members)-len(self.holds) >= 3)
         self.releases, self.stops = {}, {}
+        self.parallel = {}
         if self.automatic:
             require(set(self.rules) == set(self.members) and all(
-                    r.get('channel') == 1 and not r.get('hold') for r in self.rules.values()),
+                    r.get('channel') == 1 for r in self.rules.values()),
                     'Invalid automatic channel roster')
+            if self.holds:
+                require(project.get('fleet_protocol') == 2 and project.get('fleet_tour')
+                        and not self.exchange and self.holds != self.members.keys()
+                        and all(m.get('robot') == n and bool(m.get('visit')) == (n not in self.holds)
+                                and not self.rules[n]['after'] and not self.rules[n].get('bay_after')
+                                for n,m in self.members.items())
+                        and all(self.members[n]['start'] == self.members[n]['target'] for n in self.holds),
+                        'Invalid automatic channel roster with parked members')
             self.static = project['settings']['clearance_m']['static']
             require(.1 <= self.static < inf and .05 <= self.margin < inf and all(
                     m['settings']['clearance_m'] == project['settings']['clearance_m']
@@ -314,6 +377,8 @@ class RouteCoordinator:
         """Only committed world frames count towards a measured stop."""
         from tools.planar_field import HEARTBEAT_S
         from vehicle_core.model import STOP
+        if name in self.parallel:
+            _check_turn(self.grid, self.models[name], self.static, self.parallel[name], step.before, step.reach)
         if name in self.parked:
             require(step.before == step.after == self.parked[name] and step.twist == STOP,
                     'Motion without channel grant')
@@ -327,6 +392,7 @@ class RouteCoordinator:
 
     def request(self, name, kind, path, now):
         model = self.models[name]
+        require(name not in self.holds, 'Parked member cannot request a route')
         if self.automatic:
             sequence = ['bay','goal'] if self.rules[name]['bay'] else ['goal']
             index = len(self.records[name])
@@ -335,19 +401,32 @@ class RouteCoordinator:
                     'Invalid channel request')
         goal = self.rules[name]['bay'] if kind == 'bay' else self.members[name]['target']
         corridor = Corridor(model, self.parked[name], path, model.base(Pose(*goal)))
-        if self.automatic:
-            require(_map_clear(self.grid, model, corridor, self.static), f'{name}: route lacks map clearance')
+        if self.automatic and not _map_clear(self.grid, model, corridor, self.static):
+            require(self.holds and len(self.holds)+1 == len(self.members)
+                    and _parallel_sweep(self.grid, model, corridor, self.static),
+                    f'{name}: route lacks map clearance')
+            self.parallel[name] = self.parked[name].yaw
         self.records[name].append(dict(kind=kind, requested_s=now, granted_s=None, released_s=None,
                                        blockers=[], points=len(path), path=path))
         self.pending[name] = corridor
+        if name in self.parallel:
+            self.records[name][-1]['sweep_heading_rad'] = self.parallel[name]
         self.waiting.clear()
-        if self.automatic and not self.exchange and self.initial == {name}:
-            paths = {n: records[0]['path'] for n,records in self.records.items()}
-            actual = channel_plan(list(self.members.values()), paths, self.margin, clear=lambda n,c:
-                                  _map_clear(self.grid, self.models[n], c, self.static))
+        if self.automatic and not self.exchange and self.initial - self.holds == {name}:
+            # A stationary peer has no route. Its footprint stays in parked
+            # for every grant, even if it registers after the final request.
+            moving = [n for n in self.members if n not in self.holds]
+            paths = {n: self.records[n][0]['path'] for n in moving}
+            actual = channel_plan([self.members[n] for n in moving], paths, self.margin,
+                                  names=moving if self.holds else None, clear=lambda n,c:
+                                  (_parallel_sweep if n in self.parallel else _map_clear)(
+                                      self.grid, self.models[n], c, self.static))
             for n,rule in actual['reservations'].items():
                 self.records[n][0]['channel_after'] = rule['after']
-        elif self.resolve_priority and self.initial == {name} and self.pending.keys() == self.members.keys():
+        elif (self.resolve_priority and self.initial - self.holds == {name}
+              and self.pending.keys() == self.members.keys() - self.holds):
+            # A parked participant can register later. grant() still waits
+            # for its own readiness signal, even after we have a route order.
             _priority_cycle(self)
         self.initial.discard(name)
 
@@ -358,6 +437,9 @@ class RouteCoordinator:
         record = self.records[name][-1]
         rule = self.rules[name]
         tokens = rule.get('bay_after', []) if record['kind'] == 'bay' else rule['after'] + record.get('channel_after', [])
+        if 'priority_cycle' in record:
+            require(all(self.records[n][0]['requested_s'] <= now for n in self.members if n not in self.holds),
+                    'Priority cycle before all requests')
         if self.automatic or rule.get('bay_after') or 'priority_cycle' in record:
             require(record['requested_s'] <= now < inf and all(
                     t not in released or (self.releases.get(t) == released[t] and released[t] <= now)
@@ -466,6 +548,8 @@ def verify_routes(traces, project, *, grid=None):
         routes = trace['routes']
         if book.automatic:
             require(trace['reservation'] == book.rules[name], 'Changed channel reservation')
+            if name in book.holds:
+                require(not routes and not trace['traffic'], 'Parked member issued a release')
             require(len(events) == len(trace['traffic']) and all(
                     any(r['kind'] == ('bay' if key == 'clear' else 'goal') and
                         r['granted_s' if key == 'start' else 'released_s'] == stamp for r in routes)
@@ -526,24 +610,44 @@ def verify_routes(traces, project, *, grid=None):
                                       for trace in traces for leg in trace['routes'])
                                   or any(records and 'priority_cycle' in records[0]
                                          for records in book.records.values())):
-        require(not book.initial, 'Priority cycle before all requests')
+        require(book.initial == book.holds and [t['robot'] for t in traces] == list(book.members),
+                'Priority cycle before all requests')
+        ready = max(t['routes'][0]['requested_s'] for t in traces if t['robot'] not in book.holds)
         for t in traces:
+            if t['robot'] in book.holds:
+                require(not t['routes'] and not t['traffic'], 'Parked member issued a release')
+                continue
             leg = t['routes'][0]
             expected = book.records[t['robot']][0]
             require('priority_cycle' in expected and leg.get('priority_cycle') == expected['priority_cycle']
                     and leg.get('channel_after') == expected['channel_after']
-                    and (leg['granted_s'] is None or all(0 <= tokens.get(k,inf) <= leg['granted_s']
-                         for k in expected['channel_after'] + book.rules[t['robot']]['after'])),
+                    and (leg['granted_s'] is None or (ready <= leg['granted_s'] and
+                         all(0 <= tokens.get(k,inf) <= leg['granted_s']
+                             for k in expected['channel_after'] + book.rules[t['robot']]['after']))),
                     'Changed priority cycle or channel precedence')
-    if book.automatic and not book.exchange and windows:
-        require(not book.initial, 'Channel grant before all requests')
-        ready = max(t['routes'][0]['requested_s'] for t in traces)
-        for t in traces:
+    if book.automatic and not book.exchange and (windows or book.initial == book.holds):
+        require(book.initial == book.holds, 'Channel grant before all requests')
+        moving = [t for t in traces if t['robot'] not in book.holds]
+        ready = max(t['routes'][0]['requested_s'] for t in moving)
+        for t in moving:
             leg = t['routes'][0]
             required = book.records[t['robot']][0]['channel_after']
-            require(leg.get('channel_after') == required and (leg['granted_s'] is None or
+            require(leg.get('sweep_heading_rad') == book.parallel.get(t['robot'])
+                    and leg.get('channel_after') == required and (leg['granted_s'] is None or
                     (ready <= leg['granted_s'] and all(0 <= tokens.get(k,inf) <= leg['granted_s'] for k in required))),
                     'Changed actual channel precedence')
+            if t['robot'] in book.parallel:
+                from vehicle_core.course import DT
+                model = book.models[t['robot']]
+                radius = max(hypot(x,y) for x,y in model.footprint)
+                before = Pose(*t['start_base'])
+                speed = turn = last = 0.
+                for i, s in enumerate(t['samples'] + t.get('fleet_precision_samples', [])):
+                    dt = s[0]-last if i < len(t['samples']) else DT
+                    v,w = hypot(s[4],s[13]), abs(s[5])
+                    reach = dt*(max(speed,v)+radius*max(turn,w))
+                    _check_turn(book.grid, model, book.static, book.parallel[t['robot']], before, reach)
+                    before, speed, turn, last = Pose(*s[1:4]), v, w, s[0]
     for n,a,b,corridor in windows:
         for peer,c,d,box in parked:
             if n != peer and max(a,c) < min(b,d):

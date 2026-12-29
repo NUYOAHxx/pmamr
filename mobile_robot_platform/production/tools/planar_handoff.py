@@ -271,6 +271,11 @@ def verify_map(trace, packet, model):
             or note['center_offset'] != [model.center_x, model.center_y]):
         raise ValueError('近点交接与冻结任务不符')
     field = ProjectField(packet, model)
+    if 'free_stroke' in note:
+        if (note['free_stroke'] is not True or not packet.get('continuous') or model.name != 'differential'
+                or (field.entry or {}).get('strategy') != 'normal' or 'members' in packet):
+            raise ValueError('自由工位直线接续与冻结任务不符')
+        field.join_free_stroke = True
     samples = trace['samples']
     index = next(i for i,s in enumerate(samples) if s[0] == note['sample_s'])
     request = samples[index]

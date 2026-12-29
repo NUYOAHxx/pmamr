@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .projects import Draft
 from .rehearsal import compile_project
-from .planar_evidence import (blocked_final_turn, gate_destination_error, point_stop_comparison, verify_arrival_samples,
-                              verify_fleet_motion, verify_fleet_ticks, verify_graceful, verify_project_trace,
+from .planar_evidence import (blocked_final_turn, gate_destination_error, point_stop_comparison, project_verdict,
+                              verify_fleet_motion, verify_fleet_ticks, verify_graceful,
                               verify_guard, verify_reservations, verify_start_pose)
 from tools.planar_field import PROJECT_HOLD_S, FIELDS, trial_model, MOTION_FIELDS
 from tools.planar_matrix import candidate, result
@@ -181,8 +181,8 @@ def fleet_rows(path, code, payload, key):
             json.dump(trace, out, allow_nan=False)
         row = result(dest, 0, 'project', **config['navigation'], tuning=config['nav_tuning'], model=model.name,
                      precision=member.get('precision_stop', False))
+        project_verdict(row, trace, payload | member, fleet=True)
         if row['passed']:
-            verify_arrival_samples(trace, payload | member, model)
             if trace.get('precision', {}).get('smooth_approach'):
                 from .planar_evidence import verify_smooth_approach
                 verify_smooth_approach(trace['precision'], payload | member, model)
@@ -350,7 +350,7 @@ class Lab:
                 trace = json.loads(path.read_text())
                 if payload:
                     row['readback_status'] = trace.get('navigation_readback', {}).get('status')
-                    verify_project_trace(trace, packet, row['passed'])
+                    project_verdict(row, trace, packet)
                     if packet.get('entry'):
                         row['navigation_to_gate'] = True
                         row['destination_at_handoff'] = gate_destination_error(trace, packet, load_model(packet['vehicle']))
@@ -363,7 +363,7 @@ class Lab:
                         row['navigation_readback'] = trace['navigation_readback']
                     row['scan_stats'] = trace.get('scan_stats')
                     row['station'] = payload['stops'][i][0]
-                    if payload['continuous'] and row['passed']:
+                    if payload['continuous'] and row['platform_passed']:
                         advance_route(payload, packet, trace, leg.precision)
                 if trace.get('motion') != self.status['motion']:
                     raise ValueError('实际底盘运动参数与批次不一致，请同步二维工具版本')
@@ -372,7 +372,7 @@ class Lab:
                 with self.lock:
                     self.status['rows']=[*self.status['rows'],row]
                 self.save(folder)
-                if payload and payload['continuous'] and not row['passed']:
+                if payload and payload['continuous'] and not row['platform_passed']:
                     break
             with self.lock:
                 self.status['state']='cancelled' if self.cancel.is_set() else 'finished'

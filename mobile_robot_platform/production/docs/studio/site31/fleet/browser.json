@@ -1,0 +1,96 @@
+{
+  "version": "159.0.4402.72",
+  "cases": [
+    {
+      "scenario": "auto4-01",
+      "legs": 3,
+      "stops": 12,
+      "platform_passed": true,
+      "replayed": true,
+      "cancelRestart": true,
+      "widths": [
+        {
+          "width": 1024,
+          "excess": 0
+        },
+        {
+          "width": 390,
+          "excess": 0
+        }
+      ]
+    },
+    {
+      "scenario": "cross-01",
+      "legs": 2,
+      "stops": 4,
+      "platform_passed": true,
+      "replayed": true,
+      "cancelRestart": false,
+      "widths": [
+        {
+          "width": 1024,
+          "excess": 0
+        },
+        {
+          "width": 390,
+          "excess": 0
+        }
+      ]
+    },
+    {
+      "scenario": "supply-01",
+      "legs": 6,
+      "stops": 6,
+      "platform_passed": true,
+      "replayed": true,
+      "cancelRestart": false,
+      "widths": [
+        {
+          "width": 1024,
+          "excess": 0
+        },
+        {
+          "width": 390,
+          "excess": 0
+        }
+      ]
+    },
+    {
+      "scenario": "supply-02",
+      "legs": 6,
+      "stops": 6,
+      "platform_passed": true,
+      "replayed": true,
+      "cancelRestart": false,
+      "widths": [
+        {
+          "width": 1024,
+          "excess": 0
+        },
+        {
+          "width": 390,
+          "excess": 0
+        }
+      ]
+    },
+    {
+      "scenario": "five-01",
+      "legs": 3,
+      "stops": 15,
+      "platform_passed": true,
+      "replayed": true,
+      "cancelRestart": false,
+      "widths": [
+        {
+          "width": 1024,
+          "excess": 0
+        },
+        {
+          "width": 390,
+          "excess": 0
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

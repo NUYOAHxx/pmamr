@@ -153,6 +153,26 @@ class DeltaTests(unittest.TestCase):
         self.assertEqual(snapshot(self.new), snapshot(self.root/'expected'))
         self.receive('verify-base', self.root/'old')
 
+    def test_source_only_delta_preserves_old_dist_and_checks_similar_names(self):
+        self.import_fixture({**TARGET, 'dist/release/part.txt': b'not shipped',
+                             'dist-test/case': b'source'}, self.target)
+        (self.clean/'dist').mkdir()
+        (self.clean/'dist/local.zip').write_bytes(b'keep')
+        self.pack(None, '--exclude', 'dist/')
+        manifest = json.loads((self.out/'changes.json').read_text())
+        self.assertEqual(manifest['release']['ignore'], ['dist'])
+        self.assertNotIn('dist/release', json.dumps(manifest))
+        self.receive('verify-base', self.clean)
+        self.receive('apply', self.clean, self.new)
+        self.receive('verify-target', self.new)
+        self.assertFalse((self.new/'dist').exists())
+        self.assertEqual((self.clean/'dist/local.zip').read_bytes(), b'keep')
+        (self.new/'dist-test/case').write_bytes(b'tampered')
+        self.receive('verify-target', self.new, ok=False)
+        self.receive('verify-base', self.clean)
+        for x in ('../dist', '.', '/', '.git', 'dist/../src'):
+            self.pack(self.root/'invalid', '--exclude', x, ok=False)
+
     def test_no_changes_do_not_copy_unchanged_bytes(self):
         blob = shake_256(b'unchanged').digest(200000)
         ref = self.import_fixture({'large': blob}, self.target)

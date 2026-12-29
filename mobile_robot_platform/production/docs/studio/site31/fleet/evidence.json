@@ -1,0 +1,452 @@
+{
+  "基线": "afa6b00",
+  "地图": "fab_map_true",
+  "域": 80,
+  "容器": "nav-jazzy-check-01",
+  "容器目录": "/tmp/mrp-stage31-fleet",
+  "原始证据": "/tmp/mrp-stage31/fleet",
+  "真实ROS实跑": [
+    {
+      "实验": "auto4-01",
+      "原批次重放": "passed",
+      "原批次事件_SHA256": "4354e079c0c71053457fbed43517db3450cd072ece85543b69b3af7dd98912b1",
+      "原草稿_SHA256": "a347009fac463a6482a3a5a8603c37ca06f07da932093ba45efcaf115821b20d",
+      "平台复核批次": "4b82fc2a340040b4adceafdf7fff014a",
+      "平台复核事件_SHA256": "d28251fabc22126fca85bfaa1d43496362e2169d14f2e61967b47673cad48edf",
+      "platform_passed": true,
+      "派发数": 3,
+      "复核段数": 3,
+      "到站数": 12,
+      "最大中心误差_mm": 1.1600847832408827e-10,
+      "最大航向绝对误差_deg": 1.9635809694215986e-14,
+      "最短共同时间停稳_s": 0.5000120010008686,
+      "最大采样间隔_ms": 48.65589499968337,
+      "回执": [],
+      "互锁": []
+    },
+    {
+      "实验": "cross-01",
+      "原批次重放": "passed",
+      "原批次事件_SHA256": "33541ed29e1250e3eea1df4bf68708f40410febfb317d92a836d1b3217257462",
+      "原草稿_SHA256": "95ab6b86c4637f05ae8d5a38ad6d83d3e4ad2574e62712cb91a899a1b797fba2",
+      "平台复核批次": "7cb4b46c32e5474ea3c3791ad04fe13b",
+      "平台复核事件_SHA256": "fe83df486143f6bca24e0a7ab0ce67f52eb811dcbdf19378f197e5efa133362a",
+      "platform_passed": true,
+      "派发数": 2,
+      "复核段数": 2,
+      "到站数": 4,
+      "最大中心误差_mm": 0.009721061972921054,
+      "最大航向绝对误差_deg": 0.00980919432155537,
+      "最短共同时间停稳_s": 0.5000098340024124,
+      "最大采样间隔_ms": 66.89085400284966,
+      "回执": [],
+      "互锁": []
+    },
+    {
+      "实验": "supply-01",
+      "原批次重放": "passed",
+      "原批次事件_SHA256": "f097dc16f3ae969900615b54547cb256ed9955cfc666f903f0e0be780e888d62",
+      "原草稿_SHA256": "c647f3c96a27e31dcf1e24e98699fbd8bc0c73a76e177dc634095340900afce2",
+      "平台复核批次": "f5a7a44340c84c199bf479345bcd89c6",
+      "平台复核事件_SHA256": "5a4dd32a040c1109a7de62e1ffa94c1d79e3c250aaffdc3348c962d0f8c3f42b",
+      "platform_passed": true,
+      "派发数": 7,
+      "复核段数": 6,
+      "到站数": 6,
+      "最大中心误差_mm": 4.146946796598439e-11,
+      "最大航向绝对误差_deg": 1.6565324257405167e-14,
+      "最短共同时间停稳_s": 0.5001030509956763,
+      "最大采样间隔_ms": 25.014914994244464,
+      "回执": [
+        {
+          "动作": "request",
+          "来源": "simulated",
+          "时间_ns": 570041072846791
+        },
+        {
+          "动作": "pickup",
+          "来源": "simulated",
+          "时间_ns": 570150669482583
+        },
+        {
+          "动作": "ready",
+          "来源": "simulated",
+          "时间_ns": 570246632986500
+        },
+        {
+          "动作": "admit",
+          "来源": "simulated",
+          "时间_ns": 570246633059333
+        },
+        {
+          "动作": "deliver",
+          "来源": "simulated",
+          "时间_ns": 570345735948375
+        },
+        {
+          "动作": "receive",
+          "来源": "simulated",
+          "时间_ns": 570345736021625
+        },
+        {
+          "动作": "reserve",
+          "来源": "simulated",
+          "时间_ns": 570345736083625
+        },
+        {
+          "动作": "clear",
+          "来源": "measured",
+          "时间_ns": 570418475054208
+        }
+      ],
+      "互锁": [
+        {
+          "kind": "blocked",
+          "stamp_ns": 570499812447208,
+          "leg": 5,
+          "key": "fd2a7e0da20f2cda90f88304f0f5cd5b07be9d7f1b1978eb6568a64c40117229",
+          "trace_sha256": "7acf732bb8c6d6f5d265a33d5754170b939bab3e199c2edb28f5609975e55e08",
+          "reason": "robot01: 实际路线互锁，车辆保持停稳，请设置退让位或调整起终点",
+          "denied_s": 0.014034588995855302,
+          "hold_s": 0.5001787170040188,
+          "blockers": [
+            "robot02"
+          ],
+          "points": 258
+        }
+      ]
+    }
+  ],
+  "浏览器验证": {
+    "方式": "Edge 独立组件及真实 FleetTours API，仅回放原始 ROS 轨迹，未再次启动 ROS",
+    "version": "159.0.4402.72",
+    "cases": [
+      {
+        "scenario": "auto4-01",
+        "legs": 3,
+        "stops": 12,
+        "platform_passed": true,
+        "replayed": true,
+        "cancelRestart": true,
+        "widths": [
+          {
+            "width": 1024,
+            "excess": 0
+          },
+          {
+            "width": 390,
+            "excess": 0
+          }
+        ]
+      },
+      {
+        "scenario": "cross-01",
+        "legs": 2,
+        "stops": 4,
+        "platform_passed": true,
+        "replayed": true,
+        "cancelRestart": false,
+        "widths": [
+          {
+            "width": 1024,
+            "excess": 0
+          },
+          {
+            "width": 390,
+            "excess": 0
+          }
+        ]
+      },
+      {
+        "scenario": "supply-01",
+        "legs": 6,
+        "stops": 6,
+        "platform_passed": true,
+        "replayed": true,
+        "cancelRestart": false,
+        "widths": [
+          {
+            "width": 1024,
+            "excess": 0
+          },
+          {
+            "width": 390,
+            "excess": 0
+          }
+        ]
+      }
+    ],
+    "errors": [],
+    "限制": "独立组件和临时本地服务，DOM 点击。指针等待和原生截图超时，使用键盘验证摘要和屏幕样式打印检查首屏。临时服务对未匹配的附带请求出现 StopIteration。"
+  },
+  "记录说明": "worker-exit 为各次派发的退出码。补料第 5 次因互锁退出 1，其余均为 0。",
+  "全部尝试": [
+    {
+      "time": "2026-12-29T13:12:28+0800",
+      "name": "auto4-01",
+      "event": "sync-start"
+    },
+    {
+      "time": "2026-12-29T13:13:28+0800",
+      "name": "auto4-01",
+      "event": "sync-exit",
+      "code": 0,
+      "stdout": "84 source and primitive files match nav-jazzy-check-01:/tmp/mrp-stage31-fleet\nChecks completed in 0.05 s\n",
+      "stderr": ""
+    },
+    {
+      "time": "2026-12-29T13:13:29+0800",
+      "name": "auto4-01",
+      "event": "preview",
+      "count": 3,
+      "draft_key": "a347009fac463a6482a3a5a8603c37ca06f07da932093ba45efcaf115821b20d"
+    },
+    {
+      "time": "2026-12-29T13:14:17+0800",
+      "name": "auto4-01",
+      "event": "worker-start",
+      "leg": "leg0001",
+      "domain": 80,
+      "key": "46455fabdf8b7ce8e53e61b18976db43f731ca0c880e98647db8aaacda31269f"
+    },
+    {
+      "time": "2026-12-29T13:14:36+0800",
+      "name": "auto4-01",
+      "event": "worker-exit",
+      "leg": "leg0001",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:15:32+0800",
+      "name": "auto4-01",
+      "event": "worker-start",
+      "leg": "leg0002",
+      "domain": 80,
+      "key": "7aa6fa081a0b11ccfd277e225fdeb16b5f58f6c0da887c5a299b43d68693af53"
+    },
+    {
+      "time": "2026-12-29T13:15:53+0800",
+      "name": "auto4-01",
+      "event": "worker-exit",
+      "leg": "leg0002",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:16:08+0800",
+      "name": "auto4-01",
+      "event": "worker-start",
+      "leg": "leg0003",
+      "domain": 80,
+      "key": "d62a6e7f4e25231054cef8ee8973e39ff797caa953ab27bf55d3f4938428a9e9"
+    },
+    {
+      "time": "2026-12-29T13:16:31+0800",
+      "name": "auto4-01",
+      "event": "worker-exit",
+      "leg": "leg0003",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:16:33+0800",
+      "name": "auto4-01",
+      "event": "passed-and-replayed",
+      "hash": "4354e079c0c71053457fbed43517db3450cd072ece85543b69b3af7dd98912b1",
+      "legs": 3
+    },
+    {
+      "time": "2026-12-29T13:16:33+0800",
+      "name": "cross-01",
+      "event": "sync-start"
+    },
+    {
+      "time": "2026-12-29T13:17:02+0800",
+      "name": "cross-01",
+      "event": "sync-exit",
+      "code": 0,
+      "stdout": "85 source and primitive files match nav-jazzy-check-01:/tmp/mrp-stage31-fleet\nChecks completed in 0.04 s\n",
+      "stderr": ""
+    },
+    {
+      "time": "2026-12-29T13:17:02+0800",
+      "name": "cross-01",
+      "event": "preview",
+      "count": 2,
+      "draft_key": "95ab6b86c4637f05ae8d5a38ad6d83d3e4ad2574e62712cb91a899a1b797fba2"
+    },
+    {
+      "time": "2026-12-29T13:18:12+0800",
+      "name": "cross-01",
+      "event": "worker-start",
+      "leg": "leg0001",
+      "domain": 80,
+      "key": "f6f152591d90003698b2ac1d5165fa3c378cc281687d7fd2cc6f9cf975641331"
+    },
+    {
+      "time": "2026-12-29T13:18:52+0800",
+      "name": "cross-01",
+      "event": "worker-exit",
+      "leg": "leg0001",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:20:02+0800",
+      "name": "cross-01",
+      "event": "worker-start",
+      "leg": "leg0002",
+      "domain": 80,
+      "key": "9b2ecd0e0cd8b55f2ccd87b933094c46f47e6f45de12f0afa9618d58ac8cdeee"
+    },
+    {
+      "time": "2026-12-29T13:20:52+0800",
+      "name": "cross-01",
+      "event": "worker-exit",
+      "leg": "leg0002",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:20:53+0800",
+      "name": "cross-01",
+      "event": "passed-and-replayed",
+      "hash": "33541ed29e1250e3eea1df4bf68708f40410febfb317d92a836d1b3217257462",
+      "legs": 2
+    },
+    {
+      "time": "2026-12-29T13:20:54+0800",
+      "name": "supply-01",
+      "event": "sync-start"
+    },
+    {
+      "time": "2026-12-29T13:22:21+0800",
+      "name": "supply-01",
+      "event": "sync-exit",
+      "code": 0,
+      "stdout": "85 source and primitive files match nav-jazzy-check-01:/tmp/mrp-stage31-fleet\nChecks completed in 0.04 s\n",
+      "stderr": ""
+    },
+    {
+      "time": "2026-12-29T13:22:21+0800",
+      "name": "supply-01",
+      "event": "preview",
+      "count": 5,
+      "draft_key": "c647f3c96a27e31dcf1e24e98699fbd8bc0c73a76e177dc634095340900afce2"
+    },
+    {
+      "time": "2026-12-29T13:23:56+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0001",
+      "domain": 80,
+      "key": "b9a56a76dc0b980cee9591fa3c859a8e6da99ea0b711013617f802c19898d5ed"
+    },
+    {
+      "time": "2026-12-29T13:24:11+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0001",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:25:30+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0002",
+      "domain": 80,
+      "key": "5b6c7e5884ae80623f8d9b82a9f5ac85dd007148efd3a2c879c5a5dc3c8e7f1a"
+    },
+    {
+      "time": "2026-12-29T13:25:46+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0002",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:27:11+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0003",
+      "domain": 80,
+      "key": "68cf79f2b6f4a3470d929266541e807c2b67e52753386d97fe3e6dbe43db4e4f"
+    },
+    {
+      "time": "2026-12-29T13:27:26+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0003",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:28:23+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0004",
+      "domain": 80,
+      "key": "a7b56a141cf024c6056f39f8b4bf35c59865c6c05a82f0eaa3524af20ddc4695"
+    },
+    {
+      "time": "2026-12-29T13:28:38+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0004",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:29:56+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0005",
+      "domain": 80,
+      "key": "fd2a7e0da20f2cda90f88304f0f5cd5b07be9d7f1b1978eb6568a64c40117229"
+    },
+    {
+      "time": "2026-12-29T13:30:00+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0005",
+      "code": 1
+    },
+    {
+      "time": "2026-12-29T13:30:55+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0006",
+      "domain": 80,
+      "key": "f7a0944b0ca938c60e9e540510b220af7a025f8a1aa54916d277b5bd720d767a"
+    },
+    {
+      "time": "2026-12-29T13:31:11+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0006",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:32:03+0800",
+      "name": "supply-01",
+      "event": "worker-start",
+      "leg": "leg0007",
+      "domain": 80,
+      "key": "4c8e0206fcab7df183302f0b12e9f64fda514a1ed6055738c08394382744d946"
+    },
+    {
+      "time": "2026-12-29T13:32:20+0800",
+      "name": "supply-01",
+      "event": "worker-exit",
+      "leg": "leg0007",
+      "code": 0
+    },
+    {
+      "time": "2026-12-29T13:32:20+0800",
+      "name": "supply-01",
+      "event": "passed-and-replayed",
+      "hash": "f097dc16f3ae969900615b54547cb256ed9955cfc666f903f0e0be780e888d62",
+      "legs": 6
+    }
+  ],
+  "自动化检查": {
+    "通过数": 38,
+    "类型检查": "tsc --noEmit 通过",
+    "测试日志": "/tmp/mrp-stage31/fleet/finaltests.log",
+    "浏览器结果": "/tmp/mrp-stage31/fleet/edge.json"
+  }
+}

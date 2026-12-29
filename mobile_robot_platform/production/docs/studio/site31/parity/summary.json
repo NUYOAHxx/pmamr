@@ -1,0 +1,163 @@
+{
+  "status": "blocked",
+  "runnable": false,
+  "authorized": false,
+  "formal_acceptance": false,
+  "scope": "offline_map_only",
+  "course": "configs/fab-site.course.json",
+  "course_sha256": "7569ff2edfb8c23dac2cb468d386c3d92e92f55e1fc7114b59f2dee33f9f5d74",
+  "map_sha256": {
+    "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+    "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+  },
+  "positions_sha256": "231bf9ff221617922d7384e289ebfde63064427a6c22cd3f38e900eba0edfb4b",
+  "acceptance": {
+    "static_floor_m": 0.1,
+    "planar_precision_mm_deg": [
+      0.01,
+      0.01
+    ],
+    "formal_mm_deg": [
+      0.01,
+      0.01
+    ],
+    "planar_hold_s": 0.5,
+    "formal_hold_s": 0.5,
+    "planar_heartbeat_s": 0.25,
+    "formal_feedback_timeout_s": 0.75,
+    "formal_heartbeat_250ms_verified": false
+  },
+  "blockers": {
+    "heartbeat": "二维步进心跳上限 250 ms，正式侧反馈超时与采样时钟不同，缺少同口径的心跳证据",
+    "frozen_run": "未冻结或复核 RUN、资源摘要、配准及碰撞覆盖（vehicle_core/course.py）",
+    "station": "未核实站点心跳、ROS 域、导航组件与节点参数回读（studio/preflight.py、studio/bridge.py）",
+    "authorization": "无本次挂载、任务所有权、有效控制令牌、初始停止状态和启动回执（studio/bridge.py）",
+    "usd": "未核验正式场景资产和配准"
+  },
+  "supply": {
+    "authorized": false,
+    "release_after_event_counts": [
+      1,
+      2,
+      4,
+      7
+    ],
+    "steps": [
+      {
+        "action": "request",
+        "label": "A 请求补料",
+        "after_arrivals": 0,
+        "source": "operator"
+      },
+      {
+        "action": "pickup",
+        "label": "B 确认取料",
+        "after_arrivals": 1,
+        "source": "operator"
+      },
+      {
+        "action": "ready",
+        "label": "A 确认就绪",
+        "after_arrivals": 2,
+        "source": "operator"
+      },
+      {
+        "action": "admit",
+        "label": "授权 B 进入交接位",
+        "after_arrivals": 2,
+        "source": "operator"
+      },
+      {
+        "action": "deliver",
+        "label": "B 确认交付",
+        "after_arrivals": 3,
+        "source": "operator"
+      },
+      {
+        "action": "receive",
+        "label": "A 确认收料",
+        "after_arrivals": 3,
+        "source": "operator"
+      },
+      {
+        "action": "reserve",
+        "label": "确认待命位可用并预约",
+        "after_arrivals": 3,
+        "source": "operator"
+      },
+      {
+        "action": "clear",
+        "label": "已退出交接位，释放工位并放行 A",
+        "after_arrivals": 4,
+        "source": "measured"
+      }
+    ],
+    "blocker": "未提供操作回执、同一时钟的到站/发车记录和退出交接位实测包络。不得放行或自动切换备用位。"
+  },
+  "margin_cap_mm": 2000,
+  "counts": {
+    "cases": 67,
+    "target_rows": 480,
+    "fixed_verified_cases": 63,
+    "runnable_cases": 0
+  },
+  "machine_docking_verified": false,
+  "node_readback_verified": false,
+  "evidence": {
+    "scope": "仅比对地图和编译输入。fixed_verified 只表示两个输入分支保持了目标与顺序，不代表路径可行、机台停靠合格、已冻结或获准运行。正式车队按固定任务投影，不执行调度。",
+    "nav2_parameters": "按同一车辆命名空间对比 nav_parameters 的逐字段输出。检查二维 navigation_identity，未向实际节点读取参数。",
+    "execution_blockers": "包含预演不能用于正式签收的原因。formal_run_blockers 仅列独立运行时无法执行的项目要求。列表为空也仍需正式冻结、预检、授权和实测。",
+    "auto_channel": "二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收",
+    "heartbeat": "二维步进心跳上限 250 ms，正式侧反馈超时与采样时钟不同，缺少同口径的心跳证据",
+    "controller": "Graceful 依赖 tools/nav2_planar.py 的 sample_final_segment。正式 replan.xml 没有该重采样步骤，冻结和预检均禁止替换或运行。",
+    "nmpc_handoff": "二维 NMPC 以 3 mm、3° 交接给追加精停。正式自由点直接到达后只保持停稳，保留 0.01 mm、0.01° 的严格检查器及末段范围，拒绝静默省略精停。",
+    "dwb_checker": "二维 DWB 按任务设置单点或接管检查器，正式路径保留严格默认值。检查器用于导航阶段，最终中心、航向及停稳时长单独验收。",
+    "fleet_scans": "正式 bridge._publish_scan 分别发布场景 scene_scan 和车体 planning_scan。traffic.vehicle_ranges 包含其他车辆与转向包络，二维使用合并 scan。保留正式分层避障。",
+    "arrival_limits": "按 vehicle_core/nav_config.py arrival_limits 和 evaluation/verify.py arrival_limits 分别取得车身中心验收阈值，与 Nav2 基座检查器分列。",
+    "execution_path": "studio/planar.py command 不启用行为树。tools/nav2_planar.py 分开规划与跟踪。正式 trial.navigate 通过 NavigateToPose 执行冻结的行为树。",
+    "entry": "studio/rehearsal.py _route_entries 搜索进退接管位。vehicle_core/routes.py compile_visits 按工位中心编译，未附加该动作。",
+    "alternate_gates": "vehicle_core/live_bay.py 仅可在已校验的接管位与退出方向间切换，终点不变。",
+    "near_handoff_mm": "tools/planar_handoff.py 是有条件的近点交接，非到位容差。正式 trial.navigate 要求导航动作成功且已停稳。",
+    "clearance": "available_mm 为外扩包络二分下界，上限 2000 mm。空值表示未外扩已冲突。切入终点需另留 3 mm，接管和转向预留 4 mm。静态连通初筛不能证明整段可行。",
+    "departure": "studio/planar.py project_leg 仅在连续且还有下一站时退站。正式 trial.precise_stop 对有切入距离的任务执行退出。",
+    "post_nav_motion": "vehicle_core/course.py direct_arrival 和正式 trial.precise_stop 对无切入的自由中心目标只保持停稳，不能用二维追加精停补救。",
+    "fleet_dispatch": "二维 vehicle_core/reservations.py reserve 与正式 traffic.schedule 共享冲突初筛，预约放行、车队调度和传感器分层仍需分别核实。",
+    "authorization": "studio/server.py send_control 在启动前复核已挂载输入和站点组件。studio/bridge.py command 复核令牌、所属任务、场景和时间线。studio/scheduler.py tick 只接续挂载，不能代替下一项启动确认。",
+    "supply": "vehicle_core/supply.py verify 检查 B 的四次放行、回执来源、先停靠后确认、交接位实测腾空后才恢复 A。普通点到点预约不授予补料权限。",
+    "machine": "自由中心点不能证明真实机台对接。需 coverage.machine_roots、经测量的 station_map、净距和实际机台面验收。当前审查未读取 USD 或运行 ROS。",
+    "fields": "每车原始差异数，空白表示未完成比较。双车以 | 按 robot01、robot02 排列。逐字段原值见 nav2.csv。"
+  },
+  "execution_blockers": {
+    "arrival_limits": "二维普通点按 3 mm、3° 验收，不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测",
+    "post_nav_motion": "正式自由点只允许导航直接到达并停稳，不能追加二维精停或近点交接",
+    "entry_exit": "正式切入后必须退站，不能复现二维独立工位到站后停留或复位",
+    "route_entry": "正式巡回未冻结二维逐站切入和退站动作，禁止仅按中心点运行",
+    "fleet_scans": "二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据",
+    "controller": "Graceful 需要二维路径重采样，正式行为树不支持"
+  },
+  "acceptance_only": {
+    "heartbeat": "二维步进心跳上限 250 ms，正式侧反馈超时与采样时钟不同，缺少同口径的心跳证据",
+    "auto_channel": "二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收",
+    "fleet_scans": "二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据",
+    "arrival_limits": "二维普通点按 3 mm、3° 验收，不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测"
+  },
+  "fleet_scan_fields": {
+    "fleet": {
+      "robot01": 32,
+      "robot02": 32
+    }
+  },
+  "drafts": {
+    "count": 57,
+    "fixed_verified": 57,
+    "planar_parameters": 57,
+    "compared": 41,
+    "targets": 456,
+    "blocked_by_intent": 57,
+    "matching_parameters": 38,
+    "planar_entry": 64,
+    "planar_departure": 56,
+    "formal_entry": 0,
+    "formal_departure": 0
+  }
+}

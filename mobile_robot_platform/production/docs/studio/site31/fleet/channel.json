@@ -1,0 +1,361 @@
+[
+  {
+    "batch": "channel/auto-supply",
+    "status": "failed",
+    "domain": 76,
+    "draft_key": "df1b7e9e050e9bb49a0ef0355f2ef85246eb6a8282564a44b8acc3a397a2e522",
+    "sha256": "2d6017bc5701c743f2dd38f65aa7ad051fed353ddd25fb138d2d73b49113090e",
+    "attempts": 5,
+    "passed_legs": 4,
+    "arrivals": 4,
+    "max_mm": 4.270651487619868e-11,
+    "max_deg": 3.6117562858458924e-15,
+    "min_hold": 0.500006984002539,
+    "max_gap": 28.575870004715398,
+    "receipt_source": "simulated",
+    "reason": "恢复失败，禁止退让 · ['robot01: robot01: route lacks map clearance']",
+    "attempt_log": [
+      {
+        "time": "2026-12-29T15:03:35+0800",
+        "name": "auto-supply",
+        "event": "sync-start"
+      },
+      {
+        "time": "2026-12-29T15:03:58+0800",
+        "name": "auto-supply",
+        "event": "sync-exit",
+        "code": 0,
+        "stdout": "85 source and primitive files match nav-jazzy-check-01:/tmp/mrp-stage31-channel\nChecks completed in 0.05 s\n",
+        "stderr": ""
+      },
+      {
+        "time": "2026-12-29T15:03:59+0800",
+        "name": "auto-supply",
+        "event": "preview",
+        "count": 5,
+        "draft_key": "df1b7e9e050e9bb49a0ef0355f2ef85246eb6a8282564a44b8acc3a397a2e522"
+      },
+      {
+        "time": "2026-12-29T15:04:45+0800",
+        "name": "auto-supply",
+        "event": "worker-start",
+        "leg": "leg0001",
+        "domain": 76,
+        "key": "3834af7b854e9e609c66a9762163459f6b7eacc31182c5e93e15c5607f899175"
+      },
+      {
+        "time": "2026-12-29T15:05:00+0800",
+        "name": "auto-supply",
+        "event": "worker-exit",
+        "leg": "leg0001",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:05:18+0800",
+        "name": "auto-supply",
+        "event": "worker-start",
+        "leg": "leg0002",
+        "domain": 76,
+        "key": "111d920842d51905c44a3e8581a49cd1be9b96ba3ec5c9f10e89ee1b3328916e"
+      },
+      {
+        "time": "2026-12-29T15:05:33+0800",
+        "name": "auto-supply",
+        "event": "worker-exit",
+        "leg": "leg0002",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:06:01+0800",
+        "name": "auto-supply",
+        "event": "worker-start",
+        "leg": "leg0003",
+        "domain": 76,
+        "key": "1910d1bbc6548ff4be5243ca7d9d9e6907eb35234a17480e136a8139e5cf265d"
+      },
+      {
+        "time": "2026-12-29T15:06:16+0800",
+        "name": "auto-supply",
+        "event": "worker-exit",
+        "leg": "leg0003",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:06:57+0800",
+        "name": "auto-supply",
+        "event": "worker-start",
+        "leg": "leg0004",
+        "domain": 76,
+        "key": "9496a4e1af85074e55b9805a9b50a45056a259cbe7ab4206113f44af56758eed"
+      },
+      {
+        "time": "2026-12-29T15:07:13+0800",
+        "name": "auto-supply",
+        "event": "worker-exit",
+        "leg": "leg0004",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:07:38+0800",
+        "name": "auto-supply",
+        "event": "worker-start",
+        "leg": "leg0005",
+        "domain": 76,
+        "key": "b41c478df9ded53b6d15d35e349fbd79136ed0151aad7d8e486c46c7e025cb9a"
+      },
+      {
+        "time": "2026-12-29T15:07:42+0800",
+        "name": "auto-supply",
+        "event": "worker-exit",
+        "leg": "leg0005",
+        "code": 1
+      },
+      {
+        "time": "2026-12-29T15:07:42+0800",
+        "name": "auto-supply",
+        "event": "failed",
+        "reason": "恢复失败，禁止退让 · ['robot01: robot01: route lacks map clearance']"
+      }
+    ]
+  },
+  {
+    "batch": "channel2/supply-02",
+    "status": "passed",
+    "domain": 77,
+    "draft_key": "df1b7e9e050e9bb49a0ef0355f2ef85246eb6a8282564a44b8acc3a397a2e522",
+    "sha256": "a498a99aa81ac45d747a4cdb036b612434a7b3742de0d76f7490027e50416c78",
+    "attempts": 7,
+    "passed_legs": 6,
+    "arrivals": 6,
+    "max_mm": 5.687116766346677e-11,
+    "max_deg": 8.17074869035641e-15,
+    "min_hold": 0.5000022320018616,
+    "max_gap": 61.441270998329856,
+    "receipt_source": "simulated",
+    "reason": null,
+    "attempt_log": [
+      {
+        "time": "2026-12-29T15:10:18+0800",
+        "name": "supply-02",
+        "event": "sync-start"
+      },
+      {
+        "time": "2026-12-29T15:10:35+0800",
+        "name": "supply-02",
+        "event": "sync-exit",
+        "code": 0,
+        "stdout": "85 source and primitive files match nav-jazzy-check-01:/tmp/mrp-stage31-channel2\nChecks completed in 0.05 s\n",
+        "stderr": ""
+      },
+      {
+        "time": "2026-12-29T15:10:35+0800",
+        "name": "supply-02",
+        "event": "preview",
+        "count": 5,
+        "draft_key": "df1b7e9e050e9bb49a0ef0355f2ef85246eb6a8282564a44b8acc3a397a2e522"
+      },
+      {
+        "time": "2026-12-29T15:10:39+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0001",
+        "domain": 77,
+        "key": "3834af7b854e9e609c66a9762163459f6b7eacc31182c5e93e15c5607f899175"
+      },
+      {
+        "time": "2026-12-29T15:10:53+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0001",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:10:58+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0002",
+        "domain": 77,
+        "key": "9334eb6c78614d7a37b72ea0727acbc6efcbf5209b2bfef63b073929ee1528f5"
+      },
+      {
+        "time": "2026-12-29T15:11:14+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0002",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:11:36+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0003",
+        "domain": 77,
+        "key": "440be5eeb1e5c29db39dafcbad5d4d51115e363b6f15d32e5271a8a7348f4b2b"
+      },
+      {
+        "time": "2026-12-29T15:11:51+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0003",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:12:24+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0004",
+        "domain": 77,
+        "key": "dd01bc400971fb33393320bde0559f825aef4c3a7802062b142ec301d882f6a4"
+      },
+      {
+        "time": "2026-12-29T15:12:39+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0004",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:12:46+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0005",
+        "domain": 77,
+        "key": "dcd8fbb35ed745a449544eb0e0bb2171c9ef671e0fbf95157b5a3357ad7aa89d"
+      },
+      {
+        "time": "2026-12-29T15:12:50+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0005",
+        "code": 1
+      },
+      {
+        "time": "2026-12-29T15:13:10+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0006",
+        "domain": 77,
+        "key": "109ba14427bb713223febd992e52470f6fe3b114a3f57a75694e2d4bc03b8354"
+      },
+      {
+        "time": "2026-12-29T15:13:27+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0006",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:13:57+0800",
+        "name": "supply-02",
+        "event": "worker-start",
+        "leg": "leg0007",
+        "domain": 77,
+        "key": "9d5473930f11fc9009c5e7dd923c12f8e684d9f2396d7ca7e80e075f77a22215"
+      },
+      {
+        "time": "2026-12-29T15:14:13+0800",
+        "name": "supply-02",
+        "event": "worker-exit",
+        "leg": "leg0007",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:14:14+0800",
+        "name": "supply-02",
+        "event": "passed-and-replayed",
+        "hash": "a498a99aa81ac45d747a4cdb036b612434a7b3742de0d76f7490027e50416c78",
+        "legs": 6
+      }
+    ]
+  },
+  {
+    "batch": "five/five-01",
+    "status": "passed",
+    "domain": 79,
+    "draft_key": "5b7d9d414fde9dcd1f3503c731140342145fdf609a24f19b774396432e8117bf",
+    "sha256": "4c91fa9a69949cebe86d10395edcc2c55613b2eb1155bea1f4bf683f0efda65b",
+    "attempts": 3,
+    "passed_legs": 3,
+    "arrivals": 15,
+    "max_mm": 1.0426170569267292e-10,
+    "max_deg": 3.103059721207155e-14,
+    "min_hold": 0.5000086729996838,
+    "max_gap": 125.24156700237654,
+    "receipt_source": null,
+    "reason": null,
+    "attempt_log": [
+      {
+        "time": "2026-12-29T15:12:43+0800",
+        "name": "five-01",
+        "event": "sync-start"
+      },
+      {
+        "time": "2026-12-29T15:12:50+0800",
+        "name": "five-01",
+        "event": "sync-exit",
+        "code": 0,
+        "stdout": "85 source and primitive files match nav-jazzy-check-01:/tmp/mrp-stage31-five\nChecks completed in 0.03 s\n",
+        "stderr": ""
+      },
+      {
+        "time": "2026-12-29T15:12:51+0800",
+        "name": "five-01",
+        "event": "preview",
+        "count": 3,
+        "draft_key": "5b7d9d414fde9dcd1f3503c731140342145fdf609a24f19b774396432e8117bf"
+      },
+      {
+        "time": "2026-12-29T15:13:27+0800",
+        "name": "five-01",
+        "event": "worker-start",
+        "leg": "leg0001",
+        "domain": 79,
+        "key": "88a12238acb59fb1f271e630d0e2ad907f6365c2f598b73f244a897ddd33f950"
+      },
+      {
+        "time": "2026-12-29T15:13:56+0800",
+        "name": "five-01",
+        "event": "worker-exit",
+        "leg": "leg0001",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:14:13+0800",
+        "name": "five-01",
+        "event": "worker-start",
+        "leg": "leg0002",
+        "domain": 79,
+        "key": "a433773280bb9d4739112c6cbd40cd002d7e6ae320b4c470acf67a1b484884af"
+      },
+      {
+        "time": "2026-12-29T15:14:43+0800",
+        "name": "five-01",
+        "event": "worker-exit",
+        "leg": "leg0002",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:15:02+0800",
+        "name": "five-01",
+        "event": "worker-start",
+        "leg": "leg0003",
+        "domain": 79,
+        "key": "917d31c87d8db74ca42aca9a5ea0be0fb786583ae4f9b56f01ff6e18eab9312f"
+      },
+      {
+        "time": "2026-12-29T15:15:42+0800",
+        "name": "five-01",
+        "event": "worker-exit",
+        "leg": "leg0003",
+        "code": 0
+      },
+      {
+        "time": "2026-12-29T15:15:43+0800",
+        "name": "five-01",
+        "event": "passed-and-replayed",
+        "hash": "4c91fa9a69949cebe86d10395edcc2c55613b2eb1155bea1f4bf683f0efda65b",
+        "legs": 3
+      }
+    ]
+  }
+]

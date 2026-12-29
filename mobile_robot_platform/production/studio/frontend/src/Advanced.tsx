@@ -310,7 +310,7 @@ export function Fleet({
         </span>
       </div>
       {itinerary}
-      {template.site && <p className="flowHint">连续巡回预演支持 2–4 辆车。选择命名自由工位，按分轮调度设置路线，再到「导航预演」启用全队精停。双车补料预演仅模拟回执。</p>}
+      {template.site && <p className="flowHint">连续巡回预演支持 2–5 辆车。选择命名自由工位，按分轮调度设置路线，再到「导航预演」启用全队精停。五车要求各车段数相同且启用自动通道，不支持换位。双车补料预演仅模拟回执。</p>}
       <div className="fleetList">
         {profiles.map((m, i) => (
           <button key={i} aria-pressed={selected === i} onClick={() => select(i)}>

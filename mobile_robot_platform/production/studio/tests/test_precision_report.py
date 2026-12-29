@@ -370,3 +370,14 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(outcome(dict(row, failures='Simulator missed heartbeat')), '心跳')
         self.assertEqual(outcome(dict(row, passed='True')), '修正')
         self.assertEqual(outcome(dict(row, passed='True', corrected='False')), '停稳')
+
+    def test_site_comparison_is_not_a_platform_result(self):
+        from studio.point_matrix import trial_passed
+        row = dict(scene='site', passed='True', corrected='False', precision_started='False')
+        self.assertEqual(outcome(row), '未复核')
+        self.assertEqual(outcome(dict(row, platform_passed='False', point_comparison_passed='True')), '仅对照达标')
+        self.assertEqual(outcome(dict(row, platform_passed='True')), '通过')
+        for value in (False, None, 1, 'True'):
+            self.assertFalse(trial_passed(dict(scene='site', passed=True, platform_passed=value)))
+        self.assertTrue(trial_passed(dict(scene='site', passed=True, platform_passed=True)))
+        self.assertTrue(trial_passed(dict(scene='fab', passed=True)))

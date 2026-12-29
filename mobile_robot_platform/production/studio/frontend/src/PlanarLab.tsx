@@ -129,7 +129,7 @@ function poseText(p: number[]) {
 }
 const arrivalLabel = (map?: ProjectMap) => map?.members
   ? '每车中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳 ≥ 0.5 秒'
-  : map?.arrival_profile === 'point-3mm-v1' ? '车身中心 ≤ 3 mm，航向 ≤ 3°' : '车身中心 ≤ 0.01 mm，航向 ≤ 0.01°'
+  : '车身中心 ≤ 0.01 mm，航向 ≤ 0.01°' + (map?.arrival_profile === 'point-3mm-v1' ? '（另列普通对照 3 mm / 3°）' : '')
 
 type ProjectMap = {
   navigation_identity?: { vehicle?: string }
@@ -252,7 +252,7 @@ function Diagnostics({ failures, children }: { failures: number; children: () =>
     }}>
       <summary>
         <span>诊断与证据</span>
-        <em className={failures ? 'fail' : 'pass'}>{failures ? `${failures} 项未通过` : '全部核对通过'}</em>
+        <em className={failures ? 'fail' : 'pass'}>{failures ? `${failures} 项未通过` : '参数核对通过'}</em>
       </summary>
       {opened && children()}
     </details>
@@ -294,6 +294,10 @@ type Job = {
       peaks: (number | null)[]
     }
     yaw_error_rad?: number
+    platform_passed?: boolean | null
+    point_comparison_passed?: boolean
+    acceptance?: { version: number; reason?: string }
+    heading_correction?: { kind?: string; planner_yaw_rad: number; control_yaw_rad: number }
     native_target_passed?: boolean
     strict_navigation_passed?: boolean
     strict_target_passed?: boolean
@@ -1515,6 +1519,17 @@ function carLabel(id: string) {
 }
 
 type ResultRow = Job['rows'][number]
+function accepted(row: ResultRow, project?: ProjectMap) {
+  return !row.failures.length && (!project || (row.acceptance?.version === 1 && row.platform_passed === true))
+}
+
+function verdict(row: ResultRow, project?: ProjectMap) {
+  if (!project) return '试验容差达标'
+  if (row.acceptance?.version !== 1) return '历史任务达标 · 统一标准未复核'
+  if (row.platform_passed) return row.precision?.corrected ? '平台通过 · 追加精停修正' : '平台通过'
+  return row.point_comparison_passed ? '普通对照达标 · 平台未通过' : '平台未通过'
+}
+
 function FleetTraffic({ row }: { row: ResultRow }) {
   const time = (s: number) => `${s.toFixed(3)} s`
   return <section className="diagGroup">
@@ -1877,7 +1892,11 @@ export default function PlanarLab({
     }
   }
   const [frame, seek] = useState(0)
-  const resultFailed = !!shown?.rows.some((r) => r.failures.length)
+  const acceptedCount = shown?.rows.filter(r => accepted(r, shown.project)).length ?? 0
+  const resultFailed = !!shown && (acceptedCount < shown.rows.length ||
+    (shown.state === 'finished' && acceptedCount !== shown.planned))
+  const priorOnly = !!shown?.project && shown.rows.some(r => !r.failures.length && r.acceptance?.version !== 1)
+  const comparisonOnly = !!shown?.project && shown.rows.length === 1 && shown.rows[0].point_comparison_passed && !acceptedCount
   const loadingPast = !!past && !!snapshotId && !shown
   const routeMap = loadingPast ? undefined : shown?.project ?? map
   const historical = loadingPast || (!!shown?.project && (!!past || shown.project.key !== map?.key))
@@ -1924,7 +1943,7 @@ export default function PlanarLab({
                 ? '预检未通过'
                 : busy
                   ? '正在启动'
-                  : directionBlocked ? '单向区拦截' : shown?.state === 'finished' ? (resultFailed ? '上次未通过' : '上次通过') : '已就绪'
+                  : directionBlocked ? '单向区拦截' : shown?.state === 'finished' ? (priorOnly ? '历史未复核' : resultFailed ? '上次未通过' : '上次通过') : '已就绪'
   const runStatusTone = active
     ? 'running'
     : historical
@@ -2027,9 +2046,8 @@ export default function PlanarLab({
   ).length
   const outcome =
     shown?.state === 'finished'
-      ? rows.length === shown.planned && !resultFailed
-        ? '通过'
-        : '未通过'
+      ? priorOnly ? '历史未复核' : comparisonOnly ? '仅对照达标'
+        : rows.length === shown.planned && !resultFailed ? '通过' : '未通过'
       : shown && names[shown.state]
   const modelNav = routeMap?.settings?.navigation
   const isWaiting = (r: Job['rows'][number], i: number) =>
@@ -2430,7 +2448,7 @@ export default function PlanarLab({
                     routeMap.initial_turn_conflicts.counterclockwise && `逆时针 ${routeMap.initial_turn_conflicts.counterclockwise}°`]
                     .filter(Boolean).join('、')} 时检测到静态净距不足。可用键盘试驾检查沿当前车头方向驶离的空间。
                 </p>}
-                {routeMap.hybrid_approach === 'handoff' && <p className="runEntryNote">导航朝向原目标，底盘参考点按 15 mm / 0.025 rad 判断到位。最终验收不变。</p>}
+                {routeMap.hybrid_approach === 'handoff' && <p className="runEntryNote">导航请求交接容差为 15 mm / 1.43°，实际路径末端阈值见参数核对。近点接管另验，最终按原目标验收。</p>}
                 {routeMap.point_alignment === 'clear' && <p className="runEntryNote">目标处有整圈转向空间，直接导航至目标。</p>}
                 {routeMap.point_alignment === 'unavailable' && <p className="runEntryNote">未找到符合净距的轴向接管点，仍导航至原目标。请留意末段转向空间。</p>}
                 {routeMap.entries?.map((e, i) => !e ? null : e.strategy === 'corridor-v1' || e.strategy === 'turn-v1' ? (
@@ -2670,7 +2688,7 @@ export default function PlanarLab({
                             : undefined
                       }
                     >
-                      <span>任务判定</span>
+                      <span>平台验收</span>
                       <strong data-failed={resultFailed || !!shown?.error || undefined}>
                         {outcome || '未运行'}
                       </strong>
@@ -2686,8 +2704,7 @@ export default function PlanarLab({
                       {shown.project.members
                         ? `全队 · ${shown.planned} 辆车`
                         : `${plannerLabel(shown.spec.planner, shown.spec.model, shown.spec.controller)} / ${controllerLabel(shown.spec.controller)}`}{' '}
-                      · 轨迹 {rows.length}/{shown.planned} · 通过{' '}
-                      {rows.filter((r) => !r.failures.length).length}/{shown.planned}
+                      · 轨迹 {rows.length}/{shown.planned} · {priorOnly ? '历史未复核' : `通过 ${acceptedCount}/${shown.planned}`}
                       {shown.project.disturbance && ' · 雷达压力测试'}
                       {shown.project.study &&
                         ` · 已补采样 ${rows.filter((r) => r.final_segment_sampled).length}/${rows.length} 段`}
@@ -2738,7 +2755,7 @@ export default function PlanarLab({
                               {names[shown.state]} · {scenes[shown.scene]} · 轨迹 {shown.rows.length}/
                               {shown.planned}
                               {shown.rows.length > 0 &&
-                                ` · 通过 ${shown.rows.filter((r) => !r.failures.length).length}/${shown.planned}`}
+                                (priorOnly ? ' · 历史未复核' : ` · 通过 ${acceptedCount}/${shown.planned}`)}
                             </h3>
                             <p>
                               {shown.project?.members
@@ -2804,7 +2821,7 @@ export default function PlanarLab({
                           <span className="runResultDot" aria-hidden="true" />
                           <strong>{shown.project?.members ? '多车到位' : '轨迹验收'}</strong>
                           <small>
-                            {shown.rows.filter((r) => !r.failures.length).length}/{shown.project?.members?.length ?? shown.rows.length} {shown.project?.members ? '辆' : '段'}通过 ·
+                            {priorOnly ? '历史未复核' : `${acceptedCount}/${shown.planned} ${shown.project?.members ? '辆' : '段'}通过`} ·
                             {arrivalLabel(shown.project)}
                           </small>
                         </div>
@@ -2872,16 +2889,15 @@ export default function PlanarLab({
                               <td className="runVerdictCell">
                                 <div className="runVerdict">
                                   <span
-                                    className={r.failures.length ? 'verdictBadge fail' : 'verdictBadge pass'}
+                                    className={accepted(r, shown.project) ? 'verdictBadge pass' : 'verdictBadge fail'}
                                   >
                                     {r.failures.length
                                       ? waiting
                                         ? '等待通行 · 未出发'
                                         : r.direction_audit?.violation?.stage === 'plan' ? '方向拦截 · 未跟踪' : '未通过'
-                                      : r.precision?.corrected
-                                        ? '任务通过 · 已额外修正'
-                                        : '任务通过'}
+                                      : verdict(r, shown.project)}
                                   </span>
+                                  {!r.failures.length && r.acceptance?.reason && <small>{r.acceptance.reason}</small>}
                                   {r.failures
                                     .filter(
                                       (f) =>
@@ -3089,18 +3105,28 @@ export default function PlanarLab({
                                         </div>
                                         {!waiting && r.native_target_passed != null && (
                                           <div>
-                                            <dt>到位判定路径</dt>
+                                            <dt>Nav2 动作</dt>
+                                            <dd>{r.near_handoff?.cancel_confirmed ? '已确认取消' : r.nav2_action_succeeded == null ? '未记录' : r.nav2_action_succeeded ? '成功' : '未成功'}</dd>
+                                          </div>
+                                        )}
+                                        {!waiting && r.native_target_passed != null && (
+                                          <div>
+                                            <dt>末段控制</dt>
                                             <dd>
                                               {r.plugins_matched === false
                                                 ? '运行时插件未核实'
                                                 : terminal
-                                                  ? `连续控制 · ${nmpc ? 'NMPC' : '末段插件'}`
+                                                  ? `平台${nmpc ? ' NMPC' : '末段插件'} · ${r.navigation_outcome?.terminal_active ? '已介入' : '未确认介入'}${r.precision?.passed != null ? ' · 另有追加精停' : ''}`
                                                   : r.precision?.passed != null
                                                     ? `追加精停 · ${r.near_handoff?.passed ? '平台主动接管' : r.navigation_passed ? '导航交接成功' : '导航未确认'} · ${r.precision.corrected ? '已执行修正' : '仅停稳确认'}`
-                                                    : `${r.approach_run_in_m ? 'Nav2 + 进场改线' : r.pivot_chord?.length_m != null ? 'Nav2 + 接管前拉直' : r.grid_link ? 'Nav2 + 平台补线' : r.axis_critic ? 'Nav2 + 平台轨迹评分' : r.navigation_guard?.limited || r.speed_limited_steps ? 'Nav2 + 平台限速' : r.final_segment_sampled ? 'Nav2 + 路径加密' : planner === 'lattice' ? 'State Lattice' : 'Nav2 直达'} · ${(r.strict_target_passed ?? r.native_target_passed) ? '达标' : '未达标'}`}
+                                                    : `${r.approach_run_in_m ? 'Nav2 + 进场改线' : r.pivot_chord?.length_m != null ? 'Nav2 + 接管前拉直' : r.grid_link ? 'Nav2 + 平台补线' : r.axis_critic ? 'Nav2 + 平台轨迹评分' : r.navigation_guard?.limited || r.speed_limited_steps ? 'Nav2 + 平台限速' : r.final_segment_sampled ? 'Nav2 + 路径加密' : planner === 'lattice' ? 'State Lattice' : 'Nav2 直达'} · ${r.navigation_passed ? '导航达标' : '导航未达标'}`}
                                             </dd>
                                           </div>
                                         )}
+                                        {r.heading_correction && <div>
+                                          <dt>末端航向修正</dt>
+                                          <dd>规划 {(r.heading_correction.planner_yaw_rad * 180 / Math.PI).toFixed(3)}° → 跟踪 {(r.heading_correction.control_yaw_rad * 180 / Math.PI).toFixed(3)}°</dd>
+                                        </div>}
                                         {nmpc && !waiting && (
                                           <div>
                                             <dt>NMPC 模式分布</dt>
@@ -3311,13 +3337,16 @@ export function RehearsalStatus({ draft }: { draft: Props['draft'] }) {
         const ok =
           last.state === 'finished' &&
           last.rows.length === last.planned &&
-          last.rows.every((r) => !r.failures.length)
+          last.rows.every(r => accepted(r, last.project))
+        if (last.project && last.rows.length === 1 && !ok && !last.rows[0].failures.length) {
+          return tell(verdict(last.rows[0], last.project))
+        }
         if (last.project?.members) {
-          const passed = last.rows.filter(r => !r.failures.length).length
+          const passed = last.rows.filter(r => accepted(r, last.project)).length
           return tell(`${last.id.slice(0, 8)} · 全队精停${last.project.precision_stop ? '开启' : '关闭'} · 多车到位 ${passed}/${last.planned} 辆通过 · ${ok ? '仅代表二维预演' : '未通过或未完成，建议返回检查'}`)
         }
         tell(
-          `${last.id.slice(0, 8)} · ${ok ? `任务判据通过 · ${last.project?.study ? 'Graceful 到位' : last.project ? '到位精度达标' : '试验容差达标'} ${last.rows.filter((r) => !r.failures.length).length}/${last.planned}，仅代表二维预演` : '未通过或未完成，建议返回检查'} · ${last.rows.length}/${last.planned} 段`,
+          `${last.id.slice(0, 8)} · ${ok ? `任务判据通过 · ${last.project ? '平台统一验收' : '试验容差达标'} ${last.rows.filter(r => accepted(r, last.project)).length}/${last.planned}，仅代表二维预演` : '未通过或未完成，建议返回检查'} · ${last.rows.length}/${last.planned} 段`,
         )
       } catch {
         tell('无法读取预演记录。')

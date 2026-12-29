@@ -1,6 +1,6 @@
 """Conservative pre-departure check of the swept body on a planar path."""
 from dataclasses import replace
-from math import atan2, dist, isfinite, hypot, sqrt
+from math import atan2, dist, isfinite, hypot, pi, sqrt
 
 from tools.planar_guard import corner_radius, swept_free
 from vehicle_core.course import turn_space
@@ -100,6 +100,37 @@ def restricted(field, area):
     return other
 
 
+def launch_turn(field, packet, start, goal):
+    """One in-place alignment attempt after a forward-only detour has no path."""
+    nav = packet['settings']['navigation']
+    if (not eligible(packet) or field.model.name not in ('mecanum', 'orthogonal_omni')
+            or nav['planner'] != 'smac' or nav['controller'] != 'graceful'
+            or packet['settings']['nav_tuning'].get('hybrid_forward') != 1):
+        return None
+    turn = wrap(atan2(goal[1]-start[1], goal[0]-start[0])-start[2])
+    if (not .001 < abs(turn) < 3.141 or not swept_free(
+            field, Pose(*start), Twist(w=turn), 1., corner_radius(field))):
+        return None
+    return turn
+
+
+def align_to_route(field, packet, start, points):
+    """At a free exit, face a steep first chord before starting a 2-D DWB route."""
+    nav = packet['settings']['navigation']
+    if (not eligible(packet) or field.model.steering
+            or nav['controller'] != 'dwb' or nav['planner'] == 'lattice'
+            or (nav['planner'] == 'smac' and not field.model.holonomic)):
+        return None
+    radius = corner_radius(field)
+    ahead = next((p for p in points if dist(p[:2], start[:2]) >= radius), None)
+    if ahead is None:
+        return None
+    turn = wrap(atan2(ahead[1]-start[1], ahead[0]-start[0])-start[2])
+    if pi/4 < abs(turn) < pi-.001 and swept_free(
+            field, Pose(*start), Twist(w=turn), 1., radius):
+        return dict(origin=start, turn=turn, kind='route')
+
+
 def check_ends(field, points, start, goal):
     """Sweep both end regions of a replacement route on the restricted grid.
 
@@ -166,6 +197,14 @@ def verify(field, plan, packet=None):
         if i is None or not proof.get('barrier') or barrier(field,old,i,start,goal) != proof['barrier']:
             raise ValueError('绕行触发位置与原始路径不符')
         field = restricted(field,proof['barrier']['avoid'])
+        if 'alignment' in proof and proof['alignment'].get('kind') != 'route':
+            align = proof['alignment']
+            origin = align['origin']
+            turn = launch_turn(field, packet, origin, goal) if packet else None
+            if (not turn or align != dict(origin=origin, turn=align['turn'], code=208, status=6)
+                    or not abs(align['turn']-turn) <= 1e-12
+                    or start[:2] != origin[:2] or abs(wrap(start[2]-origin[2]-turn)) > .0006):
+                raise ValueError('绕行起步转向与出口或扫掠证据不符')
         if packet is not None:
             check_maneuver(field, packet, plan)
         if (points != proof.get('candidate') or not field.pose_free(Pose(*start)) or not field.pose_free(Pose(*goal))
@@ -173,7 +212,15 @@ def verify(field, plan, packet=None):
                 or dist(points[-1],old[-1]) > 2*field.map.resolution):
             raise ValueError('绕行会改变出发点或目标')
         check_ends(field, points, start, goal)
-    elif proof != dict(version=1,rerouted=False):
+    elif {k: v for k, v in proof.items() if k != 'alignment'} != dict(version=1,rerouted=False):
         raise ValueError('未确认绕行证据')
+    if 'alignment' in proof and (not proof['rerouted'] or proof['alignment'].get('kind') == 'route'):
+        align = proof['alignment']
+        origin = align['origin']
+        rebuilt = align_to_route(field, packet, origin, points) if packet else None
+        if (not rebuilt or not abs(rebuilt['turn']-align['turn']) <= 1e-12
+                or dict(rebuilt, turn=align['turn']) != align
+                or start[:2] != origin[:2] or abs(wrap(start[2]-origin[2]-align['turn'])) > .0006):
+            raise ValueError('起步转向与预规划路线不符')
     if assess(field, points, start, goal) is not None:
         raise ValueError('下一段路径车身扫掠净距不足')

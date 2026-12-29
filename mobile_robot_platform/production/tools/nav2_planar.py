@@ -705,7 +705,24 @@ def participant(node, case, call):
                 ready = time.monotonic() + 2/hz
                 while time.monotonic() < ready:
                     yield
-                candidate = (yield from run(ComputePathToPose, 'compute_path_to_pose', request)).path
+                try:
+                    candidate = (yield from run(ComputePathToPose, 'compute_path_to_pose', request)).path
+                except ActionFailure as exc:
+                    from tools.planar_corridor import launch_turn
+                    if (exc.name != 'compute_path_to_pose' or exc.status != GoalStatus.STATUS_ABORTED
+                            or exc.code != ComputePathToPose.Result.NO_VALID_PATH):
+                        raise
+                    angle = launch_turn(alternate, case.project, plan['start'], plan['goal'])
+                    if angle is None:
+                        raise
+                    align = dict(origin=plan['start'], turn=angle, code=exc.code, status=exc.status)
+                    corridor['alignment'] = align
+                    predicted = departure_trial(probe, case.model, fine, case.hold, alignment=align)
+                    if not predicted['passed']:
+                        raise ValueError('绕行起步转向试算失败 · ' + predicted['failure'])
+                    plan.update(start=predicted['final_base'], steers=predicted['final_steers'])
+                    request.start = stamped(plan['start'])
+                    candidate = (yield from run(ComputePathToPose, 'compute_path_to_pose', request)).path
                 if candidate.header.frame_id != 'map' or len(candidate.poses) < 2:
                     raise ValueError('临时绕行未返回有效地图路径')
                 plan['path'] = planner_points(candidate)
@@ -713,6 +730,18 @@ def participant(node, case, call):
                 if assess(alternate, corridor['candidate'], plan['start'], plan['goal']) is not None:
                     raise ValueError('临时绕行后车身扫掠仍受限')
                 corridor['rerouted'] = True
+            from tools.planar_corridor import align_to_route
+            align = align_to_route(alternate if conflict is not None else original_field,
+                                   case.project, plan['start'], plan['path'])
+            if align:
+                trial = departure_trial(probe, case.model, fine, case.hold, alignment=align)
+                # A steering realignment must leave the axle at the identical exit.
+                if (trial['passed'] and trial['final_base'][:2] == plan['start'][:2]
+                        and abs(math.remainder(trial['final_base'][2]-plan['start'][2]-align['turn'],
+                                               math.tau)) <= .0006):
+                    predicted = trial
+                    plan.update(start=trial['final_base'], steers=trial['final_steers'])
+                    corridor['alignment'] = align
         check_departure_plan(plan, case.project, case.model, predicted)
         preview_points = [sample[:2] for sample in predicted['samples']] + [point[:2] for point in plan['path']]
         plan_revision += 1
@@ -990,7 +1019,9 @@ def participant(node, case, call):
                     # A very short last segment puts the extra sample before the anchor.
                     link['index'] += 1
             if raw_path and destination is target and reservation is None:
-                correction = hybrid_heading(case.project, raw_path[-1], field.goal)
+                from tools.planar_matrix import lattice_heading
+                correction = (hybrid_heading(case.project, raw_path[-1], field.goal)
+                              or lattice_heading(field, case.project, raw_path[-1]))
                 if correction:
                     # The raw plan, including the incoming quaternion and the
                     # orientation of any interpolated sample, stays unchanged.
@@ -1147,6 +1178,10 @@ def participant(node, case, call):
             near.update(stopped_m=center_distance(x,y,yaw), settled_steers=list(state.steers))
             if near['stopped_m'] > handoff.FINE_CAPTURE_M:
                 raise RuntimeError('近点交接制动后超过捕获范围')
+            if (case.model.name == 'differential' and case.project.get('continuous')
+                    and not field.station and (field.entry or {}).get('strategy') == 'normal'):
+                field.join_free_stroke = True
+                near['free_stroke'] = True
             expected = yield from handoff.preview(field, Pose(x,y,yaw), state,
                                                    case.settings['travel_policy'] != 'no_strafe')
             near.update(preview_peak_m=expected['peak_distance_m'], passed=True)
@@ -1290,7 +1325,8 @@ def participant(node, case, call):
                 failures.append(f'退站前规划失败，车辆留在本站 · {exc}')
             else:
                 on_step = start_observer() if live_precision else None
-                exit_state = departure_trial(field, case.model, report['precision'], case.hold, on_step=on_step)
+                exit_state = departure_trial(field, case.model, report['precision'], case.hold, on_step=on_step,
+                                             alignment=corridor.get('alignment'))
                 report['departure'] = exit_state
                 if not exit_state['passed']:
                     if field.direction and field.direction.failure:

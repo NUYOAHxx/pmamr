@@ -144,6 +144,31 @@ class PlanarEvidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '预演起点不符'):
                 verify_start_pose(actual, expected)
 
+    def test_common_verdict_requires_strict_pose_even_for_task_success(self):
+        from studio.planar_evidence import project_verdict
+        from vehicle_core.nav_config import POINT_ARRIVAL
+        packet = dict(vehicle=dict(model='differential'), arrival_profile=POINT_ARRIVAL,
+                      settings=dict(clearance_m=dict(static=.1)))
+        trace = dict(static_clearance_m=.1, longest_step=dict(gap_ms=250.),
+                     arrival_contract='independent-v1', failures=[],
+                     navigation_readback=dict(observed={'local.robot_base_frame':'r1/base'}))
+        def score(measured=(.000009, .0001), update=None):
+            row = dict(passed=True, failures=[], exit_code=0, plugins_matched=True)
+            with (patch('studio.planar_evidence.verify_project_trace', return_value=measured),
+                  patch('studio.planar_evidence.verify_fleet_readback')):
+                project_verdict(row, dict(trace, **(update or {})), packet)
+            self.assertTrue(row['task_passed'] and row['point_comparison_passed'])
+            return row['platform_passed']
+        self.assertTrue(score())
+        self.assertFalse(score((.001, .0001)))
+        self.assertFalse(score((0., .001)))
+        for change in (dict(static_clearance_m=.09), dict(longest_step={}),
+                       dict(longest_step=dict(gap_ms=250.001)), dict(clearance_failure=True),
+                       dict(arrival_contract=None)):
+            self.assertFalse(score(update=change))
+        with self.assertRaises(ValueError):
+            score(update=dict(navigation_readback={}))
+
     def test_single_point_profile_is_bound_to_original_goal_and_raw_hold(self):
         from math import radians
         from studio.planar_evidence import verify_arrival_samples

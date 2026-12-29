@@ -24,6 +24,7 @@ COMMAND_TIMEOUT = 0.5
 SETTLED_SECONDS = 0.5
 FINE_CAPTURE_M = 0.20
 SITE = Path(__file__).resolve().parents[1] / 'configs/fab-site.course.json'
+SITE_MIN_STATIC_M = .100
 
 
 def require(condition, message):
@@ -474,6 +475,10 @@ def load_case(path, settings=None, *, grids=None, planar=False):
         audit_grid = source
         if 'height_profile' in settings:
             audit_grid = projection(profile,assets['usd'],settings,model,source,grids if grids is not None else {})
+    # Preview compilation does not call freeze(). Include the source of a
+    # masked grid. Leave historical verify_run/replay on its frozen inputs.
+    if planar and _site_assets(assets):
+        require(gaps['static'] >= SITE_MIN_STATIC_M, 'fab_map_true 二维预演静态净距不得低于 100 mm')
     for label,pose in (('start',start),('goal',goal)):
         if not grid.footprint_free(pose, model, gaps['static']):
             message = label+' vehicle footprint is not map-free'
@@ -616,10 +621,14 @@ def direct_arrival(settings, entry_distance):
             and 'station_map' not in target)
 
 
-def site_map(case):
+def _site_assets(assets):
     """Keep the site contract when Studio compiles a restricted map for keepouts."""
-    return any(path.stem == 'fab_map_true' for key, path in case.assets.items()
+    return any(path.stem == 'fab_map_true' for key, path in assets.items()
                if key in ('map_yaml', 'map_pgm', 'map_image', 'site_yaml', 'site_image'))
+
+
+def site_map(case):
+    return _site_assets(case.assets)
 
 
 def formal_navigation(settings, model):
@@ -630,26 +639,66 @@ def formal_navigation(settings, model):
     return choice
 
 
+def check_site_costmaps(case, params):
+    """Check effective padding and split scans independently of the YAML digest."""
+    from vehicle_core.nav_config import PLANNING_SCAN, SCENE_SCAN
+    margin = case.settings['clearance_m']['static']
+    split = 'fleet' in case.settings or bool(case.settings.get('parked'))
+    for scope in ('global_costmap', 'local_costmap'):
+        config = params[scope][scope]['ros__parameters']
+        require(config.get('footprint_padding') == margin >= SITE_MIN_STATIC_M,
+                f'{scope} 静态外扩与现场净距不一致')
+        if not split:
+            continue
+        layers = config['plugins']
+        for name, topic in (('obstacle_layer', SCENE_SCAN), ('vehicle_layer', PLANNING_SCAN)):
+            layer = config.get(name, {})
+            scan = layer.get('scan', {})
+            require(layers.count(name) == 1 and layer.get('enabled') is True
+                    and layer.get('plugin') == 'nav2_costmap_2d::ObstacleLayer'
+                    and layer.get('observation_sources') == 'scan'
+                    and scan.get('topic') == f'/{case.robot}/{topic}'
+                    and scan.get('data_type') == 'LaserScan'
+                    and scan.get('marking') is True and scan.get('clearing') is True,
+                    f'{scope} 车队 {name} 扫描源或障碍标记不符合正式分层要求')
+
+
 def formal_parameters(case):
     """Shared by freeze, launch preflight and map-only projection. Never change a preview."""
-    from vehicle_core.nav_config import nav_parameters
+    from vehicle_core.nav_config import NATIVE_TARGET, nav_parameters
     settings = case.settings
-    formal_navigation(settings, case.model)
-    if site_map(case):
-        require(settings['clearance_m']['static'] >= .100, 'fab_map_true 正式运行静态净距不得低于 100 mm')
-        require(settings.get('arrival_criterion', ARRIVAL_CRITERION) == ARRIVAL_CRITERION
-                and not settings.get('arrival_profile'), '正式运行要求中心 ≤0.01 mm、航向 ≤0.01°')
+    choice = formal_navigation(settings, case.model)
+    site = site_map(case)
+    if site:
+        require(settings['clearance_m']['static'] >= SITE_MIN_STATIC_M, 'fab_map_true 正式运行静态净距不得低于 100 mm')
         for section in (settings, settings.get('comparison', {}), settings.get('fleet', {})):
-            require('auto_channel' not in section and 'fleet_protocol' not in section,
+            require(section.get('arrival_criterion', ARRIVAL_CRITERION) == ARRIVAL_CRITERION
+                    and not section.get('arrival_profile'), '正式运行要求中心 ≤0.01 mm、航向 ≤0.01°')
+            require(not {'auto_channel', 'fleet_protocol', 'reservations'}.intersection(section),
                     '二维自动通道与预约不能作为正式冻结输入，请独立生成正式车队交通区')
             require(not section.get('precision_stop'),
                     '不能将二维追加精停传给正式导航，正式自由点仅支持直接到达并停稳')
             require(not any(section.get(k) for k in ('entry', 'entries', 'entry_mm', 'depart', 'near_handoff_mm',
+                                                      'planar_profile', 'strict_handoff', 'controller_turn',
                                                       'point_alignment', 'align_before_goal', 'hybrid_approach',
                                                       'straighten_pivot', 'link_grid_goal', 'direction_checks',
                                                       'direction_detour', 'drive_rise_ms')),
                     '二维切入、退站、交接或试验动作不能直接用作正式冻结输入')
-    return nav_parameters(case)
+    params = nav_parameters(case)
+    if site:
+        check_site_costmaps(case, params)
+        if choice['controller'] == 'nmpc':
+            server = params['controller_server']['ros__parameters']
+            follow, checker = server['FollowPath'], server['goal_checker']
+            options = settings.get('nav_tuning', {})
+            # The base checker may use a smaller path budget. A planar handoff
+            # default must never silently replace a stricter formal request.
+            require(follow.get('plugin') == 'mrp_terminal::NmpcController'
+                    and follow.get('terminal_band') == checker['xy_goal_tolerance']
+                    and 0 < checker['xy_goal_tolerance'] <= options.get('goal_xy_m', NATIVE_TARGET['goal_xy_m'])
+                    and 0 < checker['yaw_goal_tolerance'] <= options.get('goal_yaw_rad', NATIVE_TARGET['goal_yaw_rad']),
+                    'NMPC 末段范围、位置或航向检查器与正式请求不一致')
+    return params
 
 
 def freeze(case, run_dir, hashes=None):

@@ -320,7 +320,7 @@ def precision_steps(field, model, pose, *, allow_side=True, hold=.5, initial=Non
                 final_base=[pose.x, pose.y, pose.yaw], final_steers=list(state.steers), samples=samples)
 
 
-def departure_trial(field, model, fine, hold=.5, *, on_step=None):
+def departure_trial(field, model, fine, hold=.5, *, on_step=None, alignment=None):
     """Reverse the frozen insertion, pivot at the gate, back out along the machine."""
     from vehicle_core.course import DT
     from vehicle_core.drive import Actuation, motion_step
@@ -341,7 +341,15 @@ def departure_trial(field, model, fine, hold=.5, *, on_step=None):
     def finish(reason=None):
         return dict(passed=reason is None, failure=reason, samples=samples, elapsed_s=elapsed,
                     reverse_m=reverse, final_base=[pose.x, pose.y, pose.yaw], final_steers=list(state.steers))
-    for phase, target in (('exit', gate), ('turn', pivot), ('depart', end)):
+    phases = [('exit', gate), ('turn', pivot), ('depart', end)]
+    if alignment:
+        origin = Pose(*alignment['origin'])
+        aligned = Pose(origin.x, origin.y, origin.yaw + alignment['turn'])
+        phases.append(('align', model.center(aligned)))
+    for phase, target in phases:
+        if phase == 'align' and not max(abs(pose.x-origin.x), abs(pose.y-origin.y),
+                                        abs(pose.yaw-origin.yaw)) <= 1e-10:
+            return finish('align: departure pose changed')
         quiet = 0
         limit = 60.
         if phase == 'exit' and 'exit_gate' in field.entry:
@@ -351,7 +359,9 @@ def departure_trial(field, model, fine, hold=.5, *, on_step=None):
             limit = max(limit, distance / min(model.fine_speed, model.reverse) + 15)
         for step in range(round(limit / DT)):
             try:
-                if phase == 'turn':
+                if phase == 'align':
+                    cmd = rotate(model, pose, aligned, alignment['turn'])
+                elif phase == 'turn':
                     cmd = rotate(model, pose, model.base(pivot), turn)
                 else:
                     cmd = straight(model, model.center(pose), target, phase, slope if phase == 'exit' else 0.)

@@ -32,6 +32,10 @@ def read(folder, suffix=''):
 
 def outcome(r):
     if r['passed'] == 'True':
+        if r.get('scene') == 'site' and r.get('platform_passed') != 'True':
+            if r.get('platform_passed') != 'False':
+                return '未复核'
+            return '仅对照达标' if r.get('point_comparison_passed') == 'True' else '平台未通过'
         if r['corrected'] == 'True':
             return '修正'
         return '停稳' if r['precision_started'] == 'True' else '通过'

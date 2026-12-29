@@ -1,6 +1,7 @@
 """Site-only input checks. No worker, live station, simulator, or asset fixture."""
 import csv
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -100,6 +101,72 @@ class ExecutionReview(TestCase):
         self.assertTrue(wall['targets'][0]['footprint_ok'])
         self.assertIn('preflight', wall['blockers'])
 
+    def test_site_floor_at_planar_compile_including_masked_map_and_fleet(self):
+        for options in ({}, dict(keepouts=[[2., 1., 3., 2.]]),
+                        dict(mode='fleet', fleet_plan=site_fleet_plan(self.base))):
+            with self.subTest(mode=list(options)):
+                with self.assertRaisesRegex(ValueError, '100 mm'):
+                    audit.compile_project(self.store, self.draft(static_clearance_m=.099999, **options))
+                for margin in (.100, .110):
+                    row = self.check(self.draft(static_clearance_m=margin, **options))
+                    self.assertTrue(row['fixed_verified'], row['blockers'])
+                    for p in row['navigation']:
+                        for side in ('planar', 'formal'):
+                            self.assertEqual({c['footprint_padding'] for c in p[side]['costmaps'].values()},
+                                             {margin})
+
+    def test_rehashed_packet_cannot_drop_precision_or_gates(self):
+        draft = self.draft(precision_stop=True, single_goal=False, route=dict(ids=['A', 'B']),
+                           stops=[dict(id=k, goal_center_map=[x, 6., 0.], gap_mm=120)
+                                  for k, x in [('A', 5.), ('B', 9.)]])
+        compile_project = audit.compile_project
+        for swap in (dict(precision_stop=False), dict(entries=[]), dict(continuous=False),
+                     dict(arrival_profile=nav.POINT_ARRIVAL)):
+            def forged(*args):
+                view, data, model = compile_project(*args)
+                data.update(swap)
+                view['key'] = audit.project_key(data)
+                return view, data, model
+            with self.subTest(swap=swap), patch.object(audit, 'compile_project', forged):
+                row = self.check(draft)
+                self.assertIn('planar', row['blockers'])
+                self.assertFalse(row['planar_compiled'])
+
+    def test_rehashed_motion_and_fleet_scan_contracts_are_independently_checked(self):
+        compile_project = audit.compile_project
+        stop = dict(id='A', goal_center_map=list(self.base.goal), gap_mm=120)
+        for kind, draft in (
+                ('gate', self.draft(stops=[stop], single_goal=False, entry_mm=200, precision_stop=True)),
+                ('profile', self.draft(controller='graceful')),
+                ('precision', self.draft(mode='fleet', fleet_plan=site_fleet_plan(self.base, precision=True))),
+                ('scan', self.draft(mode='fleet', fleet_plan=site_fleet_plan(self.base)))):
+            def forged(*args):
+                view, data, model = compile_project(*args)
+                if kind == 'gate':
+                    data['entries'][0]['gate'][0] += .001
+                elif kind == 'profile':
+                    del data['settings']['planar_profile']
+                elif kind == 'precision':
+                    data['members'][1]['precision_stop'] = False
+                else:
+                    packet = data['members'][1]
+                    packet['settings']['fleet'] = {}
+                    member = course.Case(dict(packet['settings'], robot='robot02'), {},
+                                         self.store.grid(draft.source, image=False)[0],
+                                         audit.load_model(packet['vehicle']))
+                    packet['navigation_identity'] = nav.navigation_identity(
+                        member.model, nav.nav_parameters(member), member.robot)
+                view['key'] = audit.project_key(data)
+                return view, data, model
+            with self.subTest(kind=kind), patch.object(audit, 'compile_project', forged):
+                row = self.check(draft)
+                if kind == 'scan':
+                    self.assertIn('合并扫描', row['blockers'].get('navigation_robot02', ''))
+                    self.assertEqual([p['robot'] for p in row['navigation']], ['robot01'])
+                else:
+                    self.assertIn('planar', row['blockers'])
+                    self.assertFalse(row['planar_compiled'])
+
     def test_native_point_and_precision_compare_controller_and_arrival_separately(self):
         row = self.check(self.draft(precision_stop=False))
         self.assertTrue(row['fixed_verified'])
@@ -132,6 +199,23 @@ class ExecutionReview(TestCase):
         self.assertTrue(graceful['planar_compiled'])
         self.assertIn('Graceful', graceful['blockers']['controller'])
         self.assertFalse(graceful['navigation'])
+        self.assertIn('robot01', graceful['planar_parameters'])
+        self.assertIn('重采样', graceful['blockers']['navigation_robot01'])
+
+    def test_graceful_needs_a_runtime_path_sample_before_follow(self):
+        from tools.nav2_planar import sample_final_segment
+        def pose(x):
+            return SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=0.)))
+        row = self.check(self.draft(controller='graceful'))
+        radius = row['planar_parameters']['robot01']['goal_checker']['xy_goal_tolerance']
+        endpoint = pose(1.)
+        path = [pose(0.), pose(1. - .2 * radius), endpoint]
+        self.assertTrue(sample_final_segment(path, radius))
+        self.assertIs(path[-1], endpoint)
+        self.assertAlmostEqual(path[1].pose.position.x, 1. - 1.2 * radius)
+        self.assertFalse(sample_final_segment(path, radius))
+        with self.assertRaisesRegex(ValueError, 'Graceful'):
+            course.formal_navigation(dict(navigation=dict(controller='graceful')), MODELS['differential'])
 
     def test_nmpc_handoff_is_not_a_formal_direct_goal_tolerance(self):
         for planner in ('navfn', 'lattice', 'smac'):
@@ -175,6 +259,7 @@ class ExecutionReview(TestCase):
             changed = self.check(draft)
         for p in changed['navigation']:
             self.assertEqual(p['reasons']['local_costmap/local_costmap.vehicle_layer.scan.topic'], 'other')
+            self.assertIn('unexplained_' + p['robot'], changed['blockers'])
         self.assertEqual(changed['fleet_scan_fields'], {'robot01': 31, 'robot02': 31})
 
     def test_entry_changes_gate_not_center_and_formal_exit_is_required(self):
@@ -338,11 +423,18 @@ class ExecutionReview(TestCase):
         args = ['--out', str(folder), '--require-ready', '--compact']
         self.assertEqual(audit.main(args), 2)
         self.assertFalse((folder / 'report.json').exists())
-        for name in ('parity.csv', 'targets.csv', 'nav2.csv'):
+        for name in ('parity.csv', 'targets.csv', 'nav2.csv', 'contracts.csv'):
             self.assertNotIn(b'\r', (folder / name).read_bytes())
         summary = course.read_json(folder / 'summary.json')
         self.assertNotIn('cases', summary)
         self.assertEqual(summary['counts']['target_rows'], 24)
+        self.assertFalse(summary['acceptance']['formal_heartbeat_250ms_verified'])
+        with (folder / 'contracts.csv').open() as f:
+            contracts = list(csv.DictReader(f))
+        self.assertEqual(len(contracts), 7)
+        self.assertEqual([r['robot'] for r in contracts if r['case'] == 'fleet'], ['robot01', 'robot02'])
+        self.assertTrue(all(r[side+'_'+scope+'_padding_m'] == '0.1' for r in contracts
+                            for side in ('planar', 'formal') for scope in ('local', 'global')))
         with (folder / 'parity.csv').open() as f:
             cases = {row['case']: row for row in csv.DictReader(f)}
         self.assertEqual(cases['fleet']['fields'], '32|32')
@@ -399,6 +491,131 @@ class FormalSitePreflight(TestCase):
         course.write_json(self.root / 'studio.json', {})
         with self.assertRaisesRegex(ValueError, '快照无效'):
             self.inspect()
+
+    def test_heartbeat_and_simulation_clock_are_distinct_contracts(self):
+        from studio.planar_evidence import navigation_stop
+        from vehicle_core.protocol import Ownership
+        self.assertEqual(audit.planar_field.HEARTBEAT_S, .250)
+        trace = dict(columns=['seconds', 'x', 'y', 'yaw', 'v', 'vy', 'w'], at_success=True,
+                     samples=[[t, 0., 0., 0., 0., 0., 0.] for t in (0., .25, .5)], elapsed_s=0., settle_s=0.)
+        navigation_stop(trace)
+        trace['samples'][1][0] += .000001
+        with self.assertRaisesRegex(ValueError, '心跳'):
+            navigation_stop(trace)
+        def clock(stamp_ns, elapsed):
+            owner = Ownership('test', self.case.model)
+            owner.connected = True
+            owner.check_clock(0, 0.)
+            owner.check_clock(stamp_ns, elapsed)
+            return owner.fault
+        self.assertIsNone(clock(50_000_000, .250001))
+        self.assertIn('skipped', clock(50_000_001, .1))
+        self.assertIn('stalled', clock(50_000_000, course.FEEDBACK_TIMEOUT + .000001))
+        self.assertIn('heartbeat', self.inspect(play=True)['acceptance_blockers'])
+
+    def test_platform_verdict_cannot_promote_ordinary_point_to_formal_acceptance(self):
+        """Exercise current Studio verdict with a synthetic SITE trace and generated readback."""
+        from studio.planar_evidence import project_verdict
+        from tools.planar_field import MOTION_FIELDS
+        from dataclasses import replace
+        draft = self.draft.model_copy(update=dict(precision_stop=False))
+        view, data, model = audit.compile_project(self.store, draft)
+        packet = audit.project_leg(data, view['key'], 0)
+        settings = dict(packet['settings'], robot=self.case.robot)
+        params = nav.nav_parameters(replace(self.case, settings=settings, model=model))
+        observed = {node + '.' + k: v for node, fields in nav.parameter_groups(params).items()
+                    if node not in ('bt_navigator', 'smoother_server', 'behavior_server')
+                    for k, v in fields.items()}
+        readback = dict(status='matched', checked=len(observed), generated_keys=list(observed), observed=observed)
+        start = model.base(Pose(*packet['start']))
+        target = Pose(*packet['target'])
+
+        def verdict(mm=.0099, deg=.0099, gap=250., **changes):
+            angle = math.radians(deg)
+            end = model.base(Pose(target.x + mm/1000, target.y, target.yaw + angle))
+            trace = dict(project_key=view['key'], navigation_identity=packet['navigation_identity'],
+                         navigation_readback=readback, tuning=settings['nav_tuning'],
+                         checker=params['controller_server']['ros__parameters']['goal_checker'],
+                         arrival_profile=nav.POINT_ARRIVAL, arrival_contract='independent-v1',
+                         station=False, destination=packet['target'], static_clearance_m=.1,
+                         motion={k: getattr(model, k) for k in MOTION_FIELDS},
+                         longest_step=dict(gap_ms=gap), start_base=[start.x, start.y, start.yaw],
+                         columns=['seconds', 'x', 'y', 'yaw', 'v', 'vy', 'w'], at_success=True,
+                         samples=[[t, end.x, end.y, end.yaw, 0., 0., 0.] for t in (0., .25, .5)],
+                         navigation_outcome=dict(center_error_m=mm/1000, yaw_error_rad=angle),
+                         elapsed_s=0., settle_s=0.)
+            row = dict(passed=True, failures=[], exit_code=0, plugins_matched=True)
+            project_verdict(row, trace | changes, packet)
+            return row
+
+        good = verdict()
+        self.assertTrue(good['platform_passed'])
+        self.assertEqual(good['acceptance']['static_m'], course.SITE_MIN_STATIC_M)
+        self.assertEqual(good['acceptance']['hold_s'], course.SETTLED_SECONDS)
+        self.assertEqual(good['acceptance']['heartbeat_s'], .250)
+        self.assertEqual((good['acceptance']['xy_m'], good['acceptance']['yaw_rad']),
+                         audit.formal_limits(self.case.settings))
+        for change in (dict(mm=.0101), dict(deg=.0101), dict(mm=2.99, deg=2.99),
+                       dict(gap=250.001), dict(arrival_contract=None), dict(clearance_failure=True)):
+            row = verdict(**change)
+            self.assertTrue(row['task_passed'] and row['point_comparison_passed'])
+            self.assertFalse(row['platform_passed'])
+        with self.assertRaisesRegex(ValueError, '净距'):
+            verdict(static_clearance_m=.099999)
+        with self.assertRaisesRegex(ValueError, '读回'):
+            verdict(navigation_readback={})
+        self.assertFalse(self.inspect(play=True)['formal_acceptance'])
+
+    def test_final_center_yaw_and_hold_use_both_actual_verifiers(self):
+        from evaluation.verify import verify_stop
+        from studio.planar_evidence import verify_arrival_samples
+        self.assertEqual((course.SETTLED_SECONDS, audit.planar_field.PROJECT_HOLD_S), (.5, .5))
+        limits = (.00001, math.radians(.01))
+        self.assertEqual(audit.formal_limits(self.case.settings), limits)
+        self.assertEqual(nav.arrival_limits(), limits)
+        model = self.case.model
+        target = self.case.goal
+        settings = dict(self.case.settings, vehicle_model=model.snapshot())
+        # The measurement file is an independent USD check. Only exercise the
+        # pose and stationary-window verifier with synthetic map-frame samples.
+        settings.pop('measurement_range_m')
+        def evidence(mm, deg, duration=.5, *, correct_after_nav=False):
+            xy, yaw = mm / 1000, math.radians(deg)
+            center = Pose(target.x + xy, target.y, target.yaw + yaw)
+            base = model.base(center)
+            pose = [base.x, base.y, base.yaw]
+            packet = dict(target=settings['goal_center_map'], precision_stop=True)
+            trace = dict(columns=['seconds', 'x', 'y', 'yaw', 'v', 'vy', 'w'], at_success=True,
+                         samples=[[i / 60, *pose, 0., 0., 0.] for i in range(31)], elapsed_s=0., settle_s=0.,
+                         precision=dict(start_base=pose, final_base=pose, passed=True, samples=[pose],
+                                        center_error_m=xy, yaw_error_rad=yaw, hold_s=duration, elapsed_s=duration,
+                                        hold_samples=[[i, *pose, 0., 0., 0.] for i in range(31)]))
+            zero = [0., 0., 0.]
+            rows = []
+            for i, phase in enumerate(['nav_stop', 'fine'] + ['settle'] * 31 + ['done']):
+                world = self.case.map_from_world.inverse().compose(base)
+                rows.append(dict(seq=i+1, phase=phase, stamp_ns=round((i-2)*duration*1e9/30)+10**9,
+                                 phase_stamp_ns=10**9, xyz=[world.x, world.y, settings['floor_z_m']],
+                                 xyzw=[0., 0., math.sin(world.yaw/2), math.cos(world.yaw/2)],
+                                 steer_rad_s=zero, wheel_rad_s=zero, drive_vxyw=zero, demand_vxyw=zero))
+            if correct_after_nav:
+                rows[0]['xyz'][0] += .003
+            trial = dict(settle_phase_ns=10**9, settled_seq=33, events=[dict(seq=3), dict(seq=34)])
+            return (lambda: verify_arrival_samples(trace, packet, model),
+                    lambda: verify_stop(self.root, rows, settings, trial, model, {}, 0., False, '')[0])
+
+        planar, formal = evidence(.00999, .00999)
+        planar()
+        self.assertTrue(formal())
+        for offset in ((.01001, 0.), (0., -.01001), (3., 3.)):
+            planar, formal = evidence(*offset)
+            with self.assertRaisesRegex(ValueError, '超差'):
+                planar()
+            self.assertFalse(formal())
+        for check in evidence(0., 0., .49999):
+            with self.assertRaises(ValueError):
+                check()
+        self.assertFalse(evidence(0., 0., correct_after_nav=True)[1]())
 
     def test_direct_allowed_but_recheck_intent_and_current_yaml_on_play(self):
         self.metadata(precision_stop=False)
@@ -459,12 +676,117 @@ class FormalSitePreflight(TestCase):
             course.freeze(self.case, target)
         self.assertFalse(target.exists())
 
+    def test_preview_only_fields_cannot_survive_as_inert_formal_settings(self):
+        for change in (dict(planar_profile='graceful-v1'), dict(strict_handoff=True),
+                       dict(comparison=dict(arrival_profile=nav.POINT_ARRIVAL)),
+                       dict(fleet=dict(reservations={'robot01': {'after': []}}))):
+            with self.subTest(change=change), patch.dict(self.case.settings, change), self.assertRaises(ValueError):
+                course.formal_parameters(self.case)
+
+    def test_nmpc_generated_handoff_cannot_replace_a_strict_request(self):
+        draft = self.draft.model_copy(update=dict(model='dual_steer', controller='nmpc'))
+        _, case = next(audit._single(self.store, draft, self.parent))
+        for defect in ('terminal_band', 'xy', 'yaw', 'controller'):
+            params = course.formal_parameters(case)
+            server = params['controller_server']['ros__parameters']
+            if defect in ('terminal_band', 'xy'):
+                server['FollowPath']['terminal_band'] = nav.POINT_XY_M
+            if defect == 'xy':
+                server['goal_checker']['xy_goal_tolerance'] = nav.POINT_XY_M
+            if defect == 'yaw':
+                server['goal_checker']['yaw_goal_tolerance'] = nav.POINT_YAW_RAD
+            if defect == 'controller':
+                server['FollowPath']['plugin'] = 'nav2_mppi_controller::MPPIController'
+            with self.subTest(defect=defect), patch.object(nav, 'nav_parameters', return_value=params), \
+                    self.assertRaisesRegex(ValueError, 'NMPC'):
+                course.formal_parameters(case)
+
+    def test_frozen_layer_and_padding_guard_even_when_yaml_generator_drifts(self):
+        with patch.dict(self.case.settings, fleet={}):
+            for scope in ('global_costmap', 'local_costmap'):
+                for defect in ('padding', 'merged', 'topic', 'disabled', 'marking'):
+                    params = nav.nav_parameters(self.case)
+                    layer = params[scope][scope]['ros__parameters']
+                    if defect == 'padding':
+                        layer['footprint_padding'] = .099
+                    elif defect == 'merged':
+                        layer['plugins'].remove('vehicle_layer')
+                    elif defect == 'topic':
+                        layer['vehicle_layer']['scan']['topic'] = '/robot02/planning_scan'
+                    elif defect == 'disabled':
+                        layer['vehicle_layer']['enabled'] = False
+                    else:
+                        layer['obstacle_layer']['scan']['marking'] = False
+                    with self.subTest(scope=scope, defect=defect), patch.object(nav, 'nav_parameters', return_value=params), \
+                            self.assertRaises(ValueError):
+                        course.formal_parameters(self.case)
+
+    def test_fixed_fleet_cannot_lose_scans_or_add_async_destinations(self):
+        plan = site_fleet_plan(self.draft)
+        draft = self.draft.model_copy(update=dict(mode='fleet', fleet_plan=plan))
+        (self.root / 'manifest.json').unlink()
+        course.write_json(self.root / 'fleet.json', {})
+        self.enterContext(patch('studio.bridge.first_case', return_value=self.case))
+        self.enterContext(patch('vehicle_core.fleet.members', return_value=['robot01', 'robot02']))
+        self.metadata(mode='fleet', fleet_plan=plan.model_dump())
+        for name, case in audit._fleet(self.store, draft, self.parent, {}):
+            folder = self.root / name
+            folder.mkdir()
+            self.inputs[folder] = case
+            self.write_inputs(folder, case)
+        self.assertEqual(self.inspect()['count'], 2)
+        folder = self.root / 'robot02'
+        case = self.inputs[folder]
+        group = case.settings['fleet']
+        for defect in ('merged', 'rounds', 'extra', 'priority', 'roster'):
+            with self.subTest(defect=defect), patch.dict(case.settings), patch.dict(group):
+                if defect == 'merged':
+                    del case.settings['fleet']
+                elif defect == 'rounds':
+                    del group['patrol']
+                elif defect == 'extra':
+                    group['patrol'] = group['patrol'] + self.inputs[self.root / 'robot01'].settings['fleet']['patrol']
+                elif defect == 'priority':
+                    group['task'] = dict(group.get('task', {}), priority=plan.jobs[1][6] + 1)
+                else:
+                    group['roster'] = ['robot02']
+                self.write_inputs(folder, case)
+                for play in (False, True):
+                    with self.assertRaisesRegex(ValueError, '车队'):
+                        self.inspect(play=play)
+
+    def test_fixed_fleet_top_level_jobs_also_bind_each_member(self):
+        plan = site_fleet_plan(self.draft)
+        plan.dispatch, plan.profiles = 'rounds', None
+        draft = self.draft.model_copy(update=dict(mode='fleet', fleet_plan=plan))
+        (self.root / 'manifest.json').unlink()
+        course.write_json(self.root / 'fleet.json', {})
+        self.enterContext(patch('studio.bridge.first_case', return_value=self.case))
+        self.enterContext(patch('vehicle_core.fleet.members', return_value=['robot01', 'robot02']))
+        for name, case in audit._fleet(self.store, draft, self.parent, {}):
+            folder = self.root / name
+            folder.mkdir()
+            self.inputs[folder] = case
+            self.write_inputs(folder, case)
+        self.metadata(mode='fleet', fleet_plan=None)
+        with self.assertRaisesRegex(ValueError, '缺少任务清单'):
+            self.inspect()
+        meta = course.read_json(self.root / 'studio.json')
+        meta['jobs'] = [dict(start=j[:3], goal=j[3:6], priority=j[6]) for j in plan.jobs]
+        course.write_json(self.root / 'studio.json', meta)
+        self.assertEqual(self.inspect()['count'], 2)
+        meta['jobs'][1]['goal'] = meta['jobs'][0]['goal']
+        course.write_json(self.root / 'studio.json', meta)
+        with self.assertRaisesRegex(ValueError, '车队固定终点'):
+            self.inspect(play=True)
+
     def test_mission_checks_outer_intent_and_later_goals(self):
         (self.root / 'manifest.json').unlink()
         self.enterContext(patch('studio.bridge.first_case', return_value=self.case))
         stops = [dict(id=k, goal_center_map=[x, 6., 0.], gap_mm=120) for k, x in [('A', 5.), ('B', 9.)]]
         draft = dict(single_goal=False, stops=stops, route=dict(ids=['A','B']))
-        jobs = [dict(goal_center_map=s['goal_center_map'], comparison=dict(target=s)) for s in stops]
+        jobs = [dict(id=s['id'], eligible=['robot01'], after=[stops[i-1]['id']] if i else [],
+                     goal_center_map=s['goal_center_map'], comparison=dict(target=s)) for i, s in enumerate(stops)]
         mission = dict(robots=dict(robot01=self.case.settings), tasks=jobs)
         course.write_json(self.root / 'mission.json', mission)
         leg = self.root / 'leg0001'
@@ -477,6 +799,15 @@ class FormalSitePreflight(TestCase):
                 self.inspect(play=play)
         self.metadata(**draft)
         self.assertEqual(self.inspect()['count'], 1)
+        for change in (dict(after=[]), dict(id='A'), dict(eligible=['robot02'])):
+            with patch.dict(jobs[1], change):
+                course.write_json(self.root / 'mission.json', mission)
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, '站序依赖'):
+                    self.inspect(play=True)
+        with patch.dict(jobs[1]['comparison'], adaptive_entry=True, entry_distance_m=.2):
+            course.write_json(self.root / 'mission.json', mission)
+            with self.assertRaisesRegex(ValueError, '增加切入退站'):
+                self.inspect(play=True)
         jobs[1]['goal_center_map'] = [9., 6., .1]
         course.write_json(self.root / 'mission.json', mission)
         with self.assertRaisesRegex(ValueError, '站序'):
@@ -506,6 +837,9 @@ class FormalSitePreflight(TestCase):
         docking.settings['nav_tuning'] = draft.nav_tuning
         self.inputs[member] = docking
         self.write_inputs(member, docking)
+        with self.assertRaisesRegex(ValueError, '进退方案'):
+            self.inspect(play=True)
+        docking.settings['comparison']['entry_options'] = audit.gate_options(docking)
         self.assertEqual(self.inspect()['profiles'][0]['requested_mm'], 200)
         docking.settings['comparison']['entry_distance_m'] = .1
         with self.assertRaisesRegex(ValueError, '切入退站'):

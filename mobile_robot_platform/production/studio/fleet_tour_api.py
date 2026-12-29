@@ -1,15 +1,15 @@
 """Local, draft-only fleet rehearsals sharing Studio's planar worker slot."""
-import json
 import os
-import subprocess
 from threading import Thread
 from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from vehicle_core import supply
+
 from . import fleet_tour
-from .planar import ROOT, Trial, command, project_leg
+from .planar import command
 from .projects import SITE, Draft
 from .rehearsal import project_key
 
@@ -19,6 +19,7 @@ class Start(BaseModel):
     draft: Draft
     key: str = Field(pattern='^[a-f0-9]{64}$')
     simulate_receipts: bool = Field(strict=True, default=False)
+    restart_of: str | None = Field(pattern='^[a-f0-9]{32}$', default=None)
 
 
 class Stop(BaseModel):
@@ -35,11 +36,12 @@ def prepare(store, draft):
         raise ValueError('连续巡回要求静态净距 100 mm')
     tour = fleet_tour.Tour(store, draft)
     legs = fleet_tour.preview(tour)
-    if tour.spare:
-        fleet_tour.preview(tour, alternate=True)
+    alternate = fleet_tour.preview(tour, alternate=True) if tour.spare else []
     # Bind the preview to compiled inputs as well as the editable draft.
-    key = project_key([tour.key, tour.world, list(tour.profiles.values())])
-    return tour, {'key': key, 'legs': legs, 'simulated': tour.plan.supply}
+    contract = supply.RECEIPT_CONTRACT if tour.plan.supply else None
+    key = project_key([tour.key, tour.world, list(tour.profiles.values()), legs, alternate, contract])
+    return tour, dict(key=key, legs=legs, simulated=tour.plan.supply, automatic=tour.plan.auto,
+                      receipt_contract=contract, formal_acceptance=False)
 
 
 class FleetTours:
@@ -47,7 +49,7 @@ class FleetTours:
         self.lab, self.store = lab, store
         self.root = lab.root.parent / 'fleet-tours'
         self.status = {'state': 'idle'}
-        self.proc = None
+        self.control = None
         app.post('/api/fleet-tour/preview')(self.preview)
         app.post('/api/fleet-tour', status_code=202)(self.start)
         app.get('/api/fleet-tour')(self.get)
@@ -81,12 +83,19 @@ class FleetTours:
             self.require_free()
             if previous is not self.lab.thread:
                 raise HTTPException(409, '预检期间已启动其他批次，请核对状态再发起')
+            if request.restart_of and (request.restart_of != self.status.get('id')
+                    or request.key != self.status.get('key')
+                    or self.status['state'] not in ('cancelled', 'error', 'finished')):
+                raise HTTPException(409, '重启批次或配置已变化，请重新预检')
             if self.root.is_symlink():
                 raise ValueError('巡回目录不能是符号链接')
             self.root.mkdir(mode=0o700, exist_ok=True)
             job = uuid4().hex
+            self.control = fleet_tour.RunControl(self.lab.lock)
             self.status = {
                 'state': 'running', 'id': job, 'key': request.key, 'name': request.draft.name,
+                'restart_of': request.restart_of, 'automatic': tour.plan.auto, 'formal_acceptance': False,
+                'receipt_contract': preview['receipt_contract'],
                 'simulated': tour.plan.supply, 'planned': len(preview['legs']), 'rows': [], 'confirmations': [],
             }
             self.lab.thread = Thread(target=self.execute, args=(tour, self.root/job), daemon=True)
@@ -102,18 +111,15 @@ class FleetTours:
 
     def close(self):
         with self.lab.lock:
-            if self.status['state'] == 'running':
+            if self.status['state'] == 'running' and self.control.cancel():
                 self.status['state'] = 'stopping'
-                if self.proc:
-                    self.proc.stdin.close()  # planar_worker reaps its own node group on EOF
 
     def progress(self, event):
         # Publish immutable snapshots. A denied resume is an attempt, not a stop.
         kind = event['kind']
         with self.lab.lock:
             if kind == 'verified':
-                cars = [{k: v[k] for k in ('robot', 'visit', 'precision')} for v in event['vehicles']]
-                self.status['rows'] = [*self.status['rows'], {'leg': event['leg'], 'cars': cars}]
+                self.status['rows'] = [*self.status['rows'], fleet_tour.round_result(event)]
             elif kind == 'confirmation':
                 self.status['confirmations'] = [*self.status['confirmations'], event['action']]
             elif kind in ('clear', 'recheck_clear'):
@@ -122,61 +128,36 @@ class FleetTours:
                 self.status['blocked'] = event['leg']
             elif kind == 'select_spare':
                 self.status['retreat'] = event['target']['id']
-            elif kind == 'failed':
+            elif kind in ('cancelled', 'failed'):
                 self.status['not_executed'] = [item['leg'] for item in event['not_executed']]
+                self.status['unverified'] = event['unverified']
+            elif kind == 'complete':
+                self.status['state'] = 'verifying'
 
     def execute(self, tour, root):
         def dispatch(folder, project, domain):
             with self.lab.lock:
+                self.control.check()
                 self.status.update(leg=project['fleet_tour']['leg'], goals=[m['visit'] for m in project['members']])
             self.run_leg(folder, project, domain)
 
         try:
             domain = int(os.environ.get('MRP_FLEET_TOUR_DOMAIN', '86'))
             summary = fleet_tour.run_tour(tour, root, domain, worker=dispatch,
-                                          simulated=tour.plan.supply, on_event=self.progress)
+                                          simulated=tour.plan.supply, on_event=self.progress, control=self.control)
             if (summary['status'] != 'passed' or summary['draft_key'] != tour.key
-                    or summary['legs'] != len(self.status['rows'])
+                    or summary.get('platform_passed') is not True
+                    or summary['rounds'] != self.status['rows'] or summary['legs'] != len(self.status['rows'])
+                    or summary != fleet_tour.verify_tour(self.store, root)
                     or (tour.plan.supply and summary.get('receipt_source') != 'simulated')):
                 raise ValueError('巡回结果与已复核记录不符')
-            result = {'state': 'finished', 'events_sha256': summary['events_sha256']}
+            result = {'state': 'finished', 'events_sha256': summary['events_sha256'], 'replayed': True,
+                      'platform_passed': True}
         except Exception as exc:  # noqa: BLE001 - always publish a terminal state from the worker thread
-            result = {'state': 'error', 'error': str(exc) or type(exc).__name__}
+            result = {'state': 'error', 'platform_passed': False, 'error': str(exc) or type(exc).__name__}
         with self.lab.lock:
-            self.proc = None
-            self.status.update({'state': 'cancelled'} if self.status['state'] == 'stopping' else result)
+            self.status.update({'state': 'cancelled', 'platform_passed': False}
+                               if self.status['state'] == 'stopping' else result)
 
     def run_leg(self, folder, project, domain):
-        # Same packet and trace format as fleet_tour, with a cancellable stdin.
-        settings = project['settings']
-        spec = Trial(model=project['vehicle']['model'], scene='straight', **settings['navigation'],
-                     overrides=settings['nav_tuning'], precision=True)
-        packet = project_leg(project, project_key(project), 0)
-        with (folder/'worker.log').open('x') as log:
-            with self.lab.lock:
-                if self.status['state'] != 'running':
-                    raise InterruptedError('巡回已取消')
-                proc = subprocess.Popen(
-                    command(spec, 'project', domain=domain), cwd=ROOT, stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE, stderr=log, text=True,
-                    env=dict(os.environ, ROS_DOMAIN_ID=str(domain), PYTHONDONTWRITEBYTECODE='1'),
-                )
-            with proc:
-                proc.stdin.write(json.dumps(packet, allow_nan=False)+'\n')
-                proc.stdin.flush()
-                with self.lab.lock:
-                    self.proc = proc
-                    if self.status['state'] == 'stopping':
-                        proc.stdin.close()
-                for line in proc.stdout:
-                    if line.startswith('TRACE '):
-                        with (folder/'fleet.json').open('x') as out:
-                            out.write(line[6:])
-                    elif not line.startswith(('LIVE ', 'GRID ')):
-                        log.write(line)
-            with (folder/'exit.txt').open('x') as out:
-                out.write(str(proc.returncode))
-            with self.lab.lock:
-                self.proc = None
-                if self.status['state'] == 'stopping':
-                    raise InterruptedError('巡回已取消')
+        fleet_tour._worker(folder, project, domain, control=self.control, make_command=command)

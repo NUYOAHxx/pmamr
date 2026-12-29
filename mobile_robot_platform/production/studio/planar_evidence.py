@@ -2,12 +2,12 @@
 from itertools import pairwise
 import math
 
-from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S, MOTION_FIELDS
+from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S, MOTION_FIELDS, STANDARD_CLEARANCE_M
 from tools.planar_matrix import handoff_failures, verify_graceful_arrival
 from vehicle_core.course import DT
 from vehicle_core.direction import DirectionCheck, first_conflict
 from vehicle_core.model import Pose, STOP, Twist, load_model, wrap
-from vehicle_core.nav_config import POINT_ARRIVAL, lattice_filepath, navigation_identity, within_target
+from vehicle_core.nav_config import POINT_ARRIVAL, arrival_limits, lattice_filepath, navigation_identity, within_target
 
 
 def verify_fleet_readback(trace, member, model):
@@ -161,6 +161,55 @@ def verify_arrival_samples(trace, packet, model):
             or not math.isclose(distance, outcome.get('center_error_m', -1.), abs_tol=1e-10)
             or not math.isclose(abs(angle), abs(outcome.get('yaw_error_rad', 10.)), abs_tol=1e-10)):
         raise ValueError('按原始目标复算的车身中心或航向超差，或与报告不一致')
+    return distance, abs(angle)
+
+
+def project_verdict(row, trace, packet, *, fleet=False):
+    """Keep task compatibility separate from the common, independently checked verdict.
+
+    Fleet callers have already checked joint motion, identities and reservations.
+    Never promote an old summary or an action success on its own.
+    """
+    passed = row['passed'] is True and not row['failures'] and row['exit_code'] == 0
+    if fleet:
+        measurement = verify_arrival_samples(trace, packet, load_model(packet['vehicle'])) if passed else None
+    else:
+        measurement = verify_project_trace(trace, packet, passed)
+    limits = arrival_limits()
+    audit = dict(version=1, xy_m=limits[0], yaw_rad=limits[1], hold_s=PROJECT_HOLD_S,
+                 static_m=STANDARD_CLEARANCE_M, heartbeat_s=HEARTBEAT_S)
+    row.update(task_passed=passed, platform_passed=False, acceptance=audit)
+    if packet.get('arrival_profile') == POINT_ARRIVAL:
+        row['point_comparison_passed'] = passed
+    if not passed:
+        audit['reason'] = '任务未完成或执行失败'
+        return
+    distance, angle = measurement
+    audit.update(center_error_m=distance, yaw_error_rad=angle)
+    gap = (trace.get('longest_step') or {}).get('gap_ms')
+    static = trace.get('static_clearance_m')
+    if (trace.get('arrival_contract') != 'independent-v1' or trace.get('failures')
+            or row.get('plugins_matched') is not True or trace.get('clearance_failure')
+            or type(static) not in (float, int) or not STANDARD_CLEARANCE_M <= static < math.inf
+            or static != packet['settings']['clearance_m']['static']
+            or type(gap) not in (float, int) or not 0 < gap <= 1000*HEARTBEAT_S):
+        audit['reason'] = '缺少统一验收证据或净距、心跳不符合要求'
+        return
+    if fleet:
+        from tools.nav2_planar import stopped_span
+        if stopped_span(fleet_samples(trace)) < PROJECT_HOLD_S:
+            audit['reason'] = '车队共同时间轴停稳不足 0.5 秒'
+            return
+    observed = (trace.get('navigation_readback') or {}).get('observed') or {}
+    frame = next((v for k, v in observed.items() if k.endswith('.robot_base_frame')), None)
+    namespace = trace.get('namespace') if fleet else (frame or '').split('/')[0]
+    if not namespace:
+        raise ValueError('缺少 Nav2 实际底盘坐标系读回')
+    verify_fleet_readback(dict(trace, namespace=namespace), packet, load_model(packet['vehicle']))
+    if not within_target(distance, angle):
+        audit['reason'] = '原目标车身中心或航向未达精停标准'
+        return
+    row['platform_passed'] = True
 
 
 def verify_directions(trace, packet, model):
@@ -362,7 +411,7 @@ def verify_smooth_approach(fine, packet, model):
     pose = Pose(*fine['start_base'])
     center = model.center(pose)
     if entry:
-        if (not ((field.station and entry.get('strategy') == 'normal') or
+        if (not (entry.get('strategy') == 'normal' or
                  (field.auto_axis and entry.get('strategy') == 'point_axis'))
                 or entry['lateral_m'] or entry['back_m'] <= 0
                 or not math.isclose(fine.get('gate_error_m', -1.),
@@ -445,6 +494,9 @@ def verify_point_alignment(trace, packet, model, passed):
     fine = trace.get('precision') or {}
     if passed:
         if fine.get('smooth_approach'):
+            if (entry and entry.get('strategy') == 'normal' and not packet.get('station')
+                    and not (trace.get('near_handoff') or {}).get('free_stroke')):
+                raise ValueError('自由工位接续缺少近点交接证据')
             verify_smooth_approach(fine, packet, model)
         elif 'curve_steps' in fine or any(s and s[-1] == 'curve' for s in fine.get('samples', [])):
             raise ValueError('连续对正记录缺少对应的精停方式')
@@ -620,6 +672,14 @@ def verify_project_trace(trace, packet, passed):
     response = trace.get('drive_response') or {}
     model = load_model(packet['vehicle'])
     verify_guard(trace, packet, model, passed)
+    if (trace.get('heading_correction') or {}).get('kind') == 'lattice_gate':
+        from tools.planar_matrix import lattice_heading, verify_path_endpoint
+        from tools.planar_project import ProjectField
+        verify_path_endpoint(trace)
+        recalculated = lattice_heading(ProjectField(packet, model), packet, trace['planner_path'][-1])
+        if not recalculated or any(not abs(recalculated[k]-trace['heading_correction'][k]) <= 1e-12
+                                   for k in ('planner_yaw_rad', 'control_yaw_rad')):
+            raise ValueError('Lattice 末端航向不属于最近运动基元或转向扫掠受限')
     verify_grid_link(trace, packet, model, passed)
     verify_controller_turn(trace, packet, model, passed)
     verify_point_alignment(trace, packet, model, passed)
@@ -643,7 +703,7 @@ def verify_project_trace(trace, packet, passed):
         origin = model.base(Pose(*packet['start']))
         verify_start_pose(trace.get('start_base'), packet.get('base', [origin.x, origin.y, origin.yaw]))
     if passed:
-        verify_arrival_samples(trace, packet, model)
+        measurement = verify_arrival_samples(trace, packet, model)
         if packet.get('direction_checks'):
             verify_directions(trace, packet, model)
     if packet.get('depart') and passed:
@@ -657,15 +717,32 @@ def verify_project_trace(trace, packet, passed):
         check_departure_plan(trace.get('departure_plan'), packet, model, departure)
         samples = departure.get('samples') or []
         from itertools import groupby
+        phases = ['exit', 'turn', 'depart']
+        align = trace['departure_plan'].get('corridor', {}).get('alignment')
+        if align:
+            from tools.planar_field import departure_trial
+            from tools.planar_project import ProjectField
+            rebuilt = departure_trial(ProjectField(packet, model), model, trace['precision'], alignment=align)
+            # libm can round the same trigonometric operation one ulp apart
+            # on the ROS worker and audit host. Do not relax any pose limit.
+            if (not rebuilt['passed'] or len(rebuilt['samples']) != len(samples)
+                    or rebuilt['final_steers'] != departure['final_steers']
+                    or rebuilt['elapsed_s'] != departure['elapsed_s']
+                    or not abs(rebuilt['reverse_m']-departure['reverse_m']) <= 1e-10
+                    or any(a[3:] != b[3:] or not math.dist(a[:3], b[:3]) <= 1e-10
+                           for a, b in zip(rebuilt['samples'], samples))):
+                raise ValueError('无法复现退站与绕行起步转向')
+            phases.append('align')
         if (not departure.get('passed') or not samples or not departure.get('reverse_m', 0) > 0
                 or not all(isinstance(r, list) and len(r) >= 4 for r in samples)
                 or samples[0][:3] != trace['precision']['final_base']
                 or samples[-1][:3] != departure.get('final_base')
                 or len(departure.get('final_steers', [])) != len(trace['precision']['final_steers'])
-                or [phase for phase, _ in groupby(r[3] for r in samples)] != ['exit', 'turn', 'depart']):
+                or [phase for phase, _ in groupby(r[3] for r in samples)] != phases):
             raise ValueError('缺少连续任务退站、转向或倒车离开证据')
     if passed and packet.get('incoming_plan'):
         verify_incoming_path(trace, packet['incoming_plan'], packet['settings'].get('planar_profile'))
+    return measurement if passed else None
 
 
 def same_tracking_path(trace, expected, profile):

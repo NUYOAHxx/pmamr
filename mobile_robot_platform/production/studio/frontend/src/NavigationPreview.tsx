@@ -355,8 +355,8 @@ export default function NavigationPreview({
           Nav2 停止判据（底盘参考点）· {xyMm} mm / {yawDeg}° · 位置{draft.nav_tuning?.goal_xy_m == null ? '默认' : '已设置'}
         </summary>
         <p>
-          这是 Nav2 控制器结束导航（或交给精停）时对底盘参考点的要求，不是最终验收。停稳后预演会独立核对车身中心与航向，限值为{' '}
-          {data.arrival_profile === 'point-3mm-v1' ? '3 mm / 3°' : '0.01 mm / 0.01°'}。
+          Nav2 核对底盘参考点与跟踪路径末端。平台另按原目标车身中心 ≤ 0.01 mm、航向 ≤ 0.01°、连续停稳 ≥ 0.5 秒和静态净距 ≥ 100 mm 验收。
+          {data.arrival_profile === 'point-3mm-v1' && '另列普通对照 3 mm / 3°，不计入精停通过数。'}
         </p>
         {draft.controller === 'rpp' && !!draft.nav_tuning?.rpp_center_budget && (
           <p>RPP 的中心误差预算已分配到该判据；车身中心仍按验收目标独立核对，航向误差会放大偏心位移。</p>

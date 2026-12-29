@@ -308,7 +308,7 @@ function PendingGoal({ next, result }: { next: Draft; result: ReturnType<typeof 
     next.precision_stop == null && stationGoal(next) ? '按项目自动决定精停' :
     next.precision_stop ? '精停开启' : '精停关闭'
   return <p>{precision} · 应用后 Nav2 停止判据（底盘参考点）≤ {+(goal.xy_goal_tolerance * 1000).toPrecision(6)} mm / {+(goal.yaw_goal_tolerance * 180 / Math.PI).toFixed(6)}°。
-    最终车身中心与航向另验 {result?.data?.arrival_profile === 'point-3mm-v1' ? '3 mm / 3°' : '0.01 mm / 0.01°'}。</p>
+    原目标车身中心与航向另验 0.01 mm / 0.01°，连续停稳 ≥ 0.5 秒。{result?.data?.arrival_profile === 'point-3mm-v1' && '另列 3 mm / 3° 普通对照。'}</p>
 }
 
 type StrategyPreview = {

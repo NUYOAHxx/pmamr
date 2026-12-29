@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from math import isfinite
 from vehicle_core.course import require
+from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S
 from tools.planar_peer_guard import check_peer_braking
 from tools.planar_routes import RouteCoordinator
 import json
@@ -11,9 +12,10 @@ from types import SimpleNamespace
 import time
 
 from tools.check_nav2_jazzy import configured
-from vehicle_core.model import load_model
+from vehicle_core.drive import increment
+from vehicle_core.model import STOP, load_model
 from vehicle_core.nav_config import nav_parameters, parameter_yaml, check_navigation_identity
-from vehicle_core.traffic import check_sweeps
+from vehicle_core.traffic import check_sweeps, overlap
 
 
 @dataclass(frozen=True)
@@ -26,10 +28,29 @@ class Proposal:
     brake: object = None
 
 
-def select_brakes(robots, proposals, margin, *, max_trials=256):
+def check_watchdog_stop(states, margin):
+    """Additional collision witness at the last allowed feedback deadline.
+
+    Consider one common missed update: keep each proposed body twist until
+    the heartbeat deadline, then scale all axes to zero at actuator limits.
+    The continuous braking ramp integrates to half its duration. Check the
+    simultaneous final parking boxes. This extra scenario never substitutes
+    for either of the existing continuous sweeps.
+    """
+    boxes = {}
+    for name, (model, pose, twist) in states.items():
+        duration = max(twist.speed/model.linear_accel, abs(twist.w)/model.angular_accel)
+        stop = increment(pose, twist, HEARTBEAT_S + duration/2)
+        boxes[name] = model.envelope_pose(stop)
+    for a,b in combinations(boxes, 2):
+        if overlap(boxes[a], boxes[b], margin):
+            raise ValueError(f'blocked watchdog stop: {a} / {b}')
+
+
+def select_brakes(robots, proposals, margin, *, max_trials=256, watchdog=False, rejection=None):
     """Return replacements without committing any proposal.
 
-    Both fleet guards are pairwise. If a pair fails as proposed and braking
+    All fleet guards are pairwise. If a pair fails as proposed and braking
     only B cannot fix it, every solution must brake A. This is a necessary
     condition only. Check the entire world again, including new conflicts.
     """
@@ -41,10 +62,16 @@ def select_brakes(robots, proposals, margin, *, max_trials=256):
         require(all(isfinite(p.reach) and p.reach >= 0 for p in group.values()), 'Invalid relative sweep')
         try:
             check_sweeps({n: (boxes[n],p.reach) for n,p in group.items()}, margin)
-            check_peer_braking({n: (models[n],p.after,p.twist) for n,p in group.items()}, margin)
+            states = {n: (models[n],p.after,p.twist) for n,p in group.items()}
+            check_peer_braking(states, margin)
+            if watchdog:
+                check_watchdog_stop(states, margin)
         except ValueError as exc:
-            if propagate or not str(exc).startswith(('blocked relative sweep:', 'blocked peer braking sweep:')):
+            if propagate or not str(exc).startswith(('blocked relative sweep:', 'blocked peer braking sweep:',
+                                                         'blocked watchdog stop:')):
                 raise
+            if group is proposals and rejection is not None:
+                rejection.append(str(exc))
             return False
         return True
 
@@ -79,13 +106,69 @@ def select_brakes(robots, proposals, margin, *, max_trials=256):
     raise ValueError('No safe braking combination')
 
 
-def world_step(robots, now, stamp, margin):
+def _frame(group):
+    return {n: dict(before=[p.before.x, p.before.y, p.before.yaw],
+                    after=[p.after.x, p.after.y, p.after.yaw],
+                    reach=p.reach, twist=list(p.twist.vector)) for n,p in group.items()}
+
+
+class BrakeInterlock:
+    """Keep a peer intervention latched through a common measured stop.
+
+    The controller keeps publishing. Only the actuator STOP alternative can
+    replace its proposal. No grant, route, clock or Nav2 command is changed.
+    """
+    def __init__(self):
+        self.latched = set()
+        self.quiet = None
+        self.events = []
+
+    def prepare(self, robots, raw, margin):
+        held = {}
+        for n in self.latched:
+            p = raw[n]
+            if p.brake:
+                held[n] = p.brake()
+                require(held[n].before == p.before and held[n].brake is None, 'Invalid held brake')
+            else:
+                require(p.before == p.after and p.twist == STOP, 'No brake for latched vehicle')
+        # Braking a front vehicle can put its follower at risk. Search again
+        # over the entire world, with the held alternatives already fixed.
+        rejection = []
+        chosen = select_brakes(robots, raw | held, margin, watchdog=True, rejection=rejection)
+        return held, chosen, next(iter(rejection), None)
+
+    def record(self, seconds, raw, held, chosen, committed, cause):
+        if not (self.latched or chosen):
+            return
+        if chosen:
+            self.latched.update(chosen)
+            self.quiet = None
+        event = dict(seconds=seconds, cause=cause, selected=sorted(chosen), held=sorted(held),
+                     proposed=_frame(raw), committed=_frame(committed))
+        if all(committed[n].twist == STOP for n in self.latched):
+            if (self.quiet is None or not 0 < seconds-self.quiet[1] <= HEARTBEAT_S
+                    or any(committed[n].before != committed[n].after for n in self.latched)):
+                self.quiet = seconds, seconds
+            self.quiet = self.quiet[0], seconds
+            if seconds-self.quiet[0] >= PROJECT_HOLD_S:
+                event['stopped_since_s'] = self.quiet[0]
+                self.latched.clear()
+                self.quiet = None
+        else:
+            self.quiet = None
+        self.events.append(event)
+
+
+def world_step(robots, now, stamp, margin, *, interlock=None):
     # Propose, test the whole world, then commit once. A rejected proposal
     # must never reach a peer's scan or appear in a trajectory.
-    proposals = {n: r.advance(now) for n, r in robots.items()}
-
-    selected = select_brakes(robots, proposals, margin)
-    proposals.update(selected)
+    raw = {n: r.advance(now) for n, r in robots.items()}
+    if interlock is None:
+        held, selected = {}, select_brakes(robots, raw, margin)
+    else:
+        held, selected, cause = interlock.prepare(robots, raw, margin)
+    proposals = raw | held | selected
     for name, proposal in proposals.items():
         case = robots[name].case
         routes = getattr(case, 'routes', None)
@@ -93,11 +176,13 @@ def world_step(robots, now, stamp, margin):
             # Lifecycle calls can spin the world timer before the common
             # mission epoch exists. All participants are still parked then.
             routes.observe(name, proposal, now-getattr(case, 'begin', now))
-    for n in selected:
-        robots[n].case.peer_brakes += 1
     boxes = {n: robots[n].case.model.envelope_pose(p.after) for n, p in proposals.items()}
     for proposal in proposals.values():
         proposal.commit()
+    for n in selected:
+        robots[n].case.peer_brakes += 1
+    if interlock is not None and (selected or interlock.latched):
+        interlock.record(now-next(iter(robots.values())).case.begin, raw, held, selected, proposals, cause)
     for name, robot in robots.items():
         robot.publish(stamp, [box for other, box in boxes.items() if other != name])
 
@@ -108,9 +193,15 @@ def run_fleet(project, root, ns, hold, output, participant, display):
     from rosgraph_msgs.msg import Clock
 
     members = project['members']
-    if not output or not 2 <= len(members) <= 4:
-        raise ValueError('Fleet requires 2–4 robots and a trace destination')
+    if not output or not 2 <= len(members) <= 5:
+        raise ValueError('Fleet requires 2–5 robots and a trace destination')
     routes = RouteCoordinator(project)
+    if len(members) == 5:
+        require(project.get('fleet_protocol') == 2 and project.get('fleet_tour')
+                and routes.automatic and not routes.holds and not routes.exchange
+                and all(m.get('visit') and m.get('precision_stop') for m in members),
+                'Five vehicles require full, automatic precision tour rounds')
+    interlock = BrakeInterlock()
     robots = {}
     released = {}
     margin = project['settings']['clearance_m']['vehicle']
@@ -133,7 +224,7 @@ def run_fleet(project, root, ns, hold, output, participant, display):
             clock.publish(Clock(clock=stamp))
             if not active:
                 return
-            world_step(robots, now, stamp, margin)
+            world_step(robots, now, stamp, margin, interlock=interlock)
             if now-last_live >= 1 / 60:
                 last_live = now
                 live = [getattr(r.case, 'live_pose', None) for r in robots.values()]
@@ -208,6 +299,6 @@ def run_fleet(project, root, ns, hold, output, participant, display):
             traces.append(dict(trace, robot=name, namespace=robot.namespace))
         with output.open('x') as stream:
             json.dump(dict(members=traces, project_key=project['key'], clock_topic=clock_topic,
-                           failures=failures, vehicle_margin_m=margin), stream, allow_nan=False)
+                           failures=failures, vehicle_margin_m=margin, brake_events=interlock.events), stream, allow_nan=False)
         if failures:
             raise RuntimeError(failures[0])

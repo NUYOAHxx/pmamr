@@ -42,6 +42,7 @@ def _navigation_packages(settings, model):
 # These prevent crediting a rehearsal as a formal result. They must never veto a
 # separately frozen trial. The exact per-robot field counts come from execution_review.
 ACCEPTANCE_ONLY = {
+    'heartbeat': '二维步进心跳上限 250 ms，正式侧反馈超时与采样时钟不同，缺少同口径的心跳证据',
     'auto_channel': '二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收',
     'fleet_scans': '二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据',
     'arrival_limits': '二维普通点按 3 mm、3° 验收，不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测',
@@ -52,7 +53,7 @@ def execution_blockers(draft, *, matrix=False, for_acceptance=True):
     """Default to rehearsal equivalence. Use for_acceptance=False for a new formal run."""
     draft = draft.rehearsal_scope()
     errors = {}
-    if draft.static_clearance_m is not None and draft.static_clearance_m < .100:
+    if draft.static_clearance_m is not None and draft.static_clearance_m < course.SITE_MIN_STATIC_M:
         errors['reduced_clearance'] = 'fab_map_true 正式运行静态净距不得低于 100 mm'
     for key in ('direction_checks', 'direction_detour', 'drive_rise_ms', 'align_before_goal',
                 'straighten_pivot', 'link_grid_goal', 'hybrid_approach'):
@@ -93,7 +94,7 @@ def execution_blockers(draft, *, matrix=False, for_acceptance=True):
 def _site_drafts(root, acceptance):
     # precision_stop and automatic gates do not survive translation to case.json.
     # Always read the outer RUN, including for mission/leg0001 and batch members.
-    from .projects import Draft, SITE
+    from .projects import Draft, FleetDraft, SITE
     path = root / 'studio.json'
     require(not path.is_symlink(), '现场项目快照 studio.json 不能为符号链接')
     if not path.exists():
@@ -111,6 +112,14 @@ def _site_drafts(root, acceptance):
     for i, row in enumerate(rows, 1):
         draft = Draft.model_validate(row)
         require(draft.source == source and draft.layout is None, '现场项目来源与 fab_map_true 不一致')
+        if draft.mode == 'fleet' and not draft.fleet_plan:
+            # Advanced.Fleet.prepare can receive fixed jobs outside the
+            # editable profile. Do not skip member validation in this form.
+            jobs = meta.get('jobs')
+            require(not matrix and isinstance(jobs, list) and len(jobs) >= 2, '车队快照缺少任务清单')
+            plan = FleetDraft(jobs=[(*j['start'], *j['goal'], j['priority']) for j in jobs],
+                              zones=meta.get('zones', []), auto=meta.get('auto', False))
+            draft = draft.model_copy(update=dict(fleet_plan=plan))
         key = f'V{i:03}' if matrix else 'studio'
         errors = execution_blockers(draft, matrix=matrix, for_acceptance=False)
         require(not errors, f'{key} 正式运行已阻止 · ' + ' · '.join(errors.values()))
@@ -119,12 +128,59 @@ def _site_drafts(root, acceptance):
     return drafts
 
 
-def _check_visits(stops, route, start, tasks):
+def _check_visits(stops, route, start, tasks, *, mission_robot=None):
     visits = [(name, stops[name]) for name in route.ids]
     if route.return_home:
         visits.append(('返回起点', start))
     actual = [(t['comparison']['target']['id'], tuple(t['goal_center_map'])) for t in tasks]
     require(actual == visits * route.cycles, '巡回固定目标、航向或站序与冻结不一致')
+    if mission_robot:
+        # dispatch() consumes dependencies, not JSON array order.
+        previous = []
+        seen = set()
+        for task in tasks:
+            comp = task['comparison']
+            require(set(comp) <= {'target', 'variant', 'repeat'}
+                    and comp['target'].get('goal_center_map') == task['goal_center_map']
+                    and 'station_map' not in comp['target'], '巡回中心点不得替换目标或增加切入退站动作')
+            require(task.get('eligible') == [mission_robot] and task.get('after') == previous
+                    and task.get('id') and task['id'] not in seen, '巡回任务分配或站序依赖与冻结不一致')
+            seen.add(task['id'])
+            previous = [task['id']]
+
+
+def _check_fleet_job(case, plan, mission):
+    """A matching first pose alone cannot bind a fleet or an async queue."""
+    names = [f'robot{i+1:02}' for i in range(len(plan.jobs))]
+    require(case.robot in names, '车队成员与项目不一致')
+    index = names.index(case.robot)
+    group = case.settings.get('fleet', {})
+    asynchronous = plan.dispatch == 'async'
+    rounds = not asynchronous and any(plan.routes or [])
+    # In a round only one robot may be moving. Idle peers are parked
+    # obstacles, and the roster belongs to the outer mission.
+    require((mission is not None) == rounds and ('patrol' in group) == asynchronous,
+            '车队分轮或异步调度与冻结不一致')
+    if mission is not None:
+        require(sorted(mission['robots']) == names, '车队巡回成员与项目不一致')
+        require(all(len(t['eligible']) == 1 and t['eligible'][0] in names for t in mission['tasks']),
+                '车队巡回任务分配与冻结不一致')
+        assigned = [t for t in mission['tasks'] if t['eligible'] == [case.robot]]
+        require(assigned and all(t.get('priority') == plan.jobs[index][6] for t in assigned),
+                '车队巡回任务优先级与项目不一致')
+        if not plan.routes[index]:
+            require(len(assigned) == 1 and not assigned[0].get('after')
+                    and tuple(assigned[0]['goal_center_map']) == plan.jobs[index][3:6],
+                    '车队固定点不能增删或改派任务')
+    else:
+        require(group.get('roster') == names, '车队成员缺失或扫描分层未冻结')
+        task = group.get('task', {})
+        require(task.get('priority') == plan.jobs[index][6] and task.get('eligible') == [case.robot]
+                and task.get('goal_center_map') == case.settings['goal_center_map'],
+                '车队任务、优先级或分配与项目不一致')
+        if asynchronous and not (plan.routes and plan.routes[index]):
+            require(len(group['patrol']) == 1, '车队固定点不能增删异步站点')
+    return index
 
 
 def _check_project(folder, case, drafts, mission):
@@ -133,7 +189,7 @@ def _check_project(folder, case, drafts, mission):
     key = 'studio' if 'studio' in drafts else comp.get('variant')
     require(key in drafts, '选型变体与项目快照不匹配')
     draft = drafts[key]
-    margin = draft.static_clearance_m if draft.static_clearance_m is not None else .100
+    margin = draft.static_clearance_m if draft.static_clearance_m is not None else course.SITE_MIN_STATIC_M
     require(settings['clearance_m']['static'] == margin, '项目静态净距与冻结不一致')
     require(settings.get('keepouts', []) == [list(rect) for rect in draft.keepouts], '禁行区与冻结不一致')
     # Explicit formal matrix experiments may request a frozen insertion and exit.
@@ -146,6 +202,7 @@ def _check_project(folder, case, drafts, mission):
     if draft.mode == 'fleet':
         plan = draft.fleet_plan
         if plan:
+            i = _check_fleet_job(case, plan, mission)
             if plan.auto and 'fleet' in settings:
                 # prepare_fleet persists the analysis next to fleet.json, including
                 # when there are zero detected zones. A planar channel grant is not it.
@@ -156,23 +213,20 @@ def _check_project(folder, case, drafts, mission):
                         and analysis['zones'] == settings['fleet'].get('zones')
                         and analysis.get('grid_sha256') == sha256(case.planning_grid.data).hexdigest(),
                         '自动通道正式交通区或规划地图与冻结不一致')
-            names = [f'robot{i+1:02}' for i in range(len(plan.jobs))]
-            require(case.robot in names, '车队成员与项目不一致')
-            i = names.index(case.robot)
             profile = plan.profiles[i] if plan.profiles else draft
             job = plan.jobs[i]
             require(tuple(settings['start_center_map']) == job[:3], '车队起点与冻结不一致')
             if plan.routes and plan.routes[i]:
                 tasks = ([t for t in mission['tasks'] if t['eligible'] == [case.robot]] if mission
                          else settings['fleet']['patrol'])
-                _check_visits(stops, plan.routes[i], job[:3], tasks)
+                _check_visits(stops, plan.routes[i], job[:3], tasks, mission_robot=case.robot if mission else None)
             else:
                 require(tuple(settings['goal_center_map']) == job[3:6], '车队固定终点与冻结不一致')
     else:
         require(tuple(settings['start_center_map']) == draft.start, '项目起点与冻结不一致')
         if draft.route:
             require(mission is not None, '巡回任务缺少正式站序')
-            _check_visits(stops, draft.route, draft.start, mission['tasks'])
+            _check_visits(stops, draft.route, draft.start, mission['tasks'], mission_robot=case.robot)
         elif stops and (key != 'studio' or not draft.single_goal):
             name = comp['target']['id']
             require(name in stops and stops[name] == tuple(settings['goal_center_map']), '工位固定目标与冻结不一致')
@@ -191,6 +245,10 @@ def _site_member(folder, case, drafts, mission):
     settings = case.settings
     require(settings.get('arrival_criterion') == course.ARRIVAL_CRITERION,
             '现场冻结缺少当前精停验收标准，请重新准备')
+    comp = settings.get('comparison', {})
+    if comp.get('adaptive_entry'):
+        require(comp.get('entry_options') and comp['entry_options'][0] == comp.get('entry_plan'),
+                '现场自适应切入缺少冻结的进退方案')
     if drafts:
         _check_project(folder, case, drafts, mission)
     else:
@@ -274,6 +332,7 @@ def inspect_run(parent, name, *, attached=False):
             if course.site_map(case):
                 if drafts is None:
                     drafts = _site_drafts(outer, acceptance)
+                    acceptance['heartbeat'] = ACCEPTANCE_ONLY['heartbeat']
                 _site_member(folder, case, drafts, mission)
             nav = case.settings.get("navigation", {})
             navigation(case.robot, case.settings, case.model)
@@ -283,7 +342,7 @@ def inspect_run(parent, name, *, attached=False):
                    nav.get("controller", "dwb"), case.settings.get("travel_policy", "legacy"),
                    round(requested * 1000), round(case.entry_distance * 1000))
             profiles[key] = profiles.get(key, 0) + 1
-        except (KeyError, ValueError, OSError, TypeError) as exc:
+        except (KeyError, ValueError, OSError, TypeError, IndexError) as exc:
             raise ValueError(f"{folder.name} 输入校验失败，请核对场景、地图和车辆并重新准备。{exc}") from exc
     return dict(scope=scope, count=len(folders), packages=sorted(packages),
                 **(dict(formal_acceptance=False, acceptance_blockers=acceptance) if drafts is not None else {}),

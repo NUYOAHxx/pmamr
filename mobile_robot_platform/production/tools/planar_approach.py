@@ -165,14 +165,15 @@ def _compact_turn(np, model, rel):
             return [Twist(float(x/DT), float(y/DT)) for x,y in zip(v[0,1:], w[0,1:])]
 
 
-def _preview(field, model, pose, state, commands, straight, setup=0):
+def _preview(field, model, pose, state, commands, straight, setup=0, *, insert=None):
     target = field.destination
     direction = deepcopy(field.direction)
     radius = max(hypot(abs(x)+field.margin, abs(y)+field.margin) for x,y in model.footprint)
     center = model.center(pose)
     distance = hypot(center.x-target.x, center.y-target.y)
     outward = 0.
-    insert = setup + ceil((len(commands)-setup)*(1.-straight))
+    if insert is None:
+        insert = setup + ceil((len(commands)-setup)*(1.-straight))
     # Keep a straight run-in, scaled down when the handoff is already close.
     run_in = min(.04, distance/4)
     if field.auto_axis:
@@ -240,6 +241,40 @@ def _short_adjustment(field, model, pose, state, timing):
             return plan
 
 
+def _free_gate(field, model, pose, state, rel):
+    """Join a checked free-station stroke without first backing away.
+
+    A differential base can pivot about its axle, not about the chassis
+    centre. Validate the whole centre trajectory, including both turns.
+    """
+    from math import cos
+    from vehicle_core.model import wrap
+    start = model.center(pose)
+    distance = hypot(start.x-field.destination.x, start.y-field.destination.y)
+    run = min(.04, distance/4) + FINE_XY_M
+    if run > field.entry['back_m'] or -rel.x <= run:
+        return
+    heading = atan2(-rel.y, -rel.x-run)
+    first = wrap(heading-rel.yaw)
+    if abs(first) > pi/2:
+        return
+    def stroke(amount, turning=False):
+        if not amount:
+            return []
+        speed = min(.35, model.yaw_rate) if turning else min(model.fine_speed, model.forward)
+        accel = model.angular_accel if turning else model.linear_accel
+        n = max(4, ceil(max(2*abs(amount)/speed, sqrt(2*pi*abs(amount)/accel))/DT)+1)
+        if n*DT > 30:
+            return None
+        rates = [(1-cos(2*pi*i/n))*amount/(n*DT) for i in range(1,n)] + [0.]
+        return [Twist(w=v) if turning else Twist(v=v) for v in rates]
+    segments = (stroke(first, True), stroke(hypot(rel.x+run, rel.y)), stroke(-heading, True), stroke(run))
+    if any(s is None for s in segments) or sum(map(len, segments))*DT > 30:
+        return
+    commands = [cmd for segment in segments for cmd in segment]
+    return _preview(field, model, pose, state, commands, 0., insert=len(commands)-len(segments[-1]))
+
+
 def smooth_approach(field, model, pose, state):
     """Prefer a single closing motion. Check the full sweep before executing."""
     if (model.name != 'differential' or state.twist != STOP
@@ -247,7 +282,7 @@ def smooth_approach(field, model, pose, state):
         return
     entry = field.entry
     if entry:
-        if not ((field.station and entry.get('strategy') == 'normal') or
+        if not (entry.get('strategy') == 'normal' or
                 (field.auto_axis and entry.get('strategy') == 'point_axis')):
             return
         if entry['lateral_m'] or entry['back_m'] <= 0:
@@ -256,6 +291,12 @@ def smooth_approach(field, model, pose, state):
         return
     rel = model.base(field.destination).inverse().compose(pose)
     if abs(rel.x) < FINE_XY_M or abs(rel.yaw) > pi/2 or (entry and rel.x >= 0):
+        return
+    if entry and not field.station and entry.get('strategy') == 'normal':
+        # Preserve the frozen gate for a straight or already aligned entry.
+        if (getattr(field, 'join_free_stroke', False) and abs(rel.y) > FINE_XY_M
+                and abs(rel.yaw) > GATE_YAW_RAD):
+            return _free_gate(field, model, pose, state, rel)
         return
     if entry:
         # Reserve the end of the stroke for straight travel at the final yaw.

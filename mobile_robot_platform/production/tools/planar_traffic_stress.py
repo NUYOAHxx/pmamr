@@ -46,7 +46,7 @@ def site():
 
 def fixture(case):
     """The y=6.3 main aisle and the lateral spurs on this site's 25 mm grid."""
-    require(case in CASES+BURST+CHANNELS or case in ('ring_8','priority_cycle'), 'Unknown stress case')
+    require(case in CASES+BURST+CHANNELS or case in ('ring_8','priority_cycle','parked_priority'), 'Unknown stress case')
     members, paths, options = [], {}, []
 
     def add(*points, priority=0, heading=0., model='mecanum'):
@@ -57,13 +57,18 @@ def fixture(case):
         bases = [vehicle.base(Pose(*point, heading)) for point in points]
         paths[f'robot{len(members):02}'] = [[p.x, p.y] for p in bases]
 
-    if case == 'priority_cycle':
+    if case in ('priority_cycle','parked_priority'):
         add([2.4,5.82],[10.55,5.82],[7.9,5.82], priority=3)
         add([5.5,4.3],[5.5,6.87],[10.55,6.87],[5.5,6.87],[5.5,8.1], priority=2)
         add([10.55,5.82],[10.55,8.1], priority=1)
+        if case == 'parked_priority':
+            add([15.425,6.3])
         for m in members:
             m.update(precision_stop=True, settings=dict(clearance_m=dict(static=.1,vehicle=.05)))
-        return dict(members=members, paths=paths, fleet_protocol=2)
+        spec = dict(members=members, paths=paths, fleet_protocol=2)
+        if case == 'parked_priority':
+            spec['fleet_tour'] = dict(leg=1)
+        return spec
     if case in CHANNELS:
         bays = []
         if case == 'channel_detour':
@@ -136,7 +141,14 @@ def allocation(spec, grid, margin):
     members = spec['members']
     if spec.get('fleet_protocol') == 2:
         from vehicle_core.reservations import reserve
-        return dict(reservations=reserve(members, grid, []), fleet_protocol=2)
+        if spec.get('fleet_tour'):
+            # The last participant stays in every world tick. Only the
+            # movers have jobs that can generate an arrival token.
+            rules = reserve(members[:-1], grid, [])
+            rules[f'robot{len(members):02}'] = dict(hold=True, after=[], bay=None)
+        else:
+            rules = reserve(members, grid, [])
+        return dict(reservations=rules, fleet_protocol=2)
     if 'bays' in spec:
         require(members[0]['settings']['clearance_m'] == margin, 'Channel margin mismatch')
         evidence = {}
@@ -234,7 +246,8 @@ def simulate(case, grid, identity):
     released, running, completed = {}, {}, {}
     if schedule:
         book = RouteCoordinator(dict(members=spec['members'], reservations=schedule['reservations'],
-                                     settings=dict(clearance_m=gaps), fleet_protocol=schedule.get('fleet_protocol')), grid=grid)
+                                     settings=dict(clearance_m=gaps), fleet_tour=spec.get('fleet_tour'),
+                                     fleet_protocol=schedule.get('fleet_protocol')), grid=grid)
         retreat = schedule.get('pullout')
         if book.automatic:
             for car in cars.values():
@@ -243,7 +256,10 @@ def simulate(case, grid, identity):
             book.request(retreat['owner'], 'bay', retreat['out'], 0.)
         else:
             for n in cars:
-                book.request(n, 'goal', spec['paths'][n], 0.)
+                if n in book.holds:
+                    book.initial.discard(n)  # Same parked acknowledgement as nav2_planar.
+                else:
+                    book.request(n, 'goal', spec['paths'][n], 0.)
     trigger = None
     timings, cpu = [], []
     for tick in range(1, 18001):
@@ -304,7 +320,7 @@ def simulate(case, grid, identity):
                         book.request(peer, 'goal', spec['paths'][peer], end)
             elif not bay:
                 completed[n] = tick
-        if len(completed) == len(cars):
+        if len(completed) + len(book.holds) == len(cars):
             break
         if retreat and len(completed) == len(cars)-1 and not running:
             book.request(retreat['owner'], 'goal', retreat['resume'], tick*DT)
@@ -317,7 +333,7 @@ def simulate(case, grid, identity):
                      peer_brakes=car.case.peer_brakes, static_limits=car.guard.stats['limited'],
                      traffic=car.traffic)
         if schedule:
-            trace.update(routes=book.records[n], plan=book.records[n][-1]['path'],
+            trace.update(routes=book.records[n], plan=book.records[n][-1]['path'] if book.records[n] else [],
                          reservation=book.rules[n], checker=dict(xy_goal_tolerance=1e-5, yaw_goal_tolerance=.000174))
         traces.append(trace)
     data = dict(version=1, mode='offline_world_step', case=case, site=identity, dt=DT, reaction_s=REACTION_S,
@@ -338,7 +354,7 @@ def check_schedule(data, grid, gaps):
     require(data['schedule'] == expected, 'Channel allocation or wait graph changed')
     rules = expected['reservations']
     project = dict(members=spec['members'], reservations=rules, settings=dict(clearance_m=gaps),
-                   fleet_protocol=expected.get('fleet_protocol'))
+                   fleet_protocol=expected.get('fleet_protocol'), fleet_tour=spec.get('fleet_tour'))
     verify_routes(traces, project, grid=grid)
     retreat = expected.get('pullout')
     tokens = {t['robot']+':'+e['event']: e['seconds'] for t in traces for e in t['traffic']}
@@ -346,6 +362,14 @@ def check_schedule(data, grid, gaps):
     for item,t in zip(spec['members'], traces, strict=True):
         name, legs = t['robot'], t['routes']
         rule = rules[name]
+        if rule.get('hold'):
+            require(t['reservation'] == rule and not (legs or t['traffic'] or t['plan'])
+                    and len(t['samples']) == max(len(r['samples']) for r in traces),
+                    'Incomplete parked participant or unexpected departure')
+            commands[name] = [STOP]*len(t['samples'])
+            model = load_model(item['vehicle'])
+            parked.append((name, 0, inf, model.envelope_pose(Pose(*t['start_base']))))
+            continue
         is_owner = rule['bay'] is not None
         if expected.get('automatic'):
             expected_paths = [channel_path(spec,name,rule,leg['kind'], t['start_base'] if not i else
@@ -548,7 +572,7 @@ def verify(data, grid, identity):
     metrics = dict(case=case, vehicles=len(cars), ticks=ticks, simulated_s=ticks*DT, peak_moving=peak,
                 pair_ticks=ticks*len(cars)*(len(cars)-1)//2, intervention=interventions,
                 min_sample_gap_m=minimum_gap(traces,[c.case.model for c in cars.values()]),
-                completed=len(cars) if commands else 0, conflicts=len(schedule.get('conflicts', [])),
+                completed=sum(bool(t.get('routes')) for t in traces), conflicts=len(schedule.get('conflicts', [])),
                 wait_cycle=schedule.get('cycle', []), pullout=schedule.get('pullout'),
                 queued=sum(r['granted_s']>r['requested_s'] for r in legs),
                 max_wait_s=max((r['granted_s']-r['requested_s'] for r in legs),default=0.))
@@ -567,7 +591,7 @@ def verify(data, grid, identity):
                        conflicts=sum(a.conflicts(b, margin) for (n,a),(p,b) in combinations(actual,2) if n != p),
                        bay_grants=sorted([r['granted_s'],r['released_s'],t['robot']]
                                          for t in traces for r in t['routes'] if r['kind']=='bay'),
-                       arrivals=sorted([t['routes'][-1]['released_s'],t['robot']] for t in traces))
+                       arrivals=sorted([t['routes'][-1]['released_s'],t['robot']] for t in traces if t['routes']))
     return metrics
 
 
@@ -580,16 +604,19 @@ def main():
     suite = parser.add_mutually_exclusive_group()
     suite.add_argument('--ring', action='store_true', help='Exercise the eight-vehicle wait cycle separately')
     suite.add_argument('--channels', action='store_true', help='Exercise online grants and two wait cycles')
+    suite.add_argument('--parked-priority', action='store_true', help='Three moving vehicles and one parked tour member')
     suite.add_argument('--priority', action='store_true', help='Resolve a priority cycle with ordinary protocol 2')
     suite.add_argument('--burst', action='store_true', help='Simultaneous conflicts, up to 16 braking vehicles')
     args = parser.parse_args()
     root = args.output or args.verify or args.compare_brakes
-    if args.compare_brakes and (args.ring or args.channels or args.priority):
+    if args.compare_brakes and (args.ring or args.channels or args.priority or args.parked_priority):
         parser.error('This suite has no braking probes')
     grid, identity = site()
     cases = ('ring_8',) if args.ring else BURST if args.burst else CHANNELS if args.channels else CASES
     if args.priority:
         cases = ('priority_cycle',)
+    if args.parked_priority:
+        cases = ('parked_priority',)
     summary = dict(mode='offline_world_step', nav2_closed_loop=False, site=identity, dt=DT, cases=[])
     if args.output:
         root.mkdir(exist_ok=True, parents=True)

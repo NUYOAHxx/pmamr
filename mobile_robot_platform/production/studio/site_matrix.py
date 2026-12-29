@@ -19,7 +19,7 @@ from tools.planar_matrix import result
 from vehicle_core.model import MODELS, Pose, wrap
 from vehicle_core.nav_config import station_strategies
 from .planar import Trial, advance_route, project_leg
-from .planar_evidence import verify_fleet_readback, verify_project_trace
+from .planar_evidence import project_verdict, verify_fleet_readback
 from .point_matrix import BatchCapacity, run
 from .projects import Draft, Projects, SITE
 from .rehearsal import compile_project
@@ -99,7 +99,7 @@ def inspect(path, record, packet, model):
             trace.get('scene') != 'project' or trace.get('planner') != nav['planner'] or
             trace.get('controller') != nav['controller']):
         raise ValueError(f'{path.name}: 复核与原判定不同')
-    verify_project_trace(trace, packet, row['passed'])
+    project_verdict(row, trace, packet)
     audit = trace.get('navigation_readback') or {}
     if audit.get('status') == 'matched':
         frame = next(value for key, value in audit['observed'].items() if key.endswith('robot_base_frame'))
@@ -124,7 +124,9 @@ def inspect(path, record, packet, model):
         phase = '精停'
     read = audit.get('observed', {})
     guard = trace.get('navigation_guard') or {}
-    return trace, dict(outcome='通过' if row['passed'] else '失败', stage=phase, failure=errors,
+    return trace, dict(outcome='通过' if row['platform_passed'] else '失败', stage=phase,
+        failure=errors or row['acceptance'].get('reason', ''), task_passed=row['passed'],
+        platform_passed=row['platform_passed'],
         pose_source=kind, center_mm=distance, yaw_deg=angle,
         nav2=bool(trace.get('nav2_action_succeeded')), navigation_passed=bool(trace.get('navigation_passed')),
         handoff=bool(near.get('passed')), handoff_mm=1000*near['distance_m'] if near.get('passed') else None,
@@ -151,15 +153,17 @@ def execute(folder, draft, key, data, domain, capacity):
         start = time.monotonic()
         try:
             row = capacity.measure(run, path, packet, spec, domain)
-            if row['passed'] and data['continuous'] and i+1 < len(data['stops']):
+            if row.get('platform_passed') is True and data['continuous'] and i+1 < len(data['stops']):
                 advance_route(data, packet, json.loads(path.read_text()), True)
         except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
             row = dict(passed=False, failures=[str(exc)], exception=type(exc).__name__)
         row.update(key=key, domain=domain, test=label, name=name, wall=time.monotonic()-start)
         with path.with_suffix('.result').open('x') as out:
             json.dump(row, out, ensure_ascii=False, allow_nan=False)
-        print(domain, label, name, row['passed'], str(row['failures'])[:120], flush=True)
-        if data['continuous'] and not row['passed']:
+        ok = row.get('platform_passed') is True
+        reason = row['failures'] or (row.get('acceptance') or {}).get('reason', '')
+        print(domain, label, name, ok, str(reason)[:120], flush=True)
+        if data['continuous'] and not ok:
             break
 
 
@@ -195,9 +199,11 @@ def audit(folder, draft, key, data, model):
                            trace=path.parent.name+'/'+path.with_suffix('.log').name)
         else:
             trace, details = inspect(path, record, packet, model)
-            if data['continuous'] and record['passed'] and index+1 < len(data['stops']):
+            if 'acceptance' in record and record.get('platform_passed') is not details['platform_passed']:
+                raise ValueError(f'{path.name}: 平台复核与记录不符')
+            if data['continuous'] and details['platform_passed'] and index+1 < len(data['stops']):
                 advance_route(data, packet, trace, True)
-        if data['continuous'] and not record['passed']:
+        if data['continuous'] and not details.get('platform_passed'):
             stopped = station
         yield row | details
 

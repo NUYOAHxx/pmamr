@@ -15,7 +15,7 @@ import time
 from vehicle_core import course
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import point_strategies
-from .point_matrix import BatchCapacity, GOALS, SCENES, add_scene_argument, selected_sites, trial
+from .point_matrix import BatchCapacity, GOALS, SCENES, add_scene_argument, selected_sites, trial, trial_passed
 from .projects import Projects, SITE
 from .scenes import new_fab_layout
 
@@ -109,7 +109,8 @@ def main():
                     check_record(saved, row)
                 except ValueError as exc:
                     parser.error(str(exc))
-                if row.get('passed') is False and (not args.retry_mode or args.retry_mode == row['mode']):
+                failed = row.get('passed') is False or (scene == 'site' and row.get('platform_passed') is False)
+                if failed and (not args.retry_mode or args.retry_mode == row['mode']):
                     previous.add((row['model'], row['planner'], row['controller'], row['site'], row['mode']))
         if not previous:
             parser.error('no failed records to retry')
@@ -144,9 +145,10 @@ def main():
                 row.update(begin=start, end=time.time(), domain=domain, preset=strategy['nav_tuning'],
                            name=strategy['name'], preset_precision=strategy['precision_stop'])
                 print(json.dumps(row, allow_nan=False, ensure_ascii=False), file=log, flush=True)
-                ok = row.get('preflight' if args.check else 'passed') is True
+                ok = row.get('preflight') is True if args.check else trial_passed(row)
                 failed += not ok
-                print(domain, key, ok, str(row.get('failures', []))[:110], flush=True)
+                reason = row.get('failures') or (row.get('acceptance') or {}).get('reason', '')
+                print(domain, key, ok, str(reason)[:110], flush=True)
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         return int(bool(sum(pool.map(lane, domains))))
 

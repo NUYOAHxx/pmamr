@@ -135,6 +135,8 @@ def audit_trial(row, trace, fields, changes, defaults=None):
 
 
 def admissible(row):
+    if row.get('scene') == 'site' and row.get('platform_passed') is not True:
+        return False
     if not (row.get('passed') and row.get('requested_precision') is not None and row.get('plugins_matched') and row.get('verified') and
             row.get('nav2_action_succeeded') and row.get('readback_status') == 'matched' and
             isinstance(row.get('max_sample_gap_ms'), (int, float)) and
@@ -151,7 +153,8 @@ def admissible(row):
         if not all(isinstance(v, (float, int)) and math.isfinite(v) and v >= 0.
                    for v in ((row.get(stage) or {}).get(k) for k in ('center_mm', 'yaw_deg'))):
             return False
-    xy, yaw = arrival_limits(None if row.get('precision_started') else row.get('arrival_profile'))
+    strict = row.get('scene') == 'site' or row.get('precision_started')
+    xy, yaw = arrival_limits(None if strict else row.get('arrival_profile'))
     if row['final']['center_mm'] > xy*1000 or row['final']['yaw_deg'] > math.degrees(yaw):
         return False
     if row['site'] in HEADING_SITES:

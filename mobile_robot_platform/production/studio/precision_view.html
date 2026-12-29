@@ -53,9 +53,11 @@ function render(){
   $('poses').textContent='起点 '+pose(batch.start)+'。空旷点 '+pose(batch.goals[0])+'。近障点 '+pose(batch.goals[1])+'。'
   $('map').hidden=!batch.map_hashes
   $('hashes').textContent=Object.entries(batch.map_hashes||{}).map(([path,hash])=>path+'  '+hash).join('\n')
-  $('limits').textContent=batch.off_profile==='point-3mm-v1'
-    ? '关精停 ≤ 3 mm / 3°，开精停 ≤ 0.01 mm / 0.01°。'+(batch.updated_off?'同图分批实测，开启列沿用原严格验收批次。':'')
-    : '两种模式均要求 ≤ 0.01 mm / 0.01°。'
+  $('limits').textContent=batch.scene==='site'
+    ? '平台通过要求原目标中心 ≤ 0.01 mm、航向 ≤ 0.01°、停稳 ≥ 0.5 s、静态净距 ≥ 100 mm、心跳 ≤ 250 ms。关闭精停的 3 mm / 3° 仅作单点对照。缺少平台复核的历史成绩不计通过。'
+    : '历史合成地图按原任务统计。'+(batch.off_profile==='point-3mm-v1'
+      ? '关精停 ≤ 3 mm / 3°，开精停 ≤ 0.01 mm / 0.01°。'+(batch.updated_off?'同图分批实测，开启列沿用原严格验收批次。':'')
+      : '两种模式均要求 ≤ 0.01 mm / 0.01°。')
   const rows=batch.groups.filter(r=>
     ['model','controller'].every(id=>!$(id).value||r[id]===$(id).value)&&
     (!$('reason').value||kinds.some(k=>r.runs[k+'first'][0]===$('reason').value))&&
@@ -74,9 +76,9 @@ function details(){
   const pair=(v,a)=>v.slice(a,a+2).map(n=>n==null?'—':+n.toFixed(6)).join(' / ')
   const cards=kinds.map((k,i)=>{
     const v=r.runs[k+'first'],retry=r.runs[k+'serial']
-    return `<div class="tile"><b>${titles[i]}　${esc(v[0])}</b>${line('路径终点',pair(v,9))}${line('到达判据',pair(v,7))}${line('导航末帧',pair(v,1))}${line('最终观测',pair(v,3))}${line('导航 / 精停 s',[v[5],v[6]].map(n=>n==null?'—':n.toFixed(2)).join(' / '))}${retry?line('串行复测',esc(retry[0])):''}${v[11].length?`<details><summary>失败记录</summary><code>${esc(v[11].join(' · '))}</code></details>`:''}</div>`
+    return `<div class="tile"><b>${titles[i]}　${esc(v[0])}</b>${line('路径终点',pair(v,9))}${line('Nav2 交接容差',pair(v,7))}${line('导航末帧',pair(v,1))}${line('最终观测',pair(v,3))}${line('导航 / 精停 s',[v[5],v[6]].map(n=>n==null?'—':n.toFixed(2)).join(' / '))}${retry?line('串行复测',esc(retry[0])):''}${v[11].length?`<details><summary>失败记录</summary><code>${esc(v[11].join(' · '))}</code></details>`:''}</div>`
   })
-  $('detail').innerHTML=`<h3>${esc(r.model)} · ${esc(r.name)}</h3><p>中心误差 mm / 航向误差 °，未通过时为最后观测值。到达判据是对路径末端的底盘参考点容差。</p><div class="tiles">${cards.join('')}</div>
+  $('detail').innerHTML=`<h3>${esc(r.model)} · ${esc(r.name)}</h3><p>中心误差 mm / 航向误差 °，未通过时为最后观测值。交接容差用于路径末端的底盘参考点。平台验收使用原目标的车身中心。</p><div class="tiles">${cards.join('')}</div>
   <details open><summary>节点参数 · ${r.params.length} 项</summary><code>${r.plugins.map(esc).join('<br>')}</code>
   <p>探针列为 Jazzy 在指定插件和最少装配下省略该字段的读回值，空白表示没有可比值。节点声明表示未显式写入，部分值随窗口等配置变化。开关两侧来源不同时分别标注。</p>
   <div class="filters"><input id="search" placeholder="搜索参数和中文说明" aria-label="搜索参数"><select id="origin" aria-label="参数来源"><option value="">全部读回</option><option>单点预设</option><option>交接策略</option><option>平台生成</option><option>试验地图</option><option>节点声明</option><option>写入值与默认不同</option><option>写入值与默认相同</option><option>开关值不同</option></select></div>
