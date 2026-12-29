@@ -89,7 +89,12 @@ def transfer(stream, size, output=None):
     return checksum.hexdigest()
 
 
-def verify_tree(root, tree):
+def ignored(name, ignore):
+    """Paths under an excluded prefix are left out of the manifest and allowed as extras."""
+    return any(name == prefix or name.startswith(prefix + '/') for prefix in ignore)
+
+
+def verify_tree(root, tree, ignore=()):
     """A clean exported subtree only, including unchanged files and executable bits."""
     require(not root.is_symlink() and root.is_dir(), f'Expected a real directory: {root}')
     dirs = {parent.as_posix() for name in tree for parent in Path(name).parents}
@@ -99,8 +104,12 @@ def verify_tree(root, tree):
             name = path.relative_to(root).as_posix()
             info = path.lstat()
             if stat.S_ISDIR(info.st_mode):
-                require(name in dirs, f'Unexpected directory: {name}')
-                pending.append(path)
+                if name in dirs:
+                    pending.append(path)
+                    continue
+                require(ignored(name, ignore), f'Unexpected directory: {name}')
+                continue
+            if name not in tree and ignored(name, ignore):
                 continue
             require(stat.S_ISREG(info.st_mode) and name in tree, f'Unexpected file or link: {name}')
             mode, size, checksum = tree[name]
@@ -215,20 +224,21 @@ def receive(index):
             require(canonical(manifest) == raw and manifest['release'] == index['release'],
                     'Noncanonical or mismatched release')
             base, target = manifest['base'], manifest['target']
+            ignore = tuple(manifest['release'].get('ignore', []))
             validate_tree(base)
             validate_tree(target)
             if args.action == 'apply':
                 source = args.directory
                 require(source.resolve() not in new_path(args.output).parents, 'Output inside baseline')
-                verify_tree(source, base)
+                verify_tree(source, base, ignore)
                 with new_tree(args.output) as dest:
                     restore(payload, base, target, source, dest)
-                    verify_tree(dest, target)
-                    verify_tree(source, base)
+                    verify_tree(dest, target, ignore)
+                    verify_tree(source, base, ignore)
             else:
                 restore(payload, base, target)
                 if args.action.startswith('verify-'):
-                    verify_tree(args.directory, base if args.action == 'verify-base' else target)
+                    verify_tree(args.directory, base if args.action == 'verify-base' else target, ignore)
                 elif args.action == 'join':
                     bundle.seek(0)
                     with args.output.open('xb') as out:
@@ -265,7 +275,7 @@ class Repository:
     def revision(self, ref):
         return self.git('rev-parse', '--verify', '--end-of-options', ref+'^{commit}').decode().strip()
 
-    def snapshot(self, commit, originals=None, delta=None):
+    def snapshot(self, commit, originals=None, delta=None, ignore=()):
         # Query immutable trees, never the index, working files, attributes or checkout filters.
         root = commit + ':' + self.prefix if self.prefix else commit + '^{tree}'
         tree_id = self.git('rev-parse', '--verify', root).decode().strip()
@@ -279,6 +289,7 @@ class Repository:
             require(kind == 'blob' and mode in ('100644', '100755'), f'Unsupported Git mode {mode}: {name}')
             require(name not in records, f'Duplicate file: {name}')
             records[name] = mode, oid
+        records = {name: value for name, value in records.items() if not ignored(name, ignore)}
         safe_names(records)
         tree = {}
         with subprocess.Popen(self.command + ['cat-file', '--batch'], env=self.env,
@@ -321,12 +332,14 @@ def write_parts(out, bundle, index, limit):
     index['text_sha256'] = text_hash.hexdigest()
 
 
-def build(repo, start, end, out, limit):
+def build(repo, start, end, out, limit, ignore=()):
     with tempfile.TemporaryFile() as delta, tempfile.TemporaryFile() as bundle:
-        base_id, base, originals = repo.snapshot(start)
-        target_id, target, _ = repo.snapshot(end, originals, delta)
+        base_id, base, originals = repo.snapshot(start, ignore=ignore)
+        target_id, target, _ = repo.snapshot(end, originals, delta, ignore)
         release = dict(format='MRP-DELTA-1', subtree=repo.prefix, base=start, target=end,
                        base_tree=base_id, target_tree=target_id)
+        if ignore:
+            release['ignore'] = sorted(ignore)
         manifest = canonical(dict(release=release, base=base, target=target))
         delta.seek(0)
         with lzma.LZMAFile(bundle, 'wb', preset=6) as archive:
@@ -365,13 +378,23 @@ def main(argv=None):
     parser.add_argument('--target', default='HEAD')
     parser.add_argument('--output', required=True, type=Path, help='new directory outside production')
     parser.add_argument('--part-kib', type=int, default=512)
+    parser.add_argument('--exclude', action='append', default=[], metavar='PATH',
+                        help='leave a path prefix out of both trees, repeatable (e.g. dist)')
     args = parser.parse_args(argv)
     require(1 <= args.part_kib <= 512, 'Choose 1..512 KiB')
+    ignore = []
+    for item in args.exclude:
+        name = item.rstrip('/')
+        require(bool(re.fullmatch(r'[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*', name))
+                and all(part not in ('.', '..', '.git') for part in name.split('/')),
+                f'Unsafe exclude path: {item!r}')
+        ignore.append(name)
+    ignore = tuple(sorted(set(ignore)))
     require(args.production.resolve() not in new_path(args.output).parents, 'Output inside production')
     repo = Repository(args.production)
     start, end = repo.revision(args.base), repo.revision(args.target)
     with new_tree(args.output) as out:
-        build(repo, start, end, out, args.part_kib * 1024)
+        build(repo, start, end, out, args.part_kib * 1024, ignore)
 
 
 if __name__ == '__main__':
