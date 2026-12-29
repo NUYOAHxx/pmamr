@@ -548,7 +548,7 @@ def create_app(home, runs, courses=(), archives=(), usd_files=(), robots=(), *, 
     @app.post("/api/site-stations")
     def search_site_stations(draft: Draft, closest: bool = False, robust: bool = True):
         from .site_stations import site_stations
-        return site_stations(store, draft, closest=closest, robust=closest and robust, reserve_gate=True)
+        return site_stations(store, draft, closest=closest, robust=closest and robust, reserve_gate=False)
 
     @app.post("/api/station-fit")
     def station_fit(draft: Draft):

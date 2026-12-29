@@ -15,6 +15,7 @@ from tools.planar_field import (HEARTBEAT_S, PROJECT_HOLD_S, STANDARD_CLEARANCE_
 from vehicle_core.drive import Actuation, motion_step
 from tools.planar_guard import NavigationGuard
 from tools import planar_handoff as handoff
+from tools.planar_stop_settling import station_brake_enabled, station_demand
 from vehicle_core.model import Pose, Twist as Demand
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import (arrival_limits, check_navigation_identity, effective_travel_policy,
@@ -392,6 +393,9 @@ def participant(node, case, call):
     near = {}
     fine_step = None
     fine_active = False
+    station_checker = None
+    brake_counts = dict(follow_path=0, settling=0)
+
     def advance(now):
         nonlocal previous, previous_cpu
         if planning_exit:
@@ -429,6 +433,12 @@ def participant(node, case, call):
             raise RuntimeError("Motion requested while parked or awaiting corridor release")
         if not all(map(math.isfinite, demand.vector)) or (not case.model.holonomic and abs(demand.vy) > 1e-6):
             raise ValueError('Invalid body command')
+        if station_checker is not None:
+            limited = station_demand(phase, demand, state.twist, case.model,
+                                     field.errors(x, y, yaw), station_checker)
+            if limited != demand:
+                brake_counts[phase] += 1
+                demand = limited
         # Brake through the actuator and both guards. Keep recording the real
         # ROS outputs; a synthetic zero cannot establish a stopped handoff.
         demand = rise.apply(Demand() if near else demand, dt)
@@ -730,7 +740,14 @@ def participant(node, case, call):
                 if assess(alternate, corridor['candidate'], plan['start'], plan['goal']) is not None:
                     raise ValueError('临时绕行后车身扫掠仍受限')
                 corridor['rerouted'] = True
-            from tools.planar_corridor import align_to_route
+            from tools.planar_corridor import align_to_route, center_bends
+            centered = None
+            if case.project.get('center_bends') == 'trial-v1':
+                centered = center_bends(alternate if conflict is not None else original_field,
+                                        case.project, plan['path'], plan['start'], plan['goal'])
+            if centered:
+                corridor['before_centering'] = plan['path']
+                plan['path'] = centered
             align = align_to_route(alternate if conflict is not None else original_field,
                                    case.project, plan['start'], plan['path'])
             if align:
@@ -817,6 +834,8 @@ def participant(node, case, call):
         report['straight_plan'] = straight_plan_metrics(report, case.model)
 
     def validate_arrival(report):
+        if station_checker is not None:
+            report['platform_mppi_brake_steps'] = brake_counts.copy()
         if 'samples' not in report:
             record_navigation(report)
         if case.project and field.direction:
@@ -908,7 +927,8 @@ def participant(node, case, call):
 
     def navigate(destination):
         nonlocal path, tracking_since, sampled, selector, phase, turn_evidence, approach
-        nonlocal raw_path, correction
+        nonlocal raw_path, correction, station_checker
+        station_checker = None
         path = raw_path = correction = None
         if case.project:
             from vehicle_core.travel import TravelLimiter
@@ -1051,6 +1071,8 @@ def participant(node, case, call):
             tracking_since = None
             steering.clear()
             probe = None
+            if destination is target and station_brake_enabled(case, field):
+                station_checker = nav_parameters(case)['controller_server']['ros__parameters']['goal_checker']
             if (destination is target and case.project and case.precision
                     and not case.project.get('strict_handoff')
                     and (reservation is None or (case.project.get('fleet_protocol') == 2

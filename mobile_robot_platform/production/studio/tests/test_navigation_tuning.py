@@ -23,6 +23,12 @@ class ScreeningScenes(unittest.TestCase):
         self.assertTrue(admissible(dict(row, platform_passed=True)))
         self.assertFalse(admissible(dict(row, platform_passed=True, final=dict(center_mm=2., yaw_deg=1.))))
 
+        point = dict(row, platform_passed=False, arrival_profile='point-1mm-v2',
+                     acceptance=dict(point_profile='point-1mm-v2', point_passed=True))
+        self.assertTrue(admissible(dict(point, final=dict(center_mm=1., yaw_deg=1.))))
+        self.assertFalse(admissible(dict(point, final=dict(center_mm=1.001, yaw_deg=0.))))
+        self.assertFalse(admissible(dict(point, acceptance={})))
+
     def test_screen_and_challenge_are_separate_on_each_map(self):
         model = MODELS['mecanum']
         for heading in (False, True):

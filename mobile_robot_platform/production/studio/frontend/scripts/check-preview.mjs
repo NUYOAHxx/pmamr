@@ -235,10 +235,10 @@ try {
       window.compiledDraft.members[1].controller === 'dwb' &&
       window.compiledDraft.members[1].settings.nav_tuning.graceful_slowdown_m == null`, 'Preset not isolated to selected car')
     await click('仅车 1')
-    await waitFor(evaluate, `window.compiledDraft.arrival_profile === 'point-3mm-v1' &&
+    await waitFor(evaluate, `window.compiledDraft.arrival_profile === 'point-1mm-v2' &&
       !window.compiledDraft.members && !${toggle} && [window.mapInput, window.navInput].every(d =>
         d.mode === 'single' && d.precision_stop === false && !d.fleet_plan) &&
-      document.querySelector('#navInspector')?.textContent.includes('位置 ≤ 3 mm')`, 'Fleet precision leaked into isolated job')
+      document.querySelector('#navInspector')?.textContent.includes('车身中心 / 航向 ≤ 1 mm / 1°')`, 'Fleet precision leaked into isolated job')
     await click('全队')
     await waitFor(evaluate, fleetReady(true), 'Did not restore fleet precision')
     await evaluate(`(() => {

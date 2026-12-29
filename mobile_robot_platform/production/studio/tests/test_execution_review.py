@@ -172,13 +172,13 @@ class ExecutionReview(TestCase):
         self.assertTrue(row['fixed_verified'])
         self.assertIn('usd', row['blockers'])
         self.assertEqual(row['machine_roots'], 0)
-        self.assertEqual(row['acceptance']['planar_mm_deg'], [3., 3.])
+        self.assertEqual(row['acceptance']['planar_mm_deg'], [1., 1.])
         self.assertEqual(row['acceptance']['formal_mm_deg'], [.01, .01])
         self.assertIn('arrival_limits', row['execution_blockers'])
         self.assertFalse(row['formal_run_blockers'])
         params, = row['navigation']
         self.assertEqual(params['changes']['controller_server.goal_checker.xy_goal_tolerance'],
-                         dict(planar=.003, formal=.00001))
+                         dict(planar=.001, formal=.00001))
         for side in ('planar', 'formal'):
             self.assertEqual(len(params[side]['costmaps']), 2)
             for costmap in params[side]['costmaps'].values():
@@ -503,15 +503,70 @@ class FormalSitePreflight(TestCase):
         with self.assertRaisesRegex(ValueError, '心跳'):
             navigation_stop(trace)
         def clock(stamp_ns, elapsed):
-            owner = Ownership('test', self.case.model)
+            owner = Ownership('test', self.case.model, feedback_timeout=course.feedback_timeout(self.case))
             owner.connected = True
             owner.check_clock(0, 0.)
             owner.check_clock(stamp_ns, elapsed)
             return owner.fault
-        self.assertIsNone(clock(50_000_000, .250001))
+        self.assertIsNone(clock(50_000_000, .250))
+        self.assertIn('stalled', clock(50_000_000, .250001))
+        self.assertIn('stalled', clock(0, .250001))
         self.assertIn('skipped', clock(50_000_001, .1))
         self.assertIn('stalled', clock(50_000_000, course.FEEDBACK_TIMEOUT + .000001))
         self.assertIn('heartbeat', self.inspect(play=True)['acceptance_blockers'])
+
+    def test_site_feedback_lease_expires_before_queued_renewal(self):
+        from vehicle_core.protocol import Ownership
+        timeout = course.feedback_timeout(self.case)
+        self.assertEqual(timeout, .25)
+        owner = Ownership('test', self.case.model, feedback_timeout=timeout, low_rtf=True)
+        owner.connected, owner.phase, owner.stamp = True, 'ready', 250_000_000
+        owner.target(.25)
+        self.assertIsNone(owner.fault)
+        self.assertFalse(owner.receive(dict(seq=1, kind='heartbeat', ack_ns=owner.stamp), .250001, None))
+        self.assertIn('acknowledgement lost', owner.fault)
+        self.assertEqual(owner.ack, 0)
+
+    def test_site_raw_heartbeat_includes_transition_and_rejects_missing_evidence(self):
+        from vehicle_core.telemetry import diagnostics
+        settings = dict(self.case.settings, site_yaml=str(self.case.assets['map_yaml']))
+        settings.pop('map_yaml', None)
+        settings.pop('map_pgm', None)
+        self.assertEqual(course.feedback_timeout(settings), .25)
+        samples = [dict(phase=phase, stamp_ns=i*10_000_000, wall_ns=1+i*250_000_000,
+                        sweep_log=dict(static=None), source_ns=None, wire_ms=[])
+                   for i, phase in enumerate(('ready', 'nav', 'nav_stop', 'settle'))]
+        self.assertEqual(diagnostics(samples, settings, None)['frame_max_ms'], 250.)
+        self.assertEqual(diagnostics(samples, settings, None)['site_heartbeat_max_ns'], 250_000_000)
+        with self.assertRaisesRegex(ValueError, 'sweep'):
+            diagnostics([dict(phase=s['phase'], wall_ns=s['wall_ns']) for s in samples], settings, None)
+        for wall in (None, True, 0, 1, 250_000_002):
+            with self.subTest(wall=wall), self.assertRaisesRegex(ValueError, 'heartbeat'):
+                diagnostics([samples[0], dict(samples[1], wall_ns=wall), *samples[2:]], settings, None)
+        with self.assertRaisesRegex(ValueError, 'heartbeat'):
+            diagnostics([], settings, None)
+
+    def test_site_patrol_rejects_ordinary_point_before_advancing(self):
+        from vehicle_core.patrol import check_arrival
+        case = self.case
+        with patch.dict(case.settings, comparison=dict(target={})):
+            for mm, deg in ((.0099, .0099), (.0101, 0.), (0., .0101)):
+                pose = Pose(case.goal.x + mm/1000, case.goal.y, case.goal.yaw + math.radians(deg))
+                world = case.map_from_world.inverse().compose(case.model.base(pose))
+                if mm < .01 and deg < .01:
+                    check_arrival(case, world, {})
+                else:
+                    with self.assertRaisesRegex(ValueError, 'patrol stop'):
+                        check_arrival(case, world, {})
+
+    def test_versioned_point_limits_do_not_change_precision_or_handoff(self):
+        for name in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
+            options = nav.graceful_profile(MODELS[name])['nav_tuning']
+            self.assertFalse({'goal_xy_m', 'goal_yaw_rad'}.intersection(options))
+        self.assertEqual(nav.POINT_ARRIVAL, 'point-1mm-v2')
+        self.assertEqual(nav.arrival_limits('point-1mm-v2'), (.001, math.radians(1.)))
+        self.assertEqual(nav.arrival_limits('point-3mm-v1'), (.003, math.radians(3.)))
+        self.assertEqual(nav.arrival_limits(), (.00001, math.radians(.01)))
 
     def test_platform_verdict_cannot_promote_ordinary_point_to_formal_acceptance(self):
         """Exercise current Studio verdict with a synthetic SITE trace and generated readback."""
@@ -555,7 +610,7 @@ class FormalSitePreflight(TestCase):
         self.assertEqual(good['acceptance']['heartbeat_s'], .250)
         self.assertEqual((good['acceptance']['xy_m'], good['acceptance']['yaw_rad']),
                          audit.formal_limits(self.case.settings))
-        for change in (dict(mm=.0101), dict(deg=.0101), dict(mm=2.99, deg=2.99),
+        for change in (dict(mm=.0101), dict(deg=.0101), dict(mm=.99, deg=.99),
                        dict(gap=250.001), dict(arrival_contract=None), dict(clearance_failure=True)):
             row = verdict(**change)
             self.assertTrue(row['task_passed'] and row['point_comparison_passed'])
@@ -677,7 +732,7 @@ class FormalSitePreflight(TestCase):
         self.assertFalse(target.exists())
 
     def test_preview_only_fields_cannot_survive_as_inert_formal_settings(self):
-        for change in (dict(planar_profile='graceful-v1'), dict(strict_handoff=True),
+        for change in (dict(arrival_profile='point-3mm-v1'), dict(planar_profile='graceful-v1'), dict(strict_handoff=True),
                        dict(comparison=dict(arrival_profile=nav.POINT_ARRIVAL)),
                        dict(fleet=dict(reservations={'robot01': {'after': []}}))):
             with self.subTest(change=change), patch.dict(self.case.settings, change), self.assertRaises(ValueError):
@@ -686,6 +741,10 @@ class FormalSitePreflight(TestCase):
     def test_nmpc_generated_handoff_cannot_replace_a_strict_request(self):
         draft = self.draft.model_copy(update=dict(model='dual_steer', controller='nmpc'))
         _, case = next(audit._single(self.store, draft, self.parent))
+        for xy, yaw in ((nav.POINT_XY_M, nav.POINT_YAW_RAD), (nav.HANDOFF_XY_M, nav.HANDOFF_YAW_RAD)):
+            with patch.dict(case.settings, nav_tuning=dict(goal_xy_m=xy, goal_yaw_rad=yaw)), \
+                    self.assertRaisesRegex(ValueError, 'NMPC 正式直达'):
+                course.formal_parameters(case)
         for defect in ('terminal_band', 'xy', 'yaw', 'controller'):
             params = course.formal_parameters(case)
             server = params['controller_server']['ros__parameters']

@@ -184,7 +184,7 @@ class SceneTest(unittest.TestCase):
             self.assertEqual(raw['settings']['nav_tuning']['goal_xy_m'], .003)
             self.assertFalse(raw['entries'])
             self.assertEqual(compile_project(self.store, draft, _axis_v1_replay=True)[0]['goal_mm'], .005)
-            self.assertEqual(original['goal_yaw_rad'], .00004)
+            self.assertNotIn('goal_yaw_rad', original)
             self.assertEqual(tuple(raw['stops'][0][1]), draft.goal)
             implicit = draft.model_copy(update=dict(single_goal=False, stops=[],
                 nav_tuning=dict(original, local_resolution_m=.025, local_decay=4., collision_horizon_s=1.5)))
@@ -332,7 +332,8 @@ class SceneTest(unittest.TestCase):
         draft.hybrid_approach = 'reserve'
         reserved = compile_project(self.store, draft)[0]
         self.assertNotIn('controller_turn', reserved)
-        self.assertEqual(reserved['goal_mm'], initial['goal_mm'])
+        self.assertEqual(reserved['arrival_mm'], initial['arrival_mm'])
+        self.assertEqual(reserved['goal_mm'], .005)
         draft.hybrid_approach = None
         self.assertEqual(compile_project(self.store, draft)[0]['key'], initial['key'])
 

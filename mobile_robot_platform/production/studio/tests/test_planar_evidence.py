@@ -158,6 +158,8 @@ class PlanarEvidence(unittest.TestCase):
                   patch('studio.planar_evidence.verify_fleet_readback')):
                 project_verdict(row, dict(trace, **(update or {})), packet)
             self.assertTrue(row['task_passed'] and row['point_comparison_passed'])
+            if not update:
+                self.assertTrue(row['acceptance']['point_passed'])
             return row['platform_passed']
         self.assertTrue(score())
         self.assertFalse(score((.001, .0001)))
@@ -184,9 +186,12 @@ class PlanarEvidence(unittest.TestCase):
                         elapsed_s=0., settle_s=0., arrival_profile=POINT_ARRIVAL,
                         navigation_outcome=dict(center_error_m=distance, yaw_error_rad=radians(angle)))
 
-        good = trace(.00299, 2.99)
+        legacy = 'point-3mm-v1'
+        verify_arrival_samples(dict(trace(.00299, 2.99), arrival_profile=legacy),
+                               dict(packet, arrival_profile=legacy), model)
+        good = trace(.00099, .99)
         verify_arrival_samples(good, packet, model)
-        for invalid in (trace(.00301, 0), trace(.0, -3.01), dict(good, samples=good['samples'][:-1]),
+        for invalid in (trace(.00101, 0), trace(.0, -1.01), dict(good, samples=good['samples'][:-1]),
                         dict(good, arrival_profile=None), dict(good, precision={'passed': True})):
             with self.assertRaises(ValueError):
                 verify_arrival_samples(invalid, packet, model)
@@ -206,6 +211,9 @@ class PlanarEvidence(unittest.TestCase):
         tr = dict(columns=['seconds', 'x', 'y', 'yaw', 'v', 'vy', 'w'], plan=[[0, 0]], at_success=True,
                   samples=[[i/60, pose.x, pose.y, pose.yaw, 0., 0., 0.] for i in range(31)],
                   elapsed_s=0., settle_s=0., navigation_passed=False, failures=['settled pose outside tolerance'])
+        self.assertIsNone(point_stop_comparison(tr, packet, model))
+        self.assertIsNone(point_stop_comparison(tr, dict(packet, arrival_profile='point-1mm-v2'), model))
+        packet['arrival_profile'] = 'point-3mm-v1'
         measured = point_stop_comparison(tr, packet, model)
         self.assertAlmostEqual(measured['center_error_m'], .002)
         self.assertAlmostEqual(measured['yaw_error_rad'], .04)
@@ -512,7 +520,7 @@ class GracefulProject(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(preview['stops']), 4 if route else 2)
                     self.assertEqual(preview['continuous'], bool(route))
                     self.assertLessEqual(preview['goal_mm'], .01)
-                    self.assertAlmostEqual(preview['goal_mm'], draft['nav_tuning']['goal_xy_m'] * 1000)
+                    self.assertAlmostEqual(preview['goal_mm'], 0.01)
                 gate = await client.post('/api/planar/preview', json=dict(draft, entry_mm=400))
                 self.assertEqual(gate.status_code, 200, gate.text[:240])
                 self.assertTrue(gate.json()['precision_stop'])

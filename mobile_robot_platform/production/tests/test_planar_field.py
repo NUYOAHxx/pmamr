@@ -28,9 +28,9 @@ class TestPlanarField(unittest.TestCase):
                           dict(options=dict(terminal_range_m=.3))]:
             self.assertIn('Centre outside requested navigation tolerance', check(**overrides))
         wide = dict(xy_goal_tolerance=.1, yaw_goal_tolerance=.15)
-        self.assertEqual(check(.002, limits=wide, pose=dict(center_error_m=.003, yaw_error_rad=math.radians(3))), [])
-        for pose in [dict(outcome, center_error_m=.003001), dict(outcome, yaw_error_rad=math.radians(3.01))]:
-            self.assertIn('outside 3 mm', check(limits=wide, pose=pose)[0])
+        self.assertEqual(check(.002, limits=wide, pose=dict(center_error_m=.001, yaw_error_rad=math.radians(1))), [])
+        for pose in [dict(outcome, center_error_m=.001001), dict(outcome, yaw_error_rad=math.radians(1.01))]:
+            self.assertIn('outside 1 mm', check(limits=wide, pose=pose)[0])
         self.assertTrue(check(float('nan')))
         self.assertTrue(check(pose=dict(outcome, center_error_m=float('nan'))))
 

@@ -1,0 +1,39 @@
+{
+  "browser": "159.0.4402.72",
+  "base": "http://127.0.0.1:55906",
+  "errors": [],
+  "unequal2": {
+    "legs": 3,
+    "stops": 15,
+    "widths": [
+      {
+        "width": 1024,
+        "excess": 0
+      },
+      {
+        "width": 390,
+        "excess": 0
+      }
+    ],
+    "replayed": true,
+    "platform_passed": true,
+    "events_sha256": "b3a2c385ad4ee9ff170e7fbc8396a42cae9fd11d3a42f0ac1d6a7880f5671640"
+  },
+  "swap2": {
+    "legs": 2,
+    "stops": 10,
+    "widths": [
+      {
+        "width": 1024,
+        "excess": 0
+      },
+      {
+        "width": 390,
+        "excess": 0
+      }
+    ],
+    "replayed": true,
+    "platform_passed": true,
+    "events_sha256": "27ede2a813d14ec28592a54292290500ff8b52015c71d2b567f8d3838aa07077"
+  }
+}

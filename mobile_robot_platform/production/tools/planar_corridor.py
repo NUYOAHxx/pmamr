@@ -207,13 +207,24 @@ def verify(field, plan, packet=None):
                 raise ValueError('绕行起步转向与出口或扫掠证据不符')
         if packet is not None:
             check_maneuver(field, packet, plan)
-        if (points != proof.get('candidate') or not field.pose_free(Pose(*start)) or not field.pose_free(Pose(*goal))
+        candidate = [p[:2] for p in proof.get('before_centering', plan['path'])]
+        if (candidate != proof.get('candidate') or not field.pose_free(Pose(*start)) or not field.pose_free(Pose(*goal))
                 or dist(points[0],old[0]) > 2*field.map.resolution
                 or dist(points[-1],old[-1]) > 2*field.map.resolution):
             raise ValueError('绕行会改变出发点或目标')
         check_ends(field, points, start, goal)
-    elif {k: v for k, v in proof.items() if k != 'alignment'} != dict(version=1,rerouted=False):
+    elif {k: v for k, v in proof.items() if k not in ('alignment', 'before_centering')} != dict(version=1,rerouted=False):
         raise ValueError('未确认绕行证据')
+    if 'before_centering' in proof:
+        if not packet or packet.get('center_bends') != 'trial-v1':
+            raise ValueError('冻结任务未启用弯道调整试验')
+        original = proof['before_centering']
+        if (not isinstance(original, list) or len(original) != len(points)
+                or any(not isinstance(p, list) or len(p) != 4 or not all(map(isfinite,p)) for p in original)
+                or assess(field, [p[:2] for p in original], start, goal) is not None
+                or center_bends(field, packet, original, start, goal) != plan['path']):
+            raise ValueError('弯道净距调整与原始路径不符')
+        check_maneuver(field, packet, plan)
     if 'alignment' in proof and (not proof['rerouted'] or proof['alignment'].get('kind') == 'route'):
         align = proof['alignment']
         origin = align['origin']
@@ -224,3 +235,64 @@ def verify(field, plan, packet=None):
             raise ValueError('起步转向与预规划路线不符')
     if assess(field, points, start, goal) is not None:
         raise ValueError('下一段路径车身扫掠净距不足')
+
+
+def center_bends(field, packet, path, start, goal):
+    """Ease omni tracking near inside corners without changing gates or lanes.
+
+    Push away from the nearest occupied cell, taper over a body radius and
+    cap the displacement below half a body width. Exact sweeps, not this
+    heuristic, decide whether the modified line is admissible.
+    """
+    import numpy as np
+    if (not packet or not eligible(packet) or not field.model.holonomic
+            or packet['settings']['navigation']['controller'] not in ('dwb', 'graceful')
+            or packet['settings']['navigation']['planner'] not in ('navfn', 'smac2d', 'smac')
+            or (packet['settings']['navigation']['planner'] == 'smac'
+                and packet['settings']['navigation']['controller'] == 'graceful')):
+        return None
+    grid = field.map
+    cell, radius = grid.resolution, corner_radius(field)
+    xy = np.asarray([p[:2] for p in path], dtype=float)
+    arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
+    inner = np.minimum(arc, arc[-1]-arc)
+    if arc[-1] < 3*radius or len(path) > 10000:
+        return None
+    cells = np.frombuffer(grid.data, dtype=np.uint8).reshape(grid.height, grid.width)
+    room = radius + 2*cell
+    n = int(room/cell)+2
+    offsets = np.zeros_like(xy)
+    for i in np.flatnonzero(inner > radius):
+        x, y = grid.coordinates(*xy[i])
+        left, bottom = max(0, x-n), max(0, y-n)
+        rows, cols = np.nonzero(cells[bottom:y+n+1, left:x+n+1] != 1)
+        if not len(rows):
+            continue
+        delta = xy[i] - grid.origin[:2] - (np.column_stack((cols+left, rows+bottom))+.5)*cell
+        distances = np.sum(delta*delta, axis=1)
+        j = distances.argmin()
+        gap = sqrt(distances[j])
+        if 0 < gap < room:
+            offsets[i] = delta[j] * ((room-gap)/gap)
+    if not offsets.any():
+        return None
+    # Distance-weighted smoothing also works for nonuniform NavFn samples.
+    shifted = xy.copy()
+    for i in np.flatnonzero(inner > radius):
+        left, right = np.searchsorted(arc, [arc[i]-radius, arc[i]+radius])
+        weights = np.maximum(0., 1.-abs(arc[left:right]-arc[i])/radius)
+        shift = weights @ offsets[left:right] / weights.sum()
+        shifted[i] += shift * min(1., (inner[i]-radius)/radius,
+                                  field.model.width / (2*max(1e-9, hypot(*shift))))
+    changed = np.round(shifted, 7)
+    changed[inner <= radius] = xy[inner <= radius]
+    if np.max(np.linalg.norm(changed-xy, axis=1)) < cell:
+        return None
+    points = changed.tolist()
+    try:
+        if assess(field, points, start, goal) is not None:
+            return None
+        check_ends(field, points, start, goal)
+    except ValueError:
+        return None
+    return [p + original[2:] for p, original in zip(points, path, strict=True)]

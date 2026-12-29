@@ -344,7 +344,18 @@ class RouteCoordinator:
         parked_tour = (project.get('fleet_tour') and len(self.holds) == 1 and
                        all(self.members[n]['start'] == self.members[n]['target'] and
                            not self.rules[n]['after'] for n in self.holds))
-        self.resolve_priority = bool(not self.automatic and not self.exchange and (ordinary or parked_tour)
+        # A complete tour round has measured bases and a visit per participant.
+        # Never infer a moving roster from the round number alone.
+        tour = project.get('fleet_tour')
+        moving_tour = (not self.automatic and not self.exchange and not self.holds
+                       and isinstance(tour, dict) and tour.get('version') == 1
+                       and project.get('precision_stop') is True and all(
+                           m.get('robot') == n and m.get('precision_stop') is True
+                           and isinstance(m.get('visit'), dict) and m['visit'].get('center') == m['target']
+                           and m.get('base') and self.models[n].center(Pose(*m['base'])) == Pose(*m['start'])
+                           for n,m in self.members.items()))
+        self.resolve_priority = bool(not self.automatic and not self.exchange
+                                     and (ordinary or parked_tour or moving_tour)
                                      and project.get('fleet_protocol') == 2 and len(self.members) <= 4
                                      and len(self.members)-len(self.holds) >= 3)
         self.releases, self.stops = {}, {}

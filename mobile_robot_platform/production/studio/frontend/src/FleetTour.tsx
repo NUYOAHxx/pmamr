@@ -4,7 +4,7 @@ import { api, message, type Draft } from './api'
 import type { Props } from './Workspace'
 import './fleetTour.css'
 
-type Visit = { id: string; cycle: number } | null
+type Visit = { id: string; cycle: number; center: number[]; stage?: 'sync' | 'pullout' } | null
 type Reservation = { after: string[]; bay: number[] | null; bay_after?: string[]; channel?: number; hold?: boolean }
 type Passage = { kind: 'goal' | 'bay'; requested_s: number; granted_s: number; released_s: number; channel_after?: string[]; sweep_heading_rad?: number }
 type Preview = {
@@ -49,6 +49,7 @@ type Job = {
 type Status = { busy: boolean } & (Job | { state: 'idle' })
 
 function visitName(v: Visit) {
+  if (v?.stage) return v.id + '（中间停靠）· ' + v.center.slice(0, 2).map(n => n.toFixed(3)).join(', ') + ' m'
   return v ? v.id + (v.cycle > 1 ? ' · 第 ' + v.cycle + ' 圈' : '') : '驻车'
 }
 
@@ -201,7 +202,7 @@ export default function FleetTour({ draft, edit, visible, onLock }: Pick<Props, 
         <label><input type="checkbox" checked={plan.auto} disabled={pending || active}
           onChange={e => edit({ fleet_plan: { ...plan, auto: e.target.checked } })} />自动通道预约</label>
         <small>按实际规划路径放行。驻车车辆全程占位，有车驻车的轮次不自动换位。
-          {plan.jobs.length === 5 && '五车仅支持等长自动通道巡回，请勿设置退让位。'}
+          {plan.jobs.length === 5 && '五车须启用自动通道。短路线在到站前加同步精停，换位时单独安排退让轮。中间停靠不计作业务到站。'}
           {plan.supply && '模拟补料仅在确认互锁并停稳后，才可另派备用位退让。'}</small>
       </div>
       {plan.supply && <div className="tourNotice">

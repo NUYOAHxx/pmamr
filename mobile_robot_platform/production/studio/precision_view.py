@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 
+from vehicle_core.nav_config import POINT_ARRIVAL, POINT_PROFILES
 from .precision_report import encode, point_poses
 
 
@@ -32,6 +33,11 @@ def read(folder, suffix=''):
 
 def outcome(r):
     if r['passed'] == 'True':
+        if r.get('scene') == 'site' and r.get('arrival_profile') == POINT_ARRIVAL:
+            if (r.get('mode') != 'off' or r.get('precision_started') == 'True'
+                    or r.get('point_passed') not in ('True', 'False')):
+                return '未复核'
+            return '普通点通过' if r['point_passed'] == 'True' else '普通点未通过'
         if r.get('scene') == 'site' and r.get('platform_passed') != 'True':
             if r.get('platform_passed') != 'False':
                 return '未复核'
@@ -85,8 +91,8 @@ def paired_rows(folder, suffix, updated_off):
         if row['mode'] == 'on':
             yield row
     for row in read(updated_off, suffix):
-        if row['mode'] != 'off' or (not suffix and row.get('arrival_profile') != 'point-3mm-v1'):
-            raise ValueError('Expected a separately measured point-3mm-v1 off batch')
+        if row['mode'] != 'off' or (not suffix and row.get('arrival_profile') not in POINT_PROFILES):
+            raise ValueError('Expected a separately measured point-3mm-v1 or point-1mm-v2 off batch')
         yield row
 
 
@@ -114,7 +120,7 @@ def dataset(name, folder, catalog, updated_off=None):
         if presets.setdefault(key, config) != config:
             raise ValueError('Conflicting presets or plugins for '+key)
         profile = r.get('arrival_profile') or 'strict'
-        if (r['mode'] not in ('on', 'off') or profile not in ('strict', 'point-3mm-v1')
+        if (r['mode'] not in ('on', 'off') or profile not in ('strict', *POINT_PROFILES)
                 or (r['mode'] == 'on' and profile != 'strict')
                 or profiles.setdefault(r['mode'], profile) != profile):
             raise ValueError('Conflicting arrival profiles in '+name)
@@ -125,7 +131,7 @@ def dataset(name, folder, catalog, updated_off=None):
         if ident in combo['runs']:
             raise ValueError(f'Duplicate {key} {ident}')
         combo['runs'][ident] = [outcome(r), *[round(float(r[k]), 7) if r[k] else None for k in METRICS],
-                                json.loads(r['failures'])]
+                                json.loads(r['failures']), r.get('platform_passed')]
     if source is None:
         raise ValueError('No paired evidence in '+name)
     scene, fingerprint = source
@@ -137,6 +143,9 @@ def dataset(name, folder, catalog, updated_off=None):
                 raise ValueError('Readback scene, layout or map hashes differ in '+name)
             if combination(r) not in groups or r['mode'] not in profiles:
                 raise ValueError('Unexpected readback in '+name)
+            expected = profiles[r['mode']]
+            if (r.get('arrival_profile') or expected == POINT_ARRIVAL) and r.get('arrival_profile') != expected:
+                raise ValueError('Readback arrival profile mismatch in '+name)
             pair = params.setdefault((combination(r), r['path']), {})
             if r['mode'] in pair:
                 raise ValueError('Duplicate readback '+r['path'])
@@ -171,6 +180,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path)
     parser.add_argument('--batch', nargs=2, action='append', required=True, metavar=('NAME', 'MEASUREMENTS_OR_FOLDER'))
-    parser.add_argument('--updated-off', type=Path, help='Re-measured 3 mm off results and both readback tables')
+    parser.add_argument('--updated-off', type=Path, help='Re-measured versioned off results and both readback tables')
     opts = parser.parse_args()
     render(opts.batch, opts.out, opts.updated_off)

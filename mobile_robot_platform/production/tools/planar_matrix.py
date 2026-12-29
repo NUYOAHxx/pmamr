@@ -12,7 +12,7 @@ import sys
 
 from tools.planar_field import FIELDS, HEARTBEAT_S, PROJECT_HOLD_S, trial_model
 from vehicle_core.model import Pose, load_model
-from vehicle_core.nav_config import (DEFAULT_PLANNERS, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, POINT_ARRIVAL,
+from vehicle_core.nav_config import (DEFAULT_PLANNERS, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, POINT_PROFILES, arrival_limits,
                                      is_official_controller, native_arrival, planner_parameters, within_target)
 
 
@@ -274,7 +274,7 @@ def settled_failures(base_error, yaw_error, outcome, controller, checker, option
     if not (0 <= base_error <= base_xy and abs(yaw_error) <= base_yaw):
         failures.append('settled pose outside tolerance')
     centre, angle = outcome['center_error_m'], outcome['yaw_error_rad']
-    point = final and profile == POINT_ARRIVAL
+    point = final and profile in POINT_PROFILES
     # Explicit centre budgets and terminal controllers own an extra centre check.
     # A tiny Nav2 checker alone only constrains base_link for ordinary point jobs.
     budget = (controller == 'nmpc' or options.get('terminal_range_m')
@@ -286,7 +286,9 @@ def settled_failures(base_error, yaw_error, outcome, controller, checker, option
         failures.append('Heading outside requested navigation tolerance')
     if final and not failures:
         if point and not within_target(centre, angle, profile):
-            failures.append('Project final centre or heading outside 3 mm / 3 degree target')
+            xy, yaw = arrival_limits(profile)
+            failures.append(f'Project final centre or heading outside {xy*1000:.3g} mm / '
+                            f'{math.degrees(yaw):.3g} degree target')
         elif not point and not (0 <= centre <= xy and abs(angle) <= yaw):
             failures.append('Final centre or heading outside configured tolerance')
     return failures
@@ -368,7 +370,8 @@ def acceptance_failure(trace, evidence, *, before_precision=False):
             return 'Invalid arrival profile for precision or station target'
         if (trace.get('entry') and 'precision' not in trace) or not within_target(
                 final.get('center_error_m', 1.), final.get('yaw_error_rad', 1.), profile):
-            limits = '3 mm / 3 degree' if profile else '0.01 mm / 0.01 degree'
+            xy, yaw = arrival_limits(profile)
+            limits = f'{xy*1000:.3g} mm / {math.degrees(yaw):.3g} degree'
             return f'Project final centre or heading outside {limits} target'
     return None
 
@@ -613,7 +616,7 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
         if not failures and independent and precision:
             failures.extend(handoff_failures(trace))
         elif not failures and scene == 'project' and (independent or point_handoff(trace)) and (
-                precision or trace.get('arrival_profile') == POINT_ARRIVAL):
+                precision or trace.get('arrival_profile') in POINT_PROFILES):
             last = trace['samples'][-1]
             goal = trace.get('goal') or []
             if len(last) < 4 or len(goal) != 3:

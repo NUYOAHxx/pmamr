@@ -210,17 +210,20 @@ class PointStrategies(unittest.TestCase):
             self.assertEqual(before, strategy_catalog(model))
 
     def test_studio_compares_only_the_matching_task_and_precision_mode(self):
-        from studio.strategy_evidence import point_samples, with_samples
+        from studio.strategy_evidence import with_samples
         from vehicle_core.nav_config import graceful_profile, station_strategies
 
-        # These totals belong to the recorded FAB presets. Check the live
-        # Graceful presets separately before reconstructing the historical ones.
+        live_scores = []
+        # A matching preset alone cannot migrate v1 results to v2.
         for name, model in MODELS.items():
             for item in with_samples(name, point_strategies(model)):
-                if item['controller'] == 'graceful':
-                    sample = point_samples()[name, item['planner'], 'graceful']
-                    for mode in ('on', 'off'):
-                        self.assertEqual(mode in item['evidence'], item['nav_tuning'] == sample[mode, 'preset'])
+                self.assertNotIn('off', item['evidence'])
+                if 'on' in item['evidence']:
+                    live_scores.append(item['evidence']['on']['passed'])
+                if item['controller'] in ('graceful', 'nmpc'):
+                    self.assertNotIn('on', item['evidence'])
+
+        self.assertEqual((len(live_scores), sum(live_scores)), (18, 57))
 
         def recorded_graceful(model):
             preset = graceful_profile(model)
@@ -239,16 +242,19 @@ class PointStrategies(unittest.TestCase):
                 recorded = station_strategies(model)
                 # The six-station recordings predate speed-scaled lookahead.
                 for item in recorded:
+                    if (name == 'differential' and item['controller'] == 'graceful'
+                            and item['planner'] in ('navfn', 'smac')):
+                        item['nav_tuning'].update(goal_xy_m=.000005,
+                                                  goal_yaw_rad=.00001 if item['planner'] == 'navfn' else .00004)
                     if name == 'differential' and item['default']:
                         for key in ('rpp_min_m', 'rpp_time_s', 'rpp_max_m'):
                             item['nav_tuning'].pop(key)
                 tours.extend(with_samples(name, recorded, station=True))
         self.assertEqual(len(points), 49)
-        for mode, expected in [('on', 100), ('off', 37)]:
-            matched = [item['evidence'][mode] for item in points if mode in item['evidence']]
-            self.assertEqual(len(matched), 35)
-            self.assertTrue(all(sample['total'] == 4 for sample in matched))
-            self.assertEqual(sum(sample['passed'] for sample in matched), expected)
+        self.assertFalse(any('off' in item['evidence'] for item in points))
+        matched = [item['evidence']['on'] for item in points if 'on' in item['evidence']]
+        self.assertTrue(matched)
+        self.assertTrue(all(sample['total'] == 4 for sample in matched))
         self.assertEqual(sum('evidence' in item for item in tours), 19)
         self.assertEqual(sum('退站前规划' in item.get('evidence', {}).get('detail','') for item in tours), 5)
         for item in tours:
@@ -267,9 +273,22 @@ class PointStrategies(unittest.TestCase):
                     continue
                 staged = s['planner'] == 'lattice' or (model == 'differential' and s['planner'] == 'smac2d')
                 self.assertEqual(s['precision_stop'], staged)
-                if not staged:
-                    self.assertLessEqual(s['nav_tuning']['goal_xy_m'], 1e-5)
-                    self.assertLessEqual(s['nav_tuning']['goal_yaw_rad'], 4e-5)
+                self.assertNotIn('goal_xy_m', s['nav_tuning'])
+                self.assertNotIn('goal_yaw_rad', s['nav_tuning'])
+
+    def test_manual_checker_does_not_change_final_profile(self):
+        from vehicle_core.nav_config import arrival_limits, within_target
+        draft = Draft.model_construct(model='differential', planner='navfn', controller='graceful',
+                                      single_goal=True, precision_stop=False,
+                                      nav_tuning=dict(goal_xy_m=.012, goal_yaw_rad=.06))
+        self.assertEqual(draft.planar_options(MODELS[draft.model]), draft.nav_tuning)
+        self.assertEqual(draft.arrival_profile(), 'point-1mm-v2')
+        self.assertEqual(arrival_limits(draft.arrival_profile()), (.001, math.radians(1)))
+        self.assertTrue(within_target(.001, math.radians(1), draft.arrival_profile()))
+        self.assertFalse(within_target(.00101, 0., draft.arrival_profile()))
+        self.assertFalse(within_target(0., math.radians(1.01), draft.arrival_profile()))
+        self.assertTrue(within_target(.003, math.radians(3), 'point-3mm-v1'))
+        self.assertEqual(arrival_limits(), (.00001, math.radians(.01)))
 
     def test_staging_only_changes_the_point_handoff(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -282,8 +301,8 @@ class PointStrategies(unittest.TestCase):
                 self.assertEqual(packet['resolution'], .025)
                 self.assertEqual(packet['settings']['clearance_m']['static'], .1)
                 self.assertEqual(spec.overrides['local_resolution_m'], .025)
-                self.assertEqual(spec.overrides.get('goal_xy_m'), .08 if spec.precision else .003)
-                self.assertEqual(spec.overrides.get('goal_yaw_rad'), .12 if spec.precision else math.radians(3))
+                self.assertEqual(spec.overrides.get('goal_xy_m'), .08 if spec.precision else .001)
+                self.assertEqual(spec.overrides.get('goal_yaw_rad'), .12 if spec.precision else math.radians(1))
                 self.assertEqual(packet['target'][:2], [6.6, 3.6])
             lattice = next(s for s in point_strategies(MODELS['mecanum']) if s['point_default'])
             _, spec = prepare(store, 'mecanum', lattice, 'near', 'direct')

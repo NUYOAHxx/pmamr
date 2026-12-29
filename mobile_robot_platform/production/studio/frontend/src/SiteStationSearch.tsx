@@ -17,6 +17,9 @@ type Station = {
   turn_deg: number | null
   gate_min_margin_mm: number | null
   gate_reserve_mm: number
+  passage_ok: boolean | null
+  turn_space_ok: boolean | null
+  turn_sweep_ok: boolean | null
   reason: string
 }
 type Report = { clearance_mm: number; closest: boolean; robust: boolean; envelope_mm: number[]; rows: Station[] }
@@ -36,7 +39,7 @@ function candidates(rows: Station[], stops: Stop[]) {
       valid && !!p && Math.hypot(p[0] - center[0], p[1] - center[1]) <= 0.001
     const existing = stops.findIndex((s) => samePlace(s.goal_center_map))
     const state = !valid ? '坐标无效'
-      : row.status !== 'ok' ? '受限'
+      : row.status !== 'ok' || !row.passage_ok || !row.turn_space_ok || !row.turn_sweep_ok ? '受限'
       : existing >= 0 ? '已添加'
       : stops.some((s) => s.id === id) ? '同名'
       : available.some((s) => s.id === id || samePlace(s.center)) ? '重复'
@@ -75,13 +78,13 @@ export function useSiteStations(draft: Draft, visible: boolean) {
 
   const result = open && !stale ? answer?.result : undefined
   const rows = candidates(result?.rows ?? [], draft.stops ?? [])
-  const marks: Mark[] = rows.filter((r) => r.valid && r.existing < 0).map((r) => ({
+  const marks: Mark[] = rows.filter((r) => r.valid && r.state !== '受限' && r.existing < 0).map((r) => ({
     key: r.key,
     layer: 'stop',
     pose: r.center,
-    title: r.id + (r.state === '受限' ? ' · 受限' : ''),
+    title: r.id,
     locked: true,
-    color: r.state === '受限' ? '#c62a36' : r.state !== '可用' ? '#626b7c'
+    color: r.state !== '可用' ? '#626b7c'
       : checked.includes(r.key) ? '#0067db' : '#007866',
   }))
   return {
@@ -134,14 +137,14 @@ export default function SiteStationSearch({
         </button>)}
       </div>
       <small className="siteSearchScope">
-        {search.closest ? '按车体外缘到机台的距离寻找近点。入口余量不足一格时重新选点，另查前后、左右各 10 mm 和偏航 ±2° 的单项偏差。' : '优先保留转向和修正空间。'}
-        仅检查二维静态进退条件，仍需预演。已添加的工位保持原位。
+        {search.closest ? '优先保留 V 型标定航向和位置，同等偏移时优先贴近车头边与侧边。入口另查前后、左右各 10 mm 和偏航 ±2° 的单项偏差。' : '优先保留转向和修正空间。'}
+        检查二维静态进退和退站后转身，全向车型另查入口转身。尺寸增大时优先后退，请重新搜索并预演。受限点不显示车体，已添加工位保持原位。
       </small>
       {error && !stale && <div role="alert">{error}</div>}
       {result && !rows.length && <small>未在当前地图识别到工位。</small>}
       {result && !!rows.length && <>
         <small>包络 {result.envelope_mm.join(' × ')} mm · 静态净距 &gt; {Number(result.clearance_mm.toFixed(2))} mm
-          {' · '}受限 {rows.filter((r) => r.status === 'blocked').length} 个</small>
+          {' · '}受限 {rows.filter((r) => r.state === '受限').length} 个</small>
         <div className="siteSearchActions">
           <button type="button" className="primary" disabled={!available.length || available.length > remaining}
             onClick={() => append(available)}>加入全部可用 ({available.length})</button>
@@ -174,7 +177,7 @@ export default function SiteStationSearch({
                     <button type="button" className="ghost" onClick={() => editStop(r.existing)}
                       aria-label={'编辑工位 ' + existing.id}>编辑</button>
                   ) : (
-                    <button type="button" className="ghost" disabled={!r.valid}
+                    <button type="button" className="ghost" disabled={!r.valid || r.state === '受限'}
                       aria-label={'在地图上定位 ' + r.id} title={'定位 ' + r.id}
                       onClick={() => { highlight(r.key); locate() }}><LocateFixed size={16} /></button>
                   )}
@@ -182,8 +185,8 @@ export default function SiteStationSearch({
                     {existing && existing.id !== r.id && `已有 ${existing.id} · `}
                     {r.state === '同名' && '同名候选不会覆盖原工位。'}
                     {r.state === '重复' && '与其他候选重复。'}
-                    {r.machine_gap_mm != null && r.margin_mm != null && <>
-                      <span className="siteDistances">距机台 {r.machine_gap_mm} mm · 可外扩 {r.margin_mm} mm</span>
+                    {r.valid && r.machine_gap_mm != null && r.margin_mm != null && <>
+                      <span className="siteDistances">候选航向 {(r.center[2] * 180 / Math.PI).toFixed(5)}° · 距机台 {r.machine_gap_mm} mm · 可外扩 {r.margin_mm} mm</span>
                       {r.gate_reserve_mm > 0 && <span className="siteDistances">
                         已给入口多留一格（{r.gate_reserve_mm} mm），运行净距不变
                       </span>}

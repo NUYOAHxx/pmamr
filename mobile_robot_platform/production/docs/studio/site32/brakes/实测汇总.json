@@ -1,0 +1,432 @@
+{
+  "域": 68,
+  "容器": "nav-jazzy-check-01",
+  "根目录": "/tmp/mrp-stage32-brakes",
+  "原始SHA256": {
+    "east/project.json": "c6fd10c40003172241ba5036378fbca7cdaba1b9dca02f9c3946401210a3e712",
+    "east/worker.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "east/sync.log": "33a468b3d5d709a1930d9bfca3b6a00101ba803dd97e505b1225b503c7a806f4",
+    "east/fleet.json": "480cc508267a5472aeadf454e93e8765c220e08a4ed5a45b66f0c7e2dba43b29",
+    "east/exit.txt": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "ring/project.json": "f000ac8561db29f649b455491e8ad9f1230d7ee7ea380237df59a01cf7262a8f",
+    "ring/worker.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ring/sync.log": "76070644b3ff29d82d4039e6f8ad79a2a9a0deeaf8b5bb7963ba339a2820101e",
+    "ring/fleet.json": "b8930cf99ec4136b4489880fb83e45251a6090184b667de8de197ca5aef34e26",
+    "ring/exit.txt": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "west/project.json": "3287ddfba19d189795fd5cfbd914175665afb0133f7cb9d049e4ddaa31820961",
+    "west/worker.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "west/sync.log": "33a468b3d5d709a1930d9bfca3b6a00101ba803dd97e505b1225b503c7a806f4",
+    "west/fleet.json": "81e26a502955ebc5e34537bc5957d0267e2eb21a161670819c10db35a92581b0",
+    "west/exit.txt": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  "摘录SHA256": {
+    "三车换位关键帧.json": "932d3b730ed2a51bc3478ea879b726864d652c5ed91791a0810060f1912e6434",
+    "联合制动关键帧.json": "7dae6a08336917959354d32ca41102112891215dc51b05f4c53bd762b076ac5b"
+  },
+  "east": {
+    "project_key": "51acb5bb082ba0937eb43d76eebd563052f9afaaa839c76450213e1dd9dae544",
+    "site": {
+      "sha256": {
+        "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+        "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+      },
+      "resolution": 0.025,
+      "width": 1502,
+      "height": 974,
+      "origin": [
+        -6.475,
+        -6.475,
+        0.0
+      ],
+      "clearance_m": {
+        "static": 0.1,
+        "vehicle": 0.05
+      }
+    },
+    "disturbance": null,
+    "frames": 313,
+    "members": [
+      {
+        "robot": "robot01",
+        "peer_brakes": 1,
+        "peer_beams": 3311,
+        "max_gap_ms": 236.64483000175096,
+        "final_mm": 0.009670261858829576,
+        "final_deg": 0.0,
+        "hold_s": 0.5,
+        "commands": {
+          "cmd_vel_nav": 189,
+          "cmd_vel_smoothed": 403,
+          "cmd_vel": 403
+        },
+        "granted_s": 0.028546683010063134,
+        "arrived_s": 19.03900347399758,
+        "monitor_events": 2
+      },
+      {
+        "robot": "robot02",
+        "peer_brakes": 1,
+        "peer_beams": 5349,
+        "max_gap_ms": 236.64483000175096,
+        "final_mm": 0.00969553080243277,
+        "final_deg": 0.009686688321145432,
+        "hold_s": 0.5,
+        "commands": {
+          "cmd_vel_nav": 219,
+          "cmd_vel_smoothed": 478,
+          "cmd_vel": 477
+        },
+        "granted_s": 0.02343451300112065,
+        "arrived_s": 23.989193679008167,
+        "monitor_events": 6
+      }
+    ],
+    "min_sample_axis_gap_m": 0.25338245538024284,
+    "triggers": [
+      {
+        "seconds": 6.837056896998547,
+        "selected": [
+          "robot01",
+          "robot02"
+        ],
+        "predicted_gap_m": 0.0066431849269788755,
+        "omit_one_gap_m": {
+          "robot01": 0.04837262429926866,
+          "robot02": 0.027924261993325174
+        },
+        "committed_forecast_m": 0.06965370136561497,
+        "nav_v": [
+          1.176388888888888,
+          1.175001106157167
+        ],
+        "output_v": [
+          1.176388888888889,
+          1.1583365684930733
+        ],
+        "actual_v": [
+          1.1720945011400747,
+          1.1457088474109258
+        ]
+      }
+    ],
+    "same_tick_joint": true,
+    "stopped_s": 11.536568914001691,
+    "hold_s": 0.5002040910039796,
+    "released_brake_s": 12.03677300500567,
+    "resumed": [
+      {
+        "seconds": 12.053488429999561,
+        "nav_v": 0.06710526315789478,
+        "output_v": 0.10950000000000092,
+        "actual_v": 0.004178856248472584,
+        "remaining_m": 0.1188643121342281
+      },
+      {
+        "seconds": 12.053488429999561,
+        "nav_v": 0.1565789473684211,
+        "output_v": 0.10150000000000076,
+        "actual_v": 0.004178856248472584,
+        "remaining_m": 0.2701623866447278
+      }
+    ]
+  },
+  "ring": {
+    "project_key": "a178f62f89df0ca7d9e1e9b411287fcb695486b3d4852454ae32e194894b3fca",
+    "site": {
+      "sha256": {
+        "map_yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b",
+        "map_pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6"
+      },
+      "resolution": 0.025,
+      "width": 1502,
+      "height": 974,
+      "origin": [
+        -6.475,
+        -6.475,
+        0.0
+      ],
+      "clearance_m": {
+        "static": 0.1,
+        "vehicle": 0.05
+      }
+    },
+    "disturbance": null,
+    "channel": {
+      "version": 1,
+      "bays": [
+        [
+          3.5,
+          6.87,
+          0.0
+        ]
+      ],
+      "formal_acceptance": false,
+      "cycles": [
+        [
+          "robot01",
+          "robot02",
+          "robot03",
+          "robot01"
+        ]
+      ],
+      "intent_conflicts": [
+        [
+          "robot01",
+          "robot02"
+        ],
+        [
+          "robot01",
+          "robot03"
+        ],
+        [
+          "robot02",
+          "robot03"
+        ]
+      ],
+      "wait": {
+        "robot01": [
+          "robot02",
+          "robot03"
+        ],
+        "robot02": [
+          "robot03"
+        ],
+        "robot03": [
+          "robot01",
+          "robot02"
+        ]
+      }
+    },
+    "reservations": {
+      "robot01": {
+        "after": [
+          "robot03:clear",
+          "robot02:arrived"
+        ],
+        "bay": null,
+        "channel": 1
+      },
+      "robot02": {
+        "after": [
+          "robot03:clear"
+        ],
+        "bay": null,
+        "channel": 1
+      },
+      "robot03": {
+        "after": [
+          "robot02:arrived",
+          "robot01:arrived"
+        ],
+        "bay": [
+          3.5,
+          6.87,
+          0.0
+        ],
+        "channel": 1
+      }
+    },
+    "legs": [
+      {
+        "robot": "robot03",
+        "kind": "bay",
+        "requested_s": 0.031787271989742294,
+        "granted_s": 0.035421143998974,
+        "released_s": 17.639120282998192,
+        "points": 159
+      },
+      {
+        "robot": "robot02",
+        "kind": "goal",
+        "requested_s": 18.626994645994273,
+        "granted_s": 18.628685060000862,
+        "released_s": 32.380134111997904,
+        "points": 82
+      },
+      {
+        "robot": "robot01",
+        "kind": "goal",
+        "requested_s": 33.41985597000166,
+        "granted_s": 33.42293663199234,
+        "released_s": 51.89511859900085,
+        "points": 159
+      },
+      {
+        "robot": "robot03",
+        "kind": "goal",
+        "requested_s": 52.87397614699148,
+        "granted_s": 52.87588752798911,
+        "released_s": 66.78065493798931,
+        "points": 83
+      }
+    ],
+    "members": [
+      {
+        "robot": "robot01",
+        "commands": {
+          "cmd_vel_nav": 212,
+          "cmd_vel_smoothed": 330,
+          "cmd_vel": 330
+        },
+        "hold_s": 0.5,
+        "max_gap_ms": 39.51997899275739,
+        "final_mm": 0.009644506802058965,
+        "final_deg": 0.009610106184395777
+      },
+      {
+        "robot": "robot02",
+        "commands": {
+          "cmd_vel_nav": 119,
+          "cmd_vel_smoothed": 189,
+          "cmd_vel": 189
+        },
+        "hold_s": 0.5,
+        "max_gap_ms": 29.233982000732794,
+        "final_mm": 0.00982266703232819,
+        "final_deg": 0.00966542983684422
+      },
+      {
+        "robot": "robot03",
+        "commands": {
+          "cmd_vel_nav": 460,
+          "cmd_vel_smoothed": 715,
+          "cmd_vel": 715
+        },
+        "hold_s": 0.5,
+        "max_gap_ms": 48.27896298957057,
+        "final_mm": 0.009771472237033958,
+        "final_deg": 0.009764740538914317
+      }
+    ]
+  },
+  "west": {
+    "结论": "失败",
+    "原因": "制动窗口外的执行速度与 ROS 输出不符",
+    "不一致帧": [
+      {
+        "robot": "robot01",
+        "index": 746,
+        "expected": [
+          0.0026705864497160135,
+          0.0,
+          0.0
+        ],
+        "actual": [
+          0.002669299200391634,
+          0.0,
+          0.0
+        ],
+        "previous": [
+          12.824998014999437,
+          9.926414902319728,
+          6.3,
+          0.0,
+          0.0067224819511864375,
+          0.0,
+          0.0,
+          0.0,
+          0.0026705864497160135,
+          0.0,
+          0.06215619700378738,
+          0.005351087005692534,
+          0.004713450005510822,
+          0.0,
+          0.0026705864497160135,
+          0.0,
+          0.07358509768027233,
+          0.0
+        ],
+        "row": [
+          12.841210746002616,
+          9.926491035530454,
+          6.3,
+          0.0,
+          0.002669299200391634,
+          0.0,
+          0.0,
+          0.0,
+          0.0026705864497160135,
+          0.0,
+          0.0783689280069666,
+          0.02156381800887175,
+          0.020926181008690037,
+          0.0,
+          0.0026705864497160135,
+          0.0,
+          0.07350896446954636,
+          0.0
+        ]
+      },
+      {
+        "robot": "robot02",
+        "index": 931,
+        "expected": [
+          0.0,
+          0.0,
+          0.04188790204786405
+        ],
+        "actual": [
+          0.00013521258809893658,
+          0.0,
+          0.011319143891752939
+        ],
+        "previous": [
+          15.908547383005498,
+          11.171969613819424,
+          6.307133130286602,
+          3.113817909995289,
+          0.0005069622046689759,
+          0.042439673872151654,
+          0.0,
+          0.04188790204786405,
+          0.0,
+          0.04188790204786405,
+          0.030793091005762108,
+          0.009234465003828518,
+          0.008853633000398986,
+          0.0,
+          0.0,
+          0.04188790204786405,
+          0.07232224319669937,
+          0.0
+        ],
+        "row": [
+          15.924107647995697,
+          11.171964619512584,
+          6.307133267992639,
+          3.114236160720272,
+          0.00013521258809893658,
+          0.011319143891752939,
+          0.0,
+          0.0,
+          0.0,
+          0.04188790204786405,
+          0.007426843003486283,
+          0.024794729994027875,
+          0.024413897990598343,
+          0.0,
+          0.0,
+          0.04188790204786405,
+          0.07231728682580427,
+          0.0
+        ]
+      }
+    ],
+    "触发": [
+      {
+        "seconds": 6.957700508995913,
+        "selected": [
+          "robot02"
+        ],
+        "cause": "blocked watchdog stop: robot01 / robot02"
+      },
+      {
+        "seconds": 6.990880657001981,
+        "selected": [
+          "robot01"
+        ],
+        "cause": "blocked watchdog stop: robot01 / robot02"
+      }
+    ]
+  }
+}

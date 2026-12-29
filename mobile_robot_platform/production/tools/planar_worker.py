@@ -237,7 +237,10 @@ def main():
         if path.exists():
             print('TRACE '+path.read_text(), flush=True)
         if proc.returncode:
-            print(log.read_text()[-1800:], file=sys.stderr)
+            # Include the controller warnings before the Python traceback.
+            with log.open('rb') as failed:
+                failed.seek(max(0, log.stat().st_size - 16384))
+                print(failed.read().decode('utf-8', errors='replace'), file=sys.stderr)
         return proc.returncode
 
 

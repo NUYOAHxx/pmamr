@@ -766,8 +766,8 @@ class FleetTour(TestCase):
         self.assertEqual(result, ft.verify_tour(self.store, self.root))
         self.assertEqual([len(r['cars']) for r in result['rounds']], [5]*3)
         draft.fleet_plan.routes[1].ids.pop()
-        with self.assertRaisesRegex(ValueError, '段数相同'):
-            ft.Tour(self.store, draft)
+        shorter = ft.Tour(self.store, draft)
+        self.assertEqual([v.get('stage') for v in shorter.paths[B]].count('sync'), 1)
         draft.fleet_plan.auto = False
         with self.assertRaisesRegex(ValueError, '五车'):
             ft.Tour(self.store, draft)

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigationPreview } from './NavigationPreview'
 import { Box } from 'lucide-react'
-import { standardSize, models, type Draft, type StrategyOption, type Template } from './api'
+import { pointArrivalText, standardSize, models, type Draft, type StrategyOption, type Template } from './api'
 
 export type Props = {
   draft: Draft
@@ -308,7 +308,7 @@ function PendingGoal({ next, result }: { next: Draft; result: ReturnType<typeof 
     next.precision_stop == null && stationGoal(next) ? '按项目自动决定精停' :
     next.precision_stop ? '精停开启' : '精停关闭'
   return <p>{precision} · 应用后 Nav2 停止判据（底盘参考点）≤ {+(goal.xy_goal_tolerance * 1000).toPrecision(6)} mm / {+(goal.yaw_goal_tolerance * 180 / Math.PI).toFixed(6)}°。
-    原目标车身中心与航向另验 0.01 mm / 0.01°，连续停稳 ≥ 0.5 秒。{result?.data?.arrival_profile === 'point-3mm-v1' && '另列 3 mm / 3° 普通对照。'}</p>
+    最终车身中心与航向另验 {pointArrivalText(result?.data?.arrival_mm, result?.data?.arrival_yaw_rad, result?.data?.arrival_profile)}，连续停稳 ≥ 0.5 秒。</p>
 }
 
 type StrategyPreview = {

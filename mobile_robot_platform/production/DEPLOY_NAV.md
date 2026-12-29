@@ -45,7 +45,7 @@ export MRP_PLANAR_ROOT=/check
 
 也可取消设置 MRP_PLANAR_CONTAINER，先 source /opt/ros/jazzy/setup.bash，再运行 Studio；默认用 /usr/bin/python3 调用试验工作进程，必要时设置 MRP_PLANAR_PYTHON。打开 http://127.0.0.1:8765，车辆设计 → 场景与任务 → 导航预演。参数调整 → 到达与停车可选原生 RPP 实验；标准工况从预演工具打开。先试单次直线，再扩大到四工况。保留 Studio home/planar 下的日志和轨迹。中止后不要将未完成项计为通过。
 
-在同一套 Jazzy 环境从 production 执行 `python3 -m tools.check_nav2_jazzy --all`，然后执行 `python3 -m tools.planar_matrix /tmp/new-test --model differential --precision`（使用新输出目录）。矩阵候选默认目标容差 50 mm，项目预演沿用草稿；矩阵候选和草稿是两个参数来源，不修改既有项目。开启追加精停时，导航交接达标且停稳后才开始修正。3 mm / 3° 仅用于关闭精停的单车普通单点。全队点到点最终按每车中心 0.01 mm / 0.01° 和停稳至少 0.5 秒验收。不同底盘使用标准轮组运动学，不能替代三维仿真或实车验收。
+在同一套 Jazzy 环境从 production 执行 `python3 -m tools.check_nav2_jazzy --all`，然后执行 `python3 -m tools.planar_matrix /tmp/new-test --model differential --precision`（使用新输出目录）。矩阵候选默认目标容差 50 mm，项目预演沿用草稿；矩阵候选和草稿是两个参数来源，不修改既有项目。开启追加精停时，导航交接达标且停稳后才开始修正。关闭精停的单车普通单点按 1 mm / 1° 验收，旧 point-3mm-v1 记录仍按 3 mm / 3° 复核。全队点到点最终按每车中心 0.01 mm / 0.01° 和停稳至少 0.5 秒验收。不同底盘使用标准轮组运动学，不能替代三维仿真或实车验收。
 
 ## 确认版本和地图
 

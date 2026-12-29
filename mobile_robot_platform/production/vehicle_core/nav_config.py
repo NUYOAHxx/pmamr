@@ -10,9 +10,13 @@ from vehicle_core.perception import SCAN_RANGE_MAX, SCAN_RANGE_MIN, SCAN_COUNT, 
 NAV_TOPIC = 'cmd_vel'
 NAV_XY_M = 0.10
 # The precision stage and old, unversioned evidence keep the original contract.
-POINT_ARRIVAL = 'point-3mm-v1'
-POINT_XY_M = .003
-POINT_YAW_RAD = radians(3.)
+LEGACY_POINT = 'point-3mm-v1'
+POINT_ARRIVAL = 'point-1mm-v2'
+POINT_PROFILES = (LEGACY_POINT, POINT_ARRIVAL)
+POINT_XY_M = .001
+POINT_YAW_RAD = radians(1.)
+HANDOFF_XY_M = .003
+HANDOFF_YAW_RAD = radians(3.)
 GOAL_XY_M = 0.00001
 GOAL_YAW_RAD = radians(0.01)
 PLANNING_SCAN = 'planning_scan'
@@ -219,12 +223,8 @@ def point_strategies(model):
                         options.pop(key, None)
                     staged = planner == 'lattice' or (diff and planner == 'smac2d')
                     if staged:
-                        options.pop('goal_xy_m')
-                        options.pop('goal_yaw_rad')
-                    elif diff:
-                        # After an in-place turn, 10 µrad at the 120 mm axle
-                        # offset adds at most 1.2 µm of centre displacement.
-                        options['goal_yaw_rad'] = .00001
+                        options.pop('goal_xy_m', None)
+                        options.pop('goal_yaw_rad', None)
                     # The last path segment can be oblique to the requested heading.
                     # Slow earlier before the controller switches to in-place rotation.
                     options.update(graceful_final_rotation=1, graceful_slowdown_m=.32)
@@ -464,6 +464,8 @@ def arrival_limits(profile=None):
     """Final body-centre limits. Independent of the plugin's base-frame goal checker."""
     if profile is None:
         return GOAL_XY_M, GOAL_YAW_RAD
+    if profile == LEGACY_POINT:
+        return .003, radians(3.)
     if profile == POINT_ARRIVAL:
         return POINT_XY_M, POINT_YAW_RAD
     raise ValueError('未知的到位验收标准，请重新准备预演')
@@ -520,7 +522,7 @@ ARRIVAL = {
     'terminal_nmpc_samples': ('NMPC 采样数', '个', 96, (16, 512), 8, 'controller_server.FollowPath.terminal_nmpc_samples',
                                '每轮候选控制数量，计算量随采样数线性增长。'),
     'goal_xy_m': ('Nav2 位置收敛半径', 'm', GOAL_XY_M, (.000005, NAV_XY_M), .000001, 'controller_server.goal_checker.xy_goal_tolerance',
-                  'Nav2 检查底盘参考点。普通单点关闭精停时另验车身中心 ≤ 3 mm，追加精停后 ≤ 0.01 mm。'),
+                  'Nav2 检查底盘参考点。普通单点关闭精停时另验车身中心 ≤ 1 mm，追加精停后 ≤ 0.01 mm。'),
     'goal_yaw_rad': ('Nav2 航向收敛范围', 'rad', GOAL_YAW_RAD, (.00001, .35), .00001, 'controller_server.goal_checker.yaw_goal_tolerance',
                      'Nav2 判断航向到达的容差。追加精停独立验收航向，最多允许 0.01°。'),
     'path_xy_reserve_m': ('规划终点位置预留', 'm', 0., (0., .099), .001, 'controller_server.goal_checker.xy_goal_tolerance',
@@ -1025,7 +1027,9 @@ def graceful_profile(model):
     if model.name not in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
         raise ValueError('此底盘尚无 Graceful 预演模板')
     # Keep the FAB experiment explicit. Selecting only the plugin retains its defaults.
-    options = dict(goal_xy_m=.000005, goal_yaw_rad=.00004, goal_stopped=1, goal_linear_mps=.000001,
+    # 不带 goal_xy/goal_yaw：微米目标不再进预设，Nav2 判据由编译口径给
+    # （精停关 1 mm/1°，精停开走接管带），微米精度由精停段兑现。
+    options = dict(goal_stopped=1, goal_linear_mps=.000001,
                    smoothing_hz=100., local_resolution_m=.01, progress_radius_m=.005, progress_timeout_s=20.,
                    hybrid_forward=1, max_planning_time=8.,
                    graceful_min_m=.15, graceful_max_m=.55, graceful_slowdown_m=.32, graceful_yaw_rps=.8,

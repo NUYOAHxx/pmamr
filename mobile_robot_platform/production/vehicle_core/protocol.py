@@ -73,7 +73,11 @@ def check_travel(policy, phase, twist):
 
 
 class Ownership:
-    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False, bay=False, slope=0., turn=0., visits=1, travel_policy=None):
+    def __init__(self, case_digest, model=MODEL, defer_reset=False, low_rtf=False, bay=False, slope=0., turn=0., visits=1,
+                 travel_policy=None, feedback_timeout=FEEDBACK_TIMEOUT):
+        if not 0 < feedback_timeout <= FEEDBACK_TIMEOUT:
+            raise ValueError('invalid feedback timeout')
+        self.feedback_timeout = feedback_timeout
         self.travel_policy = travel_policy
         self.visit, self.visits = 0, visits
         self.transitions = TURN_PHASE if turn else BAY_PHASE if bay else NEXT_PHASE
@@ -111,7 +115,7 @@ class Ownership:
         if type(stamp) is not int or stamp < 0:
             self.stop('invalid simulation clock')
         elif self.stamp is None or stamp > self.stamp:
-            if self.stamp is not None and self.connected and wall - self.stamp_wall > FEEDBACK_TIMEOUT:
+            if self.stamp is not None and self.connected and wall - self.stamp_wall > self.feedback_timeout:
                 self.stop('simulation clock stalled between updates')
             if self.stamp is not None and (stamp - self.stamp) / NANO > 0.05:
                 self.stop('simulation clock skipped the integration interval')
@@ -120,7 +124,7 @@ class Ownership:
             return dt
         elif stamp < self.stamp:
             self.stop('simulation clock moved backwards')
-        elif wall - self.stamp_wall > FEEDBACK_TIMEOUT:
+        elif wall - self.stamp_wall > self.feedback_timeout:
             self.stop('simulation clock stalled')
         return 0.0
 
@@ -141,7 +145,7 @@ class Ownership:
         seq, ack, kind = msg['seq'], msg['ack_ns'], msg['kind']
         if type(seq) is not int or seq != self.seq + 1:
             raise ValueError('control sequence mismatch')
-        if type(ack) is not int or not (self.ack <= ack <= self.stamp) or self.stamp - ack > FEEDBACK_TIMEOUT * NANO:
+        if type(ack) is not int or not (self.ack <= ack <= self.stamp) or self.stamp - ack > self.feedback_timeout * NANO:
             raise ValueError('stale or invalid feedback acknowledgement')
         self.seq = seq
         if ack > self.ack:
@@ -242,7 +246,7 @@ class Ownership:
     def target(self, wall):
         if self.connected and (self.queued or self.phase not in ('idle', 'done', 'fault') or
                                (self.phase == 'done' and self.visit + 1 < self.visits)):
-            if wall - self.ack_wall > FEEDBACK_TIMEOUT or self.stamp - self.ack > FEEDBACK_TIMEOUT * NANO:
+            if wall - self.ack_wall > self.feedback_timeout or self.stamp - self.ack > self.feedback_timeout * NANO:
                 self.stop('vehicle feedback acknowledgement lost')
         if self.phase in CONTROL_PHASES:
             if self.command_stamp is None:

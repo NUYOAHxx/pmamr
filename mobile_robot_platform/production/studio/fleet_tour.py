@@ -61,6 +61,33 @@ def _write(path, obj):
 
 def example(store, scenario):
     """Free waypoints on fab_map_true, in map metres. No machine insertion."""
+    if scenario in ('exchange', 'exchange5'):
+        # Use the existing site exchange fixture: one opposing pair and its
+        # designated pullout. Extra participants own separate aisle segments.
+        from tools.planar_traffic_stress import fixture
+        from .site_fleet import example as site_example
+        data = site_example(store, 'mixed').model_dump(mode='json')
+        plan = data['fleet_plan']
+        spec = fixture('double_exchange')
+        jobs = [[*m['start'], *m['target'], m['priority']+1] for m in spec['members'][:2]]
+        profiles = [plan['profiles'][1]]*2
+        if scenario == 'exchange5':
+            extra = example(store, 'patrol5').fleet_plan
+            jobs.extend(extra.jobs[2:])
+            profiles.extend(p.model_dump() for p in extra.profiles[2:])
+        labels = 'ABCDE'[:len(jobs)]
+        data['stops'] = [dict(id=k, goal_center_map=j[3:6], gap_mm=150)
+                         for k, j in zip(labels, jobs, strict=True)]
+        plan.update(auto=True, dispatch='rounds', jobs=jobs, profiles=profiles,
+                    bays=spec['bays'][:1], routes=[dict(ids=[k]) for k in labels])
+        return Draft.model_validate(data)
+    if scenario in ('unequal4', 'unequal5'):
+        size = int(scenario[-1])
+        draft = example(store, f'patrol{size}')
+        draft.fleet_plan.auto = True
+        for route, length in zip(draft.fleet_plan.routes, (1, 3, 2, 3, 1)[:size], strict=True):
+            route.ids = route.ids[:length-1] + route.ids[-1:]
+        return draft
     if scenario == 'crossing':
         from .site_fleet import example as site_example
         data = site_example(store, 'crossing').model_dump(mode='json')
@@ -113,9 +140,9 @@ def _visits(draft):
     plan = draft.fleet_plan
     require(draft.mode == 'fleet' and plan and 2 <= len(plan.jobs) <= 5, '巡回预演需要 2–5 辆车')
     if len(plan.jobs) == 5:
-        require(plan.auto and not plan.bays and not plan.supply and plan.routes
+        require(plan.auto and not plan.supply and plan.routes
                 and len(plan.routes) == len(plan.jobs) and all(plan.routes),
-                '五车巡回仅支持全员自动通道，不支持换位、补料或缺少路线')
+                '五车巡回仅支持全员自动通道，不支持补料或缺少路线')
     require(not plan.zones and not plan.missing_starts and not draft.route
             and not draft.direction_checks and not draft.direction_detour and not draft.drive_rise_ms,
             '不支持交通区、单向区、单车路线、建速扰动或缺少起点')
@@ -149,9 +176,28 @@ def _visits(draft):
             visits.extend(_visit(k, points[k], cycle) for k in route.ids)
             if route.return_home:
                 visits.append(_visit('返回起点', job[:3], cycle))
-    if len(plan.jobs) == 5:
-        require(len(set(map(len, paths.values()))) == 1, '五车巡回要求各车段数相同')
     return paths, _visit(plan.standby, points[plan.standby]) if plan.standby else None
+
+
+def _intermediate(start, visit, bay=None):
+    """An extra measured stop, never a receipt or a business arrival."""
+    if bay is not None:
+        return dict(_visit('退让精停', bay, visit['cycle']), stage='pullout')
+    x, y, yaw = start
+    u, v, heading = visit['center']
+    angle = yaw + math.remainder(heading-yaw, 2*math.pi)/2
+    center = [(x+u)/2, (y+v)/2, math.remainder(angle, 2*math.pi)]
+    return dict(_visit('同步精停', center, visit['cycle']), stage='sync')
+
+
+def _synchronize(paths, jobs):
+    # Subdivide before arrival. Never drop a peer or send a zero-length goal.
+    count = max(map(len, paths.values()))
+    for visits, job in zip(paths.values(), jobs, strict=True):
+        while len(visits) < count:
+            starts = [job[:3]] + [v['center'] for v in visits[:-1]]
+            i = max(range(len(visits)), key=lambda j: math.dist(starts[j][:2], visits[j]['center'][:2]))
+            visits.insert(i, _intermediate(starts[i], visits[i]))
 
 
 def _reservations(members, grid, bays):
@@ -181,6 +227,25 @@ class Tour:
         self.plan = draft.fleet_plan.model_copy(deep=True)
         self.draft = draft.model_dump(mode='json')
         self.key = project_key(self.draft)
+        if len(self.paths) == 5:
+            _synchronize(self.paths, self.plan.jobs)
+        self._compile(store, draft)
+        if len(self.paths) == 5 and self.bays:
+            # Select the yielding vehicle via the ordinary channel planner.
+            # Freeze its bay as a whole-round goal before worker dispatch.
+            intent = preview(self)
+            for leg in reversed(intent):
+                rules = leg['reservations']
+                if any(r['bay'] is not None for r in rules.values()):
+                    for member in leg['vehicles']:
+                        name = member['robot']
+                        stop = _intermediate(member['start'], member['visit'], rules[name]['bay'])
+                        self.paths[name].insert(leg['leg']-1, stop)
+            self._compile(store, draft)
+            self.bays = []  # residual cycles must fail, including on measured starts
+            preview(self)
+
+    def _compile(self, store, draft):
         self.count = 5 if self.plan.supply else max(map(len, self.paths.values()))
         self.profiles, self.models, self.initial = {}, {}, {}
         self.world = None
@@ -895,7 +960,8 @@ def main(argv=None):
     mode.add_argument('--domain', type=int, help='已分配给本次 Nav2 预演的独立域')
     mode.add_argument('--verify', type=Path, help='从已完成目录只读重算')
     source = parser.add_mutually_exclusive_group()
-    source.add_argument('--scenario', choices=['patrol', 'patrol3', 'patrol4', 'patrol5', 'crossing', 'supply'])
+    source.add_argument('--scenario', choices=['patrol', 'patrol3', 'patrol4', 'patrol5', 'crossing', 'supply',
+                                              'unequal4', 'unequal5', 'exchange', 'exchange5'])
     source.add_argument('--draft', type=Path, help='Studio 现场车队草稿 JSON')
     parser.add_argument('--auto-channel', action='store_true', help='在巡回或补料示例中启用实际路径自动通道预约')
     parser.add_argument('--out', type=Path, help='本次独占的新目录')

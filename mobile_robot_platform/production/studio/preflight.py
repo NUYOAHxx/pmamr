@@ -42,10 +42,10 @@ def _navigation_packages(settings, model):
 # These prevent crediting a rehearsal as a formal result. They must never veto a
 # separately frozen trial. The exact per-robot field counts come from execution_review.
 ACCEPTANCE_ONLY = {
-    'heartbeat': '二维步进心跳上限 250 ms，正式侧反馈超时与采样时钟不同，缺少同口径的心跳证据',
+    'heartbeat': '现场正式反馈与二维步进上限均为 250 ms，时钟来源不同，仍须逐帧核验正式运行记录',
     'auto_channel': '二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收',
     'fleet_scans': '二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据',
-    'arrival_limits': '二维普通点按 3 mm、3° 验收，不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测',
+    'arrival_limits': '二维普通点任务判据（新版 1 mm、1°，旧版 3 mm、3°），不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测',
 }
 
 

@@ -1,7 +1,7 @@
 """Per-robot visit queues. All poses and reservations here use the map frame."""
 from math import hypot, pi
 
-from vehicle_core.course import FINE_CAPTURE_M, require, vector
+from vehicle_core.course import FINE_CAPTURE_M, require, site_map, vector
 from vehicle_core.model import Pose
 from vehicle_core.traffic import overlap
 from vehicle_core.workbench import target_center
@@ -94,7 +94,9 @@ def check_arrival(case, world_base, report):
     from vehicle_core.workbench import docking_check
     center = case.map_from_world.compose(case.model.center(world_base))
     goal = case.goal
-    require(hypot(center.x-goal.x, center.y-goal.y) <= .003 and abs(wrap(center.yaw-goal.yaw)) <= pi/60,
+    from vehicle_core.nav_config import arrival_limits
+    xy, yaw = arrival_limits() if site_map(case) else (.003, pi/60)
+    require(hypot(center.x-goal.x, center.y-goal.y) <= xy and abs(wrap(center.yaw-goal.yaw)) <= yaw,
             f'{case.robot}: patrol stop outside pose tolerance')
     target = case.settings['comparison']['target']
     if 'station_map' in target:

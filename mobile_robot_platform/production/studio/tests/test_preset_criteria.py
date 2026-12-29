@@ -126,10 +126,10 @@ class PresetCriteria(TestCase):
 
     def test_gated_reserves_do_not_relabel_reset_readbacks(self):
         pairs = Counter((r['station_checker_xy_m'], r['station_checker_yaw_rad']) for r in self.rows.values())
-        self.assertEqual(pairs, {(.05,.08):23, (.014,.08):5, (.05,.009):4, (.03,.08):1, (.05,.05):2,
-                                 (.003,radians(3)):3, (.000005,.00004):10, (.000005,.00001):1})
+        self.assertEqual(pairs, {(.05,.08):31, (.014,.08):8, (.05,.009):4, (.03,.08):1, (.05,.05):2,
+                                 (.003,radians(3)):3})
         self.assertEqual(sum((r['station_checker_xy_m'], r['station_checker_yaw_rad']) !=
-                             (r['reset_checker_xy_m'], r['reset_checker_yaw_rad']) for r in self.rows.values()), 11)
+                             (r['reset_checker_xy_m'], r['reset_checker_yaw_rad']) for r in self.rows.values()), 22)
         r = self.rows['differential', 'smac2d', 'rpp']
         self.assertEqual((r['station_requested_xy_m'], r['station_reserve_xy_m'], r['station_checker_xy_m']),
                          (.05, .02, .03))
@@ -163,7 +163,13 @@ class PresetCriteria(TestCase):
             self.assertFalse(row['station_near_eligible'] or row['point_off_near_eligible'])
         self.assertFalse(nav.within_target(.000010001, 0.))
         self.assertFalse(nav.within_target(0., radians(.01001)))
-        self.assertTrue(nav.within_target(.003, radians(3), nav.POINT_ARRIVAL))
+        self.assertTrue(nav.within_target(.003, radians(3), nav.LEGACY_POINT))
+        self.assertFalse(nav.within_target(.001001, 0, nav.POINT_ARRIVAL))
+        self.assertFalse(nav.within_target(0, radians(1.001), nav.POINT_ARRIVAL))
+        for row in self.rows.values():
+            self.assertEqual((row['point_off_final_xy_m'], row['point_off_final_yaw_rad']), (.001, radians(1)))
+            self.assertEqual((row['point_off_checker_xy_m'], row['point_off_checker_yaw_rad']), (.001, radians(1)))
+            self.assertEqual((row['point_on_final_xy_m'], row['point_on_final_yaw_rad']), nav.arrival_limits())
         self.assertFalse(nav.within_target(.003, radians(3)))
         self.assertEqual(self.rows['mecanum','smac','dwb']['point_checker_xy_m'], .044)
 
@@ -219,9 +225,12 @@ class PresetCriteria(TestCase):
                 report.readback(dict(trace, navigation_readback=corrupt), packet, self.diff)
 
     def test_published_rows_match_generated_values_and_evidence(self):
-        with (report.OUTPUT/'presets.csv').open(encoding='utf-8', newline='') as stream:
+        self.assertEqual((report.OUTPUT/'presets.csv').read_text(), report.csv_text(list(self.rows.values())))
+        self.assertEqual(json.loads((report.OUTPUT/'presets-evidence.json').read_text()), self.evidence)
+        historical = report.OUTPUT.parent/'site31'
+        with (historical/'presets.csv').open(encoding='utf-8', newline='') as stream:
             rows = list(csv.DictReader(stream))
-        evidence = json.loads((report.OUTPUT/'presets-evidence.json').read_text(encoding='utf-8'))
+        evidence = json.loads((historical/'presets-evidence.json').read_text(encoding='utf-8'))
         self.assertEqual((len(rows), sum(int(r['site29_matched']) for r in rows)), (49, 387))
         self.assertEqual(sum(int(r['site29_near_recorded']) for r in rows), 48)
         self.assertEqual(sum(int(r['site29_native_target_recorded']) for r in rows), 0)
@@ -230,13 +239,11 @@ class PresetCriteria(TestCase):
         self.assertEqual(len(evidence['presets']), 49)
         for row in rows:
             key = row['model'],row['planner'],row['controller']
-            expected = self.rows[key]
-            for k, v in expected.items():
-                self.assertEqual(row[k], '' if v is None else str(int(v) if type(v) is bool else v), (key,k))
+            self.assertIn(key, self.rows)
             for field in ('xy_m', 'yaw_rad'):
                 self.assertEqual(row['observed_'+field], row['reset_checker_'+field])
             detail = evidence['presets']['-'.join(key)]
-            self.assertEqual({k:v for k,v in detail.items() if k != 'site29'}, self.evidence['presets']['-'.join(key)])
+            self.assertEqual(detail['station']['goal_checker']['plugin'], row['station_checker_plugin'])
             sample = detail['site29']
             self.assertEqual(len(sample['trace_sha256']), int(row['site29_matched']))
             self.assertEqual(set(sample['trace_sha256']) | set(sample['missing']), set(report.STATIONS))

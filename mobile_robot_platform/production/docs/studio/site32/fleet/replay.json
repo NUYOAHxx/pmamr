@@ -1,0 +1,2482 @@
+{
+  "supply1": {
+    "status": "passed",
+    "legs": 6,
+    "rounds": [
+      {
+        "leg": 1,
+        "key": "65eb929226ee754ddae33d430b97bf44a9977eaba9b3e1ff09bad1652ce92afc",
+        "trace_sha256": "d30986723cdcc9e9facf11a550102828dc55ba87b372c2938b5703d83a15c302",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.024084436998236924,
+            "stopped_s": 11.067111977987224,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "pickup",
+              "center": [
+                3.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.055191755197638e-14,
+              "yaw_error_rad": 3.635491879395059e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.024084436998236924,
+            "stopped_s": 0.5167744949867483,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.021049809991382062,
+                "granted_s": 0.028789232994313352,
+                "released_s": 11.080687323003076,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 2,
+        "key": "3b5beea601509b8753a26ec3f5cd08af7ba70055173a09e8397ed79b6cf07eab",
+        "trace_sha256": "613dbb20aae1fe8d314363164d1658a1902260b5c52b05aa23a2f17a08e3a296",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.03327111300313845,
+            "stopped_s": 11.596431361002033,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "wait",
+              "center": [
+                5.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 2.860155168367949e-14,
+              "yaw_error_rad": -1.4133591757885255e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.03327111300313845,
+            "stopped_s": 0.5000246190029429,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.012620178997167386,
+                "granted_s": 0.0220197710004868,
+                "released_s": 11.602815449994523,
+                "blockers": [],
+                "points": 158,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 3,
+        "key": "623a9df32be0d2603bee5041ee112d2c6158123cdfafd1239e30e7beebc6fe04",
+        "trace_sha256": "1579dab326afb8b6581815c68e108a6b00f7d2cfd48867b59f506156e2b0fe69",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.19969191499694716,
+            "stopped_s": 11.411675158000435,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "exchange",
+              "center": [
+                7.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.173917730451172e-14,
+              "yaw_error_rad": -3.1811169367082504e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.19969191499694716,
+            "stopped_s": 0.5003580979973776,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.02502860598906409,
+                "granted_s": 0.03623449099541176,
+                "released_s": 11.425362366993795,
+                "blockers": [],
+                "points": 158,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 4,
+        "key": "410904fb459335581475254904e42b873b03d0b5b2d9bf64c50002192e75b579",
+        "trace_sha256": "cdaab449e06e9982d62d4a9f1d3634a73933aa8981dd943697c29b3b3c04a197",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.046320503010065295,
+            "stopped_s": 11.726839668001048,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "standby",
+              "center": [
+                9.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 4.1402835012173487e-14,
+              "yaw_error_rad": -6.040022540280965e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.046320503010065295,
+            "stopped_s": 0.5164533800125355,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.013303132000146434,
+                "granted_s": 0.024299331998918205,
+                "released_s": 11.764373305995832,
+                "blockers": [],
+                "points": 158,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 6,
+        "key": "5d686589a78a4c722b6709174466ca449f03fb436b1953a4081f137d9c8bb8fa",
+        "trace_sha256": "5ca080a2af4dfd95e6b0bf7e1f7dc576f2acc7c913157ba038c5312bdaf7103e",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.02779875398846343,
+            "stopped_s": 13.86672260100022,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "spare",
+              "center": [
+                11.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.128859829681214e-14,
+              "yaw_error_rad": 6.148442757529515e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.02779875398846343,
+            "stopped_s": 0.5164959820103832,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.019069319998379797,
+                "granted_s": 0.026501034008106217,
+                "released_s": 13.871456246008165,
+                "blockers": [],
+                "points": 158,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 7,
+        "key": "026107ea624a15ab6968bf3090490b45c43b9b62339bed3322c83acc8dea38c9",
+        "trace_sha256": "99c8fd47da411a76ae0c47ddcf3b0b5cf1758b81f00dbd21f6660bf81147a261",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "地图目标",
+              "center": [
+                10.0,
+                7.15,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 6.217248937900877e-15,
+              "yaw_error_rad": 3.5469335259684376e-16,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.04721771299955435,
+            "stopped_s": 0.5004217300011078,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.020351057988591492,
+                "granted_s": 0.02605252199282404,
+                "released_s": 13.583107279991964,
+                "blockers": [],
+                "points": 257,
+                "sweep_heading_rad": 0.0,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.04721771299955435,
+            "stopped_s": 13.550124645000324,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          }
+        ],
+        "platform_passed": true
+      }
+    ],
+    "domain": 80,
+    "draft_key": "3fd6aba5072be1ac3fbf11e7d2c8d67c32167541353d86386bd491709d9279a9",
+    "final": {
+      "robot01": {
+        "robot": "robot01",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          10.12,
+          7.149999999999994,
+          3.5469335259684376e-16
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot02": {
+        "robot": "robot02",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          11.120000000000017,
+          6.000000000000026,
+          6.148442757529515e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "supply": [
+      {
+        "action": "request",
+        "stamp_ns": 607819763571583,
+        "source": "simulated"
+      },
+      {
+        "action": "pickup",
+        "stamp_ns": 607838701125625,
+        "source": "simulated"
+      },
+      {
+        "action": "ready",
+        "stamp_ns": 607854023103916,
+        "source": "simulated"
+      },
+      {
+        "action": "admit",
+        "stamp_ns": 607854023224375,
+        "source": "simulated"
+      },
+      {
+        "action": "deliver",
+        "stamp_ns": 607869399956125,
+        "source": "simulated"
+      },
+      {
+        "action": "receive",
+        "stamp_ns": 607869400023833,
+        "source": "simulated"
+      },
+      {
+        "action": "reserve",
+        "stamp_ns": 607869400079250,
+        "source": "simulated"
+      },
+      {
+        "action": "clear",
+        "source": "measured",
+        "stamp_ns": 607884547531166
+      }
+    ],
+    "events_sha256": "e23e0b153e85fd1403e816ccdd84ee6f11185085c58a7b59182afd3598995c3f",
+    "verdict_version": 1,
+    "receipt_source": "simulated",
+    "receipt_batch": "29112cd374c442d1aa56714f8731663f",
+    "receipt_contract": "mrp.supply.receipt.v1",
+    "auto_spare": true,
+    "attempts": 7,
+    "retreat": {
+      "id": "spare",
+      "center": [
+        11.0,
+        6.0,
+        0.0
+      ],
+      "cycle": 1
+    },
+    "platform_passed": true
+  },
+  "exchange1": {
+    "status": "passed",
+    "legs": 1,
+    "rounds": [
+      {
+        "leg": 1,
+        "key": "30030ab574e8f238330478ed82560489882cf78a6f8b6d3f8e4537ee481499cc",
+        "trace_sha256": "d41ea2e543d05bfed48e1ec9aa9ff48eda583f0886b8bec5dec84398836c1dd8",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "A",
+              "center": [
+                5.5,
+                5.82,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 9.796932304545734e-06,
+              "yaw_error_rad": 0.00016583314643766532,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0358121699973708,
+            "stopped_s": 0.5000319350074278,
+            "reservation": {
+              "after": [
+                "robot02:clear"
+              ],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 7.339609200003906,
+                "granted_s": 7.344860423007049,
+                "released_s": 26.519253966995166,
+                "blockers": [],
+                "points": 247
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B",
+              "center": [
+                2.4,
+                5.82,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 9.766842767447496e-06,
+              "yaw_error_rad": 0.0001665304289924714,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0358121699973708,
+            "stopped_s": 0.5165566029900219,
+            "reservation": {
+              "after": [
+                "robot01:arrived"
+              ],
+              "bay": [
+                5.5,
+                6.87,
+                0.0
+              ],
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "bay",
+                "requested_s": 0.010669941999367438,
+                "granted_s": 0.013903965998906642,
+                "released_s": 6.318103577999864,
+                "blockers": [],
+                "points": 82
+              },
+              {
+                "kind": "goal",
+                "requested_s": 27.542455079004867,
+                "granted_s": 27.5476885149983,
+                "released_s": 52.584310701000504,
+                "blockers": [],
+                "points": 263
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      }
+    ],
+    "domain": 79,
+    "draft_key": "ef8413a7ac6d035e94be7358001633c4ec8d2bd5cb262fc2b7a7399eb2d2ddd0",
+    "final": {
+      "robot01": {
+        "robot": "robot01",
+        "vehicle_key": "193170182de64c2d72ed318a1b20734ba81918422bd7e1d4b10e5af21f83743d",
+        "base": [
+          5.500008013533194,
+          5.820005635882214,
+          0.00016583314643766532
+        ],
+        "steers": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "robot02": {
+        "robot": "robot02",
+        "vehicle_key": "193170182de64c2d72ed318a1b20734ba81918422bd7e1d4b10e5af21f83743d",
+        "base": [
+          2.399991454566672,
+          5.819995270646252,
+          0.0001665304289924714
+        ],
+        "steers": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "supply": [],
+    "events_sha256": "2954eef25da169f08fee7683017ac31d6cc2fe014ed67b4bd723db8073464c7e",
+    "verdict_version": 1,
+    "platform_passed": true
+  },
+  "parked1": {
+    "status": "passed",
+    "legs": 3,
+    "rounds": [
+      {
+        "leg": 1,
+        "key": "bc3e6e90cd035d3b59179a9d40285a5c86ece6bc0ed5c65eb1a228f25a5fad07",
+        "trace_sha256": "4290a989c2b50c45291cd30e72b0b8cd89d6f630141472e61d92b81161c99c1a",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "A3",
+              "center": [
+                6.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 1.3203721447146771e-14,
+              "yaw_error_rad": 1.9989977555201488e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.06742745499650482,
+            "stopped_s": 0.500305652996758,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04035656599444337,
+                "granted_s": 0.13340479099133518,
+                "released_s": 14.444271201995434,
+                "blockers": [],
+                "points": 358,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B1",
+              "center": [
+                9.5,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 4.256775187031451e-14,
+              "yaw_error_rad": -5.341178007148804e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.06742745499650482,
+            "stopped_s": 0.5164626220066566,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.09945727000012994,
+                "granted_s": 0.12071599099726882,
+                "released_s": 11.727925020997645,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "C1",
+              "center": [
+                16.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 1.551136925266137e-14,
+              "yaw_error_rad": 3.838075690598686e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.06742745499650482,
+            "stopped_s": 0.5164189960050862,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.034308520989725366,
+                "granted_s": 0.12449124398699496,
+                "released_s": 12.569470573987928,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D1",
+              "center": [
+                22.5,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 8.171241461241152e-14,
+              "yaw_error_rad": 0.0,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.06742745499650482,
+            "stopped_s": 0.5165798300004099,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.03062118499656208,
+                "granted_s": 0.1273861619993113,
+                "released_s": 11.645219349986291,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 2,
+        "key": "647ab0e6a2b9bd1d5a184d0a3d842b82a46af36be853d4d8d583457f460ec2b5",
+        "trace_sha256": "a9783d1a8efacffee49b8066c02c27c92976d35a171e80a274ecf57b3a9f333c",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.22575732800760306,
+            "stopped_s": 12.900465061000432,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B2",
+              "center": [
+                11.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 4.16308468418619e-14,
+              "yaw_error_rad": 1.2447996192849198e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.22575732800760306,
+            "stopped_s": 0.5163887329981662,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.040763565004453994,
+                "granted_s": 0.0954009289998794,
+                "released_s": 12.519170568004483,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "C3",
+              "center": [
+                19.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 8.881784197001252e-15,
+              "yaw_error_rad": 2.245823156350052e-16,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.22575732800760306,
+            "stopped_s": 0.5151599399978295,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.03328426899679471,
+                "granted_s": 0.10071559800417162,
+                "released_s": 12.918223779997788,
+                "blockers": [],
+                "points": 238,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D2",
+              "center": [
+                24.0,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 7.110421606038186e-14,
+              "yaw_error_rad": 2.4269188004730213e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.22575732800760306,
+            "stopped_s": 0.7584081109962426,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.05211569600214716,
+                "granted_s": 0.06997366399446037,
+                "released_s": 11.800308562000282,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 3,
+        "key": "1b177d0c0948c57ab34b615a438a3ee049e0e9d520465e66f5fe85bcf0cecba0",
+        "trace_sha256": "9979a6fab699d5befc6aecd80db9558454e449309371be0dda0f1c3b2a5a5b64",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.03232447599293664,
+            "stopped_s": 11.227480246991036,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B3",
+              "center": [
+                12.5,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.2766441552384e-14,
+              "yaw_error_rad": -5.2394069985362e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.03232447599293664,
+            "stopped_s": 0.5000856809929246,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.014959674997953698,
+                "granted_s": 0.04071623100026045,
+                "released_s": 11.002851979996194,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": null,
+            "precision": null,
+            "max_tick_s": 0.03232447599293664,
+            "stopped_s": 11.227480246991036,
+            "reservation": {
+              "hold": true,
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": null,
+            "platform_passed": null
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D3",
+              "center": [
+                25.5,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.218344867404965e-14,
+              "yaw_error_rad": 5.107608671943431e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.03232447599293664,
+            "stopped_s": 0.5166315649985336,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.02378834699629806,
+                "granted_s": 0.032589976995950565,
+                "released_s": 11.236001626995858,
+                "blockers": [],
+                "points": 118,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      }
+    ],
+    "domain": 76,
+    "draft_key": "d0dc130926d65e4bcff99da1aa6a9f59b39f624b9aadeb36909e0a1616f95dd8",
+    "final": {
+      "robot01": {
+        "robot": "robot01",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          6.120000000000009,
+          6.00000000000001,
+          1.9989977555201488e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot02": {
+        "robot": "robot02",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          12.620000000000017,
+          6.0000000000000275,
+          -5.2394069985362e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot03": {
+        "robot": "robot03",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          19.119999999999994,
+          6.000000000000005,
+          2.245823156350052e-16
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot04": {
+        "robot": "robot04",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          25.620000000000026,
+          5.99999999999998,
+          5.107608671943431e-18
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "supply": [],
+    "events_sha256": "d1fb30f722c3c05bee31abf7791240d11ec47dcb4367e3e3f544c68f5b7ee8e6",
+    "verdict_version": 1,
+    "platform_passed": true
+  },
+  "unequal2": {
+    "status": "passed",
+    "legs": 3,
+    "rounds": [
+      {
+        "leg": 1,
+        "key": "86d0450775698b50970f01389be71589bf1644f5c0979c6d5afc2c4cb89d8f72",
+        "trace_sha256": "01af16021f44dae47f4a6a277a3198f8181cf571bc819525744c49e9f5a3be60",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                2.4,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 1.790180836524724e-14,
+              "yaw_error_rad": -1.087907941629742e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.19542919099330902,
+            "stopped_s": 0.5163559909997275,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.1709121000021696,
+                "granted_s": 0.2683497819962213,
+                "released_s": 10.429531240995857,
+                "blockers": [],
+                "points": 70,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B1",
+              "center": [
+                7.7,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.00540469234687e-14,
+              "yaw_error_rad": 1.513541997625028e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.19542919099330902,
+            "stopped_s": 0.5170852410083171,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.1617163030023221,
+                "granted_s": 0.28328166500432417,
+                "released_s": 11.03041036099603,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "C1",
+              "center": [
+                12.7,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 2.1846300548576003e-14,
+              "yaw_error_rad": -1.4674845811180753e-19,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.19542919099330902,
+            "stopped_s": 0.5168452409998281,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.17394368500390556,
+                "granted_s": 0.2972306320007192,
+                "released_s": 11.096754188998602,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D1",
+              "center": [
+                17.7,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 9.947598300641403e-14,
+              "yaw_error_rad": -6.332354786202105e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.19542919099330902,
+            "stopped_s": 0.516566865000641,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.1673891809914494,
+                "granted_s": 0.30409688600047957,
+                "released_s": 10.629785641998751,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot05",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                22.4,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 1.4458497151625688e-14,
+              "yaw_error_rad": -1.6165623798348322e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.19542919099330902,
+            "stopped_s": 0.5000101479963632,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.2288273419981124,
+                "granted_s": 0.2523829389974708,
+                "released_s": 10.45904050700483,
+                "blockers": [],
+                "points": 70,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 2,
+        "key": "5e96c11fda49e50d1af28976b15d1931b14b44bcb27b0e276b3862b14a4dab74",
+        "trace_sha256": "abf0580f577bb403c13de288d6c710f2f76977bc9012afa7fdacd0d49537197f",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                3.3,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 1.3680542743754176e-14,
+              "yaw_error_rad": -1.6215598742236326e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.062137700006132945,
+            "stopped_s": 0.5167763179924805,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.05545811299816705,
+                "granted_s": 0.11523564500384964,
+                "released_s": 10.077821817001677,
+                "blockers": [],
+                "points": 70,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B2",
+              "center": [
+                8.9,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 1.246617817651181e-14,
+              "yaw_error_rad": -9.835746583516936e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.062137700006132945,
+            "stopped_s": 0.5001060179929482,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04742285900283605,
+                "granted_s": 0.12193227399257012,
+                "released_s": 10.677728055990883,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                13.899999999999999,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 2.701289205785704e-14,
+              "yaw_error_rad": 2.1589175759617607e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.062137700006132945,
+            "stopped_s": 0.5155519019899657,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04381077399011701,
+                "granted_s": 0.13317061300040223,
+                "released_s": 10.877790746002574,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D2",
+              "center": [
+                18.9,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 6.410285840191722e-14,
+              "yaw_error_rad": -2.407775855865074e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.062137700006132945,
+            "stopped_s": 0.5000307689915644,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.052129361996776424,
+                "granted_s": 0.1403499500011094,
+                "released_s": 10.794311659992673,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot05",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                23.3,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 4.2927602711964753e-14,
+              "yaw_error_rad": 1.4982318771034064e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.062137700006132945,
+            "stopped_s": 0.5166570270084776,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.07263508100004401,
+                "granted_s": 0.08820233900041785,
+                "released_s": 9.994416314002592,
+                "blockers": [],
+                "points": 70,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 3,
+        "key": "2bb864f8ad8613d360e8f038eb436343807d4298bc1bbf859b7811cdda0eb508",
+        "trace_sha256": "a2ba815e4225b78765879d2f307d4410fdfd94bd19e103cbcdb2c2d22c7acb81",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "A3",
+              "center": [
+                5.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 2.0292495965882763e-14,
+              "yaw_error_rad": 2.529240380501341e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.08272120999754407,
+            "stopped_s": 0.5000413899979321,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.027795223009889014,
+                "granted_s": 0.12584527500439435,
+                "released_s": 11.702600301010534,
+                "blockers": [],
+                "points": 142,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B3",
+              "center": [
+                10.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.2085253330984006e-14,
+              "yaw_error_rad": 4.7752329434408436e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.08272120999754407,
+            "stopped_s": 0.5002328490081709,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.05204169401258696,
+                "granted_s": 0.07320145600533579,
+                "released_s": 11.602256706013577,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "C3",
+              "center": [
+                15.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.972054645195637e-15,
+              "yaw_error_rad": 7.43559402417715e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.08272120999754407,
+            "stopped_s": 0.516616481996607,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04417177301365882,
+                "granted_s": 0.07980891701299697,
+                "released_s": 10.6533600360126,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D3",
+              "center": [
+                20.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 1.3878622670417063e-13,
+              "yaw_error_rad": 9.634999775017666e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.08272120999754407,
+            "stopped_s": 0.5000052240065997,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04046902101254091,
+                "granted_s": 0.08769213000778109,
+                "released_s": 10.603174009011127,
+                "blockers": [],
+                "points": 94,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot05",
+            "visit": {
+              "id": "E3",
+              "center": [
+                25.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 8.293893593196879e-14,
+              "yaw_error_rad": 1.6589140271975472e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.08272120999754407,
+            "stopped_s": 0.5001477240002714,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.0478402750013629,
+                "granted_s": 0.09083117300178856,
+                "released_s": 11.571396190003725,
+                "blockers": [],
+                "points": 142,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      }
+    ],
+    "domain": 78,
+    "draft_key": "f32e731894acae0028d1750a73292e32304f4a16133543ed6e53b1aa8dc6ca47",
+    "final": {
+      "robot01": {
+        "robot": "robot01",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          5.220000000000018,
+          6.000000000000008,
+          2.529240380501341e-18
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot02": {
+        "robot": "robot02",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          10.22000000000002,
+          6.000000000000024,
+          4.7752329434408436e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot03": {
+        "robot": "robot03",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          15.22,
+          6.0000000000000036,
+          7.43559402417715e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot04": {
+        "robot": "robot04",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          20.219999999999864,
+          5.999999999999992,
+          9.634999775017666e-18
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot05": {
+        "robot": "robot05",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          25.21999999999992,
+          5.999999999999986,
+          1.6589140271975472e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "supply": [],
+    "events_sha256": "d5ecff622b6b2919408f1442a037422d2167cc799bd2e9455c04b747ba1c1c49",
+    "verdict_version": 1,
+    "platform_passed": true
+  },
+  "swap2": {
+    "status": "passed",
+    "legs": 2,
+    "rounds": [
+      {
+        "leg": 1,
+        "key": "424120fbd7abcb310872caa111f5b5599f82353d67d9b8c96df9d78b8cb6b191",
+        "trace_sha256": "0ce37bffadf3045972cd410ceb288ff6cac7dba193a6d740985420169725c4f2",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                3.95,
+                5.82,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 9.807539184097311e-06,
+              "yaw_error_rad": 0.0001678643548234738,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0844387520046439,
+            "stopped_s": 0.5003444309986662,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.08082204200036358,
+                "granted_s": 0.14064957399386913,
+                "released_s": 15.345536109991372,
+                "blockers": [],
+                "points": 123,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "退让精停",
+              "center": [
+                5.5,
+                6.87,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "pullout"
+            },
+            "precision": {
+              "center_error_m": 9.627044237340002e-06,
+              "yaw_error_rad": 0.00016862324345111635,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0844387520046439,
+            "stopped_s": 0.5164067320001777,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.08962804700422566,
+                "granted_s": 0.14878741100255866,
+                "released_s": 14.663385665990063,
+                "blockers": [],
+                "points": 82,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                12.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 2.3832327871173822e-14,
+              "yaw_error_rad": -3.7259920558532604e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0844387520046439,
+            "stopped_s": 0.5329456990002654,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.08456841899896972,
+                "granted_s": 0.15832045799470507,
+                "released_s": 9.113811019997229,
+                "blockers": [],
+                "points": 46,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                17.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 5.402578411571408e-14,
+              "yaw_error_rad": 2.707117299424744e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0844387520046439,
+            "stopped_s": 0.5165630650008097,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.08625046200177167,
+                "granted_s": 0.1740678409987595,
+                "released_s": 9.234064791991841,
+                "blockers": [],
+                "points": 46,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot05",
+            "visit": {
+              "id": "同步精停",
+              "center": [
+                22.1,
+                6.0,
+                0.0
+              ],
+              "cycle": 1,
+              "stage": "sync"
+            },
+            "precision": {
+              "center_error_m": 2.161031364628563e-14,
+              "yaw_error_rad": 2.1082650057159535e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.0844387520046439,
+            "stopped_s": 0.5083843939937651,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.09272271499503404,
+                "granted_s": 0.10822601499967277,
+                "released_s": 9.465439830994,
+                "blockers": [],
+                "points": 46,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      },
+      {
+        "leg": 2,
+        "key": "0fe6128ee725ea625423d313aea0756669df90345694fe30bb27cf3830fc3291",
+        "trace_sha256": "6238e9e45d4b9a4f7724500473dd0c78930138fca554a0ae2bf0066947f3132f",
+        "cars": [
+          {
+            "robot": "robot01",
+            "visit": {
+              "id": "A",
+              "center": [
+                5.5,
+                5.82,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 9.636214060806838e-06,
+              "yaw_error_rad": 0.00017022915032074764,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.07455728898639791,
+            "stopped_s": 0.5071584040124435,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04230702199856751,
+                "granted_s": 0.1142111009976361,
+                "released_s": 15.283893400002853,
+                "blockers": [],
+                "points": 123,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot02",
+            "visit": {
+              "id": "B",
+              "center": [
+                2.4,
+                5.82,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 9.727399149730937e-06,
+              "yaw_error_rad": 0.00017113090858768447,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.1649607520084828,
+            "stopped_s": 0.5000339260004694,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.0258666799927596,
+                "granted_s": 15.28402365000511,
+                "released_s": 41.88368236999668,
+                "blockers": [
+                  "robot01"
+                ],
+                "points": 279,
+                "channel_after": [
+                  "robot01:arrived"
+                ]
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": false,
+            "nav2_action_succeeded": true,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot03",
+            "visit": {
+              "id": "C",
+              "center": [
+                12.7,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 2.1186360118499727e-14,
+              "yaw_error_rad": 7.843101575101194e-18,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.07194587100821082,
+            "stopped_s": 0.516795515010017,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04703552499995567,
+                "granted_s": 0.06324399099685252,
+                "released_s": 9.050849020000896,
+                "blockers": [],
+                "points": 46,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot04",
+            "visit": {
+              "id": "D",
+              "center": [
+                17.7,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 3.536021118114686e-14,
+              "yaw_error_rad": 2.9656317549267563e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.07194587100821082,
+            "stopped_s": 0.5004937979974784,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.0326412669965066,
+                "granted_s": 0.06779028500022832,
+                "released_s": 8.901377650996437,
+                "blockers": [],
+                "points": 46,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          },
+          {
+            "robot": "robot05",
+            "visit": {
+              "id": "E",
+              "center": [
+                22.7,
+                6.0,
+                0.0
+              ],
+              "cycle": 1
+            },
+            "precision": {
+              "center_error_m": 1.1732362905741296e-13,
+              "yaw_error_rad": -1.6994869053710282e-17,
+              "hold_s": 0.5,
+              "corrected": true
+            },
+            "max_tick_s": 0.07194587100821082,
+            "stopped_s": 0.5018036749970634,
+            "reservation": {
+              "after": [],
+              "bay": null,
+              "channel": 1
+            },
+            "routes": [
+              {
+                "kind": "goal",
+                "requested_s": 0.04536860699590761,
+                "granted_s": 0.07083257799968123,
+                "released_s": 9.653197120991535,
+                "blockers": [],
+                "points": 46,
+                "channel_after": []
+              }
+            ],
+            "readback_status": "matched",
+            "near_handoff": true,
+            "nav2_action_succeeded": false,
+            "platform_passed": true
+          }
+        ],
+        "platform_passed": true
+      }
+    ],
+    "domain": 77,
+    "draft_key": "be710019d5fa54d92518dc913c1155892efc496d2677fb17c54b074254551243",
+    "final": {
+      "robot01": {
+        "robot": "robot01",
+        "vehicle_key": "193170182de64c2d72ed318a1b20734ba81918422bd7e1d4b10e5af21f83743d",
+        "base": [
+          5.50000605503156,
+          5.820007496213327,
+          0.00017022915032074764
+        ],
+        "steers": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "robot02": {
+        "robot": "robot02",
+        "vehicle_key": "193170182de64c2d72ed318a1b20734ba81918422bd7e1d4b10e5af21f83743d",
+        "base": [
+          2.400001315191961,
+          5.820009638078871,
+          0.00017113090858768447
+        ],
+        "steers": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "robot03": {
+        "robot": "robot03",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          12.820000000000016,
+          5.9999999999999885,
+          7.843101575101194e-18
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot04": {
+        "robot": "robot04",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          17.820000000000032,
+          5.999999999999985,
+          2.9656317549267563e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      },
+      "robot05": {
+        "robot": "robot05",
+        "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+        "base": [
+          22.819999999999883,
+          5.999999999999996,
+          -1.6994869053710282e-17
+        ],
+        "steers": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "supply": [],
+    "events_sha256": "72fe079ba45f9eea7a3fcb77f254a64591562215e08ded791395c9cf99042568",
+    "verdict_version": 1,
+    "platform_passed": true
+  },
+  "blocked": {
+    "kind": "blocked",
+    "stamp_ns": 607893083032583,
+    "leg": 5,
+    "key": "f67ce0b75a8169a3a8cd11c9c7e32140e25e108dc44316c1e200a210bc2c1fa2",
+    "trace_sha256": "5195a60214fcef0b33f0f54602f830bac55c149b56ded19c1eccecb49b94cc2b",
+    "reason": "robot01: 实际路线互锁，车辆保持停稳，请设置退让位或调整起终点",
+    "denied_s": 0.024692100996617228,
+    "hold_s": 0.5066059380042134,
+    "blockers": [
+      "robot02"
+    ],
+    "points": 258,
+    "vehicles": [
+      {
+        "robot": "robot01",
+        "visit": {
+          "id": "地图目标",
+          "center": [
+            10.0,
+            7.15,
+            0.0
+          ],
+          "cycle": 1
+        },
+        "namespace": "planar_09df6be583_robot01",
+        "start_base": [
+          7.12,
+          7.15,
+          0.0
+        ],
+        "platform_passed": false,
+        "max_tick_s": 0.022353609994752333,
+        "stopped_s": 0.5289595479989657,
+        "reservation": {
+          "after": [],
+          "bay": null,
+          "channel": 1
+        },
+        "readback_status": "matched",
+        "near_handoff": false,
+        "nav2_action_succeeded": null,
+        "start_steers": [
+          0.0,
+          0.0
+        ],
+        "final": {
+          "robot": "robot01",
+          "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+          "base": [
+            7.12,
+            7.15,
+            0.0
+          ],
+          "steers": [
+            0.0,
+            0.0
+          ]
+        },
+        "traffic": [],
+        "last_sample_s": 0.5336939219996566,
+        "routes": [
+          {
+            "kind": "goal",
+            "requested_s": 0.017327948997262865,
+            "granted_s": null,
+            "released_s": null,
+            "blockers": [
+              "robot02"
+            ],
+            "points": 258,
+            "sweep_heading_rad": 0.0,
+            "channel_after": []
+          }
+        ],
+        "precision": null
+      },
+      {
+        "robot": "robot02",
+        "visit": null,
+        "namespace": "planar_09df6be583_robot02",
+        "start_base": [
+          9.119999999999965,
+          5.999999999999976,
+          -6.040022540280965e-17
+        ],
+        "platform_passed": null,
+        "max_tick_s": 0.022353609994752333,
+        "stopped_s": 0.5289595479989657,
+        "reservation": {
+          "hold": true,
+          "after": [],
+          "bay": null,
+          "channel": 1
+        },
+        "readback_status": "matched",
+        "near_handoff": false,
+        "nav2_action_succeeded": null,
+        "start_steers": [
+          0.0,
+          0.0
+        ],
+        "final": {
+          "robot": "robot02",
+          "vehicle_key": "a0cdf6cb176c718043f92327a98d6305f2edfaeaebbe256793b7f44d0818584f",
+          "base": [
+            9.119999999999965,
+            5.999999999999976,
+            -6.040022540280965e-17
+          ],
+          "steers": [
+            0.0,
+            0.0
+          ]
+        },
+        "traffic": [],
+        "last_sample_s": 0.5336939219996566,
+        "routes": [],
+        "precision": null
+      }
+    ]
+  }
+}

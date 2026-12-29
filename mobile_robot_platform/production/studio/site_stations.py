@@ -1,17 +1,17 @@
 """Find free station poses in the eight operator-marked regions of fab_map_true."""
 from dataclasses import replace
-from math import degrees, hypot, radians
+from math import cos, degrees, hypot, radians, sin, sqrt
 
 import numpy as np
 
 from vehicle_core.course import FINE_CAPTURE_M, require, turn_space
 from vehicle_core.model import Pose, load_model
-from vehicle_core.slot import departure, entry, search_free
+from vehicle_core.slot import departure, entry, search_free, turn_clear
 from vehicle_core.traffic import parked_vehicles
 from vehicle_core.workspace_plan import masked_cells
 from .passage import Passage
 from .projects import SITE
-from .site_clearance import machine_gaps, machines
+from .site_clearance import machine_gaps, machine_v_contacts, machines
 
 
 def _bases(grid):
@@ -33,14 +33,19 @@ def _bases(grid):
 
 
 def _regions(bases):
-    # Upper notch, sloped shoulder, and the aisle parallel to the right edge.
+    # Human-calibrated V-dock poses on the A machine. B and C repeat the same
+    # relative geometry at their measured five-metre base offsets.
+    v_docks = (
+        ('右侧', 1.647856, 8.516418, 90.),
+        ('右上', 1.881057, 10.502114, 156.35817),
+        ('上方', .304106, 11.647107, -148.62708),
+    )
     for group, base in zip('ABC', bases):
-        for i, (label, dx, y, yaw) in enumerate((
-                ('上方', .2, 11.8, -90), ('右上', 2., 10.7, 160), ('右侧', 1.7, 8.5, 90)), 1):
+        for i, (label, dx, y, yaw) in enumerate(v_docks, 1):
             # Only A and C have marked shoulders. B has equipment there.
             if group == 'B' and i == 2:
                 continue
-            yield group, i, label, Pose(round(float(base+dx), 4), y, radians(yaw))
+            yield group, i, label, Pose(round(float(base+dx), 6), y, radians(yaw))
 
 
 def _candidates(region, grid, model, margin, passage, stroke):
@@ -84,7 +89,8 @@ def _checks(model, grid, passage, radius, pose, plan):
     gate = Pose(*plan['gate'])
     _, end = departure(model, Pose(*plan['exit_gate']), plan['turn_rad'])
     connected = passage.component is not None and not any(passage.blocked(p) for p in (pose, gate, end))
-    turnable = turn_space(grid, model.base(gate if model.holonomic else end), radius)
+    turnable = (turn_space(grid, model.base(end), radius)
+                and (not model.holonomic or turn_space(grid, model.base(gate), radius)))
     return connected, turnable
 
 
@@ -100,60 +106,169 @@ def _gate_clear(grid, model, gate, margin):
     return all(grid.footprint_free(p, model, margin) for p in _gate_samples(gate))
 
 
-def _closest(region, machine, grid, model, margin, passage, find_plan, radius, *, automatic, robust=False):
-    """Rank by actual machine distance, then refine within the original annotation."""
+def _exit_filter(grid, model, radius, margin):
+    """Necessary condition for automatic straight exits, never a clearance certificate.
+
+    A blocked cell whose centre is within radius minus one cell diagonal
+    rules out every pivot centre in the query cell. Use a conservative disk
+    mask to skip vehicle_core.slot.search_free calls with no reachable exit.
+    """
+    h, w, res = grid.height, grid.width, grid.resolution
+    free = np.frombuffer(grid.data, dtype=np.uint8).reshape(h, w) == 1
+    disk = free.copy()
+    r = max(0., radius/res - sqrt(2))
+    for dy in range(int(r)+1):
+        dx = int(sqrt(r*r-dy*dy))
+        if dy >= h or 2*dx >= w:
+            break
+        # Probe the centre and two extremes of each horizontal chord.
+        if dx:
+            span = free.copy()
+            span[:, dx:] &= free[:, :-dx]
+            span[:, :-dx] &= free[:, dx:]
+        else:
+            span = free
+        disk[dy:] &= span[:h-dy]
+        disk[:h-dy] &= span[dy:]
+    # The first legal automatic gate may be longer than 80 mm.
+    distances = np.r_[np.arange(80, 251, 10), np.arange(300, 4001, 50)] / 1000
+    turns = np.radians([90, -90, 45, -45, 30, -30])
+    length = model.envelope[2] - model.envelope[0]
+    offsets = {}
+
+    def possible(pose):
+        yaw = pose.yaw
+        if yaw not in offsets:
+            base = model.base(Pose(0., 0., yaw))
+            c, s = np.cos(yaw+turns), np.sin(yaw+turns)
+            x = base.x - distances[:, None]*cos(yaw)
+            y = base.y - distances[:, None]*sin(yaw)
+            # Probe padded corners at the pivot and halfway down the exit.
+            # Passing these samples never substitutes for turn_clear.
+            probes = [(-length, 0.)]
+            for u, v in model.footprint:
+                u += margin if u > 0 else -margin
+                v += margin if v > 0 else -margin
+                probes.extend(((u, v), (u-length/2, v)))
+            offsets[yaw] = np.array([((x+c*u-s*v)/res, (y+s*u+c*v)/res)
+                                     for u, v in probes]).reshape(len(probes), 2, -1)
+        points = offsets[yaw]
+        tx, ty = (pose.x-grid.origin[0])/res, (pose.y-grid.origin[1])/res
+        i = np.floor(points[0, 0]+tx).astype(int)
+        j = np.floor(points[0, 1]+ty).astype(int)
+        indices = np.flatnonzero(disk[j.clip(0, h-1), i.clip(0, w-1)])
+        if not len(indices):
+            return False
+        i = np.floor(points[1:, 0, indices]+tx).astype(int)
+        j = np.floor(points[1:, 1, indices]+ty).astype(int)
+        indices = indices[free[j.clip(0, h-1), i.clip(0, w-1)].all(axis=0)]
+        if not len(indices):
+            return False
+        half = distances[indices[0]//len(turns)]/2
+        return grid.footprint_free(entry(pose, half), model, margin+.003, longitudinal=half)
+    return possible
+
+
+def _retreat_reference(region, model, feasible):
+    """Sweep backwards first, then forwards, minimising lateral displacement."""
+    left, bottom, right, top = model.envelope
+    radius = min(2., max(.55, hypot(right-left, top-bottom) + .2))
+    step = .05
+    n = int(radius / step)
+    c, s = cos(region.yaw), sin(region.yaw)
+    sides = (0, *(v for i in range(1, n+1) for v in (i, -i)))
+    for direction in (1, -1):
+        for side in sides:
+            for distance in range(0 if direction == 1 else 1, n+1):
+                back = direction * distance
+                if not 0 < hypot(back, side) <= n:
+                    continue
+                x = round(region.x - back*step*c - side*step*s, 6)
+                y = round(region.y - back*step*s + side*step*c, 6)
+                for angle in (0, -2, 2, -5, 5, -10, 10, -15, 15):
+                    pose = Pose(x, y, region.yaw + radians(angle))
+                    plan = feasible(pose)
+                    if plan:
+                        return pose, plan
+    return None
+
+
+def _closest(region, machine, grid, model, margin, passage, find_plan, radius, *, automatic, stroke_mm, robust=False):
+    """Preserve calibrated heading, then minimise displacement, then V-edge gaps."""
     if passage.component is None:
         return None
+
+    def feasible(pose):
+        if passage.blocked(pose) or not grid.footprint_free(pose, model, margin+.004):
+            return None
+        # Explicit strokes may shrink in 10 mm steps. Reject only when
+        # every possible gate lacks the full turning disk.
+        if stroke_mm and model.holonomic and not any(
+                turn_space(grid, model.base(entry(pose, mm/1000)), radius)
+                for mm in range(stroke_mm, 79, -10)):
+            return None
+        if automatic and (model.holonomic or robust):
+            first = entry(pose, .08)
+            if grid.footprint_free(first, model, margin+.004):
+                if model.holonomic and not turn_space(grid, model.base(first), radius):
+                    return None
+                if robust and not _gate_clear(grid, model, first, margin):
+                    return None
+        try:
+            plan = find_plan(pose)
+        except ValueError:
+            return None
+        if not all(_checks(model, grid, passage, radius, pose, plan)):
+            return None
+        if robust and not _gate_clear(grid, model, Pose(*plan['gate']), margin):
+            return None
+        return plan
+
+    plan = feasible(region)
+    if plan:
+        return region, plan
+    # Larger bodies can outgrow the local 550 mm mesh. Keep every safety
+    # check on the expanded search, including both turning disks for omni.
+    if model.length > .840 or model.width > .510 or model.payload:
+        result = _retreat_reference(region, model, feasible)
+        if result:
+            return result
     best = None
-    seen = set()
-    # Start on the original 50 mm mesh, then refine translation and yaw.
-    for step, n, angle in ((.05, 11, 15), (.01, 5, 5), (.002, 5, 2), (.0005, 4, 1)):
+    seen = {region}
+    # Probe a small cross around the reference before the coarse grid. A
+    # nearby valid exit can disappear again at a 50 mm displacement.
+    for step, n, angle in ((.002, 1, 0), (.05, 11, 15), (.01, 5, 5), (.002, 5, 2), (.0005, 4, 1)):
         center = best[1] if best else region
-        samples = []
+        ranked = []
         for i in range(-n, n+1):
             for j in range(-n, n+1):
                 x, y = round(center.x+i*step, 6), round(center.y+j*step, 6)
-                if hypot(x-region.x, y-region.y) > .55+1e-9:
+                offset = hypot(x-region.x, y-region.y)
+                if offset > .55+1e-9:
                     continue
-                for delta in (0, -angle, angle):
+                for delta in ((0, -angle, angle) if angle else (0,)):
                     yaw = center.yaw + radians(delta)
-                    if abs(yaw-region.yaw) <= radians(15)+1e-9:
-                        samples.append((x, y, yaw))
-        gaps = machine_gaps(machine, model, samples)
-        ranked = []
-        for sample, gap in zip(samples, gaps):
-            if gap <= margin+.004 or sample in seen:
-                continue
-            x, y, yaw = sample
-            # Ignore sub-micron noise when comparing flat faces.
-            score = round(float(gap), 6), hypot(x-region.x, y-region.y)+.005*abs(degrees(yaw-region.yaw))
-            if not best or score < best[0]:
-                ranked.append((score, sample))
-        for score, sample in sorted(ranked):
-            seen.add(sample)
-            pose = Pose(*sample)
-            if passage.blocked(pose) or not grid.footprint_free(pose, model, margin+.004):
-                continue
-            if automatic and (model.holonomic or robust):
-                # When the first 80 mm gate fits, a longer ingress cannot rescue
-                # a failed straight sweep. Reject an unturnable first gate before
-                # spending time on the complete exit search.
-                first = entry(pose, .08)
-                reject = ((model.holonomic and not turn_space(grid, model.base(first), radius))
-                          or (robust and not _gate_clear(grid, model, first, margin)))
-                if reject and grid.footprint_free(first, model, margin+.004):
-                    continue
-            try:
-                plan = find_plan(pose)
-            except ValueError:
-                continue
-            if not all(_checks(model, grid, passage, radius, pose, plan)):
-                continue
-            if robust and not _gate_clear(grid, model, Pose(*plan['gate']), margin):
-                continue
-            best = score, pose, plan
-            break
-        if not best:
+                    error = abs(degrees(yaw-region.yaw))
+                    rank = round(error, 6), round(offset, 6)
+                    pose = Pose(x, y, yaw)
+                    if error <= 15+1e-9 and pose not in seen and (not best or rank < best[0]):
+                        ranked.append((rank, pose))
+        # Only evaluate the machine contour for tied feasible translations.
+        ties = []
+        for rank, pose in sorted(ranked, key=lambda item: item[0]):
+            if ties and rank != ties[0][0]:
+                break
+            seen.add(pose)
+            plan = feasible(pose)
+            if plan:
+                ties.append((rank, pose, plan))
+        if ties:
+            samples = [(p.x, p.y, p.yaw) for _, p, _ in ties]
+            contacts = machine_v_contacts(machine, model, samples)
+            best = min(zip(ties, contacts), key=lambda item: (max(item[1]), sum(item[1])))[0]
+        if not angle and best:
+            return best[1:]
+        if angle and not best:
             return None
     return best[1:]
 
@@ -172,8 +287,7 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
     margin = draft.static_clearance_m
     if margin is None:
         margin = raw['clearance_m']['static']
-    if closest:
-        margin = max(.1, margin)
+    margin = max(.1, margin)
     robust = closest and robust
     start = Pose(*draft.start)
     require(not draft.missing_start and grid.footprint_free(start, model, margin),
@@ -182,7 +296,13 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
     radius = max(hypot(abs(x)+margin+.004, abs(y)+margin+.004) for x, y in model.footprint)
     parked = [m.envelope_pose(base) for m, base in parked_vehicles(raw).values()]
 
+    automatic = draft.entry_mm is None and not parked
+    possible = (_exit_filter(grid, model, radius, margin)
+                if automatic and not model.holonomic else None)
+
     def find_plan(pose, padding=margin):
+        if possible and not possible(pose):
+            raise ValueError('退站方向缺少转身空间')
         return search_free(grid, model, pose, draft.entry_mm or 250, padding, start,
                            FINE_CAPTURE_M, automatic=draft.entry_mm is None, depart=True,
                            parked=parked, gap=raw['clearance_m']['vehicle'])
@@ -201,9 +321,9 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
         disk = max(hypot(abs(x)+padding+.004, abs(y)+padding+.004) for x, y in model.footprint)
         args = (region, machine, grid, model, padding, reserved_passage,
                 lambda pose: find_plan(pose, padding), disk)
-        proposal = _closest(*args, automatic=automatic)
+        proposal = _closest(*args, automatic=automatic, stroke_mm=draft.entry_mm)
         if proposal and not _gate_clear(grid, model, Pose(*proposal[1]['gate']), padding):
-            proposal = _closest(*args, automatic=automatic, robust=True)
+            proposal = _closest(*args, automatic=automatic, stroke_mm=draft.entry_mm, robust=True)
         if not proposal:
             return None
         # Only the point transfers to the draft. Recompute the actual plan
@@ -218,23 +338,22 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
                 and all(_checks(model, grid, passage, radius, pose, plan))):
             return pose, plan
 
-    automatic = draft.entry_mm is None and not parked
     rows = []
     for group, number, label, region in _regions(bases):
         machine = equipment[group]
         row = dict(id=f'{group}{number}', group=group, label=label, status='blocked',
                    center=[region.x, region.y, region.yaw], margin_mm=None,
                    machine_gap_mm=None, entry_mm=None, exit_mm=None, turn_deg=None,
-                   passage_ok=None, turn_space_ok=None, gate_min_margin_mm=None, gate_reserve_mm=0.,
+                   passage_ok=None, turn_space_ok=None, turn_sweep_ok=None, gate_min_margin_mm=None, gate_reserve_mm=0.,
                    reason='标注范围内未找到满足车体净距及起点连通条件的候选')
         rows.append(row)
         if closest:
             args = region, machine, grid, model, margin, passage, find_plan, radius
-            result = _closest(*args, automatic=automatic)
+            result = _closest(*args, automatic=automatic, stroke_mm=draft.entry_mm)
             # Keep a passing optimum even if a coarser parent in its search
             # would have failed the offset test. Only re-search failing gates.
             if robust and result and not _gate_clear(grid, model, Pose(*result[1]['gate']), margin):
-                result = _closest(*args, automatic=automatic, robust=True)
+                result = _closest(*args, automatic=automatic, stroke_mm=draft.entry_mm, robust=True)
             if (reserve_gate and robust and result and not grid.footprint_free(
                     Pose(*result[1]['gate']), model, margin + grid.resolution)):
                 result = with_room(region, machine)
@@ -256,11 +375,18 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
             for pose in _candidates(region, grid, model, margin, passage, (draft.entry_mm or 80)/1000):
                 try:
                     plan = find_plan(pose)
-                    break
+                    if all(_checks(model, grid, passage, radius, pose, plan)):
+                        break
                 except ValueError as exc:
                     row['reason'] = f'候选进退检查未通过 · {exc}'
             else:
-                continue
+                if not (model.length > .840 or model.width > .510 or model.payload):
+                    continue
+                result = _closest(region, machine, grid, model, margin, passage, find_plan, radius,
+                                  automatic=automatic, stroke_mm=draft.entry_mm)
+                if not result:
+                    continue
+                pose, plan = result
         center = [pose.x, pose.y, pose.yaw]
         exit_x, exit_y, _ = plan['exit_gate']
         gap = grid.available_margin(pose, model, 2.)
@@ -269,7 +395,9 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
             # by 0.031 mm. Both values are certified lower bounds.
             gap = max(gap, margin+.004)
         connected, turnable = _checks(model, grid, passage, radius, pose, plan)
-        row.update(status='ok', center=center, margin_mm=round(gap*1000, 2),
+        sweep = turn_clear(grid, model, Pose(*plan['exit_gate']), plan['turn_rad'], margin+.004)
+        require(connected and turnable and sweep, '工位进退扫掠或转身空间检查未通过')
+        row.update(status='ok', turn_sweep_ok=sweep, center=center, margin_mm=round(gap*1000, 2),
                    machine_gap_mm=round(float(machine_gaps(machine, model, [center])[0])*1000, 2),
                    entry_mm=round(plan['back_m']*1000), exit_mm=round(hypot(exit_x-pose.x, exit_y-pose.y)*1000),
                    turn_deg=round(degrees(plan['turn_rad'])), passage_ok=connected, turn_space_ok=turnable,
@@ -277,7 +405,7 @@ def site_stations(store, draft, *, closest=False, robust=False, reserve_gate=Fal
     left, bottom, right, top = model.envelope
     return dict(clearance_mm=margin*1000, closest=closest, robust=robust, rows=rows,
                 envelope_mm=[round((right-left)*1000, 3), round((top-bottom)*1000, 3)],
-                turn_check='gate' if model.holonomic else 'departure', turn_radius_mm=round(radius*1000, 3))
+                turn_check='gate+departure' if model.holonomic else 'departure', turn_radius_mm=round(radius*1000, 3))
 
 
 def _main():
@@ -298,7 +426,7 @@ def _main():
     modes.add_argument('--closest', action='store_true', help='print closer candidates as JSON')
     modes.add_argument('--csv', action='store_true', help='compare both modes, four chassis and three sizes')
     parser.add_argument('--robust', action='store_true', help='only closest candidates with static gate offsets checked')
-    parser.add_argument('--reserve-gate', action='store_true', help='use Studio gate reserve and offset checks')
+    parser.add_argument('--reserve-gate', action='store_true', help='add optional one-cell reserve beyond Studio offset checks')
     args = parser.parse_args()
     args.robust |= args.reserve_gate
     with TemporaryDirectory() as tmp:
@@ -306,6 +434,10 @@ def _main():
         base = store.template(next(iter(store.sources)))['draft']
         sizes = [args.size] if args.size else [base.size[:2], (740, 460), (950, 600)]
         writer = None
+        grid, _ = store.grid(base.source, image=False)
+        bases = _bases(grid)
+        refs = {g+str(i): pose for g, i, _, pose in _regions(bases)}
+        equipment = dict(zip('ABC', machines(grid, bases), strict=True))
         for name in [args.model] if args.model else models:
             for length, width in sizes:
                 draft = base.model_copy(update=dict(model=name, size=(length, width, base.size[2])))
@@ -314,6 +446,7 @@ def _main():
                                            robust=args.robust, reserve_gate=args.reserve_gate)
                     print(json.dumps(result, ensure_ascii=False))
                     return
+                model = load_model(store.vehicle_inputs(draft)[0])
                 for closest in ((True,) if args.robust else (False, True)):
                     result = site_stations(store, draft, closest=closest, robust=args.robust,
                                            reserve_gate=args.reserve_gate)
@@ -330,13 +463,21 @@ def _main():
                                     clearance_mm=clearance, target_gate_min_mm=clearance+4, sweep_min_mm=clearance+3,
                                     entry_mm=row['entry_mm'], exit_mm=row['exit_mm'], turn_deg=row['turn_deg'],
                                     turn_check=result['turn_check'], turn_radius_mm=result['turn_radius_mm'],
-                                    turn_space_ok=row['turn_space_ok'], passage_ok=row['passage_ok'], reason=row['reason'])
+                                    turn_space_ok=row['turn_space_ok'], turn_sweep_ok=row['turn_sweep_ok'],
+                                    passage_ok=row['passage_ok'], reason=row['reason'])
+                        ref = refs[row['id']]
+                        front, side = (machine_v_contacts(equipment[row['group']], model, [row['center']])[0]
+                                       if x is not None else (None, None))
+                        item.update(ref_x_m=ref.x, ref_y_m=ref.y, ref_deg=round(degrees(ref.yaw), 6),
+                                    shift_mm=round(1000*hypot(x-ref.x, y-ref.y), 3) if x is not None else None,
+                                    front_mm=round(front*1000, 3) if front is not None else None,
+                                    side_mm=round(side*1000, 3) if side is not None else None)
                         if args.robust:
                             item['gate_min_margin_mm'] = row['gate_min_margin_mm']
                         if args.reserve_gate:
-                            item.update(mode='studio', gate_reserve_mm=row['gate_reserve_mm'])
+                            item.update(mode='reserve', gate_reserve_mm=row['gate_reserve_mm'])
                         if writer is None:
-                            writer = csv.DictWriter(sys.stdout, fieldnames=list(item))
+                            writer = csv.DictWriter(sys.stdout, fieldnames=list(item), lineterminator='\n')
                             writer.writeheader()
                         writer.writerow(item)
 

@@ -125,6 +125,27 @@ class PreplannedBend(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '起终点'):
                 check_ends(self.field, points, start, goal)
 
+    def test_bend_experiment_keeps_both_gates_and_replays_the_sweep(self):
+        from tools.planar_corridor import center_bends
+        a, b = [-3., -.25, 0.], [3., -.25, 0.]
+        packet = dict(continuous=True, precision_stop=True, entry=dict(strategy='normal'),
+                      entries=[dict(gate=b, strategy='normal')], stops=[['x', [3.2, -.25, 0.]]],
+                      settings=dict(clearance_m=dict(static=.1), navigation=dict(planner='navfn', controller='dwb')))
+        path = [p+[0.,1.] for p in route(a[:2], b[:2])]
+        centered = center_bends(self.field, packet, path, a, b)
+        self.assertEqual((centered[0], centered[-1]), (path[0], path[-1]))
+        self.assertLess(centered[40][1], path[40][1])
+        plan = dict(start=a, goal=b, path=centered, next=dict(center=b, index=0),
+                    corridor=dict(version=1, rerouted=False, before_centering=path))
+        with self.assertRaisesRegex(ValueError, '冻结任务未启用'):
+            verify(self.field, plan, packet)
+        packet['center_bends'] = 'trial-v1'
+        verify(self.field, plan, packet)
+        centered[40][1] += .001
+        with self.assertRaisesRegex(ValueError, '弯道'):
+            verify(self.field, plan, packet)
+        self.assertIsNone(center_bends(self.field, dict(packet, members=[{}]), path, a, b))
+
     def test_eligibility_excludes_fleets_and_special_routes(self):
         packet = dict(continuous=True, precision_stop=True, entry=dict(strategy='normal'),
                       settings=dict(clearance_m=dict(static=.1)))

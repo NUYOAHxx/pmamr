@@ -5,7 +5,7 @@ from itertools import combinations
 from math import isfinite
 from vehicle_core.course import require
 from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S
-from tools.planar_peer_guard import check_peer_braking
+from tools.planar_peer_guard import _Stop, check_peer_braking
 from tools.planar_routes import RouteCoordinator
 import json
 from types import SimpleNamespace
@@ -28,23 +28,49 @@ class Proposal:
     brake: object = None
 
 
-def check_watchdog_stop(states, margin):
-    """Additional collision witness at the last allowed feedback deadline.
+def _watchdog_progress(duration, t):
+    """Equivalent travel seconds during a common delay and linear ramp."""
+    if not duration:
+        return 0.
+    if t <= HEARTBEAT_S:
+        return t
+    u = min(duration, t-HEARTBEAT_S)
+    return HEARTBEAT_S + u*(1.-u/(2*duration))
 
-    Consider one common missed update: keep each proposed body twist until
-    the heartbeat deadline, then scale all axes to zero at actuator limits.
-    The continuous braking ramp integrates to half its duration. Check the
-    simultaneous final parking boxes. This extra scenario never substitutes
-    for either of the existing continuous sweeps.
-    """
+
+def _watchdog_clear(left, right, margin):
+    # Bound both continuous arcs over the SAME wall-clock interval. A car
+    # that finishes braking early stays parked through the other car's stop.
+    end = HEARTBEAT_S + max(left.duration, right.duration)
+    pending = [(0., end, 0)]
+    for _ in range(256):
+        lo,hi,depth = pending.pop()
+        a,b = (s.box(_watchdog_progress(s.duration, lo), _watchdog_progress(s.duration, hi))
+               for s in (left,right))
+        if not overlap(a,b,margin+1e-9):
+            if not pending:
+                return True
+            continue
+        if depth == 18:
+            return False
+        mid = (lo+hi)/2
+        pending.extend(((mid,hi,depth+1),(lo,mid,depth+1)))
+    return False
+
+
+def check_watchdog_stop(states, margin):
+    """Retain the deadline endpoint check and enclose the intervening arcs."""
+    require(isfinite(margin) and margin >= 0, 'Invalid watchdog margin')
+    stops = {n:_Stop(n,*state) for n,state in states.items()}
     boxes = {}
     for name, (model, pose, twist) in states.items():
-        duration = max(twist.speed/model.linear_accel, abs(twist.w)/model.angular_accel)
-        stop = increment(pose, twist, HEARTBEAT_S + duration/2)
+        stop = increment(pose, twist, HEARTBEAT_S + stops[name].duration/2)
         boxes[name] = model.envelope_pose(stop)
     for a,b in combinations(boxes, 2):
         if overlap(boxes[a], boxes[b], margin):
             raise ValueError(f'blocked watchdog stop: {a} / {b}')
+        if not _watchdog_clear(stops[a],stops[b],margin):
+            raise ValueError(f'blocked watchdog sweep: {a} / {b}')
 
 
 def select_brakes(robots, proposals, margin, *, max_trials=256, watchdog=False, rejection=None):
@@ -68,7 +94,7 @@ def select_brakes(robots, proposals, margin, *, max_trials=256, watchdog=False, 
                 check_watchdog_stop(states, margin)
         except ValueError as exc:
             if propagate or not str(exc).startswith(('blocked relative sweep:', 'blocked peer braking sweep:',
-                                                         'blocked watchdog stop:')):
+                                                         'blocked watchdog stop:', 'blocked watchdog sweep:')):
                 raise
             if group is proposals and rejection is not None:
                 rejection.append(str(exc))

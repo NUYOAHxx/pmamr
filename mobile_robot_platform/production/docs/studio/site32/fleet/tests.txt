@@ -1,0 +1,55 @@
+/Users/eric/.mrp/studio-venv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+test_exchange_is_frozen_and_rechecked_without_native_exchange (studio.tests.test_fleet_tour_site32.FiveRounds.test_exchange_is_frozen_and_rechecked_without_native_exchange) ... ok
+test_intermediate_heading_takes_short_arc (studio.tests.test_fleet_tour_site32.FiveRounds.test_intermediate_heading_takes_short_arc) ... ok
+test_no_room_for_sync_rejects_instead_of_parking (studio.tests.test_fleet_tour_site32.FiveRounds.test_no_room_for_sync_rejects_instead_of_parking) ... /Users/eric/.mrp/studio-venv/lib/python3.11/site-packages/pydantic/main.py:520: UserWarning: Pydantic serializer warnings:
+  PydanticSerializationUnexpectedValue(Expected `tuple[float, float, float]` - serialized value may not be as expected [field_name='goal_center_map', input_value=[1.85, 6.0, 0.0], input_type=list])
+  return self.__pydantic_serializer__.to_python(
+ok
+test_short_routes_keep_business_stops_and_replay (studio.tests.test_fleet_tour_site32.FiveRounds.test_short_routes_keep_business_stops_and_replay) ... ok
+test_actual_detour_can_block_resume_despite_clear_nominal_line (studio.tests.test_fleet_tour.FleetTour.test_actual_detour_can_block_resume_despite_clear_nominal_line) ... ok
+test_actual_stops_steering_and_roster_are_handed_over (studio.tests.test_fleet_tour.FleetTour.test_actual_stops_steering_and_roster_are_handed_over) ... ok
+test_adapter_and_ui_observer_are_detached_from_live_evidence (studio.tests.test_fleet_tour.FleetTour.test_adapter_and_ui_observer_are_detached_from_live_evidence) ... ok
+test_adapter_rejects_forged_clearance_and_stops_on_absent_signal (studio.tests.test_fleet_tour.FleetTour.test_adapter_rejects_forged_clearance_and_stops_on_absent_signal) ... ok
+test_auto_round_with_parked_robots_replays_and_rejects_fake_release (studio.tests.test_fleet_tour.FleetTour.test_auto_round_with_parked_robots_replays_and_rejects_fake_release) ... ok
+test_auto_supply_parallel_sweep_and_retreat (studio.tests.test_fleet_tour.FleetTour.test_auto_supply_parallel_sweep_and_retreat) ... ok
+test_automatic_crossing_all_requests_precede_grant (studio.tests.test_fleet_tour.FleetTour.test_automatic_crossing_all_requests_precede_grant) ... ok
+test_automatic_four_recomputes_grants_and_rejects_edited_evidence (studio.tests.test_fleet_tour.FleetTour.test_automatic_four_recomputes_grants_and_rejects_edited_evidence) ... ok
+test_automatic_mixed_roster_keeps_parked_car_and_original_ids (studio.tests.test_fleet_tour.FleetTour.test_automatic_mixed_roster_keeps_parked_car_and_original_ids) ... ok
+test_automatic_two_cycles_with_home_preserve_every_measured_start (studio.tests.test_fleet_tour.FleetTour.test_automatic_two_cycles_with_home_preserve_every_measured_start) ... ok
+test_bad_second_leg_never_starts_third (studio.tests.test_fleet_tour.FleetTour.test_bad_second_leg_never_starts_third) ... ok
+test_cancel_during_ack_or_between_legs_prevents_more_actions (studio.tests.test_fleet_tour.FleetTour.test_cancel_during_ack_or_between_legs_prevents_more_actions) ... ok
+test_clearance_requires_departure_not_operator_confirmation (studio.tests.test_fleet_tour.FleetTour.test_clearance_requires_departure_not_operator_confirmation) ... ok
+test_five_vehicle_scope_and_replay (studio.tests.test_fleet_tour.FleetTour.test_five_vehicle_scope_and_replay) ... ok
+test_injected_legacy_receipts_are_simulated_and_clearance_is_measured (studio.tests.test_fleet_tour.FleetTour.test_injected_legacy_receipts_are_simulated_and_clearance_is_measured) ... ok
+test_measured_interlock_invokes_one_retreat_then_fresh_resume (studio.tests.test_fleet_tour.FleetTour.test_measured_interlock_invokes_one_retreat_then_fresh_resume) ... ok
+test_missing_or_false_platform_verdict_never_advances (studio.tests.test_fleet_tour.FleetTour.test_missing_or_false_platform_verdict_never_advances) ... ok
+test_missing_or_unsafe_spare_stops_after_confirmed_block (studio.tests.test_fleet_tour.FleetTour.test_missing_or_unsafe_spare_stops_after_confirmed_block) ... ok
+test_no_auto_fallback_for_bad_bays_or_missing_route (studio.tests.test_fleet_tour.FleetTour.test_no_auto_fallback_for_bad_bays_or_missing_route) ... ok
+test_no_silent_loss_of_traffic_precision_or_unknown_stations (studio.tests.test_fleet_tour.FleetTour.test_no_silent_loss_of_traffic_precision_or_unknown_stations) ... ok
+test_parked_movement_or_missing_tail_is_rejected (studio.tests.test_fleet_tour.FleetTour.test_parked_movement_or_missing_tail_is_rejected) ... ok
+test_receipt_contract_binds_batch_action_and_stop (studio.tests.test_fleet_tour.FleetTour.test_receipt_contract_binds_batch_action_and_stop) ... ok
+test_replay_rejects_changed_draft_handoff_and_raw_bytes (studio.tests.test_fleet_tour.FleetTour.test_replay_rejects_changed_draft_handoff_and_raw_bytes) ... ok
+test_retreat_worker_failure_does_not_retry_resume (studio.tests.test_fleet_tour.FleetTour.test_retreat_worker_failure_does_not_retry_resume) ... ok
+test_shorter_route_remains_parked_and_cycles_expand (studio.tests.test_fleet_tour.FleetTour.test_shorter_route_remains_parked_and_cycles_expand) ... ok
+test_simulated_receipts_cannot_sign_as_operator (studio.tests.test_fleet_tour.FleetTour.test_simulated_receipts_cannot_sign_as_operator) ... ok
+test_site_and_static_clearance_are_mandatory (studio.tests.test_fleet_tour.FleetTour.test_site_and_static_clearance_are_mandatory) ... ok
+test_tampered_route_stop_readback_or_identity_blocks_handoff (studio.tests.test_fleet_tour.FleetTour.test_tampered_route_stop_readback_or_identity_blocks_handoff) ... ok
+test_three_and_four_run_every_named_stop_and_replay (studio.tests.test_fleet_tour.FleetTour.test_three_and_four_run_every_named_stop_and_replay) ... ok
+test_two_exchange_cycles_need_both_pullouts_in_every_round (studio.tests.test_fleet_tour.FleetTour.test_two_exchange_cycles_need_both_pullouts_in_every_round) ... ok
+test_worker_keeps_parked_vehicle_in_world_without_sending_action (studio.tests.test_fleet_tour.FleetTour.test_worker_keeps_parked_vehicle_in_world_without_sending_action) ... ok
+test_wrong_or_missing_receipt_stops_without_dispatch (studio.tests.test_fleet_tour.FleetTour.test_wrong_or_missing_receipt_stops_without_dispatch) ... ok
+test_cancel_before_receipt_restart_mints_fresh_batch_rejects_late_stop (studio.tests.test_fleet_tour_api.FleetTourApi.test_cancel_before_receipt_restart_mints_fresh_batch_rejects_late_stop) ... ok
+test_cancel_during_review_cannot_publish_verified_or_another_leg (studio.tests.test_fleet_tour_api.FleetTourApi.test_cancel_during_review_cannot_publish_verified_or_another_leg) ... ok
+test_channel_preview_binds_rounds_and_replays_actual_results (studio.tests.test_fleet_tour_api.FleetTourApi.test_channel_preview_binds_rounds_and_replays_actual_results) ... ok
+test_eof_cancel_is_job_scoped_and_shares_slot (studio.tests.test_fleet_tour_api.FleetTourApi.test_eof_cancel_is_job_scoped_and_shares_slot) ... ok
+test_error_stops_at_bad_leg_without_claiming_success (studio.tests.test_fleet_tour_api.FleetTourApi.test_error_stops_at_bad_leg_without_claiming_success) ... ok
+test_late_stop_cannot_reverse_terminal_event_and_replay_detects_changed_earlier_file (studio.tests.test_fleet_tour_api.FleetTourApi.test_late_stop_cannot_reverse_terminal_event_and_replay_detects_changed_earlier_file) ... ok
+test_origin_inputs_permissions_and_stale_key (studio.tests.test_fleet_tour_api.FleetTourApi.test_origin_inputs_permissions_and_stale_key) ... ok
+test_patrol_and_simulated_retreat_use_verified_stops (studio.tests.test_fleet_tour_api.FleetTourApi.test_patrol_and_simulated_retreat_use_verified_stops) ... ok
+test_racing_starts_freeze_one_draft (studio.tests.test_fleet_tour_api.FleetTourApi.test_racing_starts_freeze_one_draft) ... ok
+
+----------------------------------------------------------------------
+Ran 45 tests in 43.119s
+
+OK

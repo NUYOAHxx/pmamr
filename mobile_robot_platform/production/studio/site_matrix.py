@@ -248,6 +248,8 @@ def main():
     cli.add_argument('--mode', nargs='+', choices=['reset','fwd','rev'], default=['reset','fwd','rev'])
     cli.add_argument('--pair', choices=[label for label, *_ in options()],
                      help='Replay just this registered station preset in the requested modes')
+    cli.add_argument('--center-bends', action='store_true',
+                     help='Explicit holonomic bend experiment, frozen tours only. Produces a new project key.')
     cli.add_argument('--positions', type=Path, help='Use a frozen survey instead of searching again')
     cli.add_argument('--domain', type=int, default=71)
     cli.add_argument('--jobs', type=int, choices=range(1, 9), default=2)
@@ -258,6 +260,8 @@ def main():
     domains = list(range(args.domain, args.domain+args.jobs))
     if len(set(args.mode)) != len(args.mode) or any(d in (87,98) or not 1 <= d <= 101 for d in domains):
         cli.error('Choose unique modes and unused ROS domains 1–101 except 87/98')
+    if args.center_bends and not args.frozen:
+        cli.error('--center-bends requires a frozen tour')
     manifest = args.out/'positions.json'
     with TemporaryDirectory() as tmp:
         store = Projects(Path(tmp), Path(tmp)/'runs', [SITE])
@@ -266,6 +270,14 @@ def main():
                 cli.error('Use --frozen FILE --key KEY without --mode, --positions or --pair')
             data = json.loads(args.frozen.read_text(encoding='utf-8'))
             prepared = frozen_tour(store, data, args.key)
+            if args.center_bends:
+                from .rehearsal import project_key
+                draft, _, packet, model = prepared
+                if not model.holonomic or (draft.controller, draft.planner) not in (
+                        ('dwb', 'navfn'), ('dwb', 'smac'), ('graceful', 'navfn'), ('graceful', 'smac2d')):
+                    cli.error('unsupported bend experiment combination')
+                packet['center_bends'] = 'trial-v1'
+                prepared = draft, project_key(packet), packet, model
             if args.audit:
                 export(list(audit(args.out, *prepared)), args.audit)
             else:

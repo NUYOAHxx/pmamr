@@ -1,0 +1,54 @@
+{"time": "2026-12-29T23:52:00+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "preview", "rounds": 5, "key": "3fd6aba5072be1ac3fbf11e7d2c8d67c32167541353d86386bd491709d9279a9"}
+{"time": "2026-12-29T23:52:00+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0001", "active": ["robot02"], "key": "65eb929226ee754ddae33d430b97bf44a9977eaba9b3e1ff09bad1652ce92afc"}
+{"time": "2026-12-29T23:52:19+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-29T23:52:19+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0002", "active": ["robot02"], "key": "3b5beea601509b8753a26ec3f5cd08af7ba70055173a09e8397ed79b6cf07eab"}
+{"time": "2026-12-29T23:52:34+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0002", "code": 0}
+{"time": "2026-12-29T23:52:34+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0003", "active": ["robot02"], "key": "623a9df32be0d2603bee5041ee112d2c6158123cdfafd1239e30e7beebc6fe04"}
+{"time": "2026-12-29T23:52:49+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0003", "code": 0}
+{"time": "2026-12-29T23:52:49+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0004", "active": ["robot02"], "key": "410904fb459335581475254904e42b873b03d0b5b2d9bf64c50002192e75b579"}
+{"time": "2026-12-29T23:53:04+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0004", "code": 0}
+{"time": "2026-12-29T23:53:05+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0005", "active": ["robot01"], "key": "f67ce0b75a8169a3a8cd11c9c7e32140e25e108dc44316c1e200a210bc2c1fa2"}
+{"time": "2026-12-29T23:53:13+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0005", "code": 1}
+{"time": "2026-12-29T23:53:13+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0006", "active": ["robot02"], "key": "5d686589a78a4c722b6709174466ca449f03fb436b1953a4081f137d9c8bb8fa"}
+{"time": "2026-12-29T23:53:21+0800", "name": "exchange1", "scenario": "exchange", "domain": 79, "kind": "preview", "rounds": 1, "key": "ef8413a7ac6d035e94be7358001633c4ec8d2bd5cb262fc2b7a7399eb2d2ddd0"}
+{"time": "2026-12-29T23:53:21+0800", "name": "exchange1", "scenario": "exchange", "domain": 79, "kind": "launch", "leg": "leg0001", "active": ["robot01", "robot02"], "key": "30030ab574e8f238330478ed82560489882cf78a6f8b6d3f8e4537ee481499cc"}
+{"time": "2026-12-29T23:53:30+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0006", "code": 0}
+{"time": "2026-12-29T23:53:30+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "launch", "leg": "leg0007", "active": ["robot01"], "key": "026107ea624a15ab6968bf3090490b45c43b9b62339bed3322c83acc8dea38c9"}
+{"time": "2026-12-29T23:53:47+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "exit", "leg": "leg0007", "code": 0}
+{"time": "2026-12-29T23:53:48+0800", "name": "supply1", "scenario": "supply", "domain": 80, "kind": "passed", "legs": 6, "sha": "e23e0b153e85fd1403e816ccdd84ee6f11185085c58a7b59182afd3598995c3f"}
+{"time": "2026-12-29T23:54:17+0800", "name": "exchange1", "scenario": "exchange", "domain": 79, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-29T23:54:18+0800", "name": "exchange1", "scenario": "exchange", "domain": 79, "kind": "passed", "legs": 1, "sha": "2954eef25da169f08fee7683017ac31d6cc2fe014ed67b4bd723db8073464c7e"}
+{"time": "2026-12-29T23:56:11+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "preview", "rounds": 3, "key": "d0dc130926d65e4bcff99da1aa6a9f59b39f624b9aadeb36909e0a1616f95dd8"}
+{"time": "2026-12-29T23:56:11+0800", "name": "swap1", "scenario": "exchange5", "domain": 77, "kind": "preview", "rounds": 2, "key": "be710019d5fa54d92518dc913c1155892efc496d2677fb17c54b074254551243"}
+{"time": "2026-12-29T23:56:11+0800", "name": "unequal1", "scenario": "unequal5", "domain": 78, "kind": "preview", "rounds": 3, "key": "f32e731894acae0028d1750a73292e32304f4a16133543ed6e53b1aa8dc6ca47"}
+{"time": "2026-12-29T23:56:40+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "launch", "leg": "leg0001", "active": ["robot01", "robot02", "robot03", "robot04"], "key": "bc3e6e90cd035d3b59179a9d40285a5c86ece6bc0ed5c65eb1a228f25a5fad07"}
+{"time": "2026-12-29T23:56:42+0800", "name": "swap1", "scenario": "exchange5", "domain": 77, "kind": "launch", "leg": "leg0001", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "424120fbd7abcb310872caa111f5b5599f82353d67d9b8c96df9d78b8cb6b191"}
+{"time": "2026-12-29T23:57:02+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-29T23:57:02+0800", "name": "unequal1", "scenario": "unequal5", "domain": 78, "kind": "launch", "leg": "leg0001", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "86d0450775698b50970f01389be71589bf1644f5c0979c6d5afc2c4cb89d8f72"}
+{"time": "2026-12-29T23:57:09+0800", "name": "swap1", "scenario": "exchange5", "domain": 77, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-29T23:57:40+0800", "name": "unequal1", "scenario": "unequal5", "domain": 78, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-29T23:57:40+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "launch", "leg": "leg0002", "active": ["robot02", "robot03", "robot04"], "key": "647ab0e6a2b9bd1d5a184d0a3d842b82a46af36be853d4d8d583457f460ec2b5"}
+{"time": "2026-12-29T23:57:42+0800", "name": "swap1", "scenario": "exchange5", "domain": 77, "kind": "launch", "leg": "leg0002", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "bca13a33e162373a0c29ad1d55e9e52ea09c1033f489c81fe2fd38ae6d2637e8"}
+{"time": "2026-12-29T23:58:01+0800", "name": "swap1", "scenario": "exchange5", "domain": 77, "kind": "exit", "leg": "leg0002", "code": 1}
+{"time": "2026-12-29T23:58:01+0800", "name": "swap1", "scenario": "exchange5", "domain": 77, "kind": "error", "reason": "leg0002 车队 worker 退出码 1，本轮停止 · ['Simulator missed heartbeat: 258.8 ms > 250 ms, step=301']"}
+{"time": "2026-12-29T23:58:02+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "exit", "leg": "leg0002", "code": 0}
+{"time": "2026-12-29T23:58:03+0800", "name": "unequal1", "scenario": "unequal5", "domain": 78, "kind": "launch", "leg": "leg0002", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "9bb73c11f8bb0cb3ccf960b6c86f9c6e0a8241616cfbc71ed9b93ad902dd6490"}
+{"time": "2026-12-29T23:58:18+0800", "name": "unequal1", "scenario": "unequal5", "domain": 78, "kind": "exit", "leg": "leg0002", "code": 1}
+{"time": "2026-12-29T23:58:18+0800", "name": "unequal1", "scenario": "unequal5", "domain": 78, "kind": "error", "reason": "leg0002 车队 worker 退出码 1，本轮停止 · [\"robot04: compute_path_to_pose: 208 status=6  {'cmd_vel_nav': 0, 'cmd_vel_smoothed': 0, 'cmd_vel': 0} x=17.8200000000001\"]"}
+{"time": "2026-12-29T23:58:19+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "launch", "leg": "leg0003", "active": ["robot02", "robot04"], "key": "1b177d0c0948c57ab34b615a438a3ee049e0e9d520465e66f5fe85bcf0cecba0"}
+{"time": "2026-12-29T23:58:44+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "exit", "leg": "leg0003", "code": 0}
+{"time": "2026-12-29T23:58:45+0800", "name": "parked1", "scenario": "unequal4", "domain": 76, "kind": "passed", "legs": 3, "sha": "d1fb30f722c3c05bee31abf7791240d11ec47dcb4367e3e3f544c68f5b7ee8e6"}
+{"time": "2026-12-30T00:00:12+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "preview", "rounds": 3, "key": "f32e731894acae0028d1750a73292e32304f4a16133543ed6e53b1aa8dc6ca47"}
+{"time": "2026-12-30T00:00:25+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "launch", "leg": "leg0001", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "86d0450775698b50970f01389be71589bf1644f5c0979c6d5afc2c4cb89d8f72"}
+{"time": "2026-12-30T00:00:59+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-30T00:01:01+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "launch", "leg": "leg0002", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "5e96c11fda49e50d1af28976b15d1931b14b44bcb27b0e276b3862b14a4dab74"}
+{"time": "2026-12-30T00:01:36+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "exit", "leg": "leg0002", "code": 0}
+{"time": "2026-12-30T00:01:40+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "launch", "leg": "leg0003", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "2bb864f8ad8613d360e8f038eb436343807d4298bc1bbf859b7811cdda0eb508"}
+{"time": "2026-12-30T00:02:09+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "exit", "leg": "leg0003", "code": 0}
+{"time": "2026-12-30T00:02:10+0800", "name": "unequal2", "scenario": "unequal5", "domain": 78, "kind": "passed", "legs": 3, "sha": "d5ecff622b6b2919408f1442a037422d2167cc799bd2e9455c04b747ba1c1c49"}
+{"time": "2026-12-30T00:02:11+0800", "name": "swap2", "scenario": "exchange5", "domain": 77, "kind": "preview", "rounds": 2, "key": "be710019d5fa54d92518dc913c1155892efc496d2677fb17c54b074254551243"}
+{"time": "2026-12-30T00:02:11+0800", "name": "swap2", "scenario": "exchange5", "domain": 77, "kind": "launch", "leg": "leg0001", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "424120fbd7abcb310872caa111f5b5599f82353d67d9b8c96df9d78b8cb6b191"}
+{"time": "2026-12-30T00:02:38+0800", "name": "swap2", "scenario": "exchange5", "domain": 77, "kind": "exit", "leg": "leg0001", "code": 0}
+{"time": "2026-12-30T00:02:38+0800", "name": "swap2", "scenario": "exchange5", "domain": 77, "kind": "launch", "leg": "leg0002", "active": ["robot01", "robot02", "robot03", "robot04", "robot05"], "key": "0fe6128ee725ea625423d313aea0756669df90345694fe30bb27cf3830fc3291"}
+{"time": "2026-12-30T00:03:41+0800", "name": "swap2", "scenario": "exchange5", "domain": 77, "kind": "exit", "leg": "leg0002", "code": 0}
+{"time": "2026-12-30T00:03:43+0800", "name": "swap2", "scenario": "exchange5", "domain": 77, "kind": "passed", "legs": 2, "sha": "72fe079ba45f9eea7a3fcb77f254a64591562215e08ded791395c9cf99042568"}

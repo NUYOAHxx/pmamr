@@ -11,7 +11,7 @@ from pathlib import Path
 import tempfile
 
 from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S
-from vehicle_core.nav_config import arrival_limits
+from vehicle_core.nav_config import POINT_ARRIVAL, arrival_limits
 from vehicle_core.model import MODELS
 from vehicle_core.nav_config import NAV_FIELDS, point_strategies, uses_smac_hybrid
 from .point_matrix import SCENES, add_scene_argument, point_id, point_source, trial, vehicle_options
@@ -135,7 +135,8 @@ def audit_trial(row, trace, fields, changes, defaults=None):
 
 
 def admissible(row):
-    if row.get('scene') == 'site' and row.get('platform_passed') is not True:
+    from .point_matrix import trial_passed
+    if row.get('scene') == 'site' and not trial_passed(row):
         return False
     if not (row.get('passed') and row.get('requested_precision') is not None and row.get('plugins_matched') and row.get('verified') and
             row.get('nav2_action_succeeded') and row.get('readback_status') == 'matched' and
@@ -153,7 +154,7 @@ def admissible(row):
         if not all(isinstance(v, (float, int)) and math.isfinite(v) and v >= 0.
                    for v in ((row.get(stage) or {}).get(k) for k in ('center_mm', 'yaw_deg'))):
             return False
-    strict = row.get('scene') == 'site' or row.get('precision_started')
+    strict = row.get('precision_started') or (row.get('scene') == 'site' and row.get('arrival_profile') != POINT_ARRIVAL)
     xy, yaw = arrival_limits(None if strict else row.get('arrival_profile'))
     if row['final']['center_mm'] > xy*1000 or row['final']['yaw_deg'] > math.degrees(yaw):
         return False

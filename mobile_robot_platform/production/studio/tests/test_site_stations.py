@@ -8,8 +8,8 @@ import shapely as geo
 
 from studio.projects import Draft, FAB, Projects, SITE
 from studio.rehearsal import compile_project
-from studio.site_clearance import machine_gaps, machines
-from studio.site_stations import _bases, site_stations
+from studio.site_clearance import machine_gaps, machine_v_contacts, machines
+from studio.site_stations import _bases, _regions, site_stations
 from vehicle_core.course import Grid, turn_space
 from vehicle_core.model import MODELS, Pose, load_model
 from vehicle_core.nav_config import station_strategies
@@ -63,9 +63,10 @@ class SiteStations(unittest.TestCase):
         restricted = self.draft.model_copy(update={'keepouts': [(1., 11., 4., 13.)], 'static_clearance_m': .15})
         review = site_stations(self.store, restricted)
         self.assertEqual(review['clearance_mm'], 150)
-        self.assertEqual(review['rows'][0]['status'], 'blocked')
-        self.assertIsNone(review['rows'][0]['margin_mm'])
-        self.assertTrue(any(r['status'] == 'ok' for r in review['rows'][1:]))
+        blocked = [r for r in review['rows'] if r['status'] == 'blocked']
+        self.assertEqual([r['id'] for r in blocked], ['A3'])
+        self.assertIsNone(blocked[0]['margin_mm'])
+        self.assertTrue(any(r['status'] == 'ok' for r in review['rows']))
         self.assertEqual(site_stations(self.store, self.draft), initial)
         for change in (dict(missing_start=True), dict(mode='fleet'),
                        dict(source=next(k for k, (p, _) in self.store.sources.items() if p == FAB)),
@@ -99,12 +100,28 @@ class SiteStations(unittest.TestCase):
         result = site_stations(self.store, self.draft)
         self.assertFalse(result['closest'])
         self.assertEqual(result, site_stations(self.store, self.draft, closest=False))
-        self.assertEqual([(r['id'], *r['center'][:2], round(degrees(r['center'][2]))) for r in result['rows']], [
-            ('A1', 2.8, 11.8, -105), ('A2', 4.7, 10.7, 160), ('A3', 4.35, 8.4, 90),
-            ('B1', 7.75, 11.85, -90), ('B3', 9.35, 8.4, 90),
-            ('C1', 12.8, 11.8, -105), ('C2', 14.7, 10.7, 160), ('C3', 14.35, 8.4, 90)])
-        self.assertEqual(result['rows'][0]['machine_gap_mm'], 227.11)
-        self.assertEqual(result['rows'][0]['margin_mm'], 191.77)
+        refs = list(_regions(_bases(grid)))
+        self.assertEqual([g+str(i) for g, i, _, _ in refs], ['A1','A2','A3','B1','B3','C1','C2','C3'])
+        for group, i, label, pose in refs:
+            name, x, y, yaw = [('右侧', 4.247856, 8.516418, 90.),
+                               ('右上', 4.481057, 10.502114, 156.35817),
+                               ('上方', 2.904106, 11.647107, -148.62708)][i-1]
+            self.assertEqual(label, name)
+            self.assertAlmostEqual(pose.x, x+5*'ABC'.index(group))
+            self.assertEqual(pose.y, y)
+            self.assertAlmostEqual(degrees(pose.yaw), yaw)
+        self.assertEqual(result['rows'][0]['machine_gap_mm'], 242.86)
+        self.assertTrue(all(r['turn_space_ok'] and r['passage_ok'] for r in result['rows']))
+        self.assertEqual(site_stations(self.store, self.draft.model_copy(
+            update=dict(static_clearance_m=.02)))['clearance_mm'], 100)
+
+    def test_front_and_flank_exclude_rear_edge(self):
+        machine = geo.box(-2, -.1, -1, .1)
+        front, side = machine_v_contacts(machine, MODELS['differential'], [(0,0,0), (0,0,pi)]).T
+        self.assertAlmostEqual(front[0], 1.42)
+        self.assertAlmostEqual(front[1], .58)
+        for gap in side:
+            self.assertAlmostEqual(gap, hypot(.58, .155))
 
     def test_closest_tours_preserve_saved_stops_and_pass_full_sweeps(self):
         grid, _ = self.store.grid(self.draft.source, image=False)
@@ -131,10 +148,13 @@ class SiteStations(unittest.TestCase):
                 self.assertTrue(all(r['status'] == 'ok' for r in preview['preflight']))
                 self.assertEqual([list(p) for _, p in data['stops']], [r['center'] for r in rows])
                 self.assertNotIn('turn_rad', data['entries'][-1])
-                self.assertEqual(result['turn_check'], 'gate' if model.holonomic else 'departure')
+                self.assertEqual(result['turn_check'], 'gate+departure' if model.holonomic else 'departure')
                 radius = max(hypot(abs(x)+.104, abs(y)+.104) for x, y in model.footprint)
                 for old, row, plan in zip(original, rows, data['entries'], strict=True):
-                    self.assertLess(row['machine_gap_mm'], old['machine_gap_mm'])
+                    ref = next(p for g, i, _, p in _regions(_bases(grid)) if g+str(i) == row['id'])
+                    self.assertAlmostEqual(row['center'][2], ref.yaw)
+                    self.assertLessEqual(hypot(row['center'][0]-ref.x, row['center'][1]-ref.y),
+                                         hypot(old['center'][0]-ref.x, old['center'][1]-ref.y))
                     goal = Pose(*row['center'])
                     box, a, b = model.envelope_pose(model.base(goal))
                     corners = [box.compose(Pose(x, y, 0.)) for x, y in ((a,b), (-a,b), (-a,-b), (a,-b))]
@@ -146,13 +166,15 @@ class SiteStations(unittest.TestCase):
                     self.assertEqual(row['entry_mm'], round(plan['back_m']*1000))
                     gate = Pose(*plan['gate'])
                     self.assertTrue(grid.footprint_free(gate, model, .104))
+                    if model.holonomic:
+                        self.assertTrue(turn_space(grid, model.base(gate), radius))
                     half = row['exit_mm']/2000
                     self.assertTrue(grid.footprint_free(entry(goal, half), model, .103, longitudinal=half))
                     swivel = entry(goal, half*2)
                     angle = row['turn_deg']*pi/180
                     self.assertTrue(turn_clear(grid, model, swivel, angle, .104))
                     _, end = departure(model, swivel, angle)
-                    self.assertTrue(turn_space(grid, model.base(gate if model.holonomic else end), radius))
+                    self.assertTrue(turn_space(grid, model.base(end), radius))
 
     def test_closest_uses_actual_dimensions_and_stricter_floor(self):
         small = self.draft.model_copy(update=dict(model='dual_steer', size=(740, 460, 612),
@@ -168,12 +190,16 @@ class SiteStations(unittest.TestCase):
         restricted = self.draft.model_copy(update=dict(keepouts=[(1., 11., 4., 13.)], static_clearance_m=.15))
         review = site_stations(self.store, restricted, closest=True)
         self.assertEqual(review['clearance_mm'], 150)
-        self.assertEqual(review['rows'][0]['status'], 'blocked')
-        for key in ('machine_gap_mm', 'margin_mm', 'entry_mm', 'exit_mm', 'turn_deg'):
-            self.assertIsNone(review['rows'][0][key])
+        blocked = [r for r in review['rows'] if r['status'] == 'blocked']
+        self.assertEqual([r['id'] for r in blocked], ['A3'])
+        for row in blocked:
+            for key in ('machine_gap_mm', 'margin_mm', 'entry_mm', 'exit_mm', 'turn_deg'):
+                self.assertIsNone(row[key])
         grid, _ = self.store.grid(restricted.source, image=False)
         grid = replace(grid, data=bytes(masked_cells(grid, restricted.keepouts)))
-        for row in review['rows'][1:]:
+        for row in review['rows']:
+            if row['status'] != 'ok':
+                continue
             self.assertGreaterEqual(row['margin_mm'], 154)
             self.assertTrue(grid.footprint_free(Pose(*row['center']), MODELS['differential'], .154))
 
@@ -187,8 +213,8 @@ class SiteStations(unittest.TestCase):
         grid, _ = self.store.grid(self.draft.source, image=False)
         self.assertEqual(site_stations(self.store, self.draft, robust=True),
                          site_stations(self.store, self.draft))
-        for size, replaced in (((840, 510, 612), {'A2', 'A3', 'B3', 'C3'}),
-                               ((950, 600, 612), {'A2', 'A3', 'B1', 'B3', 'C3'})):
+        for size, replaced in (((840, 510, 612), {'B3'}),
+                               ((950, 600, 612), {'A1', 'A3', 'B1', 'C1', 'C3'})):
             with self.subTest(size=size):
                 draft = self.draft.model_copy(update=dict(size=size, static_clearance_m=.02))
                 model = load_model(self.store.vehicle_inputs(draft)[0])
@@ -219,14 +245,14 @@ class SiteStations(unittest.TestCase):
                 self.assertEqual(changed, replaced)
                 self.assertEqual(extreme, site_stations(self.store, draft, closest=True, robust=False))
 
-    def test_studio_reserves_one_cell_only_for_tight_nominal_gates(self):
+    def test_optional_reserve_one_cell_only_for_tight_nominal_gates(self):
         grid, _ = self.store.grid(self.draft.source, image=False)
         model = load_model(self.store.vehicle_inputs(self.draft)[0])
         before = self.draft.model_dump()
         raw = site_stations(self.store, self.draft, closest=True, robust=True)['rows']
         rows = site_stations(self.store, self.draft, closest=True, robust=True, reserve_gate=True)['rows']
         self.assertEqual(self.draft.model_dump(), before)
-        self.assertEqual([r['id'] for r in rows if r['gate_reserve_mm']], ['A3', 'B3', 'C3'])
+        self.assertEqual([r['id'] for r in rows if r['gate_reserve_mm']], ['A2', 'B3'])
         for a, b in zip(raw, rows, strict=True):
             gate = entry(Pose(*a['center']), a['entry_mm']/1000)
             if grid.footprint_free(gate, model, .1+grid.resolution):
@@ -251,8 +277,10 @@ class SiteStations(unittest.TestCase):
             static_clearance_m=.15, keepouts=[(1., 11., 4., 13.)]))
         result = site_stations(self.store, draft, closest=True, robust=True)
         self.assertEqual(result['clearance_mm'], 150)
-        self.assertEqual(result['rows'][0]['status'], 'blocked')
-        self.assertIsNone(result['rows'][0]['gate_min_margin_mm'])
+        blocked = [r for r in result['rows'] if r['status'] == 'blocked']
+        self.assertEqual([r['id'] for r in blocked], ['A3'])
+        for row in blocked:
+            self.assertIsNone(row['gate_min_margin_mm'])
         model = load_model(self.store.vehicle_inputs(draft)[0])
         grid, _ = self.store.grid(draft.source, image=False)
         grid = replace(grid, data=bytes(masked_cells(grid, draft.keepouts)))

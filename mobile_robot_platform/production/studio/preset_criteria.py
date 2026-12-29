@@ -23,7 +23,7 @@ from .rehearsal import project_key
 from .site_matrix import STATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / 'docs/studio/site31'
+OUTPUT = ROOT / 'docs/studio/site32'
 MAPS = {'fab_map_true.yaml': '1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b',
         'fab_map_true.pgm': '53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6'}
 NMPC = 'mrp_terminal::NmpcController'
@@ -149,7 +149,7 @@ def inspect_preset(site, grid, model, station, point, base, yaml_paths):
                             terminal_parameters={k:v for k,v in follow.items() if k.startswith('terminal_')})
         if mode in ('point_on', 'point_off', 'bare'):
             values = {k:v for k,v in values.items() if k in (
-                'checker_xy_m', 'checker_yaw_rad', 'terminal', 'near_eligible')}
+                'checker_xy_m', 'checker_yaw_rad', 'terminal', 'near_eligible', 'final_xy_m', 'final_yaw_rad')}
         elif mode == 'reset':
             values = {k:v for k,v in values.items() if k in (
                 'requested_xy_m', 'requested_yaw_rad', 'reserve_xy_m', 'reserve_yaw_rad',
@@ -328,7 +328,7 @@ def build(matrix=None):
                   yaml_tolerances=Counter(t['owner']+'.'+t['parameter'] for t in terms))
     if matrix is not None:
         counts.update(matched=sum(r['site29_matched'] for r in rows), expected=len(rows)*len(STATIONS))
-    return rows, dict(baseline='afa6b00', map_sha256=MAPS, course_sha256=course.digest(course.SITE), counts=counts,
+    return rows, dict(baseline='31d05f8', map_sha256=MAPS, course_sha256=course.digest(course.SITE), counts=counts,
                       terminal_editor_defaults={k:v[2] for k,v in nav.ARRIVAL.items() if k.startswith('terminal_')},
                       optional_rpp_turn=nav.NATIVE_RPP_TURN, yaml_tolerances=terms, presets=details)
 
@@ -350,8 +350,8 @@ def main():
     mode.add_argument('--write', action='store_true', help='写入指定的三份预设审计文件')
     mode.add_argument('--check', action='store_true', help='逐字节比较三份交付文件')
     args = parser.parse_args()
-    if (args.write or args.check) and not args.matrix:
-        parser.error('完整交付或复核需要 --matrix')
+    if (args.write or args.check) and args.matrix:
+        parser.error('新版生成值不能与旧版节点读回混合')
     rows, evidence = build(args.matrix)
     if not (args.write or args.check):
         print(csv_text(rows), end='')
@@ -367,8 +367,7 @@ def main():
             path.write_bytes(contents.encode())
         elif path.read_bytes() != contents.encode():
             raise SystemExit(f'{name} 与重新生成的证据不一致')
-    print('已生成' if args.write else '已复核', len(rows), '组预设，匹配回读',
-          sum(r['site29_matched'] for r in rows), '/', len(rows)*len(STATIONS))
+    print('已生成' if args.write else '已复核', len(rows), '组预设生成值，未引用历史运行成绩')
 
 
 if __name__ == '__main__':

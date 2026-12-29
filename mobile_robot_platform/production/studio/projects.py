@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, fiel
 from vehicle_core import batch, course, design, fab, launcher, viewer
 from vehicle_core.model import MODELS, load_model
 from vehicle_core.physics import DEFAULTS
-from vehicle_core.nav_config import POINT_ARRIVAL, POINT_XY_M, POINT_YAW_RAD
+from vehicle_core.nav_config import POINT_ARRIVAL, POINT_XY_M, POINT_YAW_RAD, HANDOFF_XY_M, HANDOFF_YAW_RAD
 from vehicle_core.nav_config import point_strategies, station_strategies, graceful_profile, navigation_selection, strategy_catalog, vehicle_profile, tuning, editor_profile, TUNING_LIMITS, NAV_FIELDS, DIRECT_APPROACH, NATIVE_TARGET, NATIVE_RPP_STRAIGHT, NATIVE_RPP_TURN
 from vehicle_core.workbench import dimensions
 
@@ -212,7 +212,7 @@ class Draft(VehicleProfile):
         """Handoff and point checker defaults. Explicit overrides take precedence."""
         if (self.mode == 'single' and self.precision_stop and self.controller == 'nmpc'
                 and not self.nav_tuning.get('terminal_range_m')):
-            return dict(goal_xy_m=POINT_XY_M, goal_yaw_rad=POINT_YAW_RAD)
+            return dict(goal_xy_m=HANDOFF_XY_M, goal_yaw_rad=HANDOFF_YAW_RAD)
         if (self.station_entry_mm() and self.precision_stop is not False
                 and self.controller != 'nmpc'
                 and not self.nav_tuning.get('terminal_range_m') and not self.nav_tuning.get('rpp_center_budget')):
@@ -263,10 +263,12 @@ class Draft(VehicleProfile):
                        if s['planner'] == self.planner and s['controller'] == self.controller), None)
         if not preset or preset != {k:v for k,v in self.nav_tuning.items() if k not in MAP_LIMITS and k not in SAFETY_FIELDS}:
             return {}
-        return dict(goal_xy_m=POINT_XY_M, goal_yaw_rad=POINT_YAW_RAD)
+        return dict(goal_xy_m=HANDOFF_XY_M, goal_yaw_rad=HANDOFF_YAW_RAD)
 
     def planar_options(self, model, *, resolution=None):
         options = self.arrival_defaults(model, resolution=resolution) | self.navigation_options(resolution=resolution)
+        # Explicit controller limits and path reserves are independent of
+        # the final, versioned body-centre check. Presets inherit defaults.
         options.update(self.precision_handoff(model))
         if self.hybrid_approach == 'reserve':
             from .point_goals import point_candidate
@@ -284,7 +286,8 @@ class Draft(VehicleProfile):
             # Require the preset checker before applying preview-only overrides.
             # The project values remain untouched when the option is switched off.
             if (options.get('angle_quantization_bins') != 360 or options.get('hybrid_forward') != 1
-                    or options.get('goal_xy_m') != .000005 or options.get('goal_yaw_rad') != .00004
+                    or (self.nav_tuning.get('goal_xy_m'), self.nav_tuning.get('goal_yaw_rad'))
+                       not in ((None, None), (.000005, .00004))
                     or options.get('graceful_final_rotation') != 1
                     or any(options.get(k) for k in ('path_xy_reserve_m', 'path_yaw_reserve_rad',
                                                     'terminal_range_m', 'rpp_center_budget'))):
@@ -769,6 +772,9 @@ class Projects:
             elif handoff := draft.precision_handoff(model):
                 preview['planar_overrides'] = handoff
             preview['arrival_profile'] = draft.arrival_profile()
+            from vehicle_core.nav_config import arrival_limits
+            _a_xy, _a_yaw = arrival_limits(preview['arrival_profile'])
+            preview['arrival_mm'], preview['arrival_yaw_rad'] = _a_xy * 1000, _a_yaw
             # Formal preparation takes navigation_options() in settings(). Only compare
             # generated checker values, never present either as live ROS readback.
             formal_options = draft.navigation_options(resolution=grid.resolution)

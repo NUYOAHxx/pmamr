@@ -154,7 +154,8 @@ def configured(path, namespace, case, *, simulation, executor=None, clock_topic=
                 if server in ('controller_server', 'velocity_smoother', 'behavior_server'):
                     extra.extend(['-r', 'cmd_vel:=cmd_vel_nav'])
             processes.append(subprocess.Popen([str(exe), '--ros-args', '-r', '__ns:='+namespace,
-                              '-r', '__node:='+server, '--params-file', str(path), *extra, '--log-level', 'error']))
+                              '-r', '__node:='+server, '--params-file', str(path), *extra, '--log-level',
+                              'warn' if simulation and server == 'controller_server' else 'error']))
         for server in servers:
             req = ChangeState.Request(transition=Transition(id=Transition.TRANSITION_CONFIGURE))
             if not call(server+'/change_state', ChangeState, req).success:

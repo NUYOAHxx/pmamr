@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 
 from isaac_runtime.run import Channel, CourseLoop, run_inputs, save_results
-from vehicle_core.course import FEEDBACK_TIMEOUT, require, write_json
+from vehicle_core.course import feedback_timeout, require, write_json
 from vehicle_core.perception import SCAN_PERIOD_STEPS
 from vehicle_core.protocol import NANO
 
@@ -26,6 +26,7 @@ class HostedRun:
         root = Path(folder).expanduser().resolve(strict=True)
         cases, folders = run_inputs(root)
         first, *others = cases.values()
+        self.feedback_timeout = min(map(feedback_timeout, cases.values()))
         self.host.check_stage(first.assets['usd'])
         with (root / 'isaac.started').open('x'):
             self.folders = folders
@@ -61,7 +62,7 @@ class HostedRun:
             require(stamp >= 0 and (self.last_stamp is None or
                     abs(stamp-self.last_stamp-round(dt*NANO)) <= 1000),
                     'host physics clock skipped, repeated or reversed')
-            require(self.last_wall is None or wall-self.last_wall <= FEEDBACK_TIMEOUT,
+            require(self.last_wall is None or wall-self.last_wall <= self.feedback_timeout,
                     'host physics feedback stalled')
             self.last_stamp, self.last_wall = stamp, wall
             self.steps += 1
@@ -128,7 +129,7 @@ class HostedRun:
                 self.host.check_active()
                 if self.steps:
                     require(self.host.playing(), 'timeline stopped or paused during trial')
-                    require(wall-self.last_wall <= FEEDBACK_TIMEOUT, 'host physics feedback stalled')
+                    require(wall-self.last_wall <= self.feedback_timeout, 'host physics feedback stalled')
                     if any(c.control.phase in ('nav','fine','insert','settle','exit','turn','depart') for c in self.channels.values()):
                         for sensor in self.sensors:
                             sensor.capture(self.last_stamp/NANO)

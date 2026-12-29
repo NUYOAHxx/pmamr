@@ -20,6 +20,7 @@ TREE_NAME = 'replan.xml'
 EVIDENCE_SCHEMA = 3
 DT = 1 / 60
 FEEDBACK_TIMEOUT = 0.75
+SITE_HEARTBEAT_S = .250
 COMMAND_TIMEOUT = 0.5
 SETTLED_SECONDS = 0.5
 FINE_CAPTURE_M = 0.20
@@ -631,6 +632,16 @@ def site_map(case):
     return _site_assets(case.assets)
 
 
+def feedback_timeout(case):
+    """Use the same map identity for live cases and frozen settings in raw replay."""
+    if isinstance(case, dict):
+        assets = {k: Path(case[k]) for k in ('map_yaml', 'map_pgm', 'map_image', 'site_yaml', 'site_image')
+                  if case.get(k)}
+    else:
+        assets = getattr(case, 'assets', {})
+    return SITE_HEARTBEAT_S if _site_assets(assets) else FEEDBACK_TIMEOUT
+
+
 def formal_navigation(settings, model):
     from vehicle_core.nav_config import navigation_selection
     choice = navigation_selection(settings, model)
@@ -691,6 +702,10 @@ def formal_parameters(case):
             server = params['controller_server']['ros__parameters']
             follow, checker = server['FollowPath'], server['goal_checker']
             options = settings.get('nav_tuning', {})
+            if direct_arrival(dict(settings, arrival_criterion=ARRIVAL_CRITERION), case.entry_distance):
+                require(checker['xy_goal_tolerance'] <= NATIVE_TARGET['goal_xy_m']
+                        and checker['yaw_goal_tolerance'] <= NATIVE_TARGET['goal_yaw_rad'],
+                        'NMPC 正式直达不得采用普通点或追加精停交接容差')
             # The base checker may use a smaller path budget. A planar handoff
             # default must never silently replace a stricter formal request.
             require(follow.get('plugin') == 'mrp_terminal::NmpcController'

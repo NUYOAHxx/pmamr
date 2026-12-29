@@ -10,7 +10,7 @@ import socket
 import sys
 import time
 
-from vehicle_core.course import DT, digest, require, verify_run, write_json
+from vehicle_core.course import DT, digest, feedback_timeout, require, verify_run, write_json
 from vehicle_core.clearance import capture
 from vehicle_core.approach import guard_braking
 from vehicle_core.casters import layout, advance
@@ -46,6 +46,7 @@ class Channel:
         self.destinations = [self.model.envelope_pose(self.model.base(Pose(*v['goal_center_map'])))
                              for v in self.group.get('patrol', [])]
         self.control = Ownership(digest(folder / 'case.json'), self.model, visits=len(self.destinations) or 1, defer_reset='shared_start' in self.group,
+                                 feedback_timeout=feedback_timeout(scene.case),
                                  travel_policy=scene.case.settings.get('travel_policy'),
                                  low_rtf=scene.case.settings.get('low_rtf',False),
                                  bay=bool(scene.case.settings.get('comparison',{}).get('entry_distance_m')),

@@ -75,12 +75,67 @@ class FixedReportTests(unittest.TestCase):
         render([('trial', out)], page)
         html = page.read_text()
         data = json.loads(html.split('const {batches,catalog}=')[1].splitlines()[0])['batches'][0]
+        self.assertEqual(data['off_profile'], 'point-1mm-v2')
+        self.assertIn('普通点 ≤ 1 mm / 1°', html)
         self.assertEqual(data['sites'], ['site-open', 'site-near'])
         self.assertEqual(data['start'], [1.5, 6., 0.])
         self.assertEqual(data['goals'], [[5., 6., 0.], [7.5, 7.05, 90.]])
         self.assertEqual(data['map_hashes'], hashes)
         self.assertIn('site-nearonserial', data['groups'][0]['runs'])
         self.assertNotIn('7.485', html)
+
+    def test_point_flag_export_is_independent_of_checker_and_strict_verdict(self):
+        from studio.precision_report import measurement, export
+        folder = self.batch('off-only', '--mode', 'off')
+        log = folder/'domain-65.jsonl'
+        first, *other = log.read_text().splitlines()
+        row = json.loads(first)
+        from studio.planar_evidence import project_verdict
+        from studio.precision_report import site_packet
+        from studio.projects import Projects, SITE
+        store = Projects(self.root/'project', self.root/'runs', [SITE])
+        # The failed worker fixture has no motion frames. Keep the real
+        # verdict calculation and the exporter's independent comparison.
+        check = patch('studio.planar_evidence.verify_project_trace', return_value=None)
+        check.start()
+        self.addCleanup(check.stop)
+        project_verdict(row, json.loads((folder/row['trace']).read_text()), site_packet(store, row))
+        self.assertIs(row['acceptance']['point_passed'], False)
+        row['acceptance']['point_passed'] = True
+        log.write_text('\n'.join([json.dumps(row), *other]))
+        with self.assertRaisesRegex(ValueError, 'acceptance'):
+            export(folder, self.defaults, self.root/'forged')
+        # Exercise the CSV projection independently of the failing worker.
+        row.update(passed=True, task_passed=True, failures=[], exit_code=0)
+        limits = {'controller_server.goal_checker.xy_goal_tolerance': .012,
+                  'controller_server.goal_checker.yaw_goal_tolerance': .06}
+        result = measurement(row, 'first', limits)
+        self.assertEqual(result['checker_mm'], 12.)
+        self.assertIs(result['point_passed'], True)
+        self.assertIs(result['platform_passed'], False)
+        self.assertEqual(result['arrival_profile'], 'point-1mm-v2')
+
+    def test_original_v1_hash_and_override_survive_export(self):
+        from math import radians
+        from studio.precision_report import export, site_packet
+        from studio.precision_view import read
+        from studio.projects import Projects, SITE
+
+        with patch.multiple('studio.projects', POINT_ARRIVAL='point-3mm-v1',
+                            POINT_XY_M=.003, POINT_YAW_RAD=radians(3)):
+            old = self.batch('v1', '--mode', 'off')
+        out = self.root/'v1-report'
+        export(old, self.defaults, out)
+        for row in read(out):
+            self.assertEqual(row['arrival_profile'], 'point-3mm-v1')
+            self.assertEqual(float(row['checker_mm']), 3.)
+            self.assertEqual(row['point_passed'], '')
+        data = json.loads((old/'domain-65.jsonl').read_text().splitlines()[0])
+        data['preset']['goal_xy_m'] = .012
+        store = Projects(self.root/'project', self.root/'runs', [SITE])
+        packet = site_packet(store, data)
+        self.assertEqual(packet['settings']['nav_tuning']['goal_xy_m'], .012)
+        self.assertEqual(packet['arrival_profile'], 'point-3mm-v1')
 
     def test_no_relabelling_settings_rows_or_frozen_keys(self):
         from studio.precision_report import export
@@ -122,7 +177,7 @@ class FixedReportTests(unittest.TestCase):
         export(self.batch('off', '--mode', 'off'), self.defaults, update)
         export(self.batch('fab', '--scene', 'fab'), self.defaults, old)
         paired = dataset('pair', first, {}, update)
-        self.assertEqual((paired['scene'], paired['off_profile']), ('site', 'point-3mm-v1'))
+        self.assertEqual((paired['scene'], paired['off_profile']), ('site', 'point-1mm-v2'))
         with self.assertRaisesRegex(ValueError, 'scene'):
             dataset('pair', old, {}, update)
         for suffix in ('', '-parameters', '-inherited'):
@@ -137,6 +192,14 @@ class FixedReportTests(unittest.TestCase):
             write(file, [r for r in read(old, suffix) if r['mode'] == 'off'])
             with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, 'scene'):
                 dataset('pair', first, {}, update)
+            write(file, rows)
+        for suffix in ('-parameters', '-inherited'):
+            rows = list(read(update, suffix))
+            file = update/f'precision{suffix}-gt25.csv'
+            for version in ('', 'point-3mm-v1'):
+                write(file, [dict(rows[0], arrival_profile=version), *rows[1:]])
+                with self.assertRaisesRegex(ValueError, 'profile'):
+                    dataset('pair', first, {}, update)
             write(file, rows)
         render([('pair', first)], self.root/'paired.html', update)
         self.assertTrue((self.root/'paired.html').is_file())
@@ -243,7 +306,7 @@ class EvidenceTests(unittest.TestCase):
         for precision in (False, True):
             configure_trial(d, 'navfn', 'dwb', precision, False, False, base_dwb=True)
             self.assertEqual(d.nav_tuning, {'local_resolution_m': .025})
-            self.assertEqual(d.planar_options(MODELS[d.model])['goal_xy_m'], .1 if precision else .003)
+            self.assertEqual(d.planar_options(MODELS[d.model])['goal_xy_m'], .1 if precision else .001)
             configure_trial(d, 'navfn', 'dwb', precision, False, False)
             self.assertEqual(d.nav_tuning['dwb_goal_dist_scale'], 42)
         with self.assertRaisesRegex(ValueError, 'base_dwb'):
@@ -370,6 +433,30 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(outcome(dict(row, failures='Simulator missed heartbeat')), '心跳')
         self.assertEqual(outcome(dict(row, passed='True')), '修正')
         self.assertEqual(outcome(dict(row, passed='True', corrected='False')), '停稳')
+
+    def test_v2_needs_audited_point_pass_not_checker_or_platform(self):
+        from studio.precision_report import point_verdict
+        from studio.point_matrix import trial_passed
+        row = dict(mode='off', scene='site', arrival_profile='point-1mm-v2',
+                   passed=True, platform_passed=False, point_comparison_passed=True,
+                   acceptance=dict(point_profile='point-1mm-v2', point_passed=True))
+        self.assertTrue(trial_passed(row))
+        self.assertIs(point_verdict(row), True)
+        for value in (False, None, 1, 'True'):
+            self.assertFalse(trial_passed(dict(row, acceptance=dict(point_profile='point-1mm-v2', point_passed=value))))
+        self.assertFalse(trial_passed(dict(row, passed=False)))
+        self.assertFalse(trial_passed(dict(row, precision_started=True)))
+        self.assertIsNone(point_verdict(dict(row, acceptance=dict(point_passed=True))))
+        self.assertIsNone(point_verdict(dict(row, precision_started=True)))
+        self.assertFalse(trial_passed(dict(row, arrival_profile='point-3mm-v1')))
+        self.assertFalse(trial_passed(dict(row, mode='on', arrival_profile=None)))
+        csv_row = dict(row, passed='True', platform_passed='False', point_comparison_passed='True',
+                       corrected='False', precision_started='False')
+        self.assertEqual(outcome(csv_row), '未复核')
+        self.assertEqual(outcome(dict(csv_row, point_passed='True')), '普通点通过')
+        self.assertEqual(outcome(dict(csv_row, point_passed='False')), '普通点未通过')
+        self.assertEqual(outcome(dict(csv_row, point_passed='True', precision_started='True')), '未复核')
+        self.assertEqual(outcome(dict(csv_row, arrival_profile='point-3mm-v1', point_passed='True')), '仅对照达标')
 
     def test_site_comparison_is_not_a_platform_result(self):
         from studio.point_matrix import trial_passed

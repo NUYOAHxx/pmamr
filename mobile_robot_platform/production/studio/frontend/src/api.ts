@@ -384,3 +384,12 @@ export function download(blob: Blob, filename: string) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 5000)
 }
+
+// 统一验收口径的单点档文案：数值来自后端 payload（arrival_limits(profile)），
+// 旧记录按冻结的版本解释，未标记的精停任务按严格标准。
+export function pointArrivalText(arrival_mm?: number, arrival_yaw_rad?: number, profile?: string | null): string {
+  const fallback = profile === 'point-3mm-v1' ? 3 : profile === 'point-1mm-v2' ? 1 : 0.01
+  const xy = arrival_mm ?? fallback
+  const deg = arrival_yaw_rad != null ? +(arrival_yaw_rad * 180 / Math.PI).toFixed(2) : fallback
+  return `${+xy.toFixed(3)} mm / ${deg}°`
+}

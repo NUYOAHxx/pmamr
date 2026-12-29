@@ -1,4 +1,4 @@
-"""fab_map_true 双车实测与独立复核。仅 --output 会调用 ROS。"""
+"""fab_map_true 联合制动与三车退让实测复核。仅 --output 会调用 ROS。"""
 import argparse
 import base64
 from dataclasses import replace
@@ -9,6 +9,7 @@ from math import cos, degrees, dist, hypot, pi, sin
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -18,6 +19,8 @@ from studio.batch_admission import admission
 from studio.planar import fleet_rows
 from studio.planar_evidence import fleet_samples
 from studio.rehearsal import compile_project, project_key
+from tools.planar_fleet import check_watchdog_stop
+from tools.planar_routes import channel_reservations
 from tools.planar_field import HEARTBEAT_S, PROJECT_HOLD_S
 from tools.planar_guard import NavigationGuard, REACTION_S
 from tools.planar_peer_guard import check_peer_braking
@@ -30,9 +33,8 @@ from vehicle_core.reservations import reserve
 from vehicle_core.traffic import check_sweeps
 
 
-ROOT = Path('/tmp/mrp-stage31/brakes')
+ROOT = Path('/tmp/mrp-stage32-brakes')
 CONTAINER = 'nav-jazzy-check-01'
-DOMAIN = 78
 NAMES = ('robot01', 'robot02')
 CASES = {'west': 10.55, 'east': 15.425}
 
@@ -42,6 +44,18 @@ def compile_trial(store, case, stress):
     from studio.projects import Draft, SITE
     key = next(k for k,(path,_) in store.sources.items() if path == SITE)
     template = store.template(key)['draft']
+    if case == 'ring':
+        points = [(3.5,5.82,0.), (5.5,5.82,0.), (5.5,6.87,0.)]
+        jobs = [[*a,*b,3-i] for i,(a,b) in enumerate(pairwise(points+[points[0]]))]
+        profile = dict(model='mecanum', planner='navfn', controller='mppi', size=template.size,
+                       speed=template.speed)
+        draft = Draft.model_validate(dict(template.model_dump(), mode='fleet', start=jobs[0][:3],
+            goal=jobs[0][3:6], fleet_plan=dict(jobs=jobs, profiles=[profile]*3, precision_stop=True,
+                                              auto=True, zones=[], bays=[[3.5,6.87,0.]])))
+        view, project, _ = compile_project(store, draft, stress=stress)
+        require(all(c['status'] == 'ok' for c in view['preflight']) and project['auto_channel']['cycles'],
+                '未取得互锁或预检未通过')
+        return project
     profile = dict(model='mecanum', planner='navfn', controller='dwb', size=template.size,
                    speed=1.2, motion=dict(linear_accel=.25))
     jobs = []
@@ -59,9 +73,10 @@ def compile_trial(store, case, stress):
 def run(folder, case, stress):
     from studio.fleet_tour import _worker
     from studio.projects import Projects, SITE
+    domain = int(os.environ.get('ROS_DOMAIN_ID', '0'))
     require(os.environ.get('MRP_PLANAR_CONTAINER') == CONTAINER and
-            os.environ.get('MRP_PLANAR_ROOT') == '/tmp/mrp-stage31-brake' and
-            os.environ.get('ROS_DOMAIN_ID') == str(DOMAIN), '需要指定独立容器目录和域 78')
+            os.environ.get('MRP_PLANAR_ROOT') == str(ROOT) and
+            65 <= domain <= 70, '需要指定stage32独立根和域65–70')
     require(ROOT.resolve() in folder.resolve().parents, '试验输出必须在专用临时目录内')
     folder.mkdir(parents=True, exist_ok=False)
     with TemporaryDirectory(dir=ROOT) as home:
@@ -70,8 +85,8 @@ def run(folder, case, stress):
     (folder/'project.json').write_text(json.dumps(project, allow_nan=False))
     with admission(CONTAINER):
         with (folder/'sync.log').open('x') as log:
-            subprocess.run(['bash','/tmp/mrp-site28/sync.sh'], stdout=log, stderr=subprocess.STDOUT, check=True)
-        _worker(folder, project, DOMAIN)
+            subprocess.run([sys.executable, '-B', '-m', 'tools.check_planar', '--sources-only'], stdout=log, stderr=subprocess.STDOUT, check=True)
+        _worker(folder, project, domain)
 
 
 def _separation(boxes):
@@ -209,32 +224,44 @@ def review_intervention(events, traces, models, guards, margin, *, excerpt=False
 
 
 def review(folder):
-    """Only a completed real two-member Studio job can establish this result."""
+    """Recompute map, frozen reservations, fleet acceptance and case evidence."""
     project = json.loads((folder/'project.json').read_text())
     packet = json.loads((folder/'fleet.json').read_text())
     code = int((folder/'exit.txt').read_text())
     grid, identity = site()
     gaps = identity['clearance_m']
     members, traces = project['members'], packet['members']
+    channel = project.get('auto_channel')
+    ring = bool(channel)
+    count = 3 if ring else 2
     require(code == 0 and not packet['failures'] and project['fleet_protocol'] == 2 and
-            len(members) == len(traces) == 2 and project['precision_stop'] is True and
+            len(members) == len(traces) == count and project['precision_stop'] is True and
             all(project[k] == identity[k] for k in ('width','height','resolution','origin')) and
             zlib.decompress(base64.b64decode(project['cells'], validate=True)) == grid.data and
             gaps['static'] >= .1 and gaps['vehicle'] >= .05 and
             HEARTBEAT_S == .25 and PROJECT_HOLD_S == .5 and REACTION_S == .05 and
             FINE_XY_M <= .00001 and FINE_YAW_RAD <= pi/18000, '现场地图、精停、心跳或运行状态不符')
-    require(project['reservations'] == reserve(members, grid, []) and
+    if ring:
+        evidence = {}
+        rules = channel_reservations(members, grid, channel['bays'], evidence=evidence)
+        require(evidence['cycles'] == [['robot01','robot02','robot03','robot01']] and
+                all(channel[k] == v for k,v in evidence.items()), '换位环或依赖不符')
+    else:
+        rules = reserve(members, grid, [])
+    require(project['reservations'] == rules and
             all(m['settings']['clearance_m'] == gaps and m['precision_stop'] and
-                m['settings']['navigation'] == dict(planner='navfn',controller='dwb') and
+                m['settings']['navigation'] == dict(planner='navfn',controller='mppi' if ring else 'dwb') and
                 m['vehicle']['model'] == 'mecanum' for m in members), '车队参数或原始预约不符')
     with TemporaryDirectory(dir=ROOT) as tmp:
         path = Path(tmp)/'fleet.json'
         path.write_bytes((folder/'fleet.json').read_bytes())
         rows = fleet_rows(path, code, project, project_key(project))
-    require(all(r['passed'] for r in rows), '车队验收未通过')
+    require(len(rows) == count and all(r['passed'] for r in rows), '车队验收未通过')
     models = [load_model(m['vehicle']) for m in members]
     guards = [NavigationGuard(ProjectField(project | member, model))
               for member,model in zip(members,models,strict=True)]
+    if ring:
+        return review_ring(project, traces, models, identity)
     events = packet.get('brake_events')
     require(events and isinstance(events,list), '没有实测联合制动事件')
     event_times = {e['seconds'] for e in events}
@@ -286,11 +313,47 @@ def review(folder):
         for name,m,rows in zip(NAMES,models,frames,strict=True):
             row = rows[min(i,len(rows)-1)]
             states[name] = m,Pose(*row[1:4]),_twist(row)
+        check_watchdog_stop(states, gaps['vehicle'])
         minimum = min(minimum,_separation([m.envelope_pose(p) for m,p,_ in states.values()]))
         require(_forecast(states) > gaps['vehicle'], '提交后心跳截止预测净距不足')
     require(minimum > gaps['vehicle'], '实测车间净距不足')
     return dict(project_key=project_key(project), site=identity, disturbance=project['disturbance'],
                 frames=len(events), members=details, min_sample_axis_gap_m=minimum, **intervention)
+
+
+def review_ring(project, traces, models, identity):
+    """After fleet_rows has reconstructed measured stops and actual corridors."""
+    names = [t['robot'] for t in traces]
+    require(names == ['robot01','robot02','robot03'], '换位车辆顺序不符')
+    legs, details, frames = [], [], []
+    for t in traces:
+        fine = t['precision']
+        require(t['nav2_action_succeeded'] and t['navigation_passed'] and t['plugins_matched']
+                and not t.get('near_handoff') and fine['passed'] and fine['hold_s'] >= PROJECT_HOLD_S
+                and fine['center_error_m'] <= FINE_XY_M and abs(fine['yaw_error_rad']) <= FINE_YAW_RAD
+                and t['longest_step']['gap_ms'] <= HEARTBEAT_S*1000
+                and all(t['commands'][k] > 0 for k in ('cmd_vel_nav','cmd_vel_smoothed','cmd_vel')),
+                '换位导航、心跳或精停不符')
+        frames.append(fleet_samples(t))
+        for leg in t['routes']:
+            legs.append(dict(robot=t['robot'], **{k:leg[k] for k in
+                        ('kind','requested_s','granted_s','released_s','points')}))
+        details.append(dict(robot=t['robot'], commands=t['commands'], hold_s=fine['hold_s'],
+                            max_gap_ms=t['longest_step']['gap_ms'], final_mm=fine['center_error_m']*1000,
+                            final_deg=abs(degrees(fine['yaw_error_rad']))))
+    legs.sort(key=lambda leg: leg['granted_s'])
+    require([(r['robot'],r['kind']) for r in legs] ==
+            [('robot03','bay'),('robot02','goal'),('robot01','goal'),('robot03','goal')]
+            and all(a['released_s'] <= b['requested_s'] for a,b in pairwise(legs)),
+            '未按实测放行先后退让、换位、恢复')
+    for i in range(max(map(len,frames))):
+        states = {}
+        for n,m,rows in zip(names,models,frames,strict=True):
+            row = rows[min(i,len(rows)-1)]
+            states[n] = m, Pose(*row[1:4]), _twist(row)
+        check_watchdog_stop(states, identity['clearance_m']['vehicle'])
+    return dict(project_key=project_key(project), site=identity, disturbance=project['disturbance'],
+                channel=project['auto_channel'], reservations=project['reservations'], legs=legs, members=details)
 
 
 def keyframes(folder):
@@ -352,6 +415,7 @@ def review_sample(sample):
                         dist(twist.vector,active.twist.vector) < 1e-9, '恢复运动与实时命令不符')
         check_sweeps(moves,gaps['vehicle'])
         check_peer_braking(states,gaps['vehicle'])
+        check_watchdog_stop(states,gaps['vehicle'])
     return result
 
 
@@ -361,7 +425,7 @@ def review_archive(archive):
     with ZipFile(archive) as source, TemporaryDirectory(dir=ROOT) as tmp:
         files = source.namelist()
         manifest = json.loads(source.read('manifest.json'))
-        require(manifest['domain'] == DOMAIN and manifest['container'] == CONTAINER and
+        require(manifest['domain'] in (78, *range(65,71)) and manifest['container'] == CONTAINER and
                 manifest['map'] == 'fab_map_true' and len(manifest['review']) == len(set(manifest['review'])),
                 '试验环境或复核名单不符')
         require(len(files) == len(set(files)) and set(files) == set(manifest['sha256']) | {'manifest.json'},
@@ -384,7 +448,7 @@ def main():
     mode.add_argument('--verify', type=Path, help='仅从原始实验目录复核')
     mode.add_argument('--archive', type=Path, help='核对证据包摘要并重放联合制动实验')
     mode.add_argument('--sample', type=Path, help='离线复核关键帧，不证明全程到位')
-    parser.add_argument('--case', choices=CASES, default='west')
+    parser.add_argument('--case', choices=(*CASES,'ring'), default='west')
     parser.add_argument('--stress', action='store_true', help='Studio 标准扫描扰动')
     args = parser.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)

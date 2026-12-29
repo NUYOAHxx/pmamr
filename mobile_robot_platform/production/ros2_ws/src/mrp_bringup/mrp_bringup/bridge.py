@@ -28,7 +28,7 @@ from nav2_msgs.action import NavigateToPose
 from .costmaps import Costmaps
 
 from vehicle_core import mounted_navigation as mounted
-from vehicle_core.course import COMMAND_TIMEOUT, DT, FEEDBACK_TIMEOUT, require
+from vehicle_core.course import COMMAND_TIMEOUT, DT, feedback_timeout, require
 from vehicle_core.clearance import arrival_label
 from vehicle_core.model import STOP, Pose, Twist, raw_pose, wrap
 from vehicle_core.nav_config import NAV_PUBLISHER, NAV_TOPIC, NAV_TYPE, PLANNING_SCAN, SCENE_SCAN, separate_obstacles
@@ -92,6 +92,7 @@ class Bridge(Node):
         self.wire = None
         self.out_seq = 0
         self.sample = self.reset_sample = None
+        self.feedback_timeout = feedback_timeout(case)
         self.sample_wall = self.heartbeat_wall = self.scan_wall = 0.0
         self.map_ok = False
         self.nav = None
@@ -246,6 +247,7 @@ class Bridge(Node):
         self.route_after = self.sample['stamp_ns']+1
         self.case,self.run_dir,self.case_hash = case,run_dir,case_hash
         self.out_seq = self.next_visual_ns = self.max_age = 0
+        self.feedback_timeout = feedback_timeout(case)
         self.sample_wall = self.heartbeat_wall = self.action_feedback_wall = 0.
         self.nav = self.own_goal = self.sample = self.reset_sample = None
         self._last_drive_stamp = 0
@@ -372,7 +374,10 @@ class Bridge(Node):
             self.gate_seq = sample['seq']
             if sample['phase']=='nav':
                 self.guard.reset_direction()
-        self.sample, self.sample_wall = sample, time.monotonic()
+        now = time.monotonic()
+        if self.sample is not None:
+            require(now - self.sample_wall <= self.feedback_timeout, 'late vehicle feedback')
+        self.sample, self.sample_wall = sample, now
         scan_key = 'mounted_scan' if self.mounts else 'scan_rings'
         if self.mounts:
             require('scan_rings' not in sample, 'unexpected virtual scan in installed mode')
@@ -719,12 +724,12 @@ class Bridge(Node):
     def tick(self, drive=False):
         rclpy.spin_once(self, timeout_sec=0.005)
         if self.wire:
-            require(time.monotonic() - self.sample_wall <= FEEDBACK_TIMEOUT, 'no new vehicle feedback')
+            require(time.monotonic() - self.sample_wall <= self.feedback_timeout, 'no new vehicle feedback')
             for sample in self.wire.poll():
                 self._receive(sample)
             require(not self.wire.closed, 'Isaac link closed')
             now = time.monotonic()
-            require(now - self.sample_wall <= FEEDBACK_TIMEOUT, 'no new vehicle feedback')
+            require(now - self.sample_wall <= self.feedback_timeout, 'no new vehicle feedback')
             if self.out_seq and now - self.heartbeat_wall >= 0.04:
                 self.send('heartbeat')
                 self.heartbeat_wall = now

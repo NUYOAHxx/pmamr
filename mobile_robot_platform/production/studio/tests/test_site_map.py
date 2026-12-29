@@ -165,7 +165,8 @@ class SiteAPI(IsolatedAsyncioTestCase):
                 self.assertTrue(close['closest'])
                 self.assertTrue(close['robust'])
                 self.assertEqual([r['id'] for r in close['rows'] if r['gate_reserve_mm']],
-                                 ['A3', 'B3', 'C3'])
+                                 [])
+                self.assertTrue(all(r['turn_space_ok'] and r['passage_ok'] for r in close['rows']))
                 self.assertEqual(close['clearance_mm'], 100)
                 self.assertTrue(all(r['status'] == 'ok' for r in close['rows']))
                 self.assertEqual([s['id'] for s in close['rows']], [s['id'] for s in result['rows']])

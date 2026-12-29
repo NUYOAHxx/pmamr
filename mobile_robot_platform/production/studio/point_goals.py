@@ -22,7 +22,7 @@ def point_candidate(model, planner, controller, precision, options, *, resolutio
                         changes=dict(graceful_initial_yaw=3.14, graceful_max_m=.75))
         return None
     if (planner, controller) == ('smac', 'graceful') and options.get('angle_quantization_bins') == 360:
-        if (options.get('goal_xy_m'), options.get('goal_yaw_rad')) != (.000005, .00004):
+        if (options.get('goal_xy_m'), options.get('goal_yaw_rad')) not in ((None, None), (.000005, .00004)):
             return None
         # One half bin at 360 headings displaces the centre by up to 1.05 mm on a 120 mm axle offset.
         yaw = ceil(1000*pi/360)/1000

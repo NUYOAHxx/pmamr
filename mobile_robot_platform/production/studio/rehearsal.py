@@ -9,7 +9,7 @@ import tempfile
 import zlib
 
 from vehicle_core.model import Pose
-from vehicle_core.nav_config import nav_parameters, navigation_identity
+from vehicle_core.nav_config import arrival_limits, nav_parameters, navigation_identity
 from . import routes, scenes
 
 
@@ -261,7 +261,7 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
             options = draft.planar_options(model, resolution=grid.resolution)
             if _legacy_precision_replay or _axis_v1_replay:
                 for key in draft.precision_handoff(model):
-                    options[key] = draft.nav_tuning[key]
+                    options[key] = draft.nav_tuning.get(key, {'goal_xy_m': .000005, 'goal_yaw_rad': .00004}[key])
                 for key in ('path_xy_reserve_m', 'path_yaw_reserve_rad'):
                     if key not in draft.nav_tuning:
                         options.pop(key, None)
@@ -344,7 +344,9 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
         if draft.hybrid_approach == 'handoff':
             data['strict_handoff'] = True
         key = project_key(data)
+        a_xy, a_yaw = arrival_limits(profile)
         summary = dict(key=key, navigation_identity=identity, arrival_profile=profile,
+                       arrival_mm=a_xy*1000, arrival_yaw_rad=a_yaw,
                        planner=snapshot['planner_server']['ros__parameters']['GridBased'], disturbance=disturbance, model=model.name, footprint=model.footprint, start=data['start'],
                        stops=stops, entries=entries, continuous=data['continuous'], station_flags=station_flags,
                        precision_stop=precision_stop, width=grid.width,height=grid.height,

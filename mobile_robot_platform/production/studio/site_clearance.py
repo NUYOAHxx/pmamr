@@ -34,12 +34,24 @@ def machines(grid, bases):
                      tuple(grid.origin[:2]), seeds)
 
 
-def machine_gaps(machine, model, poses):
-    """Euclidean edge distance from unpadded envelopes at centre poses, in metres."""
-    # footprint is relative to base_link, including any asymmetric load and wheels.
+def _envelope_polygons(model, poses):
     corners = np.asarray(model.footprint) - [model.center_x, model.center_y]
     x, y, yaw = np.asarray(poses).T
     c, s = np.cos(yaw)[:, None], np.sin(yaw)[:, None]
     u, v = corners.T
     vertices = np.stack((x[:, None] + c*u - s*v, y[:, None] + s*u + c*v), axis=-1)
-    return geo.distance(geo.polygons(vertices), machine)
+    return geo.polygons(vertices)
+
+
+def machine_gaps(machine, model, poses):
+    """Euclidean edge distance from unpadded envelopes at centre poses, in metres."""
+    return geo.distance(_envelope_polygons(model, poses), machine)
+
+
+def machine_v_contacts(machine, model, poses):
+    """Front (+x) and nearer lateral edge of the actual travel envelope, in m."""
+    # Model.footprint starts at the rear right and runs counterclockwise.
+    vertices = geo.get_coordinates(_envelope_polygons(model, poses)).reshape(-1, 5, 2)
+    edges = geo.linestrings(np.stack((vertices[:, :3], vertices[:, 1:4]), axis=2))
+    gaps = geo.distance(edges, machine)
+    return np.column_stack((gaps[:, 1], np.minimum(gaps[:, 0], gaps[:, 2])))

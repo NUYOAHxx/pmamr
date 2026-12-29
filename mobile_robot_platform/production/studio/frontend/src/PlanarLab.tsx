@@ -5,7 +5,7 @@ import RandomGoal from './RandomGoal'
 import { RuntimeInventory } from './NavigationInventory'
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { api, directionLabel, download, message, type DirectionZone } from './api'
+import { api, pointArrivalText, directionLabel, download, message, type DirectionZone } from './api'
 import { Download, Maximize2, Minimize2, Scan, Focus, LocateFixed, Pause, Play, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, SkipBack, SkipForward, X } from 'lucide-react'
 import PlanCanvas, { type CanvasStream, type CostGrid, type Mark, type PathLine } from './PlanCanvas'
 import type { AssemblyData } from './VehicleStage'
@@ -127,9 +127,12 @@ export const chassis: Record<string, string> = {
 function poseText(p: number[]) {
   return `${+p[0].toFixed(6)}, ${+p[1].toFixed(6)} m · ${+((p[2] * 180) / Math.PI).toFixed(5)}°`
 }
-const arrivalLabel = (map?: ProjectMap) => map?.members
-  ? '每车中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳 ≥ 0.5 秒'
-  : '车身中心 ≤ 0.01 mm，航向 ≤ 0.01°' + (map?.arrival_profile === 'point-3mm-v1' ? '（另列普通对照 3 mm / 3°）' : '')
+function arrivalLabel(map?: ProjectMap) {
+  const limits = pointArrivalText(map?.arrival_mm, map?.arrival_yaw_rad, map?.arrival_profile)
+  return map?.members
+    ? `每车中心误差 / 航向 ≤ ${limits}，连续停稳 ≥ 0.5 秒`
+    : `车身中心误差 / 航向 ≤ ${limits}`
+}
 
 type ProjectMap = {
   navigation_identity?: { vehicle?: string }
@@ -174,6 +177,8 @@ type ProjectMap = {
   local_grid_risk?: {cell_m: number; spare_m: number; can_match: boolean}
   station_flags?: boolean[]
   near_handoff_mm?: number
+  arrival_mm?: number
+  arrival_yaw_rad?: number
   precision_stop?: boolean | null
   disturbance?: { sigma_mm: number; delay_ms: number; loss_pct: number } | null
   key: string
@@ -296,7 +301,7 @@ type Job = {
     yaw_error_rad?: number
     platform_passed?: boolean | null
     point_comparison_passed?: boolean
-    acceptance?: { version: number; reason?: string }
+    acceptance?: { version: number; reason?: string; point_passed?: boolean; point_profile?: string }
     heading_correction?: { kind?: string; planner_yaw_rad: number; control_yaw_rad: number }
     native_target_passed?: boolean
     strict_navigation_passed?: boolean
@@ -1519,13 +1524,18 @@ function carLabel(id: string) {
 }
 
 type ResultRow = Job['rows'][number]
+function pointAccepted(row: ResultRow) {
+  return row.acceptance?.point_profile === 'point-1mm-v2' && row.acceptance.point_passed === true
+}
 function accepted(row: ResultRow, project?: ProjectMap) {
-  return !row.failures.length && (!project || (row.acceptance?.version === 1 && row.platform_passed === true))
+  return !row.failures.length && (!project || (row.acceptance?.version === 1 && (row.platform_passed === true || pointAccepted(row))))
 }
 
 function verdict(row: ResultRow, project?: ProjectMap) {
   if (!project) return '试验容差达标'
   if (row.acceptance?.version !== 1) return '历史任务达标 · 统一标准未复核'
+  if (row.acceptance.point_profile === 'point-1mm-v2')
+    return pointAccepted(row) ? '普通到位通过 · 1 mm / 1°' : '普通到位未通过'
   if (row.platform_passed) return row.precision?.corrected ? '平台通过 · 追加精停修正' : '平台通过'
   return row.point_comparison_passed ? '普通对照达标 · 平台未通过' : '平台未通过'
 }
@@ -1610,7 +1620,8 @@ function failureHint(text: string) {
   const parked = /actual route blocked by parked (robot\d+)/.exec(text)
   if (parked) return `已停稳的${carLabel(parked[1])}阻塞实际路线`
   if (text === 'precision no clear approach') return '精停候选动作均无法满足静态净距，已在动作前停止'
-  if (/outside 3 mm/i.test(text)) return '车身中心误差超过 3 mm 或航向误差超过 3°'
+  const final = text.match(/outside ([\d.]+ mm) \/ ([\d.]+) degree target/i)
+  if (final) return `车身中心误差超过 ${final[1]} 或航向误差超过 ${final[2]}°`
   if (/outside configured tolerance/i.test(text)) return '导航停稳后的中心或航向超出本次配置的容差'
   if (/Final centre|precision outside center band/i.test(text)) return '到位误差超过 0.01 mm 或 0.01°'
   if (/^compute_path_(to_pose|through_poses): (205|305)\b/.test(text))
@@ -1896,7 +1907,7 @@ export default function PlanarLab({
   const resultFailed = !!shown && (acceptedCount < shown.rows.length ||
     (shown.state === 'finished' && acceptedCount !== shown.planned))
   const priorOnly = !!shown?.project && shown.rows.some(r => !r.failures.length && r.acceptance?.version !== 1)
-  const comparisonOnly = !!shown?.project && shown.rows.length === 1 && shown.rows[0].point_comparison_passed && !acceptedCount
+  const comparisonOnly = !!shown?.project && shown.rows.length === 1 && shown.rows[0].point_comparison_passed && !shown.rows[0].acceptance?.point_profile && !acceptedCount
   const loadingPast = !!past && !!snapshotId && !shown
   const routeMap = loadingPast ? undefined : shown?.project ?? map
   const historical = loadingPast || (!!shown?.project && (!!past || shown.project.key !== map?.key))
@@ -2575,8 +2586,10 @@ export default function PlanarLab({
                           : activeTerminal
                             ? `精确对接 · ${activeDocking}`
                             : precisionOn && routeMap
-                              ? handoffLabel(routeMap)
-                              : activeController === 'graceful' ? 'Graceful · 末段按需采样' : '导航直达'}
+                              ? handoffLabel(routeMap) + ' · ' + arrivalLabel(routeMap)
+                              : routeMap
+                                ? `${precisionOn ? '' : '导航直达，精停关闭 · '}${handoffLabel(routeMap)}${routeMap.arrival_profile ? '。' + arrivalLabel(routeMap) + '。' : ''}`
+                                : activeController === 'graceful' ? 'Graceful · 末段按需采样' : '导航直达'}
                       </small>
                     </div>
                     <span className={`runModeChip${precisionOn ? ' on' : ''}`}>
@@ -2897,7 +2910,7 @@ export default function PlanarLab({
                                         : r.direction_audit?.violation?.stage === 'plan' ? '方向拦截 · 未跟踪' : '未通过'
                                       : verdict(r, shown.project)}
                                   </span>
-                                  {!r.failures.length && r.acceptance?.reason && <small>{r.acceptance.reason}</small>}
+                                  {!r.failures.length && !pointAccepted(r) && r.acceptance?.reason && <small>{r.acceptance.reason}</small>}
                                   {r.failures
                                     .filter(
                                       (f) =>
@@ -2911,7 +2924,7 @@ export default function PlanarLab({
                                 </div>
                                 {member && <FleetArrival row={r} enabled={member.precision_stop ?? precisionOn} />}
                                 {r.point_stop_comparison && (
-                                  <p>从连续 0.5 秒的停车轨迹复算，车身中心与航向在 3 mm / 3° 内。
+                                  <p>连续停稳 0.5 秒后，车身中心误差为 {+(r.point_stop_comparison.center_error_m * 1000).toFixed(5)} mm，航向误差为 {+(r.point_stop_comparison.yaw_error_rad * 180 / Math.PI).toFixed(5)}°。
                                     本次未通过导航容差检查
                                     {r.point_stop_comparison.requested_xy_m != null && r.point_stop_comparison.requested_yaw_rad != null &&
                                       <>（设置为 {+(r.point_stop_comparison.requested_xy_m * 1000).toFixed(5)} mm / {+(r.point_stop_comparison.requested_yaw_rad * 180 / Math.PI).toFixed(5)}°）</>}。
@@ -3346,7 +3359,7 @@ export function RehearsalStatus({ draft }: { draft: Props['draft'] }) {
           return tell(`${last.id.slice(0, 8)} · 全队精停${last.project.precision_stop ? '开启' : '关闭'} · 多车到位 ${passed}/${last.planned} 辆通过 · ${ok ? '仅代表二维预演' : '未通过或未完成，建议返回检查'}`)
         }
         tell(
-          `${last.id.slice(0, 8)} · ${ok ? `任务判据通过 · ${last.project ? '平台统一验收' : '试验容差达标'} ${last.rows.filter(r => accepted(r, last.project)).length}/${last.planned}，仅代表二维预演` : '未通过或未完成，建议返回检查'} · ${last.rows.length}/${last.planned} 段`,
+          `${last.id.slice(0, 8)} · ${ok ? `任务判据通过 · ${last.project ? '按本次精停设置验收' : '试验容差达标'} ${last.rows.filter(r => accepted(r, last.project)).length}/${last.planned}，仅代表二维预演` : '未通过或未完成，建议返回检查'} · ${last.rows.length}/${last.planned} 段`,
         )
       } catch {
         tell('无法读取预演记录。')

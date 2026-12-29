@@ -1,7 +1,7 @@
 """Per-step clearance bounds and timing diagnostics. No change to motion authority."""
 from math import ceil, isfinite
 from vehicle_core.clearance import chassis_probes
-from vehicle_core.course import COMMAND_TIMEOUT, FEEDBACK_TIMEOUT, require
+from vehicle_core.course import COMMAND_TIMEOUT, SITE_HEARTBEAT_S, feedback_timeout, require
 from vehicle_core.traffic import overlap
 
 ACTIVE = ('nav','nav_stop','fine','insert','settle','exit','turn','depart')
@@ -67,6 +67,19 @@ def percentile(values, fraction=.95):
 def diagnostics(samples, case, center_in_map, colliders=None):
     """Replay recorded threshold changes, checking the time base and bisection bounds."""
     active = [i for i,s in enumerate(samples) if s['phase'] in ACTIVE]
+    timeout = feedback_timeout(case)
+    if timeout == SITE_HEARTBEAT_S:
+        require(len(active) >= 2 and all('sweep_log' in samples[i] for i in active),
+                'missing site heartbeat or sweep evidence')
+        max_gap = 0
+        previous_wall = None
+        for row in samples:
+            wall = row.get('wall_ns')
+            require(type(wall) is int and wall > 0, 'invalid site heartbeat timestamp')
+            if previous_wall is not None:
+                max_gap = max(max_gap, wall - previous_wall)
+                require(0 < wall - previous_wall <= timeout * 1e9, 'site heartbeat stalled or reversed')
+            previous_wall = wall
     if not active or not any('sweep_log' in samples[i] for i in active):
         return {}
     first = samples[active[0]]
@@ -90,7 +103,7 @@ def diagnostics(samples, case, center_in_map, colliders=None):
         if previous is not None:
             require(wall > previous, 'wall clock not monotonic')
         if previous is not None and samples[index-1]['phase'] in ACTIVE:
-            require(wall-previous <= FEEDBACK_TIMEOUT*1e9, 'feedback stalled between active samples')
+            require(wall-previous <= timeout*1e9, 'feedback stalled between active samples')
             intervals.append((wall-previous)/1e6)
         previous = wall
         if row['source_ns'] is not None:
@@ -125,6 +138,8 @@ def diagnostics(samples, case, center_in_map, colliders=None):
                   command_age_sim_p95_ms=percentile(ages), command_age_sim_max_ms=max(ages,default=None),
                   wire_p95_ms=percentile(delays),
                   wire_max_ms=max(delays,default=None))
+    if timeout == SITE_HEARTBEAT_S:
+        result['site_heartbeat_max_ns'] = max_gap
     for key in sorted(keys):
         result[key+'_min_mm'] = bounds[key]*1000
         result[key+'_capped'] = key not in closest

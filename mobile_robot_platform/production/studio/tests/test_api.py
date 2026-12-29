@@ -130,7 +130,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(nav['costmaps']['global']['resolution'], preview['resolution'])
             self.assertEqual(nav['control_hz'], 50.)
             self.assertEqual(nav['controllers']['FollowPath']['slowdown_radius'], .18)
-            self.assertEqual(preview['goal_mm'], 3. if enabled else .005)
+            self.assertEqual(preview['goal_mm'], 3. if enabled else 1.)
             self.assertEqual(preview['precision_stop'], enabled)
             self.assertFalse(preview['terminal'])
 
@@ -260,14 +260,14 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_point_precision_handoff_respects_explicit_overrides(self):
         draft = dict(self.draft, single_goal=True, planner='lattice', controller='mppi',
                      goal=[5., 2.5, 2.09439510239], nav_tuning={})
-        for enabled, overrides, expected in [(True, {}, 100.), (False, {}, 3.), (False, {'goal_xy_m': .001}, 1.),
+        for enabled, overrides, expected in [(True, {}, 100.), (False, {}, 1.), (False, {'goal_xy_m': .001}, 1.),
                                              (True, {'goal_xy_m': .04}, 40.)]:
             request = dict(draft, precision_stop=enabled, nav_tuning=overrides)
             result = (await self.client.post('/api/planar/preview', json=request)).raise_for_status().json()
             preview = (await self.client.post('/api/navigation-preview', json=request)).raise_for_status().json()
             self.assertAlmostEqual(preview['goal']['xy_goal_tolerance'] * 1000, expected)
             self.assertAlmostEqual(result['goal_mm'], expected)
-            self.assertEqual(result['arrival_profile'], None if enabled else 'point-3mm-v1')
+            self.assertEqual(result['arrival_profile'], None if enabled else 'point-1mm-v2')
             self.assertEqual(preview['arrival_profile'], result['arrival_profile'])
             self.assertFalse(result['terminal'])
 
@@ -1205,7 +1205,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await preview(speed=.3))['fleet_graceful_slowdown_m'], .18)
         single = await preview(mode='single', precision_stop=False)
         self.assertNotIn('fleet_graceful_slowdown_m', single)
-        self.assertEqual(single['goal']['xy_goal_tolerance'], .003)
+        self.assertEqual(single['goal']['xy_goal_tolerance'], .001)
         self.assertEqual(single['formal_goal'], fleet['goal'])
 
     async def test_reserved_exchange_and_crossing(self):
@@ -1512,8 +1512,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             opts = run['settings']['nav_tuning']
             self.assertNotIn('minimum_turning_radius', opts)
             self.assertEqual(run['planner']['minimum_turning_radius'], preview['inventory']['turn']['auto'])
-            self.assertEqual(opts['goal_xy_m'], .000005)
-            self.assertEqual(opts['goal_yaw_rad'], 4e-05)
+            self.assertEqual(opts['goal_xy_m'], .001)
+            self.assertEqual(opts['goal_yaw_rad'], radians(1))
             self.assertEqual(opts['progress_radius_m'], .005)
             self.assertEqual(opts['progress_timeout_s'], 20.)
             self.assertEqual(preview['progress']['required_movement_radius'], .005)
@@ -1527,8 +1527,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run['study']['controller']['slowdown_radius'], .18 if model == 'differential' else .32)
             self.assertEqual(run['study']['controller']['max_lookahead'], .45 if model == 'differential' else .55)
             self.assertIs(run['study']['controller']['prefer_final_rotation'], True)
-            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .000005)
-            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], 4e-05)
+            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .001)
+            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], radians(1))
             self.assertEqual(run['study']['hz'], 50.)
             self.assertEqual(opts.get('travel_mode'), 2 if model in ('mecanum','orthogonal_omni','dual_steer') else None)
             mismatch = await self.client.post('/api/planar/project', json=dict(key=regular['key'], draft=d))

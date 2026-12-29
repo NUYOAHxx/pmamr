@@ -109,7 +109,7 @@ def main():
                     check_record(saved, row)
                 except ValueError as exc:
                     parser.error(str(exc))
-                failed = row.get('passed') is False or (scene == 'site' and row.get('platform_passed') is False)
+                failed = not trial_passed(row)
                 if failed and (not args.retry_mode or args.retry_mode == row['mode']):
                     previous.add((row['model'], row['planner'], row['controller'], row['site'], row['mode']))
         if not previous:

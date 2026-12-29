@@ -1,6 +1,6 @@
 """Offline comparison of Studio rehearsal packets and formal planning inputs.
 
-python -B -m studio.execution_review --compact --out /tmp/mrp-stage31/parity/my-review
+python -B -m studio.execution_review --compact --out /tmp/mrp-stage32-parity/my-review
 Optional --draft accepts saved SITE draft JSON files, not RUNs or live databases.
 No worker, stage, RUN, service or control command is opened by this review.
 """
@@ -192,7 +192,8 @@ def _field_reasons(case, packet, left, changes):
     controller = case.settings['navigation']['controller']
     if controller == 'nmpc' and packet.get('precision_stop'):
         for field in ('FollowPath.terminal_band', 'goal_checker.xy_goal_tolerance', 'goal_checker.yaw_goal_tolerance'):
-            limits = (nav.POINT_YAW_RAD, nav.GOAL_YAW_RAD) if 'yaw' in field else (nav.POINT_XY_M, nav.GOAL_XY_M)
+            limits = ((nav.HANDOFF_YAW_RAD, nav.GOAL_YAW_RAD) if 'yaw' in field
+                      else (nav.HANDOFF_XY_M, nav.GOAL_XY_M))
             expected['controller_server.' + field] = (*limits, 'nmpc_handoff')
     if controller == 'dwb':
         options = packet['settings']['nav_tuning']
@@ -448,7 +449,9 @@ def review(store, draft, *, fixed_targets=None):
     if not (result['planar_compiled'] and result['formal_projected']) or 'target_changed' in blocked:
         return result
     result['fixed_verified'] = True
-    differences.extend(('execution_path', 'heartbeat'))
+    differences.append('execution_path')
+    if any(course.feedback_timeout(case) != planar_field.HEARTBEAT_S for _, case in cases):
+        differences.append('heartbeat')
     if fleet:
         differences.append('fleet_dispatch')
     for p, f in zip(preview, formal, strict=True):
@@ -567,10 +570,14 @@ def build_report(drafts=(), positions=None):
                 map_sha256=MAP_HASHES, positions_sha256=lock_digest, references=locks, cases=cases,
                 acceptance=dict(static_floor_m=course.SITE_MIN_STATIC_M,
                                 planar_precision_mm_deg=[1000 * xy, degrees(yaw)],
+                                planar_point_profile=nav.POINT_ARRIVAL,
+                                planar_point_mm_deg=[1000 * nav.POINT_XY_M, degrees(nav.POINT_YAW_RAD)],
+                                nmpc_handoff_mm_deg=[1000 * nav.HANDOFF_XY_M, round(degrees(nav.HANDOFF_YAW_RAD), 9)],
                                 formal_mm_deg=[1000 * fx, degrees(fy)],
                                 planar_hold_s=planar_field.PROJECT_HOLD_S, formal_hold_s=course.SETTLED_SECONDS,
                                 planar_heartbeat_s=planar_field.HEARTBEAT_S,
-                                formal_feedback_timeout_s=course.FEEDBACK_TIMEOUT,
+                                formal_feedback_timeout_s=course.SITE_HEARTBEAT_S,
+                                formal_default_timeout_s=course.FEEDBACK_TIMEOUT,
                                 formal_heartbeat_250ms_verified=False),
                 blockers=RUNTIME, supply=SUPPLY, margin_cap_mm=2000,
                 counts=dict(cases=len(cases), target_rows=sum(len(r['targets']) for r in cases),
@@ -594,7 +601,7 @@ def build_report(drafts=(), positions=None):
                                    '检查器用于导航阶段，最终中心、航向及停稳时长单独验收。',
                     'fleet_scans': '正式 bridge._publish_scan 分别发布场景 scene_scan 和车体 planning_scan。'
                                   'traffic.vehicle_ranges 包含其他车辆与转向包络，二维使用合并 scan。保留正式分层避障。',
-                    'arrival_limits': '按 vehicle_core/nav_config.py arrival_limits 和 evaluation/verify.py '
+                    'arrival_limits': 'planar_final 为任务判据，planar_platform 为平台精停判据。按 vehicle_core/nav_config.py arrival_limits 和 evaluation/verify.py '
                                       'arrival_limits 分别取得车身中心验收阈值，与 Nav2 基座检查器分列。',
                     'execution_path': 'studio/planar.py command 不启用行为树。tools/nav2_planar.py 分开规划与跟踪。'
                                       '正式 trial.navigate 通过 NavigateToPose 执行冻结的行为树。',
@@ -627,7 +634,7 @@ def _contracts(folder, rows):
         writer = csv.writer(out, lineterminator='\n')
         fields = ['global_padding_m', 'local_padding_m', 'checker_m', 'checker_rad', 'terminal_band_m']
         writer.writerow(['case', 'robot', 'comparison', 'planar_final_mm', 'planar_final_deg',
-                         'formal_final_mm', 'formal_final_deg',
+                         'formal_final_mm', 'formal_final_deg', 'planar_platform_mm', 'planar_platform_deg',
                          *(side + '_' + k for side in ('planar', 'formal') for k in fields), 'blocker'])
         for row in rows:
             compared = {p['robot']: p for p in row['navigation']}
@@ -647,6 +654,7 @@ def _contracts(folder, rows):
                     values.extend([checker['xy_goal_tolerance'], checker['yaw_goal_tolerance'],
                                    params['terminal_band_m']])
                 writer.writerow([row['case'], robot, state, *limits['planar_mm_deg'], *limits['formal_mm_deg'],
+                                 1000 * nav.arrival_limits()[0], degrees(nav.arrival_limits()[1]),
                                  *values, row['blockers'].get('navigation_' + robot)
                                  or row['blockers'].get('unexplained_' + robot)])
 

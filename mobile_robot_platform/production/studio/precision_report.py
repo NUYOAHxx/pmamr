@@ -13,7 +13,7 @@ import tempfile
 from studio.nav_review import preview_values, generated_values
 from tools.check_studio_nav import generated
 from vehicle_core.model import MODELS, Pose, wrap
-from vehicle_core.nav_config import NAV_FIELDS
+from vehicle_core.nav_config import NAV_FIELDS, LEGACY_POINT, POINT_ARRIVAL, POINT_PROFILES, arrival_limits
 
 
 def encode(value):
@@ -92,6 +92,10 @@ def verify_trial(path, trace, row):
     from tools.planar_matrix import result
 
     precision = row['mode'] == 'on'
+    profile = row.get('arrival_profile')
+    if (profile != trace.get('arrival_profile') or
+            profile is not None and (precision or profile not in POINT_PROFILES)):
+        raise ValueError(f'Wrong arrival profile: {path.name}')
     scene = row.get('scene', 'fab')
     start, goal = point_poses(scene, row['site'])
     model = MODELS[row['model']]
@@ -150,13 +154,44 @@ def records(folder):
             yield row, params, inherited, trace
 
 
+def legacy_options(options):
+    """旧版单点默认值只补缺项，保留历史控制器手工覆盖。"""
+    xy, yaw = arrival_limits(LEGACY_POINT)
+    return dict(goal_xy_m=xy, goal_yaw_rad=yaw) | options
+
+
+def site_packet(store, row):
+    from .point_matrix import prepare
+    from .rehearsal import project_key
+
+    legacy = row.get('arrival_profile') == LEGACY_POINT
+    strategy = dict(planner=row['planner'], controller=row['controller'],
+                    nav_tuning=legacy_options(row['preset']) if legacy else row['preset'],
+                    precision_stop=row['preset_precision'])
+    packet, _ = prepare(store, row['model'], strategy, row['site'], row['mode'])
+    if legacy:
+        # project_leg adds these three fields after hashing a single direct point.
+        packet['arrival_profile'] = LEGACY_POINT
+        packet['key'] = project_key({k: v for k, v in packet.items() if k not in ('key', 'target', 'station')})
+    return packet
+
+
+def point_verdict(row):
+    """Only the audited v2 flag certifies a site point. Never infer it from pose or checker."""
+    if (row.get('scene') == 'site' and row['mode'] == 'off'
+            and row.get('arrival_profile') == POINT_ARRIVAL):
+        audit = row.get('acceptance') or {}
+        if audit.get('point_profile') == POINT_ARRIVAL and not row.get('precision_started'):
+            value = audit.get('point_passed')
+            return value if type(value) is bool else None
+
+
 def batch_records(directory, settings):
     """Bind new site traces to the compiled grid as well as the declared file hashes.
 
     Synthetic archives can predate both layout recording and the current compiler.
     They retain their original project keys and never use the site compiler.
     """
-    from .point_matrix import prepare
     from .precision_matrix import check_record
     from .projects import Projects, SITE
 
@@ -166,10 +201,9 @@ def batch_records(directory, settings):
             check_record(settings, row)
             verify_trial(directory/row['trace'], trace, row)
             if store is not None:
-                strategy = dict(planner=row['planner'], controller=row['controller'],
-                                nav_tuning=row['preset'], precision_stop=row['preset_precision'])
-                packet, _ = prepare(store, row['model'], strategy, row['site'], row['mode'])
-                if (packet['key'] != row['key'] or packet.get('entry') != row.get('entry')
+                packet = site_packet(store, row)
+                if (packet['key'] != row['key'] or packet.get('arrival_profile') != row.get('arrival_profile')
+                        or packet.get('entry') != row.get('entry')
                         or packet['settings']['nav_tuning'] != row['tuning']):
                     raise ValueError('Site project snapshot mismatch: '+row['trace'])
                 if any(row.get(k) is not None for k in ('platform_passed', 'task_passed', 'point_comparison_passed', 'acceptance')):
@@ -189,6 +223,7 @@ def measurement(row, batch, params):
     return {**{k:row[k] for k in ('model','planner','controller','mode','site')}, 'batch':batch,
             'start':encode(start), 'goal':encode(goal),
             'arrival_profile': row.get('arrival_profile') or 'strict',
+            'point_passed': point_verdict(row),
             'platform_passed': row.get('platform_passed') if row.get('scene') == 'site' else None,
             'point_comparison_passed': row.get('point_comparison_passed'),
             **{k:row[k] for k in ('name','planner_plugin','controller_plugin','cruise_plugin','preset_precision',
@@ -212,6 +247,7 @@ def write(path, rows):
 
 def export(folder, defaults, destination, retry=None):
     from .precision_matrix import batch_scene, cases
+    from .point_matrix import trial_passed
     settings = json.loads((folder/'settings.json').read_text())
     scene = batch_scene(settings)
     batches = [('first', folder, settings)]
@@ -223,12 +259,16 @@ def export(folder, defaults, destination, retry=None):
         batches.append(('serial', retry, repeated))
     probes = [json.loads(line) for line in defaults.read_text().splitlines()]
     snapshots, results, params, seen = {}, [], [], set()
+    profiles = {}
     inventory = []
     first = {}
     for batch, directory, config in batches:
         before = len(results)
         for row, data, inherited in batch_records(directory, config):
             combo = tuple(row[k] for k in ('model','planner','controller','mode'))
+            profile = row.get('arrival_profile') or 'strict'
+            if profiles.setdefault(row['mode'], profile) != profile:
+                raise ValueError('Conflicting arrival profiles in measurement batch')
             ident = (combo, row['site'], batch)
             if ident in seen:
                 raise ValueError(f'duplicate record {ident}')
@@ -237,7 +277,7 @@ def export(folder, defaults, destination, retry=None):
             if batch == 'first':
                 first[trial] = row
             elif (trial not in first or first[trial]['key'] != row['key'] or
-                  (first[trial]['passed'] and not (scene == 'site' and first[trial].get('platform_passed') is False))):
+                  first[trial].get('arrival_profile') != row.get('arrival_profile') or trial_passed(first[trial])):
                 raise ValueError(f'missing identical failed baseline for retry: {trial}')
             results.append(measurement(row, batch, data))
             if combo in snapshots:
@@ -250,6 +290,7 @@ def export(folder, defaults, destination, retry=None):
                 comparison = {'写入值与默认相同':'未写入，与省略探针对应值相同',
                               '写入值与默认不同':'未写入，随运行配置变化或与探针不同'}.get(kind, '未写入，无可比省略值')
                 inventory.append(dict(model=combo[0], planner=combo[1], controller=combo[2], mode=combo[3],
+                                      arrival_profile=profile,
                                       path=path, observed=encode(value), jazzy_omitted=default,
                                       comparison=comparison, origin='节点声明'))
             mapping = bindings(row)
@@ -259,6 +300,7 @@ def export(folder, defaults, destination, retry=None):
                 origin = ('单点预设' if any(k in row['preset'] for k in fields) else '试验地图' if 'local_resolution_m' in fields
                           else '交接策略' if fields else '平台生成')
                 params.append(dict(model=combo[0], planner=combo[1], controller=combo[2], mode=combo[3],
+                    arrival_profile=profile,
                     path=path, observed=encode(value), jazzy_omitted=default, comparison=kind, origin=origin,
                     keys=','.join(fields), labels='、'.join(NAV_FIELDS[k]['label'] for k in fields),
                     requested=encode({k: row['tuning'][k] for k in fields}) if fields else ''))
@@ -293,7 +335,7 @@ def slice_records(store, source, folder):
     from .planar_evidence import blocked_final_turn, gate_destination_error, point_stop_comparison, verify_project_trace
     from .point_goals import sample_pair
     from .point_matrix import vehicle_options
-    from .rehearsal import compile_project
+    from .rehearsal import compile_project, project_key
     from .slice_matrix import apply_trial_options, configure_trial, failure_stage
     from tools.planar_matrix import result
 
@@ -348,6 +390,15 @@ def slice_records(store, source, folder):
         verify_readback(trace, row)
         configure_trial(d, planner, controller, mode == 'on', base['link_grid_goal'], cfg.get('reserve'),
                         base_dwb=base_dwb)
+        profile = trace.get('arrival_profile')
+        if profile is not None and (mode != 'off' or profile not in POINT_PROFILES):
+            raise ValueError(f'Invalid slice arrival profile: {entry}')
+        if controller == 'graceful' and (profile == LEGACY_POINT or
+                                         (mode == 'on' and 'precision_policy' not in cfg)):
+            # Old direct Graceful presets carried explicit checker limits.
+            if planner != 'lattice' and not (name == 'differential' and planner == 'smac2d'):
+                d.nav_tuning.setdefault('goal_xy_m', .000005)
+                d.nav_tuning.setdefault('goal_yaw_rad', .00001 if name == 'differential' and planner != 'smac' else .00004)
         if (cfg.get('precision_policy') != 'auto-axis-v2' and planner != 'navfn'
                 and name in ('mecanum', 'orthogonal_omni', 'dual_steer') and controller in ('mppi','dwb','nmpc')
                 and d.nav_tuning.get('travel_mode') == 0):
@@ -392,9 +443,14 @@ def slice_records(store, source, folder):
             raise ValueError('Unknown point pivot policy')
         if cfg.get('precision_policy') not in (None, 'auto-axis-v1', 'auto-axis-v2'):
             raise ValueError('Unknown precision policy')
+        if profile == LEGACY_POINT:
+            d.nav_tuning = legacy_options(d.nav_tuning)
         summary, payload, _ = compile_project(store, d, _fixed_pivot_replay='pivot_policy' not in cfg,
                                               _axis_v1_replay=cfg.get('precision_policy') == 'auto-axis-v1',
                                               _legacy_precision_replay='precision_policy' not in cfg)
+        if profile == LEGACY_POINT and payload.get('arrival_profile') == POINT_ARRIVAL:
+            payload['arrival_profile'] = LEGACY_POINT
+            summary['key'] = project_key(payload)
         if payload.get('point_alignment') != row.get('point_alignment'):
             raise ValueError(f'Point alignment mismatch: {entry}')
         if 'initial_turn_conflicts' in summary:

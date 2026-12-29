@@ -7,7 +7,7 @@ from tools.planar_matrix import handoff_failures, verify_graceful_arrival
 from vehicle_core.course import DT
 from vehicle_core.direction import DirectionCheck, first_conflict
 from vehicle_core.model import Pose, STOP, Twist, load_model, wrap
-from vehicle_core.nav_config import POINT_ARRIVAL, arrival_limits, lattice_filepath, navigation_identity, within_target
+from vehicle_core.nav_config import POINT_ARRIVAL, POINT_PROFILES, arrival_limits, lattice_filepath, navigation_identity, within_target
 
 
 def verify_fleet_readback(trace, member, model):
@@ -113,7 +113,7 @@ def point_stop_comparison(trace, packet, model):
     centre, target = model.center(base), Pose(*packet['target'])
     distance = math.hypot(centre.x-target.x, centre.y-target.y)
     yaw = abs(wrap(centre.yaw-target.yaw))
-    if not within_target(distance, yaw, POINT_ARRIVAL):
+    if not within_target(distance, yaw, packet.get('arrival_profile')):
         return None
     tuning = packet['settings']['nav_tuning']
     return dict(center_error_m=distance, yaw_error_rad=yaw,
@@ -179,8 +179,11 @@ def project_verdict(row, trace, packet, *, fleet=False):
     audit = dict(version=1, xy_m=limits[0], yaw_rad=limits[1], hold_s=PROJECT_HOLD_S,
                  static_m=STANDARD_CLEARANCE_M, heartbeat_s=HEARTBEAT_S)
     row.update(task_passed=passed, platform_passed=False, acceptance=audit)
-    if packet.get('arrival_profile') == POINT_ARRIVAL:
+    if packet.get('arrival_profile') in POINT_PROFILES:
         row['point_comparison_passed'] = passed
+        if packet['arrival_profile'] == POINT_ARRIVAL:
+            xy, yaw = arrival_limits(POINT_ARRIVAL)
+            audit.update(point_passed=False, point_profile=POINT_ARRIVAL, point_xy_m=xy, point_yaw_rad=yaw)
     if not passed:
         audit['reason'] = '任务未完成或执行失败'
         return
@@ -206,6 +209,10 @@ def project_verdict(row, trace, packet, *, fleet=False):
     if not namespace:
         raise ValueError('缺少 Nav2 实际底盘坐标系读回')
     verify_fleet_readback(dict(trace, namespace=namespace), packet, load_model(packet['vehicle']))
+    if packet.get('arrival_profile') == POINT_ARRIVAL:
+        # A point pass requires the same safety evidence as precision.
+        audit.update(point_passed=within_target(distance, angle, POINT_ARRIVAL),
+                     point_profile=POINT_ARRIVAL)
     if not within_target(distance, angle):
         audit['reason'] = '原目标车身中心或航向未达精停标准'
         return
@@ -304,10 +311,9 @@ def verify_grid_link(trace, packet, model, passed):
             raise ValueError('未请求栅格末段补线')
         return
     from tools.planar_project import ProjectField, grid_link, pivot_chord
-    from vehicle_core.nav_config import POINT_ARRIVAL
     link = trace.get('pivot_chord' if pivot else 'grid_link')
     if (not isinstance(link, dict) or packet.get('station') or 'members' in packet
-            or (not pivot and (packet.get('arrival_profile') != POINT_ARRIVAL
+            or (not pivot and (packet.get('arrival_profile') not in POINT_PROFILES
                                or packet.get('precision_stop') or packet.get('entry')))):
         raise ValueError('栅格末段补线与任务不符')
     if not passed and 'length_m' not in link and not (pivot and trace.get('plan')):
@@ -361,7 +367,7 @@ def verify_controller_turn(trace, packet, model, passed):
     settings = packet['settings']
     nav, options = settings['navigation'], settings['nav_tuning']
     mode = {'turn-v1': 'turn', 'corridor-v1': 'corridor'}.get(turn.get('strategy'))
-    if (not mode or packet.get('arrival_profile') != POINT_ARRIVAL or 'members' in packet
+    if (not mode or packet.get('arrival_profile') not in POINT_PROFILES or 'members' in packet
             or any(packet.get(k) for k in ('precision_stop', 'entry', 'station', 'continuous',
                                            'link_grid_goal', 'point_alignment', 'depart'))
             or (model.name, nav['planner'], nav['controller']) != ('differential', 'smac', 'graceful')

@@ -16,7 +16,7 @@ from threading import Condition
 from tools.planar_field import HEARTBEAT_S
 from tools.planar_matrix import result
 from vehicle_core.model import MODELS
-from vehicle_core.nav_config import point_strategies
+from vehicle_core.nav_config import POINT_ARRIVAL, point_strategies
 from .planar import Trial, command, project_leg
 from .planar_evidence import project_verdict
 from .projects import Draft, FAB, SITE, Projects
@@ -272,7 +272,11 @@ def trial(store, name, strategy, site, mode, vehicle, repeat, out, domain, *, ch
 
 
 def trial_passed(row):
-    """A point comparison or a historic success cannot certify a site trial."""
+    """Require evidence for the selected contract, including on a retry."""
+    if row.get('scene') == 'site' and row.get('arrival_profile') == POINT_ARRIVAL:
+        audit = row.get('acceptance') or {}
+        return (row.get('passed') is True and audit.get('point_profile') == POINT_ARRIVAL
+                and audit.get('point_passed') is True and not row.get('precision_started'))
     return (row.get('passed') is True and
             (row.get('scene') != 'site' or row.get('platform_passed') is True))
 

@@ -1,0 +1,65 @@
+case,robot,comparison,planar_final_mm,planar_final_deg,formal_final_mm,formal_final_deg,planar_platform_mm,planar_platform_deg,planar_global_padding_m,planar_local_padding_m,planar_checker_m,planar_checker_rad,planar_terminal_band_m,formal_global_padding_m,formal_local_padding_m,formal_checker_m,formal_checker_rad,formal_terminal_band_m,blocker
+site-point,robot01,差异,1.0,1.0,0.01,0.01,0.01,0.01,0.1,0.1,0.001,0.017453292519943295,,0.1,0.1,1e-05,0.00017453292519943296,,
+site-precision,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.1,0.15,,0.1,0.1,1e-05,0.00017453292519943296,,
+nine-centers,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,0.1,0.1,1e-05,0.00017453292519943296,,
+explicit-entry,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,1e-05,0.00017453292519943296,,
+tour-six,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,1e-05,0.00017453292519943296,,
+fleet,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,0.1,0.1,1e-05,0.00017453292519943296,,
+fleet,robot02,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,0.1,0.1,1e-05,0.00017453292519943296,,
+matrix/differential-lattice-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-lattice-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/differential-lattice-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-lattice-rpp-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-navfn-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-navfn-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,1e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/differential-navfn-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-navfn-rpp-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-smac-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-smac-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/differential-smac-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-smac-rpp-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-smac2d-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-smac2d-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/differential-smac2d-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/differential-smac2d-rpp-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.03,0.08,,0.1,0.1,0.03,0.08,,
+matrix/dual_steer-lattice-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/dual_steer-lattice-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/dual_steer-lattice-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/dual_steer-lattice-nmpc-draft,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.003,0.05235987755982989,0.003,0.1,0.1,1e-05,0.00017453292519943296,1e-05,
+matrix/dual_steer-navfn-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/dual_steer-navfn-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/dual_steer-navfn-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/dual_steer-navfn-nmpc-draft,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.003,0.05235987755982989,0.003,0.1,0.1,1e-05,0.00017453292519943296,1e-05,
+matrix/dual_steer-smac-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/dual_steer-smac-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/dual_steer-smac-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/dual_steer-smac-nmpc-draft,robot01,差异,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.003,0.05235987755982989,0.003,0.1,0.1,1e-05,0.00017453292519943296,1e-05,
+matrix/dual_steer-smac2d-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/mecanum-lattice-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/mecanum-lattice-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/mecanum-lattice-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.05,,0.1,0.1,0.05,0.05,,
+matrix/mecanum-navfn-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/mecanum-navfn-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/mecanum-navfn-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/mecanum-smac-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/mecanum-smac-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/mecanum-smac-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/mecanum-smac2d-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/orthogonal_omni-lattice-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/orthogonal_omni-lattice-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,1e-05,0.00017453292519943296,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/orthogonal_omni-lattice-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.05,,0.1,0.1,0.05,0.05,,
+matrix/orthogonal_omni-navfn-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/orthogonal_omni-navfn-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/orthogonal_omni-navfn-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/orthogonal_omni-smac-dwb-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/orthogonal_omni-smac-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+matrix/orthogonal_omni-smac-mppi-draft,robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+matrix/orthogonal_omni-smac2d-graceful-draft,robot01,未比较,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,5e-06,4e-05,,,,,,,Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行
+"differential-fwd/differential-navfn-rpp-A1,A2,A3,B1,B3,C1,C2,C3-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"dual_steer-fwd/dual_steer-navfn-mppi-A1,A2,A3,B1,B3,C1,C2,C3-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"mecanum-fwd/mecanum-navfn-mppi-A1,A2,A3,B1,B3,C1,C2,C3-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"orthogonal_omni-fwd/orthogonal_omni-navfn-mppi-A1,A2,A3,B1,B3,C1,C2,C3-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"differential-rev/differential-navfn-rpp-C3,C2,C1,B3,B1,A3,A2,A1-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"dual_steer-rev/dual_steer-navfn-mppi-C3,C2,C1,B3,B1,A3,A2,A1-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"mecanum-rev/mecanum-navfn-mppi-C3,C2,C1,B3,B1,A3,A2,A1-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,
+"orthogonal_omni-rev/orthogonal_omni-navfn-mppi-C3,C2,C1,B3,B1,A3,A2,A1-draft",robot01,参数一致,0.01,0.01,0.01,0.01,0.01,0.01,0.1,0.1,0.05,0.08,,0.1,0.1,0.05,0.08,,

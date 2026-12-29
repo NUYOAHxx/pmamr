@@ -1,6 +1,7 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { RotateCcw, Route as RouteIcon, SlidersHorizontal, Crosshair, PanelRightClose, PanelRightOpen, ListChecks, FlaskConical, Waypoints } from 'lucide-react'
 import { isolatedJob, isPointGoal, NavigationChoices, navigationStrategies, Numeric, plannerLabel, controllerLabel, supportsFleetPrecision, type Props } from './Workspace'
+import { pointArrivalText } from './api'
 import { Tuning } from './Tuning'
 import NavigationSafety from './NavigationSafety'
 import { NavigationInventory, TurningInfo } from './NavigationInventory'
@@ -71,7 +72,7 @@ function NavigationWorkbench({
   const canCorridor = isPointGoal(d) && model === 'differential' && d.planner === 'smac' && d.controller === 'graceful'
   const canAlign = isPointGoal(d) && d.planner === 'navfn' && (d.controller === 'graceful' ||
     (d.model === 'differential' && ['mppi', 'dwb'].includes(d.controller)))
-  const canLink = generated?.arrival_profile === 'point-3mm-v1' &&
+  const canLink = generated?.arrival_profile === 'point-1mm-v2' &&
     generated.planner.plugin === 'nav2_smac_planner::SmacPlanner2D'
   const [page, select] = useState('局部控制')
   const [strategy, showStrategy] = useState(true)
@@ -314,7 +315,7 @@ function NavigationWorkbench({
             {(d.hybrid_approach || d.align_before_goal || d.link_grid_goal || d.straighten_pivot) && '单车草稿的路径实验已保留，不参与车队预演。'}
           </p>}
           {generated && (!props.member || isolated) && <p className="strategyNote arrivalRule">
-            平台验收要求原目标车身中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳至少 0.5 秒，静态净距至少 100 mm。{generated.arrival_profile === 'point-3mm-v1' && '关闭追加精停时，另列 3 mm / 3° 普通对照。'}
+            {generated.arrival_profile ? '关闭精停 · 普通到位' : '最终到位'} · 车身中心 / 航向 ≤ {pointArrivalText(generated.arrival_mm, generated.arrival_yaw_rad, generated.arrival_profile)}，连续停稳至少 0.5 秒，静态净距至少 100 mm。
           </p>}
           {!props.member && (canAlign || canLink || canCorridor || d.hybrid_approach || d.align_before_goal || d.link_grid_goal) &&
             <details className="approachOptions" open={!!(d.hybrid_approach || d.align_before_goal || d.link_grid_goal) || undefined}>
