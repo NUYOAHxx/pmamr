@@ -24,6 +24,7 @@ type Controller = {
   cost_scaling_dist?: number
   allow_reversing?: boolean
   terminal_range?: number
+  terminal_cruise_first?: boolean
   terminal_band?: number
   terminal_speed?: number
   terminal_lateral?: boolean
@@ -202,6 +203,7 @@ export default function NavigationPreview({
   const xyMm = +(data.goal.xy_goal_tolerance * 1000).toPrecision(6)
   const yawDeg = +((data.goal.yaw_goal_tolerance * 180) / Math.PI).toFixed(6)
   const nm = terminal.key === 'nmpc'
+  const fullNmpc = nm && !c.terminal_cruise_first
   const wheels = (c.terminal_wheel_x ?? []).map((x, i) => ({
     x,
     y: c.terminal_wheel_y?.[i] ?? 0,
@@ -253,9 +255,9 @@ export default function NavigationPreview({
             <Gauge size={13} />
             局部控制
           </span>
-          <strong>{controllerName(c.plugin, c.cruise_plugin, c.terminal_damping)}</strong>
+          <strong>{c.terminal_cruise_first && c.cruise_plugin ? `${controllerName(c.cruise_plugin)} + NMPC 末段` : controllerName(c.plugin, c.cruise_plugin, c.terminal_damping)}</strong>
           <small>
-            {c.cruise_plugin ? `${controllerName(c.cruise_plugin)} ${nm ? '备用' : '巡航'} · ` : ''}
+            {c.cruise_plugin ? `${controllerName(c.cruise_plugin)} ${fullNmpc ? '备用' : '巡航'} · ` : ''}
             {c.motion_model ? `${c.motion_model} 运动模型` : c.plugin}
           </small>
         </div>
@@ -266,7 +268,7 @@ export default function NavigationPreview({
               精确对接
             </span>
             <strong>{terminal.title}</strong>
-            <small>{`${nm ? '全程跟踪' : `${fixed(terminalRange, 2)} m`} 内接管`}</small>
+            <small>{fullNmpc ? '全程跟踪' : `${fixed(terminalRange, 2)} m 内接管`}</small>
           </div>
         )}
       </div>
@@ -283,7 +285,7 @@ export default function NavigationPreview({
         <dl className="terminalFacts">
           <div>
             <dt>接管距离</dt>
-            <dd>{nm ? '全程跟踪' : `${fixed(terminalRange, 2)} m`}</dd>
+            <dd>{fullNmpc ? '全程跟踪' : `${fixed(terminalRange, 2)} m`}</dd>
           </div>
           <div>
             <dt>末段位置带</dt>

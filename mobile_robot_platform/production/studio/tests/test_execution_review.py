@@ -208,6 +208,19 @@ class ExecutionReview(TestCase):
             return SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=0.)))
         row = self.check(self.draft(controller='graceful'))
         radius = row['planar_parameters']['robot01']['goal_checker']['xy_goal_tolerance']
+        from xml.etree import ElementTree as xml
+        candidate = row['offline_candidates']['robot01']
+        self.assertFalse(candidate['authorized'])
+        self.assertEqual(candidate['plugin_lib_names'], ['mrp_resample_goal_bt_node'])
+        tree = xml.fromstring(candidate['tree'])
+        plan, sample = tree.find('.//RateController/Sequence')
+        self.assertEqual(sample.tag, 'MrpResampleGoal')
+        self.assertEqual(plan.get('path'), sample.get('input'))
+        self.assertEqual(sample.get('path'), tree.find('.//FollowPath').get('path'))
+        self.assertEqual(float(sample.get('radius')), radius)
+        for invalid in (0., -1., math.nan, math.inf):
+            with self.assertRaises(ValueError):
+                audit.graceful_tree_candidate(dict(xy_goal_tolerance=invalid))
         endpoint = pose(1.)
         path = [pose(0.), pose(1. - .2 * radius), endpoint]
         self.assertTrue(sample_final_segment(path, radius))

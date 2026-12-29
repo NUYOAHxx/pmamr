@@ -164,6 +164,7 @@ function NavigationWorkbench({
     : terminalRequested
   const terminalMismatch = !!generated && terminalRequested && !terminalOn
   const nmpc = follow ? follow.plugin === 'mrp_terminal::NmpcController' : d.controller === 'nmpc'
+  const cruiseFirst = nmpc && follow?.terminal_cruise_first === true
   const dockingPlan = nmpc
     ? {
         title: '自研 NMPC 舵轮控制',
@@ -317,16 +318,17 @@ function NavigationWorkbench({
           {generated && (!props.member || isolated) && <p className="strategyNote arrivalRule">
             {generated.arrival_profile ? '关闭精停 · 普通到位' : '最终到位'} · 车身中心 / 航向 ≤ {pointArrivalText(generated.arrival_mm, generated.arrival_yaw_rad, generated.arrival_profile)}，连续停稳至少 0.5 秒，静态净距至少 100 mm。
           </p>}
-          {!props.member && t.site && generated?.arrival_profile === 'point-1mm-v2' && d.planner === 'navfn' &&
+          {!props.member && t.site && generated?.arrival_profile === 'point-1mm-v2' && !d.align_before_goal && !d.hybrid_approach &&
             !values.terminal_range_m && !values.rpp_center_budget && !values.path_xy_reserve_m && !values.path_yaw_reserve_rad &&
             !values.navfn_final_heading && ((model === 'differential' && d.controller === 'rpp') ||
-              (['mecanum', 'differential'].includes(model) && ['dwb', 'mppi'].includes(d.controller))) &&
+              (['mecanum', 'differential', 'orthogonal_omni', 'dual_steer'].includes(model) && ['dwb', 'mppi'].includes(d.controller))) &&
             <section className="terminalCard">
               <strong>普通单点 · 末段试验</strong>
               <p>{d.controller === 'rpp' ? '按车身中心分配误差，降低 RPP 接近速度。' :
                 '保留巡航控制器，在 0.85 m 内满足条件时转入自研末段跟踪。结果须与纯 Nav2 分列。'}
+                {canLink && ' 同时启用 Smac 2D 末段补线，保留原路径和净距检查。'}
                 仅在现场图直线补测，应用将覆盖相关参数，可撤销。到站精停保持关闭。</p>
-              <button type="button" onClick={() => edit({ nav_tuning: d.controller === 'rpp'
+              <button type="button" onClick={() => edit({ link_grid_goal: canLink, nav_tuning: d.controller === 'rpp'
                 ? { ...values, rpp_center_budget: 1, rpp_approach_mps: .009, rpp_rotate_speed: .3,
                     rpp_rotate_accel: .45, goal_angular_rps: .015, rpp_approach_dist_m: .5, rpp_speed_mps: .45, goal_stopped: 1 }
                 : { ...values, terminal_range_m: .85, goal_stopped: 1, goal_linear_mps: .0001,
@@ -402,12 +404,12 @@ function NavigationWorkbench({
               <p>
                 {terminalMismatch
                   ? '当前组合使用 Nav2 官方控制器，terminal_* 自研插件参数不会生效；可在“精确对接”页还原，或应用推荐组合。'
-                  : `${docking.note}${nmpc ? ' · 全程由 NMPC 跟踪，末段可低速对正。关闭到站精停仍保留此控制，不追加停车后校正。' : ''}${terminalRange && !nmpc ? ` · ${Number(terminalRange.toFixed(2))} m 内接管` : ''}`}
+                  : `${docking.note}${nmpc && !cruiseFirst ? ' · 全程由 NMPC 跟踪，末段可低速对正。关闭到站精停仍保留此控制，不追加停车后校正。' : ''}${terminalRange && (!nmpc || cruiseFirst) ? ` · ${d.controller.toUpperCase()} 巡航，${Number(terminalRange.toFixed(2))} m 内可接管` : ''}`}
               </p>
               <div className="terminalCardFacts">
                 <span>
                   <b>接管距离</b>
-                  {nmpc ? '全程跟踪' : terminalRange !== undefined ? `${Number(terminalRange.toFixed(2))} m` : '—'}
+                  {nmpc && !cruiseFirst ? '全程跟踪' : terminalRange !== undefined ? `${Number(terminalRange.toFixed(2))} m` : '—'}
                 </span>
                 <span>
                   <b>横向通道</b>

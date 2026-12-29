@@ -187,6 +187,7 @@ class OmniController : public Controller {};
 
 class NmpcController : public Controller {
   DualSteerNmpc solver_;
+  bool cruise_first_ = false;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float64MultiArray>::SharedPtr steer_targets_;
   PathCursor path_;
   std::string path_frame_;
@@ -267,6 +268,7 @@ public:
     auto n = parent.lock();
     if (!n) throw nav2_core::ControllerException("Missing controller node");
     steer_targets_ = n->create_publisher<std_msgs::msg::Float64MultiArray>("terminal_steer_targets", 10);
+    cruise_first_ = param<bool>(n, name, "terminal_cruise_first", false);
     NmpcParams p;
     p.horizon = std::max(8, int(param<int>(n, name, "terminal_nmpc_horizon", 30)));
     p.dt = param<double>(n, name, "terminal_nmpc_dt", .05);
@@ -333,6 +335,17 @@ public:
     const double cyaw = tf2::getYaw(current.pose.orientation);
     bool final;
     const auto [tx, ty, tyaw] = path_.target(cx, cy, lookahead_, final);
+    // Only hand over on the last stretch, even when a loop passes close to its end.
+    if (cruise_first_ && !tracking_) {
+      const auto & goal = path_.points.back();
+      if (path_.arc.back() - path_.progress > range_ ||
+          std::hypot(goal.x - cx, goal.y - cy) > range_) {
+        auto cruise = cruise_->computeVelocityCommands(pose, velocity, checker);
+        publishSteer(cruise, 2.);
+        return cruise;
+      }
+      tracking_ = true;
+    }
     const double dx = tx - cx, dy = ty - cy, distance = std::hypot(dx, dy);
     Cmd out;
     out.header = pose.header;

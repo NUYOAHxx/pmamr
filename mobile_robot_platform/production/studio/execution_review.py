@@ -207,6 +207,30 @@ def _field_reasons(case, packet, left, changes):
             for key, pair in changes.items()}
 
 
+def graceful_tree_candidate(checker):
+    """Offline wiring only. The frozen execution tree and its authorization stay separate."""
+    from math import isfinite
+    from xml.etree import ElementTree as xml
+    radius = checker['xy_goal_tolerance']
+    course.require(isfinite(radius) and radius > 0, '无效的重采样检查半径')
+    tree = xml.fromstring(course.formal_tree({}))
+    rate = tree.find('./BehaviorTree/PipelineSequence/RateController')
+    follow = tree.find('./BehaviorTree/PipelineSequence/FollowPath')
+    course.require(rate is not None and len(rate) == 1 and rate[0].tag == 'ComputePathToPose'
+                   and follow is not None and rate[0].get('path') == follow.get('path') == '{path}',
+                   '重规划树接口已改变，必须重新核对重采样位置')
+    # Keep planner and sampler in the same rate-limited branch. A failed
+    # replan must never publish a stale plan to a new FollowPath request.
+    plan = rate[0]
+    rate.remove(plan)
+    plan.set('path', '{raw_path}')
+    sequence = xml.SubElement(rate, 'Sequence')
+    sequence.append(plan)
+    xml.SubElement(sequence, 'MrpResampleGoal', input='{raw_path}', radius=str(radius), path='{path}')
+    return dict(authorized=False, plugin_lib_names=['mrp_resample_goal_bt_node'],
+                tree=xml.tostring(tree, encoding='unicode'))
+
+
 def _preview_parameters(case, packet):
     # Generate both with the same robot namespace. Compare actual dotted
     # fields as well as the canonical identities emitted by Studio.
@@ -481,6 +505,8 @@ def review(store, draft, *, fixed_targets=None):
             # formal controller is unsupported. Never invent a formal YAML.
             params, left = _preview_parameters(case, packet)
             result['planar_parameters'][case.robot] = params
+            if packet['settings']['navigation']['controller'] == 'graceful':
+                result.setdefault('offline_candidates', {})[case.robot] = graceful_tree_candidate(params['goal_checker'])
             comparison = _navigation(case, packet, params, left)
             result['navigation'].append(dict(robot=case.robot, **comparison))
             if 'other' in comparison['reasons'].values():

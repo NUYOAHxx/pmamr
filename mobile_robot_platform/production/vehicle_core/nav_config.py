@@ -1372,6 +1372,8 @@ def nav_parameters(case):
                           terminal_lateral_gain=float(lateral_gain))
     if follow['plugin'] == 'mrp_terminal::NmpcController':
         follow.update(nmpc_steering_parameters(model, options))
+        if choice['controller'] != 'nmpc':
+            follow['terminal_cruise_first'] = True
         if policy == 'axis':
             follow.update(terminal_straight_length=length, terminal_straight_tolerance=tolerance)
         follow['terminal_band'] = params['controller_server']['ros__parameters']['goal_checker']['xy_goal_tolerance']
