@@ -52,7 +52,7 @@ def action_timeout(case, name, elapsed):
     return min(tracking_budget(settings) if name == 'follow_path' else 110., remaining)
 
 
-def wait_for_follow(handle, result, timeout, begin, probe, note, *, clock=time.monotonic):
+def wait_for_follow(handle, result, timeout, begin, probe, note, *, clock=time.monotonic, race=None):
     """Cancel only our executing goal. Neither an ACK nor status alone is a verdict."""
     started = clock()
     deadline = started + timeout
@@ -68,6 +68,9 @@ def wait_for_follow(handle, result, timeout, begin, probe, note, *, clock=time.m
             note.update(status=reply.status, error_code=reply.result.error_code)
             if reply.status == 4 and not reply.result.error_code:
                 # Natural success won the race. Only the original checker may accept it.
+                if race is not None:
+                    race.update(request_s=note['request_s'], result_s=now-begin,
+                                goal_id=note['goal_id'], status=reply.status, error_code=reply.result.error_code)
                 note.clear()
                 return reply
             if reply.status != 5 or reply.result.error_code:
@@ -391,6 +394,7 @@ def participant(node, case, call):
     guard = NavigationGuard(field) if case.project else None
     fine_frames = []
     near = {}
+    cancel_race = {}
     fine_step = None
     fine_active = False
     station_checker = None
@@ -596,7 +600,7 @@ def participant(node, case, call):
             handle = sent.result()
             result = handle.get_result_async()
             if probe:
-                reply = yield from wait_for_follow(handle, result, timeout, begin, probe, near)
+                reply = yield from wait_for_follow(handle, result, timeout, begin, probe, near, race=cancel_race)
                 if near.get('cancel_confirmed') and reply.status == GoalStatus.STATUS_CANCELED:
                     return reply.result
             else:
@@ -765,6 +769,8 @@ def participant(node, case, call):
         return plan
 
     def record_navigation(report):
+        if cancel_race:
+            report['cancel_race'] = dict(cancel_race)
         if near:
             report.update(near_handoff=near, nav2_action_succeeded=False, navigation_passed=False)
         if case.settings.get('planar_profile'):

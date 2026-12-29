@@ -223,7 +223,11 @@ class PointStrategies(unittest.TestCase):
                 if item['controller'] in ('graceful', 'nmpc'):
                     self.assertNotIn('on', item['evidence'])
 
-        self.assertEqual((len(live_scores), sum(live_scores)), (18, 57))
+                # Site33 reserves a cell diagonal before differential handoff.
+                if name == 'differential' and item['planner'] == 'smac2d' and item['controller'] in ('rpp', 'dwb'):
+                    self.assertNotIn('on', item['evidence'])
+
+        self.assertEqual((len(live_scores), sum(live_scores)), (16, 51))
 
         def recorded_graceful(model):
             preset = graceful_profile(model)

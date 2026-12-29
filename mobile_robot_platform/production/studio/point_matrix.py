@@ -122,7 +122,9 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, s
 def run(path, packet, spec, domain, *, on_worker=None):
     from contextlib import nullcontext
     from .batch_admission import admission
-    gate = admission(os.getenv('MRP_PLANAR_CONTAINER', 'local')) if on_worker is None else nullcontext()
+    # One offline world per container. Overlapping site tours missed the
+    # simulator heartbeat even with staggered starts. Never queue Studio.
+    gate = admission(os.getenv('MRP_PLANAR_CONTAINER', 'local'), slots=1) if on_worker is None else nullcontext()
     args = [*command(spec, 'project', domain=domain), '--trace-only']
     with gate, path.with_suffix('.log').open('x') as log, subprocess.Popen(
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True,
@@ -334,7 +336,9 @@ def main():
                         ok = row.get('preflight') is True if args.check else trial_passed(row)
                         failed += not ok
                         print(json.dumps(row, ensure_ascii=False, allow_nan=False), file=stream, flush=True)
-                        reason = row.get('failures') or (row.get('acceptance') or {}).get('reason', '')
+                        reason = '' if ok else row.get('failures') or (
+                            '普通单点验收未通过' if row.get('arrival_profile') == POINT_ARRIVAL
+                            else (row.get('acceptance') or {}).get('reason', ''))
                         print(key, 'preflight' if args.check else 'result', ok, str(reason)[:96], flush=True)
     return int(bool(failed))
 

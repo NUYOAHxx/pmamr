@@ -112,6 +112,20 @@ def _demand(row):
     return Twist(row[14], row[15], row[17]) if row[12] is not None and row[12] < .2 else STOP
 
 
+def cancellation_window(trace):
+    """A pending cancellation brakes the actuator even if success wins."""
+    race = trace.get('cancel_race')
+    if race is None:
+        return set()
+    start, end = race['request_s'], race['result_s']
+    require(trace.get('nav2_action_succeeded') is True and not trace.get('near_handoff')
+            and race['status'] == 4 and race['error_code'] == 0
+            and len(bytes.fromhex(race['goal_id'])) == 16
+            and 0 <= start <= end <= trace['samples'][-1][0] and end-start <= 2.,
+            '撤销与成功竞态记录不完整')
+    return {s[0] for s in trace['samples'] if start <= s[0] < end}
+
+
 def _fresh(row, since):
     return (all(row[k] is not None and 0 <= row[k] < .2 and row[0]-row[k] >= since
                 for k in (10,11,12)) and all(row[k] is not None and row[k] > 0. for k in (4,6,8,14)))
@@ -280,15 +294,16 @@ def review(folder):
         frames.append(fleet_samples(t))
         prev, state, last, max_gap = Pose(*t['start_base']), Actuation.stopped(m), 0., 0.
         require(guard.field.pose_free(prev), '初始静态净距不足')
+        cancelling = cancellation_window(t)
         for i,row in enumerate(frames[-1]):
             dt = row[0]-last
             max_gap = max(max_gap,dt)
             last = row[0]
             pose, active = Pose(*row[1:4]), replace(state, twist=_twist(row))
             if i < len(t['samples']) and last not in event_times:
-                # Outside the interlock there is no permission to alter the
-                # recorded ROS output except through the normal static guard.
-                _,expected,_ = guard.step(prev, state, _demand(row), dt)
+                # Never infer a cancellation from a velocity mismatch.
+                demand = STOP if last in cancelling else _demand(row)
+                _,expected,_ = guard.step(prev, state, demand, dt)
                 require(dist(active.twist.vector,expected.twist.vector) < 1e-9,
                         '制动窗口外的执行速度与 ROS 输出不符')
             require(guard.safe(prev,state,dt if i < len(t['samples']) else DT, (pose,active,0.)),

@@ -23,7 +23,7 @@ from .rehearsal import project_key
 from .site_matrix import STATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / 'docs/studio/site32'
+OUTPUT = ROOT / 'docs/studio/site33'
 MAPS = {'fab_map_true.yaml': '1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b',
         'fab_map_true.pgm': '53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6'}
 NMPC = 'mrp_terminal::NmpcController'

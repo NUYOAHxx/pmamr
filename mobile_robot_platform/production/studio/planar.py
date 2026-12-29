@@ -62,6 +62,24 @@ class ProjectTrial(BaseModel):
     key: str = Field(pattern='^[0-9a-f]{64}$')
 
 
+def runtime_manifest(root=ROOT):
+    """Bind each container launch to the worker sources in this checkout."""
+    from hashlib import sha256
+    files = sorted(path for folder in ('tools', 'vehicle_core')
+                   for path in (root / folder).rglob('*.py') if '__pycache__' not in path.parts)
+    return ''.join(f'{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(root)}\n' for path in files)
+
+
+CONTAINER_LAUNCH = '''
+if ! printf '%s' "$1" | sha256sum --quiet --check -; then
+    echo '预演运行文件与 Studio 不一致，已阻止启动 Nav2。请同步当前版本的 tools 和 vehicle_core 并核对 MRP_PLANAR_ROOT。' >&2
+    exit 78
+fi
+shift
+source /opt/ros/jazzy/setup.bash && { [ ! -f ros2_ws/install/setup.bash ] || source ros2_ws/install/setup.bash; } && exec python3 "$@"
+'''
+
+
 def command(spec, scene, *, domain=87):
     # Only explicit fixture overrides may replace arrival settings. Projects use the compiled draft.
     options = spec.overrides if scene == 'project' else spec.options()
@@ -76,7 +94,7 @@ def command(spec, scene, *, domain=87):
     container = os.getenv('MRP_PLANAR_CONTAINER')
     if container:
         return ['docker','exec','-i','-w',os.getenv('MRP_PLANAR_ROOT','/check'),'-e',f'ROS_DOMAIN_ID={domain}',container,
-                'bash','-c','source /opt/ros/jazzy/setup.bash && { [ ! -f ros2_ws/install/setup.bash ] || source ros2_ws/install/setup.bash; } && exec python3 "$@"','planar',*args]
+                'bash','-c',CONTAINER_LAUNCH,'planar',runtime_manifest(),*args]
     return [os.environ.get('MRP_PLANAR_PYTHON','/usr/bin/python3'), *args]
 
 

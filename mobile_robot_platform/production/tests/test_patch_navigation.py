@@ -31,11 +31,12 @@ class FollowCancellation(unittest.TestCase):
         self.now = 100.
         self.note = {}
         self.sent = 0
+        self.race = {}
         self.action, self.ack = Future(), Future()
         self.id = SimpleNamespace(uuid=bytes(range(16)))
         self.handle = SimpleNamespace(status=2, goal_id=self.id, cancel_goal_async=self.request)
         self.wait = wait_for_follow(self.handle, self.action, 10., self.now,
-                                    lambda start: dict(sample_s=self.now-start), self.note, clock=lambda: self.now)
+                                    lambda start: dict(sample_s=self.now-start), self.note, clock=lambda: self.now, race=self.race)
 
     def request(self):
         self.sent += 1
@@ -73,6 +74,8 @@ class FollowCancellation(unittest.TestCase):
             self.assertFalse(self.note.get('cancel_confirmed'))
             if status == 4:
                 self.assertFalse(self.note)
+                self.assertEqual(self.race, dict(request_s=0., result_s=0., goal_id=self.id.uuid.hex(),
+                                                 status=4, error_code=0))
             else:
                 self.assertEqual(self.note['error_code'], code)
 

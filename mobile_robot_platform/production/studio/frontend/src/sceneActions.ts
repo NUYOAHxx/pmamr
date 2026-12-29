@@ -34,42 +34,50 @@ export function removeVehicle(d: Draft, i: number, edit: Edit, select: (n: numbe
 }
 
 export async function removeStop(d: Draft, i: number, edit: Edit) {
-  const stops = d.stops ?? [],
-    id = stops[i]?.id,
-    p = d.fleet_plan
-  if (!id) return false
-  const used = (r?: Route | null) => r?.ids.includes(id)
-  const referenced = used(d.route) || p?.routes?.some(used) || p?.standby === id
-  const supply = p?.supply && (p.routes?.some(used) || p.standby === id)
-  if (
-    !(await confirmAction(
-      `删除工位「${id}」？`,
-      (referenced ? '将同步移除所有路线中的该工位。空路线改为临时终点。' : '不删除绑定的机台。') +
-        (supply ? '将关闭双车补料。' : '') +
-        '可撤销。',
-      '删除工位',
-      true,
-    ))
-  )
-    return false
+  const id = d.stops?.[i]?.id
+  return id ? removeStops(d, [id], edit) : false
+}
+
+export function stationImpact(d: Draft, ids: string[]) {
+  const affected = (r?: Route | null) => r?.ids.some(id => ids.includes(id))
+  const labels = affected(d.route) ? ['单车路线'] : []
+  d.fleet_plan?.routes?.forEach((r, i) => {
+    if (affected(r)) labels.push('车 ' + (i + 1))
+  })
+  if (d.fleet_plan?.standby && ids.includes(d.fleet_plan.standby)) labels.push('补料待命位')
+  if (!d.route && !d.single_goal && d.stops?.length) labels.push('逐站复位')
+  return labels.length ? '影响' + labels.join('、') + '。' : '无路线引用。'
+}
+
+export async function removeStops(d: Draft, ids: string[], edit: Edit) {
+  const stops = d.stops ?? [], p = d.fleet_plan
+  if (!ids.length || ids.some(id => !stops.some(s => s.id === id))) return false
+  const removed = (id: string) => ids.includes(id)
+  const supply = p?.supply && (p.routes?.some(r => r?.ids.some(removed)) || (p.standby && removed(p.standby)))
+  if (!await confirmAction(
+    '删除工位「' + ids.join('、') + '」？',
+    stationImpact(d, ids) + '同步移除路线引用，空路线改为临时终点。保留机台。' +
+      (supply ? '将关闭双车补料。' : '') + '可撤销。',
+    '删除工位', true,
+  )) return false
   const prune = (r?: Route | null) => {
     if (!r) return null
-    const ids = r.ids.filter((k) => k !== id)
+    const ids = r.ids.filter((k) => !removed(k))
     return ids.length ? { ...r, ids } : null
   }
   const route = prune(d.route)
   edit({
-    stops: stops.filter((_, j) => j !== i),
+    stops: stops.filter(s => !removed(s.id)),
     route,
     single_goal: d.route && !route ? true : d.single_goal,
-    entry_mm: stops.length === 1 ? null : d.entry_mm,
+    entry_mm: stops.length === ids.length ? null : d.entry_mm,
     ...(p
       ? {
           fleet_plan: {
             ...p,
             routes: p.routes?.map(prune),
             ...(supply ? { supply: false } : {}),
-            standby: supply || p.standby === id ? null : p.standby,
+            standby: supply || (p.standby && removed(p.standby)) ? null : p.standby,
           },
         }
       : {}),

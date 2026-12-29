@@ -655,7 +655,7 @@ export default function ReviewBrief({
     <section className="card padded reviewBrief">
       <div className="reviewHead">
         <h3>
-          <span className="trialStepNo">1</span>核对{mode === 'matrix' ? '选型基准' : '任务'}
+          <span className="trialStepNo">{mode === 'single' ? 2 : 1}</span>核对{mode === 'matrix' ? '选型基准' : '任务'}
         </h3>
         <span className={`reviewModeBadge mode-${mode}`}>{modeName[mode]}</span>
       </div>

@@ -129,6 +129,7 @@ export type Draft = {
     bays?: number[][]
     zones: { kind: string; bounds: number[] }[]
     auto: boolean
+    park_finished?: boolean
   } | null
   vendor?: {
     maker: string

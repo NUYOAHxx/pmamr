@@ -31,6 +31,25 @@ class FiveRounds(TestCase):
         self.assertEqual(result, ft.verify_tour(self.store, self.root/'run'))
         self.assertTrue(all(c['platform_passed'] is True for r in result['rounds'] for c in r['cars']))
 
+    def test_supply_five_replays_with_three_parked_peers(self):
+        draft = ft.example(self.store, 'supply5')
+        tour, plan = prepare(self.store, draft)
+        self.assertEqual([len(tour.jobs(i)) for i in range(5)], [4, 1, 1, 1, 1])
+        self.assertTrue(plan['simulated'])
+        result = ft.run_tour(tour, self.root/'supply5', 78, worker=simulated_worker, simulated=True)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root/'supply5'))
+
+    def test_five_park_finished(self):
+        draft = ft.example(self.store, 'unequal5')
+        self.assertNotIn('park_finished', draft.fleet_plan.model_dump())
+        draft.fleet_plan.park_finished = True
+        tour, plan = prepare(self.store, draft)
+        self.assertEqual([len(tour.jobs(i)) for i in range(3)], [5, 3, 2])
+        self.assertEqual([sum(bool(r.get('hold')) for r in leg['reservations'].values())
+                          for leg in plan['legs']], [0, 2, 3])
+        result = ft.run_tour(tour, self.root/'park', 78, worker=simulated_worker)
+        self.assertEqual(result, ft.verify_tour(self.store, self.root/'park'))
+
     def test_exchange_is_frozen_and_rechecked_without_native_exchange(self):
         draft = ft.example(self.store, 'exchange5')
         tour, preview = prepare(self.store, draft)

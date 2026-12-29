@@ -1,4 +1,4 @@
-import { removeStop, removeVehicle, removeSingle } from './sceneActions'
+import { removeStop, removeStops, removeVehicle, removeSingle } from './sceneActions'
 import { useEffect, useRef, useState } from 'react'
 import {
   CarFront,
@@ -757,6 +757,15 @@ export default function Engineering({
     )
   const SelectedIcon = objectIcons[selected.layer]
   const currentRoute = route(car)
+  const [deleting, setDeleting] = useState<string[]>([])
+  const deleteIds = deleting.filter(id => stops.some(s => s.id === id))
+  function assignStation(id: string, append: boolean) {
+    const next = append && currentRoute
+      ? { ...currentRoute, ids: [...currentRoute.ids, id] }
+      : { ids: [id], cycles: 1, return_home: false }
+    if (members) fleetEdit({ routes: setAt(routes, car, next) })
+    else edit({ route: next, single_goal: false })
+  }
   const vehicle = displayed[car]
   const canvasMarks = marks.filter((m) => layers[m.layer] && !unplaced(m.key))
   // Search previews stay out of the editable object tree and layout checks.
@@ -1422,6 +1431,17 @@ export default function Engineering({
               ) : active === 'stations' ? (
                 <>
                   <h3>添加工位 · {stops.length} / 24</h3>
+                  {!!stops.length && <details>
+                    <summary>批量删除工位</summary>
+                    {stops.map(({id}) => <label className="toggle" key={id}>
+                      <input type="checkbox" checked={deleteIds.includes(id)}
+                        onChange={e => setDeleting(e.target.checked ? [...deleteIds, id] : deleteIds.filter(k => k !== id))} />
+                      {id}
+                    </label>)}
+                    <button type="button" disabled={!deleteIds.length} onClick={async () => {
+                      if (await removeStops(d, deleteIds, edit)) setDeleting([])
+                    }}>删除选定工位 ({deleteIds.length})</button>
+                  </details>}
                   {canSearchSite && (
                     <button type="button" className="actionPrimary" aria-expanded={site.open} onClick={toggleSiteSearch}>
                       <Search />搜索工位 · 二维地图
@@ -1431,6 +1451,8 @@ export default function Engineering({
                   {site.open && (
                     <SiteStationSearch
                       search={site}
+                      draft={d}
+                      edit={edit}
                       stops={stops}
                       add={(items) => {
                         edit({ stops: [...stops, ...items] })
@@ -1598,6 +1620,12 @@ export default function Engineering({
                           {members && (
                             <small>当前按车 {car + 1} 预览。修改工位会同步更新使用它的所有路线。</small>
                           )}
+                          {d.mode !== 'matrix' && !(members && plan.supply) && <div className="actions">
+                            <button type="button" onClick={() => assignStation(stop.id, false)}>设为目的地</button>
+                            {currentRoute && <button type="button"
+                              disabled={currentRoute.ids.length >= 24 || currentRoute.ids.at(-1) === stop.id}
+                              onClick={() => assignStation(stop.id, true)}>添加为下一站</button>}
+                          </div>}
                           {review[car]?.unused[stop.id]?.map((note) => (
                             <div key={note} className="layoutStatus bad">
                               {note}（未加入本车任务）

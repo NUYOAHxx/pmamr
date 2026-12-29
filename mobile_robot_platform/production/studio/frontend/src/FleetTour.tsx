@@ -202,7 +202,13 @@ export default function FleetTour({ draft, edit, visible, onLock }: Pick<Props, 
         <label><input type="checkbox" checked={plan.auto} disabled={pending || active}
           onChange={e => edit({ fleet_plan: { ...plan, auto: e.target.checked } })} />自动通道预约</label>
         <small>按实际规划路径放行。驻车车辆全程占位，有车驻车的轮次不自动换位。
-          {plan.jobs.length === 5 && '五车须启用自动通道。短路线在到站前加同步精停，换位时单独安排退让轮。中间停靠不计作业务到站。'}
+          {plan.jobs.length === 5 && !plan.supply && <span>五车须启用自动通道。
+            <label><input type="checkbox" checked={!!plan.park_finished} disabled={pending || active}
+              onChange={e => edit({ fleet_plan: { ...plan, park_finished: e.target.checked } })} />
+              短路线到站后原地驻车</label>
+            {plan.park_finished ? '驻车继续占位，阻塞时拒绝放行，混合轮不换位。' :
+              '短路线在到站前加同步精停，换位时单独安排退让轮。中间停靠不计作业务到站。'}
+          </span>}
           {plan.supply && '模拟补料仅在确认互锁并停稳后，才可另派备用位退让。'}</small>
       </div>
       {plan.supply && <div className="tourNotice">
@@ -218,7 +224,7 @@ export default function FleetTour({ draft, edit, visible, onLock }: Pick<Props, 
         <Results job={job} />
       </>}
       {!ready ? <div className="tourNotice">
-        <p>巡回需要全队精停、静态净距 100 mm 和{plan.supply ? '双车异步补料' : '分轮调度'}。应用后只更新当前草稿。</p>
+        <p>巡回需要全队精停、静态净距 100 mm 和{plan.supply ? '异步补料' : '分轮调度'}。应用后只更新当前草稿。</p>
         <button disabled={active || pending} onClick={() => edit({ static_clearance_m: .1,
           fleet_plan: { ...plan, precision_stop: true, dispatch: plan.supply ? 'async' : 'rounds' } })}>应用巡回设置</button>
       </div> : current?.error ? <p role="alert">预检未通过 · {current.error}</p> : preview ? <>

@@ -1164,6 +1164,33 @@ function App() {
             {page===9 && (
               <div className="trialReview">
                 <div>
+                  {mode === 'single' && <div className="trialControls">
+                    <section className="card padded prepareCard">
+                        <>
+                          <h3><span className="trialStepNo">1</span>准备单车试验</h3>
+                          <p>
+                            {station?.socket_ok === false ? 'Studio 服务连接不可用，请检查连接状态。' : !compatible ? '版本不一致，请刷新页面。' : survey ? '请先处理配准试算。' : check
+                              ? '确认后准备试验，再前往仿真运行挂载场景并确认启动。'
+                              : current?.issue
+                                ? '请先修正输入预检中的问题。'
+                                : '正在核对车辆和目标位置…'}
+                          </p>
+                          <button
+                            className="primary"
+                            disabled={!compatible || !!survey || !check || station?.socket_ok === false}
+                            onClick={() => submit('准备')}
+                          >
+                            <Layers3 />
+                            {draft.route
+                              ? '准备单车巡回'
+                              : !singleGoal && draft.stops?.length
+                                ? `准备 ${draft.stops.length} 个工位 · ${draft.stops.length * (draft.station_repeats ?? 1)} 趟`
+                                : '准备单车试验'}{' '}
+                            <ArrowRight />
+                          </button>
+                        </>
+                    </section>
+                  </div>}
                     <ReviewBrief
                       mode={mode}
                       draft={draft}
@@ -1213,33 +1240,6 @@ function App() {
                         {survey ? '前往地图配准' : '刷新页面'}
                         <ArrowRight />
                       </button>
-                    </section>
-                  )}
-                  {mode === 'single' && (
-                    <section className="card padded prepareCard">
-                        <>
-                          <h3><span className="trialStepNo">2</span>准备单车试验</h3>
-                          <p>
-                            {check
-                              ? '确认后准备试验，再前往仿真运行挂载场景并确认启动。'
-                              : current?.issue
-                                ? '请先修正输入预检中的问题。'
-                                : '正在核对车辆和目标位置…'}
-                          </p>
-                          <button
-                            className="primary"
-                            disabled={!compatible || !!survey || !check || station?.socket_ok === false}
-                            onClick={() => submit('准备')}
-                          >
-                            <Layers3 />
-                            {draft.route
-                              ? '准备单车巡回'
-                              : !singleGoal && draft.stops?.length
-                                ? `准备 ${draft.stops.length} 个工位 · ${draft.stops.length * (draft.station_repeats ?? 1)} 趟`
-                                : '准备单车试验'}{' '}
-                            <ArrowRight />
-                          </button>
-                        </>
                     </section>
                   )}
                   {page === 9 && compatible && !survey && mode === 'matrix' && (

@@ -302,7 +302,7 @@ class SceneTest(unittest.TestCase):
             self.assertEqual(view['goal_mm'], 1)
             self.assertEqual(view['goal_yaw_rad'], .001)
             self.assertEqual(raw['settings']['nav_tuning']['graceful_slowdown_m'], .5)
-            self.assertEqual(draft.navigation_options()['graceful_slowdown_m'], .18)
+            self.assertEqual(draft.navigation_options()['graceful_slowdown_m'], .32)
             preview = self.store.navigation_preview(draft, explain=True)
             self.assertEqual(preview['planar_overrides']['graceful_slowdown_m'], .5)
             target = list(ProjectField(packet, robot).goal)
@@ -328,7 +328,7 @@ class SceneTest(unittest.TestCase):
             draft.planar_options(replace(model, linear_accel=.05))
         draft.nav_tuning['graceful_slowdown_m'] = .75
         self.assertEqual(draft.planar_options(model)['graceful_slowdown_m'], .75)
-        draft.nav_tuning['graceful_slowdown_m'] = .18
+        draft.nav_tuning['graceful_slowdown_m'] = preset['nav_tuning']['graceful_slowdown_m']
         draft.hybrid_approach = 'reserve'
         reserved = compile_project(self.store, draft)[0]
         self.assertNotIn('controller_turn', reserved)

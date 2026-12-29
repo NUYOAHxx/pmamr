@@ -211,7 +211,7 @@ def point_strategies(model):
             if controller == 'graceful':
                 options = graceful_profile(model)['nav_tuning']
                 # The steering modules need more distance to slow and align.
-                options.update(graceful_max_m=.45, graceful_slowdown_m=.32 if model.steering else .18)
+                options.update(graceful_max_m=.45, graceful_slowdown_m=.32)
                 if planner == 'smac':
                     label = 'Smac Hybrid'
                     # FAB GT point and gate trials. Keep the vehicle's acceleration and
@@ -281,6 +281,9 @@ def station_strategies(model, *, baseline=False):
     for item in entries:
         planner, controller = item['planner'], item['controller']
         options = item['nav_tuning']
+        if controller == 'graceful' and planner == 'smac' and not model.steering:
+            # Gate trials retain their independently measured approach profile.
+            options['graceful_slowdown_m'] = .18
         if item['precision_stop'] and controller != 'graceful':
             options.update(goal_xy_m=.05, goal_yaw_rad=.08)
         if not baseline:

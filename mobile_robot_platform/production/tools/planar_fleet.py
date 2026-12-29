@@ -224,9 +224,10 @@ def run_fleet(project, root, ns, hold, output, participant, display):
     routes = RouteCoordinator(project)
     if len(members) == 5:
         require(project.get('fleet_protocol') == 2 and project.get('fleet_tour')
-                and routes.automatic and not routes.holds and not routes.exchange
-                and all(m.get('visit') and m.get('precision_stop') for m in members),
-                'Five vehicles require full, automatic precision tour rounds')
+                and routes.automatic and not routes.exchange
+                and all(m.get('precision_stop') is True and
+                        (bool(m.get('visit')) == (m['robot'] not in routes.holds)) for m in members),
+                'Five vehicles require automatic precision rounds with explicit parked reservations')
     interlock = BrakeInterlock()
     robots = {}
     released = {}
@@ -293,7 +294,10 @@ def run_fleet(project, root, ns, hold, output, participant, display):
         for robot in robots.values():
             robot.activate()
         started = time.monotonic()
-        pending = dict(robots)
+        # Publish every arrival before parked generators inspect the release
+        # set. Otherwise peers on either side of the last mover can finish
+        # one executor spin apart and record different final world ticks.
+        pending = {name: robots[name] for name in sorted(robots, key=routes.holds.__contains__)}
         for robot in robots.values():
             robot.case.begin = started
         try:

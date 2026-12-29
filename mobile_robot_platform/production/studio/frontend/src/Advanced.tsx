@@ -215,6 +215,7 @@ export function Fleet({
         : '') + (m.vendor?.product || models[m.model === 'original' ? template.original : m.model] || m.model)
   const toggle = (auto: boolean) => edit({ fleet_plan: { ...plan, profiles, auto } })
   const supply = !!plan.supply
+  const supplyLabel = jobs.length === 5 && template.site ? '五车模拟补料' : '双车补料'
   const roles = ['取料位', '近端等候位 H1', '受控交接位 H2', '退出待命位']
   const ids = routes[1]?.ids ?? []
   const itinerary = jobs.length >= 2 && (
@@ -236,7 +237,7 @@ export function Fleet({
   if (review)
     return (
       <section className="card padded">
-        <h3>2 · 检查车队 · {supply ? '双车补料' : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
+        <h3>2 · 检查车队 · {supply ? supplyLabel : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
         {itinerary}
         <p>全队预检会逐车核对车型、起终点和路线，检查停车空间是否重叠。</p>
         {profiles.map((m, i) => (
@@ -301,7 +302,7 @@ export function Fleet({
     <section className="card padded fleetFlow">
       <div className="fleetHead">
         <div>
-          <h3>车队任务 · {supply ? '双车补料' : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
+          <h3>车队任务 · {supply ? supplyLabel : plan.dispatch === 'async' ? '异步巡回' : '分轮调度'}</h3>
           <p>选择车号，分别设置目的地和圈数。</p>
         </div>
         <span className="fleetBadge">
@@ -310,7 +311,7 @@ export function Fleet({
         </span>
       </div>
       {itinerary}
-      {template.site && <p className="flowHint">连续巡回预演支持 2–5 辆车。选择命名自由工位，按分轮调度设置路线，再到「导航预演」启用全队精停。五车须启用自动通道，短路线到站前增加同步精停，换位须配置安全退让位并增加退让轮。双车补料预演仅模拟回执。</p>}
+      {template.site && <p className="flowHint">连续巡回预演支持 2–5 辆车。选择命名自由工位，按分轮调度设置路线，再到「导航预演」启用全队精停。五车须启用自动通道，短路线默认增加同步精停，也可在巡回面板选择到站后驻车，换位须配置安全退让位并增加退让轮。双车和五车补料预演仅模拟回执。</p>}
       <div className="fleetList">
         {profiles.map((m, i) => (
           <button key={i} aria-pressed={selected === i} onClick={() => select(i)}>
@@ -399,18 +400,18 @@ export function Fleet({
       </label>
       <p>
         {supply
-          ? '双车补料按取料、准入、双方交接和待命位预约顺序放行。'
+          ? '补料按取料、准入、双方交接和待命位预约顺序放行。'
           : plan.dispatch === 'async'
             ? '本车停稳并通过到站检查后直接前往下一站。目标被占用时仅相关车辆等待。全程结束后统一验收。'
             : '本轮车辆全部验收后，再派发下一轮。'}
       </p>
       <details className="flowExtra" open={supply}>
-        <summary>双车补料{supply ? ' · 已启用' : '（可选）'}</summary>{' '}
+        <summary>{supplyLabel}{supply ? ' · 已启用' : '（可选）'}</summary>{' '}
         <label>
           <input
             type="checkbox"
             checked={supply}
-            disabled={!supply && (jobs.length !== 2 || (draft.stops?.length ?? 0) < 4)}
+            disabled={!supply && ((jobs.length !== 2 && !(template.site && jobs.length === 5)) || (draft.stops?.length ?? 0) < 4)}
             onChange={(e) => {
               if (e.target.checked) {
                 if (
@@ -423,17 +424,19 @@ export function Fleet({
                     ...plan,
                     profiles,
                     supply: true,
+                    auto: jobs.length === 5 || plan.auto,
                     dispatch: 'async',
                     routes: [
                       null,
                       { ids: draft.stops!.slice(0, 4).map((s) => s.id), cycles: 1, return_home: false },
+                      ...jobs.slice(2).map(() => null),
                     ],
                   },
                 })
               } else edit({ fleet_plan: { ...plan, profiles, standby: null, supply: false } })
             }}
           />
-          双车补料 · 正式试验人工回执
+          {jobs.length === 5 ? '五车模拟补料 · 车 3–5 首轮前往临时终点，随后驻车' : '双车补料 · 正式试验人工回执'}
         </label>
         {supply ? (
           <>
@@ -465,7 +468,7 @@ export function Fleet({
                     const k = next.indexOf(e.target.value)
                     if (k >= 0) next[k] = ids[j]
                     next[j] = e.target.value
-                    set(jobs, profiles, [null, { ids: next, cycles: 1, return_home: false }])
+                    set(jobs, profiles, [null, { ids: next, cycles: 1, return_home: false }, ...jobs.slice(2).map(() => null)])
                   }}
                 >
                   {(draft.stops ?? []).map((s) => (
@@ -478,7 +481,7 @@ export function Fleet({
             ))}
           </>
         ) : (
-          <small>添加两辆车并创建至少四个工位后可配置补料。</small>
+          <small>添加两辆车{template.site && '或五辆车'}并创建至少四个工位后可配置补料。</small>
         )}
       </details>
       <details className="flowExtra">

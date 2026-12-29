@@ -168,7 +168,10 @@ class PresetCriteria(TestCase):
         self.assertFalse(nav.within_target(0, radians(1.001), nav.POINT_ARRIVAL))
         for row in self.rows.values():
             self.assertEqual((row['point_off_final_xy_m'], row['point_off_final_yaw_rad']), (.001, radians(1)))
-            self.assertEqual((row['point_off_checker_xy_m'], row['point_off_checker_yaw_rad']), (.001, radians(1)))
+            expected = (.001, radians(1))
+            if row['model'] == 'differential' and row['controller'] == 'graceful':
+                expected = (.00075, .00025 / abs(self.diff.center_x))
+            self.assertEqual((row['point_off_checker_xy_m'], row['point_off_checker_yaw_rad']), expected)
             self.assertEqual((row['point_on_final_xy_m'], row['point_on_final_yaw_rad']), nav.arrival_limits())
         self.assertFalse(nav.within_target(.003, radians(3)))
         self.assertEqual(self.rows['mecanum','smac','dwb']['point_checker_xy_m'], .044)

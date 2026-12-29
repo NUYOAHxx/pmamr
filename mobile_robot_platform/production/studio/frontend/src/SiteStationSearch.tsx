@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { LocateFixed, RefreshCw, Route } from 'lucide-react'
 import { api, message, type Draft, type Stop } from './api'
 import type { Mark } from './PlanCanvas'
+import { stationImpact } from './sceneActions'
+import { confirmAction } from './confirmAction'
 import './siteStationSearch.css'
+
+const poseLabel = (p: number[]) =>
+  `(${p[0].toFixed(5)}, ${p[1].toFixed(5)}) m · ${(p[2] * 180 / Math.PI).toFixed(4)}°`
 
 type Station = {
   id: string
@@ -38,14 +43,17 @@ function candidates(rows: Station[], stops: Stop[]) {
     const samePlace = (p?: number[] | null) =>
       valid && !!p && Math.hypot(p[0] - center[0], p[1] - center[1]) <= 0.001
     const existing = stops.findIndex((s) => samePlace(s.goal_center_map))
+    const previous = stops.find(s => s.id === id)?.goal_center_map
+    const changed = previous && valid && previous.some((v, i) => Math.abs(v - center[i]) > 1e-9)
     const state = !valid ? '坐标无效'
       : row.status !== 'ok' || !row.passage_ok || !row.turn_space_ok || !row.turn_sweep_ok ? '受限'
+      : changed && (existing < 0 || stops[existing].id === id) ? '同名'
       : existing >= 0 ? '已添加'
       : stops.some((s) => s.id === id) ? '同名'
       : available.some((s) => s.id === id || samePlace(s.center)) ? '重复'
       : '可用'
     if (state === '可用') available.push(row)
-    return { ...row, key: 'site-' + id + '-' + index, state, existing, valid }
+    return { ...row, key: 'site-' + id + '-' + index, state, existing, valid, previous }
   })
 }
 
@@ -94,8 +102,10 @@ export function useSiteStations(draft: Draft, visible: boolean) {
 }
 
 export default function SiteStationSearch({
-  search, stops, add, locate, editStop, task,
+  search, stops, add, locate, editStop, task, draft, edit,
 }: {
+  draft: Draft
+  edit: (patch: Partial<Draft>) => void
   search: ReturnType<typeof useSiteStations>
   stops: Stop[]
   add: (stops: Stop[]) => void
@@ -111,6 +121,19 @@ export default function SiteStationSearch({
   const groups = [...new Set(rows.map((r) => r.group))]
   const available = rows.filter((r) => r.state === '可用')
   const selected = available.filter((r) => checked.includes(r.key))
+  const updates = rows.filter(r => r.state === '同名' && r.previous && checked.includes(r.key))
+  async function updateSelected() {
+    const ids = updates.map(r => r.id)
+    if (!ids.length || new Set(ids).size !== ids.length) return
+    if (!await confirmAction('更新已有工位「' + ids.join('、') + '」？',
+      stationImpact(draft, ids) + '保留工位名称和任务引用，更新后重新校验。可用顶部撤销恢复。', '更新已有工位')) return
+    edit({ stops: stops.map(stop => {
+      const match = updates.find(r => r.id === stop.id)
+      return match ? { ...stop, goal_center_map: [...match.center] } : stop
+    }) })
+    check([])
+    highlight('')
+  }
   const remaining = 24 - stops.length
   const count = new Set(rows.filter((r) => r.existing >= 0).map((r) => r.existing)).size
   const busy = !stale && !error && !result
@@ -150,6 +173,9 @@ export default function SiteStationSearch({
             onClick={() => append(available)}>加入全部可用 ({available.length})</button>
           <button type="button" disabled={!selected.length || selected.length > remaining}
             onClick={() => append(selected)}>加入选定 ({selected.length})</button>
+          {rows.some(r => r.state === '同名' && r.previous) &&
+            <button type="button" disabled={!updates.length || new Set(updates.map(r => r.id)).size !== updates.length}
+              onClick={updateSelected}>更新已有工位 ({updates.length})</button>}
         </div>
         {available.length > remaining && <small role="status">
           {remaining > 0 ? `还可添加 ${remaining} 个工位，请勾选后加入。` : '已达到 24 个工位上限。'}
@@ -162,13 +188,14 @@ export default function SiteStationSearch({
           <div className="siteSearchGroup" key={group} role="group" aria-label={'设备 ' + group}>
             <strong>设备 {group}</strong>
             {rows.filter((r) => r.group === group).map((r) => {
-              const chosen = r.state === '可用' && checked.includes(r.key)
+              const updatable = r.state === '同名' && !!r.previous
+              const chosen = (updatable || r.state === '可用') && checked.includes(r.key)
               const existing = stops[r.existing]
               return (
                 <div key={r.key} className="siteSearchRow" data-state={r.state}
                   ref={active?.key === r.key ? current : null} data-active={active?.key === r.key || undefined}>
                   <label>
-                    <input type="checkbox" checked={chosen} disabled={r.state !== '可用' || (!chosen && selected.length >= remaining)}
+                    <input type="checkbox" checked={chosen} disabled={!updatable && (r.state !== '可用' || (!chosen && selected.length >= remaining))}
                       onChange={() => check(chosen ? checked.filter((key) => key !== r.key) : [...checked, r.key])} />
                     <b>{r.id}</b>{r.label}
                   </label>
@@ -183,7 +210,9 @@ export default function SiteStationSearch({
                   )}
                   <small>
                     {existing && existing.id !== r.id && `已有 ${existing.id} · `}
-                    {r.state === '同名' && '同名候选不会覆盖原工位。'}
+                    {r.state === '同名' && (r.previous
+                      ? <span className="siteDistances">原 {poseLabel(r.previous)} → 新 {poseLabel(r.center)}</span>
+                      : '同名机台工位不可覆盖。')}
                     {r.state === '重复' && '与其他候选重复。'}
                     {r.valid && r.machine_gap_mm != null && r.margin_mm != null && <>
                       <span className="siteDistances">候选航向 {(r.center[2] * 180 / Math.PI).toFixed(5)}° · 距机台 {r.machine_gap_mm} mm · 可外扩 {r.margin_mm} mm</span>

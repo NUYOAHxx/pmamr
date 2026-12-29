@@ -108,6 +108,7 @@ class FleetDraft(BaseModel):
     zones: list[dict] = Field(max_length=32)
     bays: list[tuple[float,float,float]] = Field(default_factory=list, max_length=16)
     auto: bool
+    park_finished: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     supply: bool = False
     standby: str | None = Field(default=None,max_length=48)
     dispatch: Literal["rounds", "async"] = "rounds"
@@ -218,12 +219,26 @@ class Draft(VehicleProfile):
                 and not self.nav_tuning.get('terminal_range_m') and not self.nav_tuning.get('rpp_center_budget')):
             return self.handoff_budget(model, resolution, .05, .08)
         if self.arrival_profile():
+            if self.controller == 'graceful' and not self.hybrid_approach and not any(
+                    key in self.nav_tuning for key in ('goal_xy_m', 'goal_yaw_rad',
+                                                       'path_xy_reserve_m', 'path_yaw_reserve_rad')):
+                # Reserve the centre's rotation around the drive axle. The
+                # public acceptance limits still apply to the original pose.
+                from math import hypot
+                offset = hypot(model.center_x, model.center_y)
+                if offset:
+                    return dict(goal_xy_m=POINT_XY_M * .75,
+                                goal_yaw_rad=min(POINT_YAW_RAD, POINT_XY_M * .25 / offset))
             return dict(goal_xy_m=POINT_XY_M, goal_yaw_rad=POINT_YAW_RAD)
         if (self.mode == 'single' and self.precision_stop and model.name in MODELS
                 and self.controller != 'nmpc' and not self.route and (self.single_goal or not self.stops)
                 and not self.nav_tuning.get('terminal_range_m') and not self.nav_tuning.get('rpp_center_budget')):
             if model.holonomic or (self.controller == 'graceful' and self.planner != 'smac'):
                 return self.handoff_budget(model, resolution, .08, .12)
+            if self.planner == 'smac2d' and self.controller in ('dwb', 'rpp'):
+                # The checker follows the grid endpoint, the handoff checks
+                # the requested body centre. Keep the full cell diagonal.
+                return self.handoff_budget(model, resolution, .10, .15)
             return dict(goal_xy_m=.10, goal_yaw_rad=.15)
         return {}
 
@@ -232,7 +247,9 @@ class Draft(VehicleProfile):
         from vehicle_core.nav_config import lattice_filepath, uses_smac_hybrid
         result = dict(goal_xy_m=xy, goal_yaw_rad=yaw)
         point_lattice = resolution and self.planner == 'lattice' and self.single_goal and not self.route
-        if not resolution or (self.controller not in ('graceful', 'dwb') and not point_lattice) or self.hybrid_approach:
+        point_rpp = (self.planner == 'smac2d' and self.controller == 'rpp'
+                     and (self.single_goal or not self.stops) and not self.route)
+        if not resolution or (self.controller not in ('graceful', 'dwb') and not (point_lattice or point_rpp)) or self.hybrid_approach:
             return result
         grid_planner = self.planner == 'smac2d' or (self.planner == 'smac' and not uses_smac_hybrid(
             model, dict(planner=self.planner, controller=self.controller)))

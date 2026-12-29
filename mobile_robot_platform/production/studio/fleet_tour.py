@@ -98,14 +98,19 @@ def example(store, scenario):
         return Draft.model_validate(data)
     source = next(key for key, (path, _) in store.sources.items() if path == SITE)
     template = store.template(source)['draft']
-    feeding = scenario == 'supply'
-    require(scenario in ('supply', 'patrol', 'patrol3', 'patrol4', 'patrol5'), '未知巡回示例')
+    feeding = scenario in ('supply', 'supply5')
+    require(scenario in ('supply5', 'supply', 'patrol', 'patrol3', 'patrol4', 'patrol5'), '未知巡回示例')
     if feeding:
         jobs = [[7., 7.15, 0., 10., 7.15, 0., 10], [1.5, 6., 0., 3., 6., 0., 20]]
         points = dict(pickup=[3., 6., 0.], wait=[5., 6., 0.], exchange=[7., 6., 0.],
                       standby=[9., 6., 0.], spare=[11., 6., 0.])
         routes = [None, dict(ids=['pickup', 'wait', 'exchange', 'standby'])]
         models = ['differential', 'differential']
+        if scenario == 'supply5':
+            for i, x in enumerate((13., 17., 21.)):
+                jobs.append([x, 6., 0., x+1.2, 6., 0., 30+i])
+                routes.append(None)
+                models.append('differential')
     elif scenario in ('patrol3', 'patrol4', 'patrol5'):
         # Separate sections of the main aisle. All vehicles move in each round.
         size = int(scenario[-1])
@@ -128,7 +133,7 @@ def example(store, scenario):
                 for m in models]
     return Draft.model_validate(dict(template.model_dump(), mode='fleet', name='现场补料' if feeding else '现场巡回',
         stops=[dict(id=k, goal_center_map=v, gap_mm=150) for k, v in points.items()],
-        fleet_plan=dict(jobs=jobs, profiles=profiles, routes=routes, precision_stop=True, auto=scenario=='patrol5', zones=[],
+        fleet_plan=dict(jobs=jobs, profiles=profiles, routes=routes, precision_stop=True, auto=scenario in ('patrol5', 'supply5'), zones=[],
                         dispatch='async' if feeding else 'rounds', supply=feeding, standby='spare' if feeding else None)))
 
 
@@ -140,9 +145,8 @@ def _visits(draft):
     plan = draft.fleet_plan
     require(draft.mode == 'fleet' and plan and 2 <= len(plan.jobs) <= 5, '巡回预演需要 2–5 辆车')
     if len(plan.jobs) == 5:
-        require(plan.auto and not plan.supply and plan.routes
-                and len(plan.routes) == len(plan.jobs) and all(plan.routes),
-                '五车巡回仅支持全员自动通道，不支持补料或缺少路线')
+        require(plan.auto and plan.routes and len(plan.routes) == 5 and (plan.supply or all(plan.routes)),
+                '五车需要自动通道和完整路线')
     require(not plan.zones and not plan.missing_starts and not draft.route
             and not draft.direction_checks and not draft.direction_detour and not draft.drive_rise_ms,
             '不支持交通区、单向区、单车路线、建速扰动或缺少起点')
@@ -156,9 +160,9 @@ def _visits(draft):
         points[stop.id] = stop.goal_center_map
     if plan.supply:
         route = plan.routes[1]
-        require(len(plan.jobs) == 2 and plan.dispatch == 'async' and plan.routes[0] is None and route
+        require(len(plan.jobs) in (2, 5) and all(r is None for r in plan.routes[2:]) and plan.dispatch == 'async' and plan.routes[0] is None and route
                 and len(set(route.ids)) == len(route.ids) == 4 and not route.return_home and route.cycles == 1,
-                '补料需要双车，A 使用地图目标，B 依次经过取料、等候、交接、待命四个不同工位')
+                '补料需要双车或五车，A 和随行车辆使用地图目标，B 依次经过取料、等候、交接、待命四个不同工位')
         require(plan.standby is None or (plan.standby in points and plan.standby not in route.ids),
                 '备用待命位缺失或与补料工位重名')
     else:
@@ -227,7 +231,7 @@ class Tour:
         self.plan = draft.fleet_plan.model_copy(deep=True)
         self.draft = draft.model_dump(mode='json')
         self.key = project_key(self.draft)
-        if len(self.paths) == 5:
+        if len(self.paths) == 5 and not self.plan.supply and not self.plan.park_finished:
             _synchronize(self.paths, self.plan.jobs)
         self._compile(store, draft)
         if len(self.paths) == 5 and self.bays:
@@ -239,6 +243,7 @@ class Tour:
                 if any(r['bay'] is not None for r in rules.values()):
                     for member in leg['vehicles']:
                         name = member['robot']
+                        require(member['visit'], '驻车成员不得参与退让轮')
                         stop = _intermediate(member['start'], member['visit'], rules[name]['bay'])
                         self.paths[name].insert(leg['leg']-1, stop)
             self._compile(store, draft)
@@ -294,7 +299,11 @@ class Tour:
         def target(v):
             return dict(goal_center_map=v['center'], comparison=dict(target=dict(id=v['id']), repeat=v['cycle']))
         settings = {}
+        # Only A and B exchange material. All members still participate in
+        # the joint traffic, clearance, dispatch and stopped-state audit.
         for i, (name, visits) in enumerate(self.paths.items()):
+            if name not in (A, B):
+                continue
             fleet = dict(supply=True, patrol=list(map(target, visits)))
             if name == B and self.spare:
                 fleet['standby'] = target(self.spare)
@@ -310,6 +319,8 @@ class Tour:
             if index == 3 and alternate:
                 require(self.spare, '未配置备用待命位')
                 return {B: self.spare}
+            if index == 0:
+                return {n: visits[0] for n, visits in self.paths.items() if n != A}
             return {B: self.paths[B][index]}
         return {n: v[index] for n, v in self.paths.items() if index < len(v)}
 
@@ -392,8 +403,11 @@ def verify_parked(trace, member, traces):
 
 def _denied_resume(project, packet):
     """Only a reproducible pre-motion denial by parked B may unlock a single retreat."""
-    a, b = project['members']
-    trace, parked = packet['members']
+    a, b, *others = project['members']
+    trace, parked, *peers = packet['members']
+    for member, peer in zip(others, peers, strict=True):
+        require(not member['visit'] and member['robot'] == peer['robot'], '随行车辆未驻车')
+        verify_parked(peer, member, packet['members'])
     require(a['robot'] == A and b['robot'] == B and a['visit'] and not b['visit']
             and trace['execution'] == 'planner_controller' and trace['navigation_passed'] is False
             and not trace['navigation_guard'].get('blocked')
@@ -406,7 +420,7 @@ def _denied_resume(project, packet):
             and route['blockers'] == [B] and route['requested_s'] <= trace['denied_s']
             and trace['plan'] == route['path'] and len(trace['plan']) >= 2, '互锁路线或阻塞车辆不符')
     book = RouteCoordinator(project)
-    book.initial.discard(B)
+    book.initial.difference_update(book.holds)
     book.request(A, 'goal', route['path'], route['requested_s'])
     require(all(route.get(k) == book.records[A][0].get(k) for k in ('channel_after', 'sweep_heading_rad')),
             '互锁路线预约顺序不符')
@@ -960,7 +974,7 @@ def main(argv=None):
     mode.add_argument('--domain', type=int, help='已分配给本次 Nav2 预演的独立域')
     mode.add_argument('--verify', type=Path, help='从已完成目录只读重算')
     source = parser.add_mutually_exclusive_group()
-    source.add_argument('--scenario', choices=['patrol', 'patrol3', 'patrol4', 'patrol5', 'crossing', 'supply',
+    source.add_argument('--scenario', choices=['patrol', 'patrol3', 'patrol4', 'patrol5', 'crossing', 'supply', 'supply5',
                                               'unequal4', 'unequal5', 'exchange', 'exchange5'])
     source.add_argument('--draft', type=Path, help='Studio 现场车队草稿 JSON')
     parser.add_argument('--auto-channel', action='store_true', help='在巡回或补料示例中启用实际路径自动通道预约')
