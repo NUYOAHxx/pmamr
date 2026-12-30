@@ -1,0 +1,3099 @@
+{
+  "map": "fab_map_true",
+  "station_source": "site_stations --closest --robust --reserve-gate",
+  "mode_contracts": {
+    "off": "point-1mm-v2 + Nav2 + platform continuous terminal",
+    "on": "0.01 mm / 0.01 degree"
+  },
+  "status": "blocked_before_nav2",
+  "reason": "point_matrix free-point compiler rejects station pose under its independent goal footprint check. No station result was substituted or counted as a navigation failure. Use site_matrix station-tour runner for formal station execution.",
+  "rows": [
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "rpp",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "rpp",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "rpp",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "rpp",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "nmpc",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "nmpc",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "nmpc",
+      "mode": "off",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "continuous_navigation": true,
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "rpp",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "rpp",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "rpp",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "rpp",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        14.508057,
+        10.564114,
+        2.7289648788930223
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 49.11 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.706106,
+        11.775107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 71.82 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "mppi",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "dwb",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "nmpc",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "nmpc",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "nmpc",
+      "mode": "on",
+      "scene": "site",
+      "site": "site-open",
+      "start": [
+        1.5,
+        6.0,
+        0.0
+      ],
+      "goal": [
+        7.708106,
+        11.805107,
+        -2.5940319036250137
+      ],
+      "repeat": 1,
+      "vehicle": {
+        "size": [
+          840.0,
+          510.0,
+          612.0
+        ],
+        "speed": 1.2
+      },
+      "passed": false,
+      "failures": [
+        "goal vehicle footprint is not map-free（25 mm 栅格，要求外扩 100 mm，该位姿可外扩约 72.70 mm，请检查工位位姿与机台间距）"
+      ]
+    }
+  ]
+}

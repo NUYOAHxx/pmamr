@@ -74,8 +74,8 @@ class FleetTours:
             self.require_free()
             previous = self.lab.thread
         plan = request.draft.fleet_plan
-        if request.simulate_receipts != bool(plan and plan.supply):
-            raise HTTPException(422, '双车补料须明确启用模拟回执，普通巡回不能模拟回执')
+        if request.simulate_receipts != bool(plan and plan.supply and plan.receipt_source == 'simulated'):
+            raise HTTPException(422, '补料须选择模拟回执并明确确认，人工回执尚未接入本地二维预演')
         tour, preview = prepare(self.store, request.draft)
         if preview['key'] != request.key:
             raise HTTPException(409, '巡回输入已变化，请重新预检')

@@ -58,6 +58,19 @@ const receiptNames: Record<string, string> = {
   receive: '收料', reserve: '预约待命位', alternate: '预约备用位',
 }
 
+const receiptSteps = ['request', 'pickup', 'ready', 'admit', 'deliver', 'receive', 'reserve', 'clear']
+
+function ReceiptTimeline({ job }: { job: Job }) {
+  if (!job.simulated) return null
+  const done = new Set(job.confirmations)
+  if (job.clear === 'measured') done.add('clear')
+  return <ol className="supplyTimeline" aria-label="补料步骤时间线">
+    {receiptSteps.map((step, i) => <li key={step} data-state={done.has(step) ? 'done' : i === job.confirmations.length ? 'current' : 'pending'}>
+      <b>{receiptNames[step] ?? step}</b><small>{done.has(step) ? '已完成' : i === job.confirmations.length ? '当前步骤' : '等待前置步骤'}</small>
+    </li>)}
+  </ol>
+}
+
 function PassageResult({ car, route }: { car: Car; route: Passage }) {
   const bay = route.kind === 'bay'
   const after = bay ? car.reservation.bay_after ?? [] : [...car.reservation.after, ...route.channel_after ?? []]
@@ -85,6 +98,7 @@ function Results({ job }: { job: Job }) {
       {job.retreat && '，退让至 ' + job.retreat + (job.recheck_clear === 'measured' ? '，已复核清场' : '，等待复核')}
       {job.confirmations.length > 0 && <small>{job.confirmations.map(k => receiptNames[k]).join(' → ')}</small>}
     </p>}
+    {job.simulated && <ReceiptTimeline job={job} />}
     {!!job.unverified?.length && <p>已派发但未通过复核的段号为 {job.unverified.join('、')}。</p>}
     {!!job.not_executed?.length && <p>未派发的段号为 {job.not_executed.join('、')}。</p>}
     {job.state === 'cancelled' && <p>重新发起时全队回到草稿起点，已完成段和回执均不沿用。</p>}

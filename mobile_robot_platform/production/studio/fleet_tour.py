@@ -159,6 +159,7 @@ def _visits(draft):
                 '工位为空、重复或需要设备面切入，当前仅支持命名的地图中心目标')
         points[stop.id] = stop.goal_center_map
     if plan.supply:
+        require(plan.receipt_source == 'simulated', '人工回执尚未接入本地二维预演，请选择模拟回执')
         route = plan.routes[1]
         require(len(plan.jobs) in (2, 5) and all(r is None for r in plan.routes[2:]) and plan.dispatch == 'async' and plan.routes[0] is None and route
                 and len(set(route.ids)) == len(route.ids) == 4 and not route.return_home and route.cycles == 1,

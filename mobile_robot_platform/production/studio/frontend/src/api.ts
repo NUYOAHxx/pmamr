@@ -121,6 +121,7 @@ export type Draft = {
     missing_starts?: number[]
     missing_goals?: number[]
     supply?: boolean
+    receipt_source?: 'simulated' | 'operator'
     standby?: string | null
     dispatch?: 'async' | 'rounds'
     routes?: (Route | null)[] | null

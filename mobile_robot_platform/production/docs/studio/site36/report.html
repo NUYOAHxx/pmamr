@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>site36</title>
+<h1>site36 贴近机台工位与双车补料</h1>
+<p>此前 49 组合使用自由直线点。本轮使用 Studio robust/reserve-gate 工位搜索，四种车型各 8 个工位均得到可行候选。</p>
+<p><a href="station-search-robust.json">工位搜索数据</a></p>
+<h2>补料</h2><p>A 供料车、B 补料车，八步状态机和步骤时间线已在 Studio 展示。模拟回执可运行二维预演，人工回执明确阻止启动，真实物料仍未接入。</p>
+<h2>贴近工位矩阵状态</h2><p>尝试数据见 <a href="near-station-matrix.json">near-station-matrix.json</a>。自由点编译器在 Nav2 启动前拒绝这些工位姿态，因而本轮不把它们记为 Nav2 失败或通过。需要使用 site_matrix 的正式站点编译路径完成逐站矩阵。</p>
+<h2>双车结果</h2><p>模拟回执补料 6 段通过，数据见 <a href="supply-simulated-summary.json">supply-simulated-summary.json</a>。clear 为仿真测得清场，其余业务事件为 simulated，不能代表真实物料交付。</p>

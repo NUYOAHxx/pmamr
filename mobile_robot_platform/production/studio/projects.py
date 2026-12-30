@@ -110,6 +110,7 @@ class FleetDraft(BaseModel):
     auto: bool
     park_finished: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     supply: bool = False
+    receipt_source: Literal["simulated", "operator"] = "simulated"
     standby: str | None = Field(default=None,max_length=48)
     dispatch: Literal["rounds", "async"] = "rounds"
     routes: list[Route | None] | None = Field(default=None, max_length=9)

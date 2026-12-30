@@ -440,6 +440,17 @@ export function Fleet({
         </label>
         {supply ? (
           <>
+            <label>
+              回执来源
+              <select
+                value={plan.receipt_source ?? 'simulated'}
+                onChange={(e) => edit({ fleet_plan: { ...plan, receipt_source: e.target.value as 'simulated' | 'operator' } })}
+              >
+                <option value="simulated">模拟回执 · 可运行二维预演</option>
+                <option value="operator">人工回执 · 当前本地预演未接入</option>
+              </select>
+            </label>
+            {plan.receipt_source === 'operator' && <p className="alert">人工回执需要外部物料系统适配。当前只能保存配置，不能启动本地补料预演。</p>}
             <p>
               车 1 为 A，在起点作业，B 退出后才前往临时终点。车 2 为
               B，按下列顺序停靠。可增加一个备用待命位，在交接后选择可用位置。关闭补料后会保留路线并取消交接等待。
