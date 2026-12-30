@@ -1,0 +1,45 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "d9e8be747309cbadad616fdb2d968bd5591156de",
+    "target": "5f7b8845e4e8c49f7f505f1c2c14a640d8ef748a",
+    "base_tree": "3f13f7e081e010f55495d692741c81ff1c5f174a",
+    "target_tree": "44c6d05df0ac0a2a8650d9e39f60eed08b12d59e",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "A",
+      "path": "docs/studio/site37/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        3054,
+        "6d8ce56ae219f5dc09627197b97587152e270d7c81e9c66ace82ef93ec4de487"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site37/report.html",
+      "before": null,
+      "after": [
+        "100644",
+        1099,
+        "99b9a7af5cc97f5efdee28391425b0a8be9b0a8eb68587b823d618eeecf6d19f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site37/station-matrix-data.json",
+      "before": null,
+      "after": [
+        "100644",
+        228104,
+        "0958e372c9d40a6cd260d3dbd392e4330de759ef8d235e47da6f7991b4a3ca18"
+      ]
+    }
+  ]
+}
