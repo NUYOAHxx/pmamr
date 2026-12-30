@@ -1,0 +1,1791 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "31d05f81946be601283697a5da7a982378a85f46",
+    "target": "d788cc12618a2228112ba0df4795c18d675a68ec",
+    "base_tree": "8275eb55281ed67f17147c2889dad31d3836e74d",
+    "target_tree": "016cc6780d63e123271f2d3d2b79dba3975eaf85",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "M",
+      "path": "DEPLOY_NAV.md",
+      "before": [
+        "100644",
+        7185,
+        "99d8d21ab4d552de637d8a87b7bd2cf6e6d27e1512a1b8bd98cd36f554295fa3"
+      ],
+      "after": [
+        "100644",
+        7236,
+        "0887af2199841a142fb81ec329fab169f76e83a2f6e057608e8af7cd7fa1b8ad"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "configs/nav2/graceful.xml",
+      "before": null,
+      "after": [
+        "100644",
+        682,
+        "4ef477cfd8fc805b9e98fff5f04316004f400ce081dbceef609387c713ee6539"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        5847,
+        "87142181618b6360fa976478f4d4221d48923e22a5d3d93a5955df185ad2b41f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/brakes/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        5745,
+        "7e4acf6f701bf88b271ef6159846b6cbeb693af64ad4b479bc7dfe8559fd3404"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/brakes/三车换位关键帧.json",
+      "before": null,
+      "after": [
+        "100644",
+        64274,
+        "932d3b730ed2a51bc3478ea879b726864d652c5ed91791a0810060f1912e6434"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/brakes/实测汇总.json",
+      "before": null,
+      "after": [
+        "100644",
+        11150,
+        "1ca62ed6e06bb5b10b957632114ce2bababfc2bf1805f47e76859c35accbd47f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/brakes/联合制动关键帧.json",
+      "before": null,
+      "after": [
+        "100644",
+        203564,
+        "7dae6a08336917959354d32ca41102112891215dc51b05f4c53bd762b076ac5b"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/browser/.gitignore",
+      "before": null,
+      "after": [
+        "100644",
+        7,
+        "07dc39f7cb84a9f512c2d368889906b6961ad763ee81bc9af825202a2247871f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/browser/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        1050,
+        "d91b85471e9982246300fed69dfd761be83b8218f1409699ca7cb8b61f6b3b1c"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/browser/fleet.json",
+      "before": null,
+      "after": [
+        "100644",
+        747,
+        "08ded21b0d8d1014f81c66328af5ecad5b566d369df79e7de31eec02eba4f075"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/browser/point.json",
+      "before": null,
+      "after": [
+        "100644",
+        312,
+        "2b28dd1405b07f5f4c555c08674aa27b16f1dddcb1fa01a004f66cc67f7239b7"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/check.py",
+      "before": null,
+      "after": [
+        "100644",
+        6069,
+        "bdf6f8be719549ec11a4085b69940114b4a38ed9169ca2d6ebeb81796291644c"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/diagnosis/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        4418,
+        "24ea9060497b9a00c562becce942378b5a6ac427be0205d951a5e5adc329a4c7"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/diagnosis/failures.csv",
+      "before": null,
+      "after": [
+        "100644",
+        12829,
+        "4d0a35070a46a7e55eadafeb43e8bcdf5989411912b9afec8488d865fd38bad2"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/diagnosis/samples.csv",
+      "before": null,
+      "after": [
+        "100644",
+        275658,
+        "4ccfe84823b28189f567c5f59fbd3c737413c6da6ca4ee66f36b655c3063bb17"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/diagnosis/verify.py",
+      "before": null,
+      "after": [
+        "100644",
+        12311,
+        "c7b59d19b1fe0ac9492da3c5c53dfb2a6ea667d0608f43fbe7b03edb0abf322e"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/fleet/.gitignore",
+      "before": null,
+      "after": [
+        "100644",
+        7,
+        "07dc39f7cb84a9f512c2d368889906b6961ad763ee81bc9af825202a2247871f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/fleet/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        3599,
+        "bc86e4c0b15ecb8ed503ec3b2757bd6fe6c9abd76865374fa445dc7c8b064de4"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/fleet/attempts.jsonl",
+      "before": null,
+      "after": [
+        "100644",
+        10726,
+        "bcc69df0e6c81ca8d5737d52dbb5a4b62d866c464752c4e68f8e1ffd340c6892"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/fleet/members.csv",
+      "before": null,
+      "after": [
+        "100644",
+        9031,
+        "8c0169d63ac9537d660ae5ff121fbb51878d0cdd22b8f9626c917211afac582e"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/fleet/replay.json",
+      "before": null,
+      "after": [
+        "100644",
+        72034,
+        "448544763d7f5935dd0071d94995e76d7774a9870f061b29b07d73da53ce06be"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/fleet/tests.txt",
+      "before": null,
+      "after": [
+        "100644",
+        8004,
+        "f8891a9a66e319706a2dc57fcfca30a589945031ec0848bab974bd6b33ebec87"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        4629,
+        "909ff29d0ae81d549e34ecc1ef2ddacf327730b8b4d25072fafbf05eaf6d113d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/check.py",
+      "before": null,
+      "after": [
+        "100644",
+        8065,
+        "7bdce57b3215bff693c8b3b6fb208dafa171898965f5d4044c84a9ce93dbb534"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/code.csv",
+      "before": null,
+      "after": [
+        "100644",
+        1375,
+        "080ebab3e1edcd16830f2070bf711a263ed914f9150558548e5a63e639ce3c04"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/contracts.csv",
+      "before": null,
+      "after": [
+        "100644",
+        10489,
+        "6335a89fd06b91d26ef72f8d354675db921baa56a81edb375d5ddfb15995473f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/nav2.csv",
+      "before": null,
+      "after": [
+        "100644",
+        9370,
+        "68a81ff1e3d9fd6da316d95cbed2da573109745d43daedf6c2dd47bde97a0f8d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/parity.csv",
+      "before": null,
+      "after": [
+        "100644",
+        31581,
+        "af6e969118325ec843ee4db8ec0318783c2f135246a138fed88f0a5a401cf127"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/sources.csv",
+      "before": null,
+      "after": [
+        "100644",
+        12262,
+        "701b33db22590b2b21da93eef748118240d8edf4d93bb64e7303efd193725a5f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/summary.json",
+      "before": null,
+      "after": [
+        "100644",
+        9278,
+        "f4d6f89e236367f4b6f972c079155f5dc810d167bab69d9d45c5fda5b2a829ef"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/targets.csv",
+      "before": null,
+      "after": [
+        "100644",
+        67228,
+        "4408165670841568661184b6f9efe75cc4227d27d5b15153ccd2781ecc922426"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/parity/tests.csv",
+      "before": null,
+      "after": [
+        "100644",
+        3488,
+        "599a62a8bc3059dfeee192c103c5ae60dbffb393c03a5830ae20e05d561b8fdc"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/presets-evidence.json",
+      "before": null,
+      "after": [
+        "100644",
+        351503,
+        "fc2b2736f5b29f05aa750a59b15b9d25f75fe21a791451b5a41464692c847f90"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/presets-yaml-tolerances.csv",
+      "before": null,
+      "after": [
+        "100644",
+        17281,
+        "d1d7200ff3e308ac7fd9c37d4a142da913a6651fe88db85e5dbddbcaa5d82f3f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/presets.csv",
+      "before": null,
+      "after": [
+        "100644",
+        47067,
+        "c3dda6d3746c2a1d5155a0dcbdb3f0ebc5d5dbadfdd74e52ec13b47dacbe7856"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/report.html",
+      "before": null,
+      "after": [
+        "100644",
+        61104,
+        "bfb4a2c29395136f2207372aad1c6c828bd6423cb135fffb32991549d0012adb"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/report.py",
+      "before": null,
+      "after": [
+        "100644",
+        4597,
+        "edfa6dba8d0b65c9a8399ae797f5e1048478c28318c4b51b64e23b6b2e922ef0"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/routes.csv",
+      "before": null,
+      "after": [
+        "100644",
+        89268,
+        "0c30e1846e25ab38bb8908ab03eb9d495f0e1c45d81236c4cdb2b4306ffe9330"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/stations/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        6840,
+        "3a638ecd0835e282dddca53c7cd10679977005b54496a4636425d84f0fb133f3"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/stations/geometry.csv",
+      "before": null,
+      "after": [
+        "100644",
+        9128,
+        "2eb603e84d85094af43fb1f6d4b7cf88adecf0feef476caa653349ddb720fcc7"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site32/stations/resized.csv",
+      "before": null,
+      "after": [
+        "100644",
+        6925,
+        "bb589ef2477a7f5e131fdf2a4cc1913c4336b67854f6f444433db998d530e342"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        11305,
+        "a968906ab7db423213f375dae5df90eea1e6fc39b37eef01957e9da7ac043924"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/additional.json",
+      "before": null,
+      "after": [
+        "100644",
+        48894,
+        "cb124462810b2269edfb70a073ca402310984debb8be7c070a75fc6ecc230e39"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/evidence.jsonl",
+      "before": null,
+      "after": [
+        "100644",
+        343524,
+        "671ec3f98f022441f82877aefbb10899cbafdb0ca66964b3c534db9083a71740"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/parity/contracts.csv",
+      "before": null,
+      "after": [
+        "100644",
+        10489,
+        "6335a89fd06b91d26ef72f8d354675db921baa56a81edb375d5ddfb15995473f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/parity/nav2.csv",
+      "before": null,
+      "after": [
+        "100644",
+        9370,
+        "68a81ff1e3d9fd6da316d95cbed2da573109745d43daedf6c2dd47bde97a0f8d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/parity/parity.csv",
+      "before": null,
+      "after": [
+        "100644",
+        31581,
+        "f777d5cdb9ef0f0fd521457c84992e847f70fbc6993233ea391c8b3e601a5920"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/parity/sources.csv",
+      "before": null,
+      "after": [
+        "100644",
+        12262,
+        "fcfbac750b0679e830654842d0a7c110669a1598906595239577f2c223a4d24a"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/parity/summary.json",
+      "before": null,
+      "after": [
+        "100644",
+        9278,
+        "f4d6f89e236367f4b6f972c079155f5dc810d167bab69d9d45c5fda5b2a829ef"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/parity/targets.csv",
+      "before": null,
+      "after": [
+        "100644",
+        67228,
+        "4408165670841568661184b6f9efe75cc4227d27d5b15153ccd2781ecc922426"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/park.json",
+      "before": null,
+      "after": [
+        "100644",
+        9922,
+        "b97e821927a2f5ebac9f02e24cee500c5f26f29e55cc7a97ea1e255084e470a0"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/presets-evidence.json",
+      "before": null,
+      "after": [
+        "100644",
+        376531,
+        "8bae0f964a808497f297a6080925f3ba4cae109aea68be8d932444eaf08b5f00"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/presets-yaml-tolerances.csv",
+      "before": null,
+      "after": [
+        "100644",
+        17281,
+        "d1d7200ff3e308ac7fd9c37d4a142da913a6651fe88db85e5dbddbcaa5d82f3f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/presets.csv",
+      "before": null,
+      "after": [
+        "100644",
+        47137,
+        "386dbeb1fedcab96b6c6f7fa18d3e538e6300aa38605a8b93be3e2e7856aef46"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/report.html",
+      "before": null,
+      "after": [
+        "100644",
+        8837,
+        "caf4fff518f109ec055b8670dc67f4c2a44d45b1bc97f191f66337ea101e2c4c"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/runs.csv",
+      "before": null,
+      "after": [
+        "100644",
+        37044,
+        "0c72bc432c5417f740f733b6b4a3d2cb5fec229b4b18229a765b5fa557996bdb"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/supply5.json",
+      "before": null,
+      "after": [
+        "100644",
+        3787,
+        "f5fd7e9b9eccc4e3e6f57c2b04e180dd71d85d5bf753602291e195c4fef77a50"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/supply5b.json",
+      "before": null,
+      "after": [
+        "100644",
+        15906,
+        "22a10326e02985a8d04d5aa78a7b1719e19bd02ceb63b223daf1bd7fc0fb401b"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site33/west.json",
+      "before": null,
+      "after": [
+        "100644",
+        2038,
+        "3c3ce564ba53935bd6e6e3a9d789af8aaed45320dff18c6f8f91fcfcb1f57a57"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/default-convergence.json",
+      "before": null,
+      "after": [
+        "100644",
+        41388,
+        "264370fd1b690533bc2d22ab6c824f3c2d67398fbdf7bb8889e5ae8bc9704bf3"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/default-route-samples.json",
+      "before": null,
+      "after": [
+        "100644",
+        73506,
+        "ac6e304bc0594478136581464179bdd5862e3c3253d1fdfc393096846497b678"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/interlock.json",
+      "before": null,
+      "after": [
+        "100644",
+        25646,
+        "040a520643ca90ddfc69b5bfb2748ee695646ca2870a309c0397457f9b89ab3c"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/contracts.csv",
+      "before": null,
+      "after": [
+        "100644",
+        10489,
+        "6335a89fd06b91d26ef72f8d354675db921baa56a81edb375d5ddfb15995473f"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/nav2.csv",
+      "before": null,
+      "after": [
+        "100644",
+        9370,
+        "68a81ff1e3d9fd6da316d95cbed2da573109745d43daedf6c2dd47bde97a0f8d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/parity.csv",
+      "before": null,
+      "after": [
+        "100644",
+        31581,
+        "f777d5cdb9ef0f0fd521457c84992e847f70fbc6993233ea391c8b3e601a5920"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/sources.csv",
+      "before": null,
+      "after": [
+        "100644",
+        12262,
+        "fcfbac750b0679e830654842d0a7c110669a1598906595239577f2c223a4d24a"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/summary.json",
+      "before": null,
+      "after": [
+        "100644",
+        9278,
+        "f4d6f89e236367f4b6f972c079155f5dc810d167bab69d9d45c5fda5b2a829ef"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site34/parity/targets.csv",
+      "before": null,
+      "after": [
+        "100644",
+        67228,
+        "4408165670841568661184b6f9efe75cc4227d27d5b15153ccd2781ecc922426"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site35/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        2505,
+        "2cf2935f360ed72dab9b37fa48b9212a33d6cfd45c847dc8989656338517d8d0"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site35/interlock-stress.json",
+      "before": null,
+      "after": [
+        "100644",
+        6547,
+        "540a9de062093c2c905130c78ffb9283b23033f349b0c692ef56c666c7450ec0"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site35/report.html",
+      "before": null,
+      "after": [
+        "100644",
+        1051,
+        "1a9c5f8a235020e208725ce1d0ce988f9d6d483644f18699ff2dd522105eb637"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "isaac_runtime/hosted.py",
+      "before": [
+        "100644",
+        12195,
+        "58f05e1eebe79c1c32b0cecc61a9b25eb026fdb37f8ab191259560fb8d2b4a54"
+      ],
+      "after": [
+        "100644",
+        12280,
+        "7fc69cc657a12afae99abd28327e7cffa4bbff1c6042e366365ebdf1cd34a279"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "isaac_runtime/run.py",
+      "before": [
+        "100644",
+        31475,
+        "6198d2a6f94ac662775d2f5d5665c1c446f70f4b69c56d6f04dc401a75616104"
+      ],
+      "after": [
+        "100644",
+        31573,
+        "083a301304b8fda180d8bbce22801c0447ea2616701a9ee3ae3280ce5b818f98"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_bringup/mrp_bringup/bridge.py",
+      "before": [
+        "100644",
+        47425,
+        "91dabccc95e0476bfa2d203f1109217ffb2f48884cb2f7d899ab0bdf8be8007f"
+      ],
+      "after": [
+        "100644",
+        47693,
+        "6128504b77a961d644be68facf01b968eb11469df15b081771dba2f188d3a3b3"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_terminal/CMakeLists.txt",
+      "before": [
+        "100644",
+        1396,
+        "42176e7c921cd36adc5859c4be8a1b6f651fff6fe3e5db2e41e0ee662364ed5a"
+      ],
+      "after": [
+        "100644",
+        2124,
+        "54607432a7d4d5214b66a29403bae63afc29e11f641c7fb5b948afbc510f6408"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_terminal/controller.cpp",
+      "before": [
+        "100644",
+        21412,
+        "4330788feb6d04ef5a4211c8a88362f344d17cd8865a3346516dd9977011364a"
+      ],
+      "after": [
+        "100644",
+        21978,
+        "fe383e096f1ba281a296bd10b6cde860e83f72ea894ead5716889b18832db64a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_terminal/package.xml",
+      "before": [
+        "100644",
+        660,
+        "03114043688a82d47184301d4e45317fcfb3fc4de8030940805c25aea58610b9"
+      ],
+      "after": [
+        "100644",
+        724,
+        "81d3727619249e66c5c28195d682c17d4716c371895e64f1c146913cc27ba2a6"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "ros2_ws/src/mrp_terminal/resample_goal.cpp",
+      "before": null,
+      "after": [
+        "100644",
+        1825,
+        "1b5d01a5c32bd75b8c25563ac342cbc0e91ea084aa2fa0676b15ef6009c0c53d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "ros2_ws/src/mrp_terminal/test_resample_goal.cpp",
+      "before": null,
+      "after": [
+        "100644",
+        1562,
+        "c7f2f48f2c4d4abb7e4c680468bb943e2ca8ac9159f5208cd8a8e785c803cb6b"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/README.md",
+      "before": [
+        "100644",
+        53876,
+        "59fcad9d3e4142eb9adb3ec6e57cb26e00e6ec88ecc93cdd89281eb80b574fdd"
+      ],
+      "after": [
+        "100644",
+        53970,
+        "cf015815c9f50f144e8de22d97b4e8db5c4c7af67cd03e28be7e819bedc73e2f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/execution_review.py",
+      "before": [
+        "100644",
+        48136,
+        "5e1041b46c88f91238e9e7b9803cae1e7560d5129ad89c12b4b3b0ade4a533dc"
+      ],
+      "after": [
+        "100644",
+        50424,
+        "5e4413e78919f9b7862d0990c1bf82238363893b562bc910e837aa39c746b929"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/fleet_tour.py",
+      "before": [
+        "100644",
+        52587,
+        "295e50d1994d00ca05eb18c4002caffddccdc4438ae84b487f870f8cad7455bc"
+      ],
+      "after": [
+        "100644",
+        56989,
+        "6ed08ad066b082d9707f2b57d555dc6f34441d3433d19be43c4a0fb9278182f8"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/scripts/check-preview.mjs",
+      "before": [
+        "100644",
+        36849,
+        "2a001bf2a3eddd98b7ad367cbba87aed407fb68778c7cb5691877f0e23004dab"
+      ],
+      "after": [
+        "100644",
+        36870,
+        "ac81881be5dbef28a3741d9a161f82fb814a54f125734eed1a896aec23d84229"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/Advanced.tsx",
+      "before": [
+        "100644",
+        18276,
+        "fc9f64ff30c31c7e3f164f852951d9b3827d01af9f44628503956ffb1f2cc14c"
+      ],
+      "after": [
+        "100644",
+        18785,
+        "a75758994f40de1c4aff7b38ea5dab7ea0d607fffb234302863038d76fc79ff1"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/Engineering.tsx",
+      "before": [
+        "100644",
+        66968,
+        "907ab97521657dccee8b075babeb643e1347f5914e3a3f53cac2ee3bce74f89c"
+      ],
+      "after": [
+        "100644",
+        68769,
+        "0c20fd751ce1b0ef0a94f368baebddf4ba75bdfa6141bc554fa799e3edf96a47"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/FleetTour.tsx",
+      "before": [
+        "100644",
+        12700,
+        "8f826b6a3dfff51240f439d33886e62f8295204ce511f17be6d9f475bc3b368b"
+      ],
+      "after": [
+        "100644",
+        13346,
+        "1ff76a037e057c6f81dbb43bc621912da0ff6913faedb565cf92247fede10e0f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/Guide.tsx",
+      "before": [
+        "100644",
+        17874,
+        "e7c8fc7d2df10dfd8e4f2db3187a788743b93d44fd7a20e0dde1b6e4558d9cf9"
+      ],
+      "after": [
+        "100644",
+        17936,
+        "b03f1b9e62de971d87f212a98aa9e116de58e619ada12dda299b259dc8da201e"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/NavigationPreview.tsx",
+      "before": [
+        "100644",
+        19731,
+        "99a326707bfaf24336d6896a806ee0e79ea250eda6de2496c2dbbf4ce03fd5c5"
+      ],
+      "after": [
+        "100644",
+        19967,
+        "a5b3daac9ca4342fb33f3c050c700c6a8fdff41a276c7883ba040bd44981ff79"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/NavigationWorkbench.tsx",
+      "before": [
+        "100644",
+        44097,
+        "280e89ea2b1060119bf532bac45ff8e03a8b120e6bb96c2144c958e408507911"
+      ],
+      "after": [
+        "100644",
+        46780,
+        "f5317c2bbc98ae98656406b8c8e62ae7c54f2ab6d355e8177e6a6e65618963ab"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/PlanarLab.tsx",
+      "before": [
+        "100644",
+        167155,
+        "7e626dbf835ef5b1b1aff5ddcaa1c2253f143e4e529a85394ef8b6acebc62c27"
+      ],
+      "after": [
+        "100644",
+        168121,
+        "b0a1be4780dd6837283d653ee5fb784755cf1141b6377c769b68fb8999f6d0f9"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/ReviewBrief.tsx",
+      "before": [
+        "100644",
+        31861,
+        "f0bfe6fafe093133cf3db1bc8b602617c028e224963a165afeb0094ee8625f28"
+      ],
+      "after": [
+        "100644",
+        31887,
+        "a118a1e30fec64008acef923a66e79e3b7e8acda94bffee79c82172ca78ea1b2"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/SiteStationSearch.tsx",
+      "before": [
+        "100644",
+        10140,
+        "510b04b653346e9894b9c9978e6f15aa3d11096babf611050dd4a5a06529b2dd"
+      ],
+      "after": [
+        "100644",
+        12202,
+        "3864855d132eebbf3045b179dbbf58caaa62d18dd9f7b223263ea0817f9d39bf"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/Workspace.tsx",
+      "before": [
+        "100644",
+        30819,
+        "0916bf3c279be3957e5f5389e0a0b60fa4c50d8f43c5db3a59e4a0cd99061e72"
+      ],
+      "after": [
+        "100644",
+        30835,
+        "0b2549ca99468f5db6f9777482a2225e8ebb753598449b0759412c886715ef49"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/api.ts",
+      "before": [
+        "100644",
+        13279,
+        "f8bd33afb306b0b7af93f70e8b8812d5dccbc29f7e2cecae751304123472e94b"
+      ],
+      "after": [
+        "100644",
+        13874,
+        "784217c64eba7a90547b9671e24a786d8b2feb7dd59a272cb8b14857ed970ef3"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/main.tsx",
+      "before": [
+        "100644",
+        59094,
+        "b3ef4dc33f1c5bc9a1e2eadf3c163b2f2a6b9190313b59e5d49e5b42273fef1c"
+      ],
+      "after": [
+        "100644",
+        59316,
+        "5c6d133817713840d3820e658d529814f26d2c5ae8c755aaeaddb3099e3c8d6e"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/sceneActions.ts",
+      "before": [
+        "100644",
+        2914,
+        "959d92874e2d3e351ac4a6572360596fc631ca2ad149463e324f6c31b69e9861"
+      ],
+      "after": [
+        "100644",
+        3596,
+        "d8bd8a9fd39eb35c17f3957378c1187ef39c2c8385d0d3c8f1f57ede6a61c424"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/navigation_tuning.py",
+      "before": [
+        "100644",
+        20326,
+        "a77f494a70030cc9c9e228a43183dd4178c12324bdcb8e425e07e33ea840a168"
+      ],
+      "after": [
+        "100644",
+        20417,
+        "095945be08f9e1f12d5fe103e335dbf14aa72ef0f2df2dfabe96dc0e133ff89f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/planar.py",
+      "before": [
+        "100644",
+        24879,
+        "59577f679b697ef596adc3e7ea73603a6824b152e0b0995a10279d88c6c4e010"
+      ],
+      "after": [
+        "100644",
+        25590,
+        "f58058c5b06c2772b034e5a87e899bfb307fa7861263d52344a8681c67a4bb81"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/planar_evidence.py",
+      "before": [
+        "100644",
+        54314,
+        "26d7cebe56e1e726ca8a4abfac7bbceafdebe2ac76f8ef306952a7872f3f33b3"
+      ],
+      "after": [
+        "100644",
+        54775,
+        "c17701a0b62b71631220bb0813c5e0c7394ee1d7b443695028ed21ed8a8c5df8"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/point_goals.py",
+      "before": [
+        "100644",
+        19821,
+        "651cb805ebe74e535c74b45f742685fa5150f799df98291e17a67a049b7067ed"
+      ],
+      "after": [
+        "100644",
+        19841,
+        "5d4dd1a298ea8021937e558c03400ca7ff25f7e557eac6a77c8feb57b7d32ada"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/point_matrix.py",
+      "before": [
+        "100644",
+        17494,
+        "1abe0dd7dad40bc29e431df05288a12276ed1ab52fdca522101a1cdcf0334ab2"
+      ],
+      "after": [
+        "100644",
+        19538,
+        "32c23022b727604b16f7f37fc21acaccab47a9f72a0c0fabfd78fd7b2f874b45"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/precision_matrix.py",
+      "before": [
+        "100644",
+        7837,
+        "d72c6472c56fb12ddaba7dde2bf614e4568e7697f67ed5af187c3acb0d486984"
+      ],
+      "after": [
+        "100644",
+        7771,
+        "28512fc726496ac6f4db0d348c52f03415ceefde9d20b756884272bf0496a870"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/precision_report.py",
+      "before": [
+        "100644",
+        28964,
+        "e7961942c61cb550d3261db376bca65e622f7df933140ce39293f9a4c19d4a9e"
+      ],
+      "after": [
+        "100644",
+        31978,
+        "9eb61881c428bb209d823b7b2f7a21c00fdeb63378de7476069b65ee8e3ca835"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/precision_view.html",
+      "before": [
+        "100644",
+        9912,
+        "3a4f6976081b11ed5f489f5b5d4268981a495379c3367a54e46dafa929061cb9"
+      ],
+      "after": [
+        "100644",
+        10207,
+        "27afbfbd6ea49ade135a292d11394ba9b479d69a6d549513684201d8cb28e29d"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/precision_view.py",
+      "before": [
+        "100644",
+        9191,
+        "6aa33696f612da71277277715b420cf7f9b13550bc2688acc5ba8ad48207d4b3"
+      ],
+      "after": [
+        "100644",
+        9907,
+        "0d43708d42aca06953f698992db750e9ddf18721c48b8579e51fa1b77f51742a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/preflight.py",
+      "before": [
+        "100644",
+        21261,
+        "a754cbe460593b78482962933d9dc0ac81f38ecb80b03b66b57d0bef09fbec42"
+      ],
+      "after": [
+        "100644",
+        21639,
+        "d7276a2e435615a4427fbc23dd00c1c837914bd8a9a6614c104dcb15e6bcbdd4"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/preset_criteria.py",
+      "before": [
+        "100644",
+        21986,
+        "2cbf46a936a333c8da568eed3fd7125bf49c42c8c3c401a9282f2afa6d0ac5e1"
+      ],
+      "after": [
+        "100644",
+        21969,
+        "7f68e1b080d6a60cf1a35c15aa90473e1d54e9b3d9cc7c18cf2c70be86485707"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/projects.py",
+      "before": [
+        "100644",
+        52918,
+        "721a09f8b1aa6367636ddad46fe2cbdb9ca48040a8820b7b5cd6dc9e8c78ec20"
+      ],
+      "after": [
+        "100644",
+        56343,
+        "6f2fbcfe5eb6a18fcc5645f5721ba3f6ba14a035f909ebe447883ad076785cc4"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/rehearsal.py",
+      "before": [
+        "100644",
+        27110,
+        "4ca1e09fe9c1cd1f640fdcab0a586012189fba332e91feb8bc866b35a3d44ec4"
+      ],
+      "after": [
+        "100644",
+        27553,
+        "1818ede7918b150a116a17d80a536e892cea3354a953372db96ec7f293b2e567"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/server.py",
+      "before": [
+        "100644",
+        30251,
+        "210d158f1991d2b4c500033875c7bd84443db3c12572072050bd8d085cbe9eff"
+      ],
+      "after": [
+        "100644",
+        30252,
+        "2782cf512499d61252b402e8fdb380dcc60042135e3c58ad1dc2bb64e93668b0"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/site_clearance.py",
+      "before": [
+        "100644",
+        1991,
+        "1ecbda7de32864ea5a89920a570d0d90b20daf8a9802434f9bdff8060d5c44da"
+      ],
+      "after": [
+        "100644",
+        2483,
+        "1c9b03466ada340c086eb8deaee833062134d401f4382c919c363e59616308ce"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/site_matrix.py",
+      "before": [
+        "100644",
+        16356,
+        "8c4f3b81670e613213e60908d2bda437de2dd76a6607c819a5737376ed41d6c1"
+      ],
+      "after": [
+        "100644",
+        17155,
+        "77fb07142da6506ba644cb0a61fb45c2d1f3e8b1bfdb917376eed8584de4977f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/site_stations.py",
+      "before": [
+        "100644",
+        18363,
+        "5ed093e17ee0199ad1ab48a84d174fdeee3a37bc40751f7e480c2ccf36d644e7"
+      ],
+      "after": [
+        "100644",
+        25392,
+        "b4ef085885bbfcd2b475eeb83c3437221c46a7b09f691a51390125ee990ddea1"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/strategy_evidence.py",
+      "before": [
+        "100644",
+        3426,
+        "90746de698a0ee6b6dc2f226db56bf2e85dc86ccb17eab53c90f0cfd253b767e"
+      ],
+      "after": [
+        "100644",
+        4938,
+        "bdfed5006caef1391171954c739c0d45f2157a2b2b2687162e98c16d67ad1f8e"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_api.py",
+      "before": [
+        "100644",
+        128809,
+        "cab78add8cae5b7bfe2d9026bff51cc02e61fb1b3c221509914e6d57ca3e4fd2"
+      ],
+      "after": [
+        "100644",
+        128811,
+        "8cdd51437cd73db8e4103e2211f013e029ae3ec0acc12428926fa3b40c7c1b96"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "studio/tests/test_arrival_contract32.py",
+      "before": null,
+      "after": [
+        "100644",
+        3936,
+        "1da95e62146b7ada436a0f643711eece5b4800f32e0f4e18e189c03cdd76a7e8"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_execution_review.py",
+      "before": [
+        "100644",
+        52580,
+        "d358b1d91e51cbd15e3303eb1e8b75079a57633210eb94db8b9184d8d78dec8f"
+      ],
+      "after": [
+        "100644",
+        57459,
+        "209c3498a83794a34783e0f47faad201b6c7a4f36d1d4a8da1eb2212e602b72d"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_fleet_tour.py",
+      "before": [
+        "100644",
+        48123,
+        "17ce97679a33e194636614414bbbe757c64926101a0757830374d3af14535957"
+      ],
+      "after": [
+        "100644",
+        48150,
+        "08ff77d3d1bdff333279c7df41b1274cde7b7be6c2fa3d366f04660d2d482a35"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "studio/tests/test_fleet_tour_site32.py",
+      "before": null,
+      "after": [
+        "100644",
+        4219,
+        "b0288366b24d7fe6566cd7567324cac4fff3b28584da4bb5bbee68935f03bc91"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_navigation_tuning.py",
+      "before": [
+        "100644",
+        3359,
+        "d1de1c176499890faad8f3b8fbf3db99ca038779fdf4ec73ee350d89f816e65f"
+      ],
+      "after": [
+        "100644",
+        3771,
+        "c5c750335716fe049066bfc10df58e26cf233fe99e3981a9a7f91acb6265c17b"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_planar_evidence.py",
+      "before": [
+        "100644",
+        32770,
+        "abe3b64689f23a70750640135b689dabbaf998feda203a1a324edb4b0c4e4bca"
+      ],
+      "after": [
+        "100644",
+        33243,
+        "b3b3379506b410c7a41625f326bb66ef3e6d5c37de59607187ce634f9eefe2f6"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_point_matrix.py",
+      "before": [
+        "100644",
+        21245,
+        "de852478902b0f1b604cf050d99a7a2ff76d4cad1ea76ca39683058c283ccc0f"
+      ],
+      "after": [
+        "100644",
+        22748,
+        "e15d1331606e4ceb3caf3f625edb6f806cddd472aea85c02441615351e0d7592"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_precision_report.py",
+      "before": [
+        "100644",
+        23090,
+        "91b1461ec45d3aac8c0b0db5b505408985b385cb3b80a8eeafdeb1cb1ffb58d9"
+      ],
+      "after": [
+        "100644",
+        28413,
+        "7b981b87998cccbca7667eebdc52d36559e6f6e34e40e29d7c5c740ac8121a91"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_preset_criteria.py",
+      "before": [
+        "100644",
+        16991,
+        "684013a4c616830a99d25e07592f21ea39f605cea37929a5669fe2b278776312"
+      ],
+      "after": [
+        "100644",
+        17857,
+        "2fb2d241a48402399545c8f1a5f9a2ec034a36d8023edcb8a316cd6bd330fcaf"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "studio/tests/test_site33.py",
+      "before": null,
+      "after": [
+        "100644",
+        3650,
+        "5420c0731a4244df3e19bc3095119497318d3cd615d3141d0ed9f18f73c7c6a1"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "studio/tests/test_site33_report.py",
+      "before": null,
+      "after": [
+        "100644",
+        2975,
+        "6ad83e3a6a54bb690f0d9fef13b6e132e98750af8d97eeff34c6739ca69817b0"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_site_map.py",
+      "before": [
+        "100644",
+        11858,
+        "200ecd97efe868440e13b0ae0b36b3d6dfa6cb5752728dcc5fe5afb0cf99318b"
+      ],
+      "after": [
+        "100644",
+        11942,
+        "f7fe236b9d512c8b5aaf2941e77e9d47f4e107a53b3e46470b2f9947b635b49a"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "studio/tests/test_site_station_resizing.py",
+      "before": null,
+      "after": [
+        "100644",
+        4582,
+        "458bd13a97523c4504a92b6b6849727ceceb30253056b1e9a2895af389e7b799"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_site_stations.py",
+      "before": [
+        "100644",
+        17401,
+        "3f0dd4e42363975956caa4a2e611fa739265c8c18104c2c2f403b1ef15db7ff7"
+      ],
+      "after": [
+        "100644",
+        18911,
+        "597309b74075622becf2a9424b2eecab0b8204b7bb8fc4631698d5e2f99a2385"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_slice_manual.py",
+      "before": [
+        "100644",
+        52627,
+        "a51a01a2666eae4367208ef6a36d676f900a0882ef027565767d45c1fbeaf7a0"
+      ],
+      "after": [
+        "100644",
+        52717,
+        "8a9c888477230f3915eda4ea295826fd349f47cf9b53f8d47013d5e414d23f8d"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "tests/test_mppi_stop_settling.py",
+      "before": null,
+      "after": [
+        "100644",
+        3457,
+        "f3af2377ef86b6e64dc36de9a78f5a7381705c202c327c94baa2e37fc4fd7412"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tests/test_patch_navigation.py",
+      "before": [
+        "100644",
+        29064,
+        "2b977c6f5f4825a3c445d5653393d5c585eb05eb16f584a1d177cc41da40a5c2"
+      ],
+      "after": [
+        "100644",
+        29281,
+        "069811e3844d5d7eb76933cf836808e49e0496dc457c93f51ef6fabd1965c2f0"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tests/test_planar_corridor.py",
+      "before": [
+        "100644",
+        7400,
+        "062d4cad70eafed59f2149cd55a59f315a8ae6a3f492238a0ebcb82087ac67da"
+      ],
+      "after": [
+        "100644",
+        8732,
+        "90145aa912b26ee2c260dd3ed05b99e62837e8bad5baf339dc7bcb4014481b46"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tests/test_planar_field.py",
+      "before": [
+        "100644",
+        34048,
+        "d9cff1a01d960fbad843bcf8645228d6ef7413ae88652e0efca57f00d2886825"
+      ],
+      "after": [
+        "100644",
+        34048,
+        "764576b98370d55e89373ef059dd185504526dc106786dfd802ca03506507aff"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "tests/test_planar_stage32_brakes.py",
+      "before": null,
+      "after": [
+        "100644",
+        5684,
+        "ea3d864f945b29f3e0daee11d34e9d2d57925c96512990c43714db2b6f3e7680"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "tests/test_site34_interlock.py",
+      "before": null,
+      "after": [
+        "100644",
+        2727,
+        "db970e805a3e69bc9726359d38c509e672b19048fed106896f976b03bd83e3bb"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/check_nav2_jazzy.py",
+      "before": [
+        "100644",
+        11765,
+        "6970200d002c684373207cc2b0632db3b2a951e52a52b5486a16c5eb67d845ad"
+      ],
+      "after": [
+        "100644",
+        11855,
+        "d26b41f25b83871c117c6feda57f10328c759890598410ad7221d73c98249d4d"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/nav2_planar.py",
+      "before": [
+        "100644",
+        80215,
+        "f5f2d7dc0d1035097b8025a0452c559d6ffe144b2c6c823f506a7ef7362a77aa"
+      ],
+      "after": [
+        "100644",
+        81803,
+        "4321faff985957c8ab84510dfb5049cd88aa53932ff492fe54cfbb4d2401450a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_brake_trial.py",
+      "before": [
+        "100644",
+        22155,
+        "fb39beb17e114721a996e7dea7ab0228e6c10264c81f9d38b786fbc781cf7060"
+      ],
+      "after": [
+        "100644",
+        26756,
+        "f8f3efcd19bd71c266eb73fcd14cb30a003999baf969818bedc0ba1f9788de67"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_corridor.py",
+      "before": [
+        "100644",
+        11253,
+        "dc004de44c6a3472f3bd9b20e0daefc136b420fcba4681f83b53843418adfaec"
+      ],
+      "after": [
+        "100644",
+        14889,
+        "a0c7c89147774749bdc24249921a1b67a00fb25a5248766f97d2ab08676bfe0c"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_fleet.py",
+      "before": [
+        "100644",
+        14035,
+        "a79726f3cc439d6c19b602f6e6cd299c3d431b44161cfd060c2c1c04f881584f"
+      ],
+      "after": [
+        "100644",
+        15287,
+        "0d2deefed8bf3d3be98345a80842658c9a9b99a9bea25449060c76f33b9e9b6b"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_matrix.py",
+      "before": [
+        "100644",
+        44509,
+        "960df2fb85511f24a1847f72203cd081394a7812295455f1d601ed784b75a83e"
+      ],
+      "after": [
+        "100644",
+        44682,
+        "0081724841440105cbef9e317bfb8855f206a32889f5a1ff3cbd93e9eff2c3c9"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_routes.py",
+      "before": [
+        "100644",
+        35768,
+        "1381244b09c1e50e76c04f411e00d2ec2cc268cedb437279a372b875b8cab331"
+      ],
+      "after": [
+        "100644",
+        36606,
+        "1f8edaaa2f6023e0868c4f972161d06ae8868f94f6e3b3c82ed319d32f2761b6"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "tools/planar_stop_settling.py",
+      "before": null,
+      "after": [
+        "100644",
+        1593,
+        "210595a8ebad0365c40cce57d3cf20e7e4ec53cea4a4ff29c3be49c7c89fec8b"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_worker.py",
+      "before": [
+        "100644",
+        9763,
+        "9763f162948d4a26c30b7fd5da584f70d9429ec9d3c76edb39fc51dc42c4554d"
+      ],
+      "after": [
+        "100644",
+        9973,
+        "1b636d5b186dbdc4cbdf31a9afc76916068b7c4ebb4d5be0f08092a2423ac979"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/course.py",
+      "before": [
+        "100644",
+        39058,
+        "e3817be9ea1a31fbbbb3f24aa455936f6807693d0f7bcb4bbbb0fcfb875335f0"
+      ],
+      "after": [
+        "100644",
+        40082,
+        "5b5fd6835b45edcb5f2b603b9b3c79657aa2f87808d171ce00e530d6f2d45a99"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/nav_config.py",
+      "before": [
+        "100644",
+        89098,
+        "ec6b2c374b209307f96b4b17da423edd608de14433f2aba96d99a4485d1f2729"
+      ],
+      "after": [
+        "100644",
+        89585,
+        "fd4935e52031ebf2bcfc3b78e5755cfdca7cb8dfa4c0a74a062c9b89ec505342"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/patrol.py",
+      "before": [
+        "100644",
+        5390,
+        "b7561e9f40fbc3db4daf7fd743b5d847145e653be9a0717dcbc02cd77031eb0b"
+      ],
+      "after": [
+        "100644",
+        5519,
+        "06330b8035ed9ec83211a15bc85ef7518f770f8d982ca7b85373b429ac0088c8"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/protocol.py",
+      "before": [
+        "100644",
+        16201,
+        "02763904a123762b67d781121be80f8c32c351d2082b82dd35e46f1630516af2"
+      ],
+      "after": [
+        "100644",
+        16441,
+        "ca62645bd9d5d5464f46123dd1f4af0dfa178e26d541681ef7c86ce430a0d0ca"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/telemetry.py",
+      "before": [
+        "100644",
+        5902,
+        "c5a6b459b346482852ce0fdfd68294d13cbe9dd420dd4ed1ee01190e4f9bc9ab"
+      ],
+      "after": [
+        "100644",
+        6659,
+        "267c52507d7af3307a5de90d49e6dc81f1183a58ce200ca7d100d75627779e21"
+      ]
+    }
+  ]
+}
