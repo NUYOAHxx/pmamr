@@ -1,0 +1,149 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "d788cc12618a2228112ba0df4795c18d675a68ec",
+    "target": "4f553be7f765005b360be04094f25945baebfd59",
+    "base_tree": "016cc6780d63e123271f2d3d2b79dba3975eaf85",
+    "target_tree": "b731a7fde95677c71a37e7ba2252eb69211056c4",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "A",
+      "path": "docs/studio/site36/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        3708,
+        "231d79004f4490c2015b2acbf19137aa76307a286a3d44df4fe6c697678023cf"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site36/near-station-matrix.json",
+      "before": null,
+      "after": [
+        "100644",
+        69169,
+        "a0199fb92c4d9aa879ed36148fd84b2d9a7af234394fc37b831a265dca8d9a1e"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site36/report.html",
+      "before": null,
+      "after": [
+        "100644",
+        1091,
+        "f975fb2536fed75aeec25f153969964d1f146302d23b8434a7cfecff59064282"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site36/station-search-robust.json",
+      "before": null,
+      "after": [
+        "100644",
+        17661,
+        "9bc452e5288c6691ebc0d032a47b44f9ef3628202afff673aadcedb9a406e87b"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site36/supply-simulated-summary.json",
+      "before": null,
+      "after": [
+        "100644",
+        8249,
+        "cc1f4d5974aed69b1531102126c3ded2bcae1b0e9bb40df284c93895a15b9ed4"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/fleet_tour.py",
+      "before": [
+        "100644",
+        56989,
+        "6ed08ad066b082d9707f2b57d555dc6f34441d3433d19be43c4a0fb9278182f8"
+      ],
+      "after": [
+        "100644",
+        57111,
+        "61a8b1cf5ddfb402a0f414be7370ab14310b70e504d86ca0e738e29e21c89809"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/fleet_tour_api.py",
+      "before": [
+        "100644",
+        7828,
+        "7a14eb3b39e16d15e0dce87625c0976c4e43b76bdf3680a634438d21f66051a8"
+      ],
+      "after": [
+        "100644",
+        7882,
+        "f5dde849ff9952a9d23611522c3ca1b6894e2e5ac8130c99fe8fc454b35db6ba"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/Advanced.tsx",
+      "before": [
+        "100644",
+        18785,
+        "a75758994f40de1c4aff7b38ea5dab7ea0d607fffb234302863038d76fc79ff1"
+      ],
+      "after": [
+        "100644",
+        19468,
+        "fec9f0b7973dec5312305f6d4ea5ec0af4b8806c4c09297e8329322f2d967657"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/FleetTour.tsx",
+      "before": [
+        "100644",
+        13346,
+        "1ff76a037e057c6f81dbb43bc621912da0ff6913faedb565cf92247fede10e0f"
+      ],
+      "after": [
+        "100644",
+        14083,
+        "003199151f5e6f1715fc07b1f5bbf146dbb66ccb9547c4dfaea664129809d8c6"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/api.ts",
+      "before": [
+        "100644",
+        13874,
+        "784217c64eba7a90547b9671e24a786d8b2feb7dd59a272cb8b14857ed970ef3"
+      ],
+      "after": [
+        "100644",
+        13920,
+        "396b9e2e4cedbe5755fc3f6171c3b6ac44596ea42caac824305a8ba51a3193fb"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/projects.py",
+      "before": [
+        "100644",
+        56343,
+        "6f2fbcfe5eb6a18fcc5645f5721ba3f6ba14a035f909ebe447883ad076785cc4"
+      ],
+      "after": [
+        "100644",
+        56410,
+        "b8c83dd5bef0b1eabdcb6bf9b3e65becd3ba9c85a7d0b9fd8510cdddd9627e86"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,283 @@
+"""Copy a production Git delta as numbered text. Python 3.9+ and stdlib lzma.
+
+Sender: python3 -I tools/pack_delta.py --base 85ff83a --target HEAD --output NEW
+Receiver: verify the trusted SHA-256 of 00-index.txt before executing it.
+Keep numbered parts beside the index OR concatenate them in order into inbox.txt.
+Run python3 -I 00-index.txt check, verify-base DIR, apply DIR NEW, verify-target NEW.
+Keep the original DIR intact for rollback. Never merge into an existing tree.
+"""
+import argparse
+import base64
+from contextlib import contextmanager, nullcontext
+from hashlib import sha256
+import json
+import lzma
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import unicodedata
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def safe_names(names):
+    """Git names are relative POSIX paths. Reject filesystem aliases before writing."""
+    aliases = {}
+    for name in names:
+        require(isinstance(name, str) and not re.search(r'[\\:\x00-\x1f\x7f]', name),
+                f'Unsafe path: {name!r}')
+        name.encode('utf-8')
+        prefix = ''
+        for component in name.split('/'):
+            require(component and not component.endswith(('.', ' ')) and component.casefold() != '.git',
+                    f'Unsafe path: {name!r}')
+            prefix = prefix + '/' + component if prefix else component
+            key = unicodedata.normalize('NFC', prefix).casefold()
+            require(aliases.setdefault(key, prefix) == prefix, f'Aliased path: {name!r}')
+            require(prefix == name or prefix not in names, f'File/directory conflict: {prefix!r}')
+
+
+def validate_tree(tree):
+    require(isinstance(tree, dict), 'Invalid tree')
+    safe_names(tree)
+    for name, record in tree.items():
+        require(isinstance(record, list) and len(record) == 3 and record[0] in ('100644', '100755')
+                and type(record[1]) is int and record[1] >= 0 and isinstance(record[2], str)
+                and re.fullmatch('[0-9a-f]{64}', record[2]), f'Bad file record: {name!r}')
+
+
+def new_path(path):
+    require(not os.path.lexists(path), f'Refusing to overwrite: {path}')
+    return path.parent.resolve(strict=True) / path.name
+
+
+@contextmanager
+def new_tree(path):
+    """Publish a verified directory in one rename. Never write into the input."""
+    path = new_path(path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        stage = Path(tmp) / 'tree'
+        stage.mkdir()
+        yield stage
+        stage.rename(new_path(path))
+
+
+def transfer(stream, size, output=None):
+    checksum = sha256()
+    while size:
+        block = stream.read(min(size, 1024 * 1024))
+        require(block, 'Truncated file data')
+        size -= len(block)
+        checksum.update(block)
+        if output is not None:
+            output.write(block)
+    return checksum.hexdigest()
+
+
+def ignored(name, ignore):
+    """Paths under an excluded prefix are left out of the manifest and allowed as extras."""
+    return any(name == prefix or name.startswith(prefix + '/') for prefix in ignore)
+
+
+def verify_tree(root, tree, ignore=()):
+    """A clean exported subtree only, including unchanged files and executable bits."""
+    require(not root.is_symlink() and root.is_dir(), f'Expected a real directory: {root}')
+    dirs = {parent.as_posix() for name in tree for parent in Path(name).parents}
+    pending, found = [root], set()
+    while pending:
+        for path in pending.pop().iterdir():
+            name = path.relative_to(root).as_posix()
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                if name in dirs:
+                    pending.append(path)
+                    continue
+                require(ignored(name, ignore), f'Unexpected directory: {name}')
+                continue
+            if name not in tree and ignored(name, ignore):
+                continue
+            require(stat.S_ISREG(info.st_mode) and name in tree, f'Unexpected file or link: {name}')
+            mode, size, checksum = tree[name]
+            require(bool(info.st_mode & stat.S_IXUSR) == (mode == '100755'), f'Mode mismatch: {name}')
+            with path.open('rb') as src:
+                require(info.st_size == size and transfer(src, size) == checksum and not src.read(1),
+                        f'File mismatch: {name}')
+            found.add(name)
+    missing = tree.keys() - found
+    if missing:
+        raise ValueError('Missing file: ' + min(missing))
+
+
+def header(bundle, number, count):
+    return f'MRP-DELTA-1 {bundle} {number:06d}/{count:06d}\n'.encode('ascii')
+
+
+def read_part(src, size, name):
+    # Only newline transport changes are allowed. Keep numbering and wrapping intact.
+    raw = bytearray()
+    while len(raw) < size:
+        line = src.readline(128)
+        require(line, f'Missing or short part: {name}')
+        raw.extend(line.removesuffix(b'\n').removesuffix(b'\r') + b'\n')
+    require(len(raw) == size, f'Invalid part size: {name}')
+    return bytes(raw)
+
+
+def assemble(folder, index, output):
+    parts = index['parts']
+    names = [f'part-{i:06d}.txt' for i in range(1, len(parts)+1)]
+    inbox = folder / 'inbox.txt'
+    files = sorted(p.name for p in folder.glob('part-*.txt'))
+    if os.path.lexists(inbox):
+        require(not files, 'Use inbox.txt or numbered parts, never both')
+        require(stat.S_ISREG(inbox.lstat().st_mode), 'Expected a regular inbox.txt')
+    else:
+        require(files == names, 'Missing or unexpected parts: ' + ', '.join(sorted(set(names) ^ set(files))))
+    text_hash = sha256()
+    with (nullcontext() if files else inbox.open('rb')) as combined:
+        for i, (name, (size, expected)) in enumerate(zip(names, parts), 1):
+            if combined:
+                raw = read_part(combined, size, name)
+            else:
+                require(stat.S_ISREG((folder / name).lstat().st_mode), f'Expected regular file: {name}')
+                with (folder / name).open('rb') as src:
+                    raw = read_part(src, size, name)
+                    require(not src.read(1), f'Extra data: {name}')
+            require(raw.startswith(header(index['bundle_sha256'], i, len(parts))),
+                    f'Wrong order, release or header: {name}')
+            require(digest(raw) == expected, f'SHA-256 mismatch: {name}')
+            text_hash.update(raw)
+            output.write(base64.b64decode(raw.split(b'\n', 1)[1].replace(b'\n', b''), validate=True))
+        require(not combined or not combined.read(1), 'Extra data after last part')
+    require(text_hash.hexdigest() == index['text_sha256'], 'Joined text SHA-256 mismatch')
+
+
+def needs_blob(old, new):
+    # Pure mode changes reuse the verified original bytes.
+    return old is None or old[1:] != new[1:]
+
+
+def restore(payload, base, target, source=None, dest=None):
+    # Only new/modified contents in sorted order. No archive paths or code execution.
+    for name, (mode, size, checksum) in sorted(target.items()):
+        changed = needs_blob(base.get(name), target[name])
+        if dest is None:
+            if changed:
+                require(transfer(payload, size) == checksum, f'Bad delta data: {name}')
+            continue
+        path = dest / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('xb') as out:
+            if changed:
+                actual = transfer(payload, size, out)
+            else:
+                with (source / name).open('rb') as old:
+                    actual = transfer(old, size, out)
+            require(actual == checksum, f'File reconstruction failed: {name}')
+        path.chmod(int(mode, 8) & 0o777)
+    require(not payload.read(1), 'Unexpected trailing delta data')
+
+
+def receive(index):
+    parser = argparse.ArgumentParser(description='Offline production delta. Use only a trusted index.')
+    parser.add_argument('--bundle', type=Path, help='use a previously verified joined XZ instead of parts')
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('check', help='verify all parts, bundle and changed contents')
+    commands.add_parser('join', help='also save the verified binary bundle').add_argument('output', type=Path)
+    for cmd in ('verify-base', 'verify-target', 'apply'):
+        sub = commands.add_parser(cmd)
+        sub.add_argument('directory', type=Path)
+        if cmd == 'apply':
+            sub.add_argument('output', type=Path)
+    args = parser.parse_args()
+    folder = Path(__file__).resolve().parent
+    with tempfile.TemporaryFile() as bundle:
+        if args.bundle:
+            require(stat.S_ISREG(args.bundle.lstat().st_mode), 'Expected a regular bundle')
+            with args.bundle.open('rb') as src:
+                shutil.copyfileobj(src, bundle)
+        else:
+            assemble(folder, index, bundle)
+        bundle.seek(0)
+        require(transfer(bundle, index['bundle_bytes']) == index['bundle_sha256'] and not bundle.read(1),
+                'Bundle SHA-256 mismatch')
+        bundle.seek(0)
+        with lzma.LZMAFile(bundle, 'rb') as payload:
+            raw = payload.read(index['manifest_bytes'])
+            require(digest(raw) == index['manifest_sha256'], 'Manifest SHA-256 mismatch')
+            manifest = json.loads(raw)
+            require(canonical(manifest) == raw and manifest['release'] == index['release'],
+                    'Noncanonical or mismatched release')
+            base, target = manifest['base'], manifest['target']
+            ignore = tuple(manifest['release'].get('ignore', []))
+            validate_tree(base)
+            validate_tree(target)
+            if args.action == 'apply':
+                source = args.directory
+                require(source.resolve() not in new_path(args.output).parents, 'Output inside baseline')
+                verify_tree(source, base, ignore)
+                with new_tree(args.output) as dest:
+                    restore(payload, base, target, source, dest)
+                    verify_tree(dest, target, ignore)
+                    verify_tree(source, base, ignore)
+            else:
+                restore(payload, base, target)
+                if args.action.startswith('verify-'):
+                    verify_tree(args.directory, base if args.action == 'verify-base' else target, ignore)
+                elif args.action == 'join':
+                    bundle.seek(0)
+                    with args.output.open('xb') as out:
+                        shutil.copyfileobj(bundle, out)
+    release = index['release']
+    print('OK', args.action, release['base'], '->', release['target'], 'SHA256', index['bundle_sha256'])
+
+
+def run(function, *args):
+    try:
+        function(*args)
+    except (OSError, ValueError, EOFError, lzma.LZMAError) as error:
+        sys.exit(f'Error: {error}')
+
+
+INDEX = {
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "d788cc12618a2228112ba0df4795c18d675a68ec",
+    "target": "4f553be7f765005b360be04094f25945baebfd59",
+    "base_tree": "016cc6780d63e123271f2d3d2b79dba3975eaf85",
+    "target_tree": "b731a7fde95677c71a37e7ba2252eb69211056c4",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "bundle_bytes": 90704,
+  "bundle_sha256": "30833631c26f6fbc3088ef785b7b17ca735fbd4fc439a16bf42c8a578bacd189",
+  "manifest_bytes": 209341,
+  "manifest_sha256": "e58d36219ac39c420dbeb4a350daef04b33d20fe97dd61413f6ee206d4297937",
+  "parts": [
+    [
+      122039,
+      "57f6a11e821fab3360c558ec029fb1b13db8110ea8f1da0228529f7e2ae480b7"
+    ]
+  ],
+  "text_sha256": "57f6a11e821fab3360c558ec029fb1b13db8110ea8f1da0228529f7e2ae480b7"
+}
+
+if __name__ == "__main__":
+    run(receive, INDEX)
