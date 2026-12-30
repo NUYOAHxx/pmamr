@@ -1,0 +1,67 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "14f85473a2a492ddb4d08e91d2ee77791fd7241d",
+    "target": "d9e8be747309cbadad616fdb2d968bd5591156de",
+    "base_tree": "aec56ed183c7a3e3b6d19aa6a4b6d20e4609d82a",
+    "target_tree": "3f13f7e081e010f55495d692741c81ff1c5f174a",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "M",
+      "path": "docs/studio/site36/README.md",
+      "before": [
+        "100644",
+        4632,
+        "7eca53ace276bc90610f04a743f243c76f675c70641b5c7779180ea7fe676d6d"
+      ],
+      "after": [
+        "100644",
+        6335,
+        "8ec42beb69d22e7acc419fbc5efdca12fa552d4fd794e5123433b0a7a4962f3c"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "docs/studio/site36/report.html",
+      "before": [
+        "100644",
+        1431,
+        "6217aaa67cfba61d1615cd47e4726e714b5033b4e8c35091cc5fac5c6d2f0c35"
+      ],
+      "after": [
+        "100644",
+        1949,
+        "04343c8d42569b433fae8df16fb3214ad5761140f5c3fd10f2d2af8d25cc6b94"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site36/station-on-summary.json",
+      "before": null,
+      "after": [
+        "100644",
+        1516,
+        "7d1f18c54e4c57456dd9db01f427b3dc402824a6f6e7684863d940b60d92654a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/site_matrix.py",
+      "before": [
+        "100644",
+        17155,
+        "77fb07142da6506ba644cb0a61fb45c2d1f3e8b1bfdb917376eed8584de4977f"
+      ],
+      "after": [
+        "100644",
+        17624,
+        "0f6dfcbe905839e4773c62e8ccc52bcd40811f280fbeaf1419b8d7f4e9c71841"
+      ]
+    }
+  ]
+}
