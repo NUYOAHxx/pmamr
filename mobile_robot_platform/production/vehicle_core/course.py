@@ -605,6 +605,8 @@ ARRIVAL_CRITERION = 'center-10um-0.01deg-v1'
 
 def navigation_tree(settings):
     options = settings.get('nav_tuning', {})
+    if settings.get('navigation', {}).get('controller') == 'graceful':
+        return 'graceful.xml'
     if (settings.get('navigation', {}).get('controller') == 'rpp'
             and options.get('terminal_range_m') and options.get('rpp_center_budget')):
         return 'continuous.xml'
@@ -612,7 +614,13 @@ def navigation_tree(settings):
 
 
 def formal_tree(settings):
-    return (Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / navigation_tree(settings)).read_text()
+    path = Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / navigation_tree(settings)
+    tree = path.read_text()
+    if path.name == 'graceful.xml':
+        radius = float(settings.get('nav_tuning', {}).get('goal_xy_m', .001))
+        require(radius > 0, 'Graceful 重采样半径必须为正')
+        tree = tree.replace('__GOAL_RADIUS__', format(radius, '.12g'))
+    return tree
 
 
 def direct_arrival(settings, entry_distance):
@@ -645,8 +653,6 @@ def feedback_timeout(case):
 def formal_navigation(settings, model):
     from vehicle_core.nav_config import navigation_selection
     choice = navigation_selection(settings, model)
-    require(choice['controller'] != 'graceful',
-            'Graceful 暂仅支持二维预演，正式行为树缺少 FollowPath 前的路径重采样，不能直接运行')
     return choice
 
 

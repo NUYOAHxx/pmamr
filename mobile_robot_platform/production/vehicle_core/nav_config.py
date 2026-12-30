@@ -1209,7 +1209,8 @@ def nav_parameters(case):
         'bt_navigator': node(global_frame='map', robot_base_frame=base, odom_topic='odom',
                              bt_loop_duration=10, default_server_timeout=20, wait_for_service_timeout=1000,
                              navigators=['navigate_to_pose'], navigate_to_pose={
-                                 'plugin': 'nav2_bt_navigator::NavigateToPoseNavigator'}),
+                                 'plugin': 'nav2_bt_navigator::NavigateToPoseNavigator'},
+                             **({'plugin_lib_names': ['mrp_resample_goal_bt_node']} if graceful else {})),
         'controller_server': node(
             controller_frequency=20.0, enable_stamped_cmd_vel=True, odom_topic='odom',
             # Jazzy retries NoValidControl with zero commands. Downstream speed

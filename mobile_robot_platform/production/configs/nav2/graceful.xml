@@ -1,0 +1,16 @@
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="ReplanWhileFollowingGraceful">
+      <RateController hz="1.0">
+        <Sequence>
+          <ComputePathToPose goal="{goal}" path="{raw_path}" planner_id="GridBased"
+                             error_code_id="{compute_path_error_code}"/>
+          <MrpResampleGoal input="{raw_path}" radius="__GOAL_RADIUS__"
+                           path="{path}"/>
+        </Sequence>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath"
+                  error_code_id="{follow_path_error_code}"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

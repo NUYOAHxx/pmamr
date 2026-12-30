@@ -1,0 +1,328 @@
+{
+  "contract": "fab_map_true",
+  "mode": "offline_world_step",
+  "heartbeat_s": 0.25,
+  "static_clearance_m": 0.1,
+  "cases": [
+    {
+      "case": "burst_8",
+      "vehicles": 8,
+      "ticks": 248,
+      "simulated_s": 4.133333333333333,
+      "peak_moving": 8,
+      "pair_ticks": 6944,
+      "intervention": [
+        {
+          "tick": 141,
+          "seconds": 2.35,
+          "brakes": [
+            "robot01",
+            "robot02",
+            "robot03",
+            "robot04",
+            "robot05",
+            "robot06",
+            "robot07",
+            "robot08"
+          ],
+          "cause": "blocked peer braking sweep: robot01 / robot02"
+        }
+      ],
+      "min_sample_gap_m": 0.1266666666665619,
+      "completed": 0,
+      "conflicts": 0,
+      "wait_cycle": [],
+      "pullout": null,
+      "queued": 0,
+      "max_wait_s": 0.0
+    },
+    {
+      "case": "burst_16",
+      "vehicles": 16,
+      "ticks": 248,
+      "simulated_s": 4.133333333333333,
+      "peak_moving": 16,
+      "pair_ticks": 29760,
+      "intervention": [
+        {
+          "tick": 141,
+          "seconds": 2.35,
+          "brakes": [
+            "robot01",
+            "robot02",
+            "robot03",
+            "robot04",
+            "robot05",
+            "robot06",
+            "robot07",
+            "robot08",
+            "robot09",
+            "robot10",
+            "robot11",
+            "robot12",
+            "robot13",
+            "robot14",
+            "robot15",
+            "robot16"
+          ],
+          "cause": "blocked peer braking sweep: robot01 / robot02"
+        }
+      ],
+      "min_sample_gap_m": 0.1266666666665619,
+      "completed": 0,
+      "conflicts": 0,
+      "wait_cycle": [],
+      "pullout": null,
+      "queued": 0,
+      "max_wait_s": 0.0
+    },
+    {
+      "case": "channel_detour",
+      "vehicles": 2,
+      "ticks": 1834,
+      "simulated_s": 30.566666666666666,
+      "peak_moving": 1,
+      "pair_ticks": 1834,
+      "intervention": [],
+      "min_sample_gap_m": 0.36000000000000737,
+      "completed": 2,
+      "conflicts": 1,
+      "wait_cycle": [],
+      "pullout": null,
+      "queued": 1,
+      "max_wait_s": 15.5,
+      "wait_cycles": [],
+      "intent_conflicts": [],
+      "bay_grants": [],
+      "arrivals": [
+        [
+          15.5,
+          "robot02"
+        ],
+        [
+          30.566666666666666,
+          "robot01"
+        ]
+      ]
+    },
+    {
+      "case": "double_exchange",
+      "vehicles": 4,
+      "ticks": 3050,
+      "simulated_s": 50.833333333333336,
+      "peak_moving": 2,
+      "pair_ticks": 18300,
+      "intervention": [],
+      "min_sample_gap_m": 0.5399999999999723,
+      "completed": 4,
+      "conflicts": 4,
+      "wait_cycle": [
+        "robot01",
+        "robot02",
+        "robot01"
+      ],
+      "pullout": null,
+      "queued": 1,
+      "max_wait_s": 4.0,
+      "wait_cycles": [
+        [
+          "robot01",
+          "robot02",
+          "robot01"
+        ],
+        [
+          "robot03",
+          "robot04",
+          "robot03"
+        ]
+      ],
+      "intent_conflicts": [
+        [
+          "robot01",
+          "robot02"
+        ],
+        [
+          "robot03",
+          "robot04"
+        ]
+      ],
+      "bay_grants": [
+        [
+          0.0,
+          4.0,
+          "robot02"
+        ],
+        [
+          4.0,
+          8.0,
+          "robot04"
+        ]
+      ],
+      "arrivals": [
+        [
+          17.066666666666666,
+          "robot01"
+        ],
+        [
+          21.383333333333333,
+          "robot03"
+        ],
+        [
+          38.266666666666666,
+          "robot04"
+        ],
+        [
+          50.833333333333336,
+          "robot02"
+        ]
+      ]
+    },
+    {
+      "case": "parked_priority",
+      "vehicles": 4,
+      "ticks": 4469,
+      "simulated_s": 74.48333333333333,
+      "peak_moving": 1,
+      "pair_ticks": 26814,
+      "intervention": [],
+      "min_sample_gap_m": 0.5400000000000913,
+      "completed": 3,
+      "conflicts": 3,
+      "wait_cycle": [
+        "robot01",
+        "robot03",
+        "robot02",
+        "robot01"
+      ],
+      "pullout": null,
+      "queued": 2,
+      "max_wait_s": 36.016666666666666,
+      "wait_cycles": [
+        [
+          "robot01",
+          "robot03",
+          "robot02",
+          "robot01"
+        ]
+      ],
+      "intent_conflicts": null,
+      "bay_grants": [],
+      "arrivals": [
+        [
+          7.033333333333333,
+          "robot03"
+        ],
+        [
+          36.016666666666666,
+          "robot01"
+        ],
+        [
+          74.48333333333333,
+          "robot02"
+        ]
+      ]
+    },
+    {
+      "case": "priority_cycle",
+      "vehicles": 3,
+      "ticks": 4469,
+      "simulated_s": 74.48333333333333,
+      "peak_moving": 1,
+      "pair_ticks": 13407,
+      "intervention": [],
+      "min_sample_gap_m": 0.5400000000000913,
+      "completed": 3,
+      "conflicts": 3,
+      "wait_cycle": [
+        "robot01",
+        "robot03",
+        "robot02",
+        "robot01"
+      ],
+      "pullout": null,
+      "queued": 2,
+      "max_wait_s": 36.016666666666666,
+      "wait_cycles": [
+        [
+          "robot01",
+          "robot03",
+          "robot02",
+          "robot01"
+        ]
+      ],
+      "intent_conflicts": null,
+      "bay_grants": [],
+      "arrivals": [
+        [
+          7.033333333333333,
+          "robot03"
+        ],
+        [
+          36.016666666666666,
+          "robot01"
+        ],
+        [
+          74.48333333333333,
+          "robot02"
+        ]
+      ]
+    },
+    {
+      "case": "ring_8",
+      "vehicles": 8,
+      "ticks": 7631,
+      "simulated_s": 127.18333333333334,
+      "peak_moving": 1,
+      "pair_ticks": 213668,
+      "intervention": [],
+      "min_sample_gap_m": 0.7900000000000301,
+      "completed": 8,
+      "conflicts": 8,
+      "wait_cycle": [
+        "robot01",
+        "robot02",
+        "robot03",
+        "robot04",
+        "robot05",
+        "robot06",
+        "robot07",
+        "robot08",
+        "robot01"
+      ],
+      "pullout": {
+        "owner": "robot08",
+        "bay": [
+          24.1,
+          6.95,
+          0.0
+        ],
+        "out": [
+          [
+            24.1,
+            5.65
+          ],
+          [
+            24.1,
+            6.95
+          ]
+        ],
+        "resume": [
+          [
+            24.1,
+            6.95
+          ],
+          [
+            2.4,
+            6.95
+          ],
+          [
+            2.4,
+            5.65
+          ]
+        ]
+      },
+      "queued": 6,
+      "max_wait_s": 54.4
+    }
+  ]
+}

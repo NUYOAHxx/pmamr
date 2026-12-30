@@ -196,10 +196,11 @@ class ExecutionReview(TestCase):
         self.assertIn('nav2_smac_planner', params['required_packages'])
         graceful = self.check(self.draft(controller='graceful'))
         self.assertTrue(graceful['planar_compiled'])
-        self.assertIn('Graceful', graceful['blockers']['controller'])
-        self.assertFalse(graceful['navigation'])
+        self.assertTrue(graceful['formal_projected'])
+        self.assertNotIn('controller', graceful['blockers'])
         self.assertIn('robot01', graceful['planar_parameters'])
-        self.assertIn('重采样', graceful['blockers']['navigation_robot01'])
+        self.assertEqual(graceful['navigation'][0]['tree'], 'graceful.xml')
+        self.assertIn('mrp_resample_goal_bt_node', graceful['navigation'][0]['required_packages'])
 
     def test_graceful_needs_a_runtime_path_sample_before_follow(self):
         from tools.nav2_planar import sample_final_segment
@@ -226,8 +227,7 @@ class ExecutionReview(TestCase):
         self.assertIs(path[-1], endpoint)
         self.assertAlmostEqual(path[1].pose.position.x, 1. - 1.2 * radius)
         self.assertFalse(sample_final_segment(path, radius))
-        with self.assertRaisesRegex(ValueError, 'Graceful'):
-            course.formal_navigation(dict(navigation=dict(controller='graceful')), MODELS['differential'])
+        self.assertIn('MrpResampleGoal', course.formal_tree(dict(navigation=dict(controller='graceful'), nav_tuning={'goal_xy_m': .001})))
 
     def test_nmpc_handoff_is_not_a_formal_direct_goal_tolerance(self):
         for planner in ('navfn', 'lattice', 'smac'):
@@ -713,7 +713,7 @@ class FormalSitePreflight(TestCase):
                 (dict(source='unregistered'), '来源'),
                 (dict(missing_goal=True), '未放置'),
                 (dict(goal=[5., 6., .001]), '固定终点'), (dict(controller='mppi'), '控制器'),
-                (dict(drive_rise_ms=10), 'drive_rise_ms'), (dict(controller='graceful'), 'Graceful'),
+                (dict(drive_rise_ms=10), 'drive_rise_ms'), (dict(controller='graceful'), '规划器或控制器'),
                 (dict(link_grid_goal=True), 'link_grid_goal'), (dict(static_clearance_m=.099), '100 mm'),
                 (dict(keepouts=[[2., 1., 3., 2.]]), '禁行区'), (dict(nav_tuning=dict(goal_xy_m=.003)), '导航参数')]:
             self.metadata(**change)
@@ -731,8 +731,7 @@ class FormalSitePreflight(TestCase):
                 (dict(precision_stop=True), '精停'), (dict(fleet=dict(precision_stop=True)), '精停'),
                 (dict(auto_channel=dict(formal_acceptance=False)), '自动通道'),
                 (dict(comparison=dict(precision_stop=True)), '精停'),
-                (dict(entry_mm=200), '退站'), (dict(arrival_profile=nav.POINT_ARRIVAL), '0.01 mm'),
-                (dict(navigation=dict(controller='graceful')), '重采样')]:
+                (dict(entry_mm=200), '退站'), (dict(arrival_profile=nav.POINT_ARRIVAL), '0.01 mm')]:
             with self.subTest(reason=reason), patch.dict(settings, override), self.assertRaisesRegex(ValueError, reason):
                 course.formal_parameters(self.case)
         with patch.dict(self.case.assets, {'site_yaml': self.case.assets['map_yaml'],

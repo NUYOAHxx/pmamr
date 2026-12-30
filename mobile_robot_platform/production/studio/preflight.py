@@ -28,7 +28,10 @@ def _navigation_packages(settings, model):
     """Mirror FollowPath selection without regenerating a historical parameter file."""
     choice = course.formal_navigation(settings, model)
     controller = choice["controller"]
-    packages = {PLANNER_PACKAGES[choice["planner"]], CONTROLLER_PACKAGES[controller]}
+    packages = {PLANNER_PACKAGES[choice["planner"]],
+                ('nav2_graceful_controller' if controller == 'graceful' else CONTROLLER_PACKAGES[controller])}
+    if controller == 'graceful':
+        packages.add('mrp_resample_goal_bt_node')
     # NmpcController always loads MPPI for cruise, even without a terminal override.
     if controller == "nmpc":
         packages.add(CONTROLLER_PACKAGES["mppi"])
@@ -65,8 +68,6 @@ def execution_blockers(draft, *, matrix=False, for_acceptance=True):
         errors['continuous_terminal'] = '正式行为树尚未接入平台连续末段收敛，不能按二维默认行为签收'
     fleet = draft.fleet_plan if draft.mode == 'fleet' else None
     profiles = fleet.profiles if fleet and fleet.profiles else [draft]
-    if any(p.controller == 'graceful' for p in profiles):
-        errors['controller'] = 'Graceful 需要二维路径重采样，正式行为树不支持'
     if draft.mode == 'fleet':
         if for_acceptance and fleet:
             errors['fleet_scans'] = ACCEPTANCE_ONLY['fleet_scans']
