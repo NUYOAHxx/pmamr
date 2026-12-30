@@ -171,6 +171,7 @@ class Draft(VehicleProfile):
     # None keeps legacy automatic behaviour (docking stations / adaptive gates only).
     # True or False explicitly runs or skips the post-navigation precision stage for every segment.
     precision_stop: bool | None = None
+    platform_continuous: bool = Field(default=True, strict=True)
     # Optional per-project override of the site static clearance / expanded outline (m).
     # None keeps the course.json clearance_m.static value.
     static_clearance_m: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
@@ -208,6 +209,29 @@ class Draft(VehicleProfile):
         if self.precision_stop and (machine or tour):
             return 250
         return None
+
+    def continuous_arrival_options(self, model, *, resolution=None):
+        """Platform terminal convergence for the ordinary precision-off point contract.
+
+        This is deliberately limited to a free single destination. Station, route,
+        and fleet jobs have their own entry, occupancy, and release contracts.
+        """
+        if (self.arrival_profile() != POINT_ARRIVAL
+                or not self.single_goal
+                or not getattr(self, 'platform_continuous', True)
+                or self.hybrid_approach or self.align_before_goal
+                or self.controller not in ('rpp', 'dwb', 'mppi')):
+            return {}
+        if self.controller == 'rpp':
+            return dict(rpp_center_budget=1, rpp_approach_mps=.009,
+                        rpp_rotate_speed=.3, rpp_rotate_accel=.45,
+                        goal_angular_rps=.015, rpp_approach_dist_m=.2,
+                        rpp_speed_mps=.45, goal_stopped=1)
+
+        return dict(terminal_range_m=.2, goal_stopped=1,
+                    goal_linear_mps=.0001, goal_angular_rps=.002,
+                    terminal_position_gain=1.5, terminal_heading_gain=4.)
+
 
     def arrival_defaults(self, model, *, resolution=None):
         """Handoff and point checker defaults. Explicit overrides take precedence."""
@@ -283,7 +307,11 @@ class Draft(VehicleProfile):
         return dict(goal_xy_m=HANDOFF_XY_M, goal_yaw_rad=HANDOFF_YAW_RAD)
 
     def planar_options(self, model, *, resolution=None):
+        # Resolve site settings only when building a run. Never persist a
+        # derived cell size as a user override. Frozen packets stay numeric.
         options = self.arrival_defaults(model, resolution=resolution) | self.navigation_options(resolution=resolution)
+        if getattr(self, 'platform_continuous', True):
+            options.update(self.continuous_arrival_options(model, resolution=resolution))
         # Explicit controller limits and path reserves are independent of
         # the final, versioned body-centre check. Presets inherit defaults.
         options.update(self.precision_handoff(model))
@@ -884,6 +912,8 @@ class Projects:
             else:
                 from .usd_slice import point_case
                 case = point_case(path, raw)
+        if draft.arrival_profile() and draft.single_goal:
+            case.settings['nav_tuning'] = draft.planar_options(case.model, resolution=case.planning_grid.resolution)
         from vehicle_core.sensor_coverage import coverage
         from vehicle_core.nav_config import nav_parameters, safety_configuration
         safety = safety_configuration(case.model,case.settings,vehicle_profile(case.model,case.settings))

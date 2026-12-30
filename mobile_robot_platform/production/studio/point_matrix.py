@@ -89,10 +89,10 @@ def convergence_options(strategy):
     """Continuous navigation only. No correction after action return."""
     if strategy['controller'] == 'rpp':
         return dict(rpp_center_budget=1, rpp_approach_mps=.009, rpp_rotate_speed=.3,
-                    rpp_rotate_accel=.45, goal_angular_rps=.015, rpp_approach_dist_m=.5,
+                    rpp_rotate_accel=.45, goal_angular_rps=.015, rpp_approach_dist_m=.2,
                     rpp_speed_mps=.45, goal_stopped=1)
     if strategy['controller'] in ('dwb', 'mppi'):
-        return dict(terminal_range_m=.85, goal_stopped=1, goal_linear_mps=.0001,
+        return dict(terminal_range_m=.2, goal_stopped=1, goal_linear_mps=.0001,
                     goal_angular_rps=.002, terminal_position_gain=1.5, terminal_heading_gain=4.)
     return {}
 
@@ -107,10 +107,10 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, s
     # and let Draft resolve phase-specific goal tolerances just as Studio does.
     precision = mode == 'on' or (mode == 'strategy' and strategy['precision_stop'])
     options = dict(strategy['nav_tuning'], local_resolution_m=.025)
+    platform_continuous = mode == 'off' or (mode == 'strategy' and not strategy['precision_stop'])
     link = False
-    if strategy.get('converge') and mode == 'off':
+    if platform_continuous:
         from vehicle_core.nav_config import uses_smac_hybrid
-        options.update(convergence_options(strategy))
         link = planner in ('smac', 'smac2d') and not uses_smac_hybrid(MODELS[model], strategy)
     if mode == 'direct' and controller != 'nmpc':
         # Compare controllers without either the optional continuous adapter or post-stop correction.
@@ -118,6 +118,7 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, s
         options = {k: v for k, v in options.items() if not k.startswith('terminal_')}
     draft = Draft.model_validate(dict(name='fab_map_true 25 mm' if scene == 'site' else 'FAB GT 25 mm', source=source,
         model=model, vehicle_source='design', **vehicle_options({} if vehicle is None else vehicle),
+        platform_continuous=platform_continuous,
         static_clearance_m=.1, layout=new_fab_layout() if scene == 'fab' else None,
         start=[sx, sy, math.radians(heading)], goal=[x, y, math.radians(degrees)], single_goal=True,
         planner=planner, controller=controller, nav_tuning=options, precision_stop=precision, link_grid_goal=link))
@@ -262,7 +263,8 @@ def trial(store, name, strategy, site, mode, vehicle, repeat, out, domain, *, ch
                mode=mode, scene=scene, site=site, start=point_start(scene, site), goal=GOALS[site],
                repeat=repeat, vehicle=vehicle)
     key = '-'.join([name, row['planner'], row['controller'], mode, site, str(repeat)])
-    if strategy.get('converge') and mode == 'off':
+    platform_continuous = mode == 'off' or (mode == 'strategy' and not strategy['precision_stop'])
+    if platform_continuous:
         key += '-continuous'
         row['continuous_navigation'] = True
     if stress:
@@ -318,7 +320,7 @@ def main():
     parser.add_argument('--axis-weight', type=float, help='use one controller type and --travel-mode 0')
     parser.add_argument('--vehicle', type=json.loads, default={},
                         help='JSON with optional size (mm), speed (m/s), motion, structure as in Studio Draft')
-    parser.add_argument('--converge', action='store_true', help='test continuous terminal control and checked grid links in off mode')
+    parser.add_argument('--converge', action='store_true', help='兼容旧脚本，关闭精停默认启用连续末段收敛')
     parser.add_argument('--repeat', type=int, default=1)
     parser.add_argument('--check', action='store_true', help='compile and preflight only')
     args = parser.parse_args()

@@ -46,6 +46,8 @@ ACCEPTANCE_ONLY = {
     'auto_channel': '二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收',
     'fleet_scans': '二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据',
     'arrival_limits': '二维普通点任务判据（新版 1 mm、1°，旧版 3 mm、3°），不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测',
+    'continuous_terminal': '关闭精停的二维连续末段尚未接入正式行为树，不能代替正式运行签收',
+
 }
 
 
@@ -59,6 +61,8 @@ def execution_blockers(draft, *, matrix=False, for_acceptance=True):
                 'straighten_pivot', 'link_grid_goal', 'hybrid_approach'):
         if getattr(draft, key):
             errors[key] = f'正式运行不能执行二维预演选项 {key}'
+    if getattr(draft, 'platform_continuous', True) and draft.arrival_profile():
+        errors['continuous_terminal'] = '正式行为树尚未接入平台连续末段收敛，不能按二维默认行为签收'
     fleet = draft.fleet_plan if draft.mode == 'fleet' else None
     profiles = fleet.profiles if fleet and fleet.profiles else [draft]
     if any(p.controller == 'graceful' for p in profiles):

@@ -46,7 +46,15 @@ class Site33(TestCase):
             d.precision_stop = False
             self.assertNotIn('path_xy_reserve_m', options())
 
-    def test_station_profile_is_independent(self):
+    def test_default_point_uses_continuous_terminal(self):
+        d = Draft.model_construct(mode='single', single_goal=True, precision_stop=False,
+                                  controller='dwb', planner='navfn', nav_tuning={})
+        options = d.planar_options(MODELS['differential'], resolution=.025)
+        self.assertEqual(options['terminal_range_m'], .2)
+        self.assertTrue(options['goal_stopped'])
+        d.platform_continuous = False
+        self.assertNotIn('terminal_range_m', d.planar_options(MODELS['differential'], resolution=.025))
+
         def slowdown(catalog):
             return next(s['nav_tuning']['graceful_slowdown_m'] for s in catalog(MODELS['mecanum'])
                         if s['planner'] == 'smac' and s['controller'] == 'graceful')

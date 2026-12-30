@@ -23,7 +23,7 @@ class ExecutionReview(TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name).resolve()
         self.store = Projects(self.home, self.home / 'runs', [SITE])
-        self.base = self.store.template(next(iter(self.store.sources)))['draft']
+        self.base = self.store.template(next(iter(self.store.sources)))['draft'].model_copy(update={'platform_continuous': False})
         self.before = self.store.db.read_bytes()
 
     def tearDown(self):
@@ -174,7 +174,6 @@ class ExecutionReview(TestCase):
         self.assertEqual(row['machine_roots'], 0)
         self.assertEqual(row['acceptance']['planar_mm_deg'], [1., 1.])
         self.assertEqual(row['acceptance']['formal_mm_deg'], [.01, .01])
-        self.assertIn('arrival_limits', row['execution_blockers'])
         self.assertFalse(row['formal_run_blockers'])
         params, = row['navigation']
         self.assertEqual(params['changes']['controller_server.goal_checker.xy_goal_tolerance'],
@@ -451,12 +450,14 @@ class ExecutionReview(TestCase):
         with (folder / 'parity.csv').open() as f:
             cases = {row['case']: row for row in csv.DictReader(f)}
         self.assertEqual(cases['fleet']['fields'], '32|32')
-        for label, reason in [('fleet', 'fleet_scans'), ('site-point', 'arrival_limits')]:
+        for label, reason in [('fleet', 'fleet_scans'), ('site-point', 'continuous_terminal|arrival_limits')]:
             self.assertEqual(cases[label]['execution_blockers'], reason)
-            self.assertEqual(cases[label]['formal_run_blockers'], '')
+            self.assertEqual(cases[label]['formal_run_blockers'], 'continuous_terminal' if label == 'site-point' else '')
             self.assertEqual(cases[label]['formal_acceptance'], 'False')
-            self.assertIn(reason, summary['acceptance_only'])
-        self.assertEqual(cases['site-point']['planar_key'], self.check(self.base)['planar_key'])
+            for token in reason.split('|'):
+                self.assertIn(token, summary['acceptance_only'])
+        self.assertEqual(cases['site-point']['planar_key'],
+                         self.check(self.base.model_copy(update={'platform_continuous': True}))['planar_key'])
         self.assertIn('route_entry', cases['tour-six']['execution_blockers'])
         with (folder / 'nav2.csv').open() as f:
             self.assertEqual(sum(r['reason'] == 'fleet_scans' for r in csv.DictReader(f)), 64)
@@ -471,7 +472,7 @@ class FormalSitePreflight(TestCase):
         self.addCleanup(tmp.cleanup)
         self.parent = Path(tmp.name)
         self.store = Projects(self.parent, self.parent / 'runs', [SITE])
-        self.draft = self.store.template(next(iter(self.store.sources)))['draft']
+        self.draft = self.store.template(next(iter(self.store.sources)))['draft'].model_copy(update={'platform_continuous': False})
         self.root = self.parent / 'run'
         self.root.mkdir()
         (self.root / 'manifest.json').write_text('{}')

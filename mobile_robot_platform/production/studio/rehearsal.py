@@ -9,7 +9,7 @@ import tempfile
 import zlib
 
 from vehicle_core.model import Pose
-from vehicle_core.nav_config import arrival_limits, nav_parameters, navigation_identity
+from vehicle_core.nav_config import POINT_ARRIVAL, arrival_limits, nav_parameters, navigation_identity
 from . import routes, scenes
 
 
@@ -311,8 +311,10 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
                         and float(follow.get('terminal_range', 0)) > 0)
         # A reproducible sensitivity test, not a measured device specification.
         disturbance = dict(sigma_mm=10, delay_ms=100, loss_pct=5, seed=42) if stress else None
+        continuous_terminal = bool(draft.platform_continuous and profile == POINT_ARRIVAL
+                                   and (options.get('terminal_range_m') or options.get('rpp_center_budget')))
         data = dict(navigation_identity=identity, station_flags=station_flags, disturbance=disturbance, vehicle=raw['vehicle'], settings=settings, start=raw['start_center_map'],
-                    stops=stops, entries=entries, continuous=bool(draft.route), precision_stop=precision_stop,
+                    stops=stops, entries=entries, continuous=bool(draft.route), continuous_terminal=continuous_terminal, precision_stop=precision_stop,
                     width=grid.width, height=grid.height, origin=grid.origin, resolution=grid.resolution,
                     cells=base64.b64encode(zlib.compress(grid.data, 1)).decode('ascii'))
         if draft.hybrid_approach in ('corridor', 'turn'):

@@ -171,6 +171,8 @@ class PresetCriteria(TestCase):
             expected = (.001, radians(1))
             if row['model'] == 'differential' and row['controller'] == 'graceful':
                 expected = (.00075, .00025 / abs(self.diff.center_x))
+            elif row['controller'] == 'rpp':
+                expected = (.0005, .004166)
             self.assertEqual((row['point_off_checker_xy_m'], row['point_off_checker_yaw_rad']), expected)
             self.assertEqual((row['point_on_final_xy_m'], row['point_on_final_yaw_rad']), nav.arrival_limits())
         self.assertFalse(nav.within_target(.003, radians(3)))

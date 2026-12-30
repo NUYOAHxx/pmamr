@@ -311,12 +311,12 @@ function NavigationWorkbench({
           {props.member && !isolated && !touring && <p className="strategyNote arrivalRule">
             全队预演支持 2–4 辆车点到点任务。{supportsFleetPrecision(projectDraft) && (projectDraft.fleet_plan?.precision_stop
               ? '全队精停开启，各车导航达标后独立精停。'
-              : '全队精停默认关闭，当前不追加精停。')}
-            当前单车草稿精停{d.precision_stop ? '开启' : '关闭'}，切换组合时可能采用该组合的预设。全队开关不改写单车。每车最终中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳至少 0.5 秒。
+              : '全队精停关闭，按车队交通与停稳合同运行，普通单点连续末段只适用于单车自由目的地。')}
+            当前单车草稿精停{d.precision_stop ? '开启' : '关闭'}，关闭时普通单点默认使用 Nav2 原生导航 + 平台连续末段收敛。切换组合时可能采用该组合的预设。全队开关不改写单车。每车最终中心误差 ≤ 0.01 mm，航向误差 ≤ 0.01°，连续停稳至少 0.5 秒。
             {(d.hybrid_approach || d.align_before_goal || d.link_grid_goal || d.straighten_pivot) && '单车草稿的路径实验已保留，不参与车队预演。'}
           </p>}
           {generated && (!props.member || isolated) && <p className="strategyNote arrivalRule">
-            {generated.arrival_profile ? '关闭精停 · 普通到位' : '最终到位'} · 车身中心 / 航向 ≤ {pointArrivalText(generated.arrival_mm, generated.arrival_yaw_rad, generated.arrival_profile)}，连续停稳至少 0.5 秒，静态净距至少 100 mm。
+            {generated.arrival_profile ? '关闭精停 · Nav2 原生导航 + 平台连续末段收敛' : '最终到位'} · 车身中心 / 航向 ≤ {pointArrivalText(generated.arrival_mm, generated.arrival_yaw_rad, generated.arrival_profile)}，连续停稳至少 0.5 秒，静态净距至少 100 mm。
           </p>}
           {!props.member && t.site && generated?.arrival_profile === 'point-1mm-v2' && !d.align_before_goal && !d.hybrid_approach &&
             !values.terminal_range_m && !values.rpp_center_budget && !values.path_xy_reserve_m && !values.path_yaw_reserve_rad &&
@@ -325,13 +325,13 @@ function NavigationWorkbench({
             <section className="terminalCard">
               <strong>普通单点 · 末段试验</strong>
               <p>{d.controller === 'rpp' ? '按车身中心分配误差，降低 RPP 接近速度。' :
-                '保留巡航控制器，在 0.85 m 内满足条件时转入自研末段跟踪。结果须与纯 Nav2 分列。'}
+                '保留巡航控制器，在 0.2 m 内满足条件时转入自研末段跟踪。平台默认启用，结果仍须与纯 Nav2 对照分列。'}
                 {canLink && ' 同时启用 Smac 2D 末段补线，保留原路径和净距检查。'}
                 仅在现场图直线补测，应用将覆盖相关参数，可撤销。到站精停保持关闭。</p>
               <button type="button" onClick={() => edit({ link_grid_goal: canLink, nav_tuning: d.controller === 'rpp'
                 ? { ...values, rpp_center_budget: 1, rpp_approach_mps: .009, rpp_rotate_speed: .3,
-                    rpp_rotate_accel: .45, goal_angular_rps: .015, rpp_approach_dist_m: .5, rpp_speed_mps: .45, goal_stopped: 1 }
-                : { ...values, terminal_range_m: .85, goal_stopped: 1, goal_linear_mps: .0001,
+                    rpp_rotate_accel: .45, goal_angular_rps: .015, rpp_approach_dist_m: .2, rpp_speed_mps: .45, goal_stopped: 1 }
+                : { ...values, terminal_range_m: .2, goal_stopped: 1, goal_linear_mps: .0001,
                     goal_angular_rps: .002, terminal_position_gain: 1.5, terminal_heading_gain: 4 } })}>
                 {d.controller === 'rpp' ? '应用 RPP 减速参数' : '试用连续末段跟踪'}
               </button>

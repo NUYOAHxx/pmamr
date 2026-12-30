@@ -1,0 +1,1426 @@
+{
+  "contract": "point-1mm-v2",
+  "mode": "off",
+  "platform_behavior": "nav2-native-plus-continuous-terminal",
+  "handoff_m": 0.2,
+  "scene": "fab_map_true 25 mm",
+  "start": [
+    1.5,
+    6,
+    0
+  ],
+  "goal": [
+    5,
+    6,
+    0
+  ],
+  "unique_cases": 49,
+  "passed": 45,
+  "categories": {
+    "passed": 45,
+    "105": 4
+  },
+  "cases": [
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.45588809613774106,
+        "yaw_deg": 0.016382219789539892
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_goal_forward_m": 0.02,
+        "dwb_path_forward_m": 0.02,
+        "dwb_goal_dist_scale": 42.0,
+        "dwb_forward_ratio": 0.65,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.43699058575892147,
+        "yaw_deg": 2.881088804392393e-06
+      },
+      "tuning": {
+        "goal_xy_m": 0.00075,
+        "goal_yaw_rad": 0.0020833333333333333,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "mppi",
+      "category": "105",
+      "failures": [
+        "follow_path: 105 status=6  {'cmd_vel_nav': 420, 'cmd_vel_smoothed': 635, 'cmd_vel': 635} x=5.117687215848971",
+        "Navigation success not confirmed"
+      ],
+      "navigation": {
+        "center_mm": 45.03019862484416,
+        "yaw_deg": 0.22355763495521946
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.08,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "lattice",
+      "controller": "rpp",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.016517620590729035,
+        "yaw_deg": 1.6884294211221109e-07
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "local_resolution_m": 0.025,
+        "rpp_center_budget": 1,
+        "rpp_approach_mps": 0.009,
+        "rpp_rotate_speed": 0.3,
+        "rpp_rotate_accel": 0.45,
+        "goal_angular_rps": 0.015,
+        "rpp_approach_dist_m": 0.5,
+        "rpp_speed_mps": 0.45,
+        "goal_stopped": 1
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.45042466987747226,
+        "yaw_deg": 0.025557725276889785
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_goal_forward_m": 0.02,
+        "dwb_path_forward_m": 0.02,
+        "dwb_goal_dist_scale": 42.0,
+        "dwb_forward_ratio": 0.65,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.42390393065212373,
+        "yaw_deg": 5.041866890756489e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.00075,
+        "goal_yaw_rad": 0.0020833333333333333,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "mppi",
+      "category": "105",
+      "failures": [
+        "follow_path: 105 status=6  {'cmd_vel_nav': 453, 'cmd_vel_smoothed': 684, 'cmd_vel': 684} x=5.117770894297082",
+        "Navigation success not confirmed"
+      ],
+      "navigation": {
+        "center_mm": 47.859951236884086,
+        "yaw_deg": 0.21612423083721646
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.08,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "navfn",
+      "controller": "rpp",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.09518004164469994,
+        "yaw_deg": 3.4956681201740695e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "local_resolution_m": 0.025,
+        "rpp_center_budget": 1,
+        "rpp_approach_mps": 0.009,
+        "rpp_rotate_speed": 0.3,
+        "rpp_rotate_accel": 0.45,
+        "goal_angular_rps": 0.015,
+        "rpp_approach_dist_m": 0.5,
+        "rpp_speed_mps": 0.45,
+        "goal_stopped": 1
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.43297625090636616,
+        "yaw_deg": 0.026208877384395382
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_goal_forward_m": 0.02,
+        "dwb_path_forward_m": 0.02,
+        "dwb_goal_dist_scale": 42.0,
+        "dwb_forward_ratio": 0.65,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4266839724651642,
+        "yaw_deg": 1.914542545729778e-06
+      },
+      "tuning": {
+        "goal_xy_m": 0.00075,
+        "goal_yaw_rad": 0.0020833333333333333,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "hybrid_forward": 1.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "angle_quantization_bins": 360.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "mppi",
+      "category": "105",
+      "failures": [
+        "follow_path: 105 status=6  {'cmd_vel_nav': 411, 'cmd_vel_smoothed': 621, 'cmd_vel': 621} x=5.117583770240679",
+        "Navigation success not confirmed"
+      ],
+      "navigation": {
+        "center_mm": 39.94530149172473,
+        "yaw_deg": 0.23750735725627664
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.08,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac",
+      "controller": "rpp",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.19082103359215297,
+        "yaw_deg": 1.6102294741815877e-07
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "hybrid_forward": 1.0,
+        "local_resolution_m": 0.025,
+        "rpp_center_budget": 1,
+        "rpp_approach_mps": 0.009,
+        "rpp_rotate_speed": 0.3,
+        "rpp_rotate_accel": 0.45,
+        "goal_angular_rps": 0.015,
+        "rpp_approach_dist_m": 0.5,
+        "rpp_speed_mps": 0.45,
+        "goal_stopped": 1
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4810298827506963,
+        "yaw_deg": 0.016093225825623003
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_goal_forward_m": 0.02,
+        "dwb_path_forward_m": 0.02,
+        "dwb_goal_dist_scale": 42.0,
+        "dwb_forward_ratio": 0.65,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.42777521192764234,
+        "yaw_deg": 6.772190626430852e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.00075,
+        "goal_yaw_rad": 0.0020833333333333333,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "mppi",
+      "category": "105",
+      "failures": [
+        "follow_path: 105 status=6  {'cmd_vel_nav': 421, 'cmd_vel_smoothed': 637, 'cmd_vel': 637} x=5.117846429753905",
+        "Navigation success not confirmed"
+      ],
+      "navigation": {
+        "center_mm": 50.05942308207027,
+        "yaw_deg": 0.21065996744435223
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.08,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "differential",
+      "planner": "smac2d",
+      "controller": "rpp",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.029992710206022247,
+        "yaw_deg": 4.941260165438937e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "local_resolution_m": 0.025,
+        "rpp_center_budget": 1,
+        "rpp_approach_mps": 0.009,
+        "rpp_rotate_speed": 0.3,
+        "rpp_rotate_accel": 0.45,
+        "goal_angular_rps": 0.015,
+        "rpp_approach_dist_m": 0.5,
+        "rpp_speed_mps": 0.45,
+        "goal_stopped": 1
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.6798210139935769,
+        "yaw_deg": 0.04662808457934202
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5811467257260784,
+        "yaw_deg": 6.145904812483631e-10
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.6140623539024086,
+        "yaw_deg": 0.047353032010332474
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.12,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "lattice",
+      "controller": "nmpc",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.63644585377081,
+        "yaw_deg": 0.8491310306461503
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.6375643618113774,
+        "yaw_deg": 0.04605972833944509
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5840194382936793,
+        "yaw_deg": 3.6726635285357076e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.6158976461089862,
+        "yaw_deg": 0.04707949108949098
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 25.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.18,
+        "mppi_iterations": 1.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 1.0,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "navfn",
+      "controller": "nmpc",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.7568907640024202,
+        "yaw_deg": 0.07086650173980744
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.3135488649465509,
+        "yaw_deg": 0.04072291116290064
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5559725325469376,
+        "yaw_deg": 4.897191920341238e-10
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "hybrid_forward": 1.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "angle_quantization_bins": 360.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5150017803074722,
+        "yaw_deg": 0.04282790660605986
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 25.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.18,
+        "mppi_iterations": 1.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.08,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac",
+      "controller": "nmpc",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.3761023591452263,
+        "yaw_deg": 0.4248045891921873
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "dual_steer",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5987296284176902,
+        "yaw_deg": 6.21214372534154e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.45431109050828555,
+        "yaw_deg": 2.3515518995235935e-08
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5631057372879085,
+        "yaw_deg": 2.8585063965060295e-06
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "lattice",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.46682161760818464,
+        "yaw_deg": 0.00030153532733351003
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.12,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4583658224118317,
+        "yaw_deg": 2.6424412389729746e-09
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.570799197389909,
+        "yaw_deg": 3.721113334297186e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "navfn",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4575338551389474,
+        "yaw_deg": 0.002358495603860139
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 1.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.44242022062598285,
+        "yaw_deg": 5.135113196041938e-10
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5798859659607118,
+        "yaw_deg": 2.876136399067057e-06
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "hybrid_forward": 1.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "angle_quantization_bins": 360.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.44551523616156646,
+        "yaw_deg": 0.0006508301234974934
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.12,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "mecanum",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5483310912199195,
+        "yaw_deg": 6.33916400600336e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4507533367337295,
+        "yaw_deg": 5.09990810102999e-10
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5888541659152827,
+        "yaw_deg": 9.49614886562051e-07
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "lattice",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4471733851465825,
+        "yaw_deg": 4.35958855113773e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.12,
+        "travel_mode": 0.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.44648095211265376,
+        "yaw_deg": 1.0114800646677156e-08
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5616401285576869,
+        "yaw_deg": 4.0790648379276166e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "navfn",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.4475546364989344,
+        "yaw_deg": 0.001294724456413293
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 1.0,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "dwb",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.43692023924220647,
+        "yaw_deg": 1.635715575164599e-09
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "dwb_forward_ratio": 0.5,
+        "dwb_goal_dist_scale": 36.0,
+        "dwb_obstacle_scale": 0.12,
+        "dwb_goal_forward_m": 0.05,
+        "dwb_path_forward_m": 0.05,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5581061787566903,
+        "yaw_deg": 1.9075729082500942e-06
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "hybrid_forward": 1.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "angle_quantization_bins": 360.0,
+        "local_resolution_m": 0.025
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac",
+      "controller": "mppi",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.45102372784926253,
+        "yaw_deg": 0.0001886461038266966
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "travel_mode": 0.0,
+        "mppi_goal_weight": 35.0,
+        "mppi_goal_angle_weight": 7.0,
+        "mppi_temperature": 0.16,
+        "mppi_iterations": 2.0,
+        "mppi_cost_weight": 0.5,
+        "mppi_goal_angle_distance": 0.12,
+        "local_resolution_m": 0.025,
+        "terminal_range_m": 0.2,
+        "goal_stopped": 1,
+        "goal_linear_mps": 0.0001,
+        "goal_angular_rps": 0.002,
+        "terminal_position_gain": 1.5,
+        "terminal_heading_gain": 4.0
+      }
+    },
+    {
+      "model": "orthogonal_omni",
+      "planner": "smac2d",
+      "controller": "graceful",
+      "category": "passed",
+      "failures": [],
+      "navigation": {
+        "center_mm": 0.5614343932358021,
+        "yaw_deg": 6.184525707200534e-05
+      },
+      "tuning": {
+        "goal_xy_m": 0.001,
+        "goal_yaw_rad": 0.017453292519943295,
+        "goal_stopped": 1.0,
+        "goal_linear_mps": 1e-06,
+        "smoothing_hz": 100.0,
+        "progress_radius_m": 0.005,
+        "progress_timeout_s": 20.0,
+        "max_planning_time": 8.0,
+        "graceful_min_m": 0.15,
+        "graceful_max_m": 0.45,
+        "graceful_slowdown_m": 0.32,
+        "graceful_yaw_rps": 0.8,
+        "graceful_min_yaw": 1e-06,
+        "graceful_rotation_scale": 2.0,
+        "graceful_initial_yaw": 0.42,
+        "graceful_final_rotation": 1.0,
+        "graceful_control_hz": 50.0,
+        "travel_mode": 2.0,
+        "local_resolution_m": 0.025
+      }
+    }
+  ]
+}
