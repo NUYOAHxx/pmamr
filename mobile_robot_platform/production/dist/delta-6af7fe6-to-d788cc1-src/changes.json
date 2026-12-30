@@ -1,0 +1,111 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "6af7fe6f64e261ae7d621159cd9b25cab0bbc4e0",
+    "target": "d788cc12618a2228112ba0df4795c18d675a68ec",
+    "base_tree": "fab4b1427b02e83f5c095c27cb5b67235677e270",
+    "target_tree": "016cc6780d63e123271f2d3d2b79dba3975eaf85",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "A",
+      "path": "configs/nav2/graceful.xml",
+      "before": null,
+      "after": [
+        "100644",
+        682,
+        "4ef477cfd8fc805b9e98fff5f04316004f400ce081dbceef609387c713ee6539"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site35/README.md",
+      "before": null,
+      "after": [
+        "100644",
+        2505,
+        "2cf2935f360ed72dab9b37fa48b9212a33d6cfd45c847dc8989656338517d8d0"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site35/interlock-stress.json",
+      "before": null,
+      "after": [
+        "100644",
+        6547,
+        "540a9de062093c2c905130c78ffb9283b23033f349b0c692ef56c666c7450ec0"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/studio/site35/report.html",
+      "before": null,
+      "after": [
+        "100644",
+        1051,
+        "1a9c5f8a235020e208725ce1d0ce988f9d6d483644f18699ff2dd522105eb637"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/preflight.py",
+      "before": [
+        "100644",
+        21633,
+        "22250da8d1c8624ec4acb688c7f7cf89ac16b1c5b0151f9f294a0bbc842e5628"
+      ],
+      "after": [
+        "100644",
+        21639,
+        "d7276a2e435615a4427fbc23dd00c1c837914bd8a9a6614c104dcb15e6bcbdd4"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_execution_review.py",
+      "before": [
+        "100644",
+        57460,
+        "2401cd0edb47f7934fd8487e666b8822de777b78ea3193743d52c9eab5119a94"
+      ],
+      "after": [
+        "100644",
+        57459,
+        "209c3498a83794a34783e0f47faad201b6c7a4f36d1d4a8da1eb2212e602b72d"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/course.py",
+      "before": [
+        "100644",
+        39873,
+        "b2732460e05ed796e251030522b9e25a014bf946e4bf87323929a6929e576179"
+      ],
+      "after": [
+        "100644",
+        40082,
+        "5b5fd6835b45edcb5f2b603b9b3c79657aa2f87808d171ce00e530d6f2d45a99"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/nav_config.py",
+      "before": [
+        "100644",
+        89479,
+        "400e7789c7b6b5014ab907f37485b986f1d419ca4bbc83a32fb1ebf6d093eeda"
+      ],
+      "after": [
+        "100644",
+        89585,
+        "fd4935e52031ebf2bcfc3b78e5755cfdca7cb8dfa4c0a74a062c9b89ec505342"
+      ]
+    }
+  ]
+}
