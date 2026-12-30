@@ -31,3 +31,9 @@ A 是供料车，B 是补料车。任务由四个命名工位组成，顺序为�
 ## 双车补料预演结果
 
 `fleet_tour --scenario supply --simulate-receipts` 在 Jazzy 隔离环境、ROS domain 62 完成 6 个导航段，`platform_passed=true`。B 车依次完成 pickup、wait、exchange、standby，随后 A 恢复地图目标。8 个业务事件均被记录，其中 `clear` 来源为 measured，其余来源为 simulated。每段中心误差约为 0.0000 mm 量级，连续停稳约 0.500 s，最大采样间隔约 18.2–26.5 ms。完整摘要见 `supply-simulated-summary.json`。这仍是模拟业务回执，不能代表真实物料交付。
+
+## 足迹口径诊断补充
+
+差异来自坐标语义和编译入口，而不是把 100 mm 改成更小。`site_stations` 返回的是搜索器使用的工位基准姿态，搜索过程在该基准上直接做 `footprint_free`、入口/退站和扫掠检查。把该姿态直接当作自由点目标交给 `point_matrix` 时，`course` 会按自由点目标的另一套车体目标检查，再叠加自由点的目标模型约束，出现约 49–87 mm 的可外扩量，因而在启动 Nav2 前拒绝。将基准姿态错误地转换成车身中心会更差，已撤销该尝试。
+
+正确入口是 `site_matrix` 的站点编译路径。它保持搜索器冻结的工位语义和逐站路由，再执行同一套项目检查、导航和逐帧验收。当前逐站 runner 已从 A1 开始运行，旧自由点阻断数据没有计入矩阵。最终统计必须等待该 runner 的所有逐站原始记录完成后生成。

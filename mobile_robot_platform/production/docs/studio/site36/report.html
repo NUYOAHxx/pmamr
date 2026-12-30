@@ -5,3 +5,4 @@
 <h2>补料</h2><p>A 供料车、B 补料车，八步状态机和步骤时间线已在 Studio 展示。模拟回执可运行二维预演，人工回执明确阻止启动，真实物料仍未接入。</p>
 <h2>贴近工位矩阵状态</h2><p>尝试数据见 <a href="near-station-matrix.json">near-station-matrix.json</a>。自由点编译器在 Nav2 启动前拒绝这些工位姿态，因而本轮不把它们记为 Nav2 失败或通过。需要使用 site_matrix 的正式站点编译路径完成逐站矩阵。</p>
 <h2>双车结果</h2><p>模拟回执补料 6 段通过，数据见 <a href="supply-simulated-summary.json">supply-simulated-summary.json</a>。clear 为仿真测得清场，其余业务事件为 simulated，不能代表真实物料交付。</p>
+<h2>坐标口径诊断</h2><p>搜索器工位姿态不能直接塞入自由点目标。自由点编译器使用另一套目标足迹语义，出现约 49–87 mm 外扩量后在 Nav2 启动前阻断。正确路径是保持搜索器冻结的工位语义并使用 site_matrix 逐站 runner。本轮旧阻断记录不计入 Nav2 矩阵。</p>
