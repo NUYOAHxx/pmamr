@@ -48,7 +48,7 @@ def freeze(store, search=site_stations):
     return positions
 
 
-def prepare(store, positions, name, preset, mode):
+def prepare(store, positions, name, preset, mode, *, precision_stop=True):
     if mode not in ('reset', 'fwd', 'rev'):
         raise ValueError('未知的工位试验顺序')
     base = store.template(next(iter(store.sources)))['draft']
@@ -57,7 +57,7 @@ def prepare(store, positions, name, preset, mode):
     if names != (list(reversed(STATIONS)) if mode == 'rev' else list(STATIONS)):
         raise ValueError('八个工位必须按标注顺序编号')
     draft = Draft.model_validate(dict(base.model_dump(), model=name, planner=preset['planner'],
-        controller=preset['controller'], precision_stop=True, single_goal=False, stops=stops,
+        controller=preset['controller'], precision_stop=precision_stop, single_goal=False, stops=stops,
         route=None if mode == 'reset' else dict(ids=names),
         nav_tuning={k:v for k,v in preset['nav_tuning'].items() if k != 'local_resolution_m'}))
     view, data, model = compile_project(store, draft)
@@ -93,7 +93,8 @@ def inspect(path, record, packet, model):
     if type(record.get('exit_code')) is not int:
         raise ValueError(f'{path.name}: 缺少进程退出码')
     row = result(path, record['exit_code'], 'project', nav['planner'], nav['controller'],
-                 packet['settings']['nav_tuning'], model=model.name, precision=True)
+                 packet['settings']['nav_tuning'], model=model.name,
+                 precision=bool(packet['settings'].get('precision_stop', True)))
     trace = json.loads(path.read_text())
     if (bool(row['passed']) != record['passed'] or trace.get('model') != model.name or
             trace.get('scene') != 'project' or trace.get('planner') != nav['planner'] or
@@ -148,7 +149,7 @@ def execute(folder, draft, key, data, domain, capacity):
     for i, (name, _) in enumerate(data['stops']):
         packet = project_leg(data, key, i)
         spec = Trial(model=draft.model, planner=draft.planner, controller=draft.controller,
-                     scene='straight', precision=True, overrides=data['settings']['nav_tuning'])
+                     scene='straight', precision=draft.precision_stop, overrides=data['settings']['nav_tuning'])
         path = folder/f'{label}-{name}.json'
         start = time.monotonic()
         try:
@@ -252,6 +253,8 @@ def main():
                      help='Explicit holonomic bend experiment, frozen tours only. Produces a new project key.')
     cli.add_argument('--positions', type=Path, help='Use a frozen survey instead of searching again')
     cli.add_argument('--domain', type=int, default=71)
+    cli.add_argument('--precision', choices=['on', 'off'], default='on',
+                     help='station contract, on uses 0.01 mm/0.01 degree and off uses platform continuous 1 mm/1 degree')
     cli.add_argument('--jobs', type=int, choices=range(1, 9), default=2)
     cli.add_argument('--audit', type=Path, help='Read-only replay of evidence into a new CSV')
     cli.add_argument('--frozen', type=Path, help='Use a site30 frozen.json tour by its full key')
@@ -288,7 +291,8 @@ def main():
             positions = json.loads(manifest.read_text())
             rows = []
             for sub, model, preset, mode in tasks(args.mode, args.pair):
-                prepared = prepare(store, positions, model, preset, mode)
+                prepared = prepare(store, positions, model, preset, mode,
+                                    precision_stop=args.precision == 'on')
                 rows.extend(dict(mode=mode, **r) for r in audit(args.out/sub, *prepared))
             export(rows, args.audit)
             return
@@ -298,7 +302,8 @@ def main():
         queue = Queue()
         for sub, model, preset, mode in tasks(args.mode, args.pair):
             (args.out/sub).mkdir(exist_ok=True)
-            queue.put((args.out/sub, prepare(store, positions, model, preset, mode)))
+            queue.put((args.out/sub, prepare(store, positions, model, preset, mode,
+                                             precision_stop=args.precision == 'on')))
         capacity = BatchCapacity(args.jobs)
 
         def lane(domain):

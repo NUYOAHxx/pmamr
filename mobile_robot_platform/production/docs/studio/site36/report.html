@@ -6,3 +6,5 @@
 <h2>贴近工位矩阵状态</h2><p>尝试数据见 <a href="near-station-matrix.json">near-station-matrix.json</a>。自由点编译器在 Nav2 启动前拒绝这些工位姿态，因而本轮不把它们记为 Nav2 失败或通过。需要使用 site_matrix 的正式站点编译路径完成逐站矩阵。</p>
 <h2>双车结果</h2><p>模拟回执补料 6 段通过，数据见 <a href="supply-simulated-summary.json">supply-simulated-summary.json</a>。clear 为仿真测得清场，其余业务事件为 simulated，不能代表真实物料交付。</p>
 <h2>坐标口径诊断</h2><p>搜索器工位姿态不能直接塞入自由点目标。自由点编译器使用另一套目标足迹语义，出现约 49–87 mm 外扩量后在 Nav2 启动前阻断。正确路径是保持搜索器冻结的工位语义并使用 site_matrix 逐站 runner。本轮旧阻断记录不计入 Nav2 矩阵。</p>
+<h2>矩阵模式核对</h2><p>旧 station-off 目录实际为 precision_stop=true，已按真实 packet 改记为 station-on，186/392 通过。runner 已新增显式 --precision on|off，新的关闭精停矩阵在 station-off-default 中串行运行。</p>
+<h2>矩阵模式核对</h2><p>旧 station-off 目录实际为 precision_stop=true，已按真实 packet 改记为 station-on，186/392 通过。runner 已新增显式 --precision on|off，新的关闭精停矩阵在 station-off-default 中串行运行。</p>

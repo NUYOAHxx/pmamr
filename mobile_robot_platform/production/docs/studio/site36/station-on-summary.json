@@ -1,0 +1,136 @@
+{
+  "mode": "on",
+  "precision_stop": true,
+  "count": 392,
+  "passed": 186,
+  "by_model": {
+    "orthogonal_omni": [
+      42,
+      80
+    ],
+    "mecanum": [
+      45,
+      80
+    ],
+    "differential": [
+      52,
+      128
+    ],
+    "dual_steer": [
+      47,
+      104
+    ]
+  },
+  "by_planner_controller": {
+    "navfn/dwb": [
+      13,
+      32
+    ],
+    "smac/dwb": [
+      8,
+      32
+    ],
+    "smac2d/dwb": [
+      1,
+      8
+    ],
+    "navfn/graceful": [
+      21,
+      32
+    ],
+    "smac2d/rpp": [
+      1,
+      8
+    ],
+    "navfn/mppi": [
+      25,
+      32
+    ],
+    "smac2d/graceful": [
+      1,
+      32
+    ],
+    "smac/mppi": [
+      23,
+      32
+    ],
+    "lattice/dwb": [
+      11,
+      32
+    ],
+    "smac/graceful": [
+      23,
+      32
+    ],
+    "lattice/mppi": [
+      22,
+      32
+    ],
+    "lattice/nmpc": [
+      6,
+      8
+    ],
+    "navfn/nmpc": [
+      2,
+      8
+    ],
+    "lattice/graceful": [
+      18,
+      32
+    ],
+    "navfn/rpp": [
+      1,
+      8
+    ],
+    "smac/nmpc": [
+      0,
+      8
+    ],
+    "smac2d/mppi": [
+      5,
+      8
+    ],
+    "smac/rpp": [
+      2,
+      8
+    ],
+    "lattice/rpp": [
+      3,
+      8
+    ]
+  },
+  "by_station": {
+    "A2": [
+      24,
+      49
+    ],
+    "C3": [
+      2,
+      49
+    ],
+    "C2": [
+      26,
+      49
+    ],
+    "C1": [
+      33,
+      49
+    ],
+    "A1": [
+      34,
+      49
+    ],
+    "A3": [
+      12,
+      49
+    ],
+    "B1": [
+      34,
+      49
+    ],
+    "B3": [
+      21,
+      49
+    ]
+  }
+}

@@ -37,3 +37,15 @@ A 是供料车，B 是补料车。任务由四个命名工位组成，顺序为�
 差异来自坐标语义和编译入口，而不是把 100 mm 改成更小。`site_stations` 返回的是搜索器使用的工位基准姿态，搜索过程在该基准上直接做 `footprint_free`、入口/退站和扫掠检查。把该姿态直接当作自由点目标交给 `point_matrix` 时，`course` 会按自由点目标的另一套车体目标检查，再叠加自由点的目标模型约束，出现约 49–87 mm 的可外扩量，因而在启动 Nav2 前拒绝。将基准姿态错误地转换成车身中心会更差，已撤销该尝试。
 
 正确入口是 `site_matrix` 的站点编译路径。它保持搜索器冻结的工位语义和逐站路由，再执行同一套项目检查、导航和逐帧验收。当前逐站 runner 已从 A1 开始运行，旧自由点阻断数据没有计入矩阵。最终统计必须等待该 runner 的所有逐站原始记录完成后生成。
+
+## 逐站矩阵口径修正
+
+后台原目录 `station-off` 实际由旧 runner 生成，旧 runner 在 `reset` 中固定 `precision_stop=True`。因此 392 条记录实际属于开启精停矩阵，已按真实 packet 字段改记为 `station-on`，通过 186/392，失败 206/392。按工位通过数为 A1 34、A2 24、A3 12、B1 34、B3 21、C1 33、C2 26、C3 2。失败原因初步计数为 105 共 81、104 共 53、其他验收/规划类 72。逐组合逐站原始记录保留在 `.site36/station-off`，摘要为 `station-on-summary.json`。
+
+已修正 `studio.site_matrix`，新增显式 `--precision on|off`。新的关闭精停 runner 使用 `--precision off`，确认 draft 为 `precision_stop=false` 且 `platform_continuous=true`，结果目录为 `.site36/station-off-default`。该矩阵仍在单容器 admission 下串行运行，未用并发绕过心跳保护。
+
+## 逐站矩阵口径修正
+
+后台原目录 `station-off` 实际由旧 runner 生成，旧 runner 在 `reset` 中固定 `precision_stop=True`。因此 392 条记录实际属于开启精停矩阵，已按真实 packet 字段改记为 `station-on`，通过 186/392，失败 206/392。按工位通过数为 A1 34、A2 24、A3 12、B1 34、B3 21、C1 33、C2 26、C3 2。失败原因初步计数为 105 共 81、104 共 53、其他验收/规划类 72。摘要为 `station-on-summary.json`。
+
+已修正 `studio.site_matrix`，新增显式 `--precision on|off`。新的关闭精停 runner 使用 `--precision off`，确认 draft 为 `precision_stop=false` 且 `platform_continuous=true`，结果目录为 `.site36/station-off-default`。该矩阵仍在单容器 admission 下串行运行，未用并发绕过心跳保护。
