@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>site37 工位矩阵合同核对</title>
+<h1>site37 贴近机台工位矩阵合同核对</h1>
+<p>开启精停站点矩阵完整 392 条，186/392 通过。逐条数据见 <a href="station-matrix-data.json">station-matrix-data.json</a>。</p>
+<table><tr><th>车型</th><th>通过</th><th>总数</th></tr><tr><td>差速</td><td>52</td><td>128</td></tr><tr><td>麦轮</td><td>45</td><td>80</td></tr><tr><td>正交全向</td><td>42</td><td>80</td></tr><tr><td>双舵轮</td><td>47</td><td>104</td></tr><tr><td>合计</td><td>186</td><td>392</td></tr></table>
+<h2>关闭精停</h2><p>站点编译明确使用 <code>single_goal=false</code>，而 <code>Draft.continuous_arrival_options()</code> 只对普通单车自由目的地生效。因此关闭精停站点任务不会接入 200 mm 平台连续末段。已产生的 191 条 off 记录是合同诊断，未包装为关闭精停通过率。</p>
+<h2>边界</h2><p>100 mm 净距、0.01 mm/0.01°、0.5 s 停稳和 250 ms 心跳均未放宽。真实物料、现场 USD、实车和 live 互锁仍未验证。</p>
