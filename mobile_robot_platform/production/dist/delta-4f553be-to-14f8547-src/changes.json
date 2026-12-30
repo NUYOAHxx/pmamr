@@ -1,0 +1,43 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "4f553be7f765005b360be04094f25945baebfd59",
+    "target": "14f85473a2a492ddb4d08e91d2ee77791fd7241d",
+    "base_tree": "b731a7fde95677c71a37e7ba2252eb69211056c4",
+    "target_tree": "aec56ed183c7a3e3b6d19aa6a4b6d20e4609d82a",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "M",
+      "path": "docs/studio/site36/README.md",
+      "before": [
+        "100644",
+        3708,
+        "231d79004f4490c2015b2acbf19137aa76307a286a3d44df4fe6c697678023cf"
+      ],
+      "after": [
+        "100644",
+        4632,
+        "7eca53ace276bc90610f04a743f243c76f675c70641b5c7779180ea7fe676d6d"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "docs/studio/site36/report.html",
+      "before": [
+        "100644",
+        1091,
+        "f975fb2536fed75aeec25f153969964d1f146302d23b8434a7cfecff59064282"
+      ],
+      "after": [
+        "100644",
+        1431,
+        "6217aaa67cfba61d1615cd47e4726e714b5033b4e8c35091cc5fac5c6d2f0c35"
+      ]
+    }
+  ]
+}
