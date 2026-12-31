@@ -2332,7 +2332,7 @@ export default function PlanarLab({
                       自动通道预约 · {routeMap.auto_channel.cycles.length
                         ? `检测到 ${routeMap.auto_channel.cycles.length} 个等待环。依次退让，停稳后放行，按相反顺序恢复。`
                         : '收到各车实际规划路径后确定通行顺序。'}
-                      仅用于二维预演，不能用于正式签收。
+                      统一运行结果须在正式验收判据下复核。
                     </p>}
                     {Object.entries(routeMap.reservations ?? {}).map(
                       ([id, rule]) =>

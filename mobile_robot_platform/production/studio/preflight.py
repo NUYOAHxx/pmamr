@@ -43,12 +43,11 @@ def _navigation_packages(settings, model):
 
 
 # Informational provenance only. A launch check cannot certify an unobserved run.
+# These notes describe evidence that must be recorded by the same unified contract.
 EVIDENCE_NOTES = {
-    'heartbeat': '现场正式反馈与二维步进上限均为 250 ms，时钟来源不同，仍须逐帧核验正式运行记录',
-    'auto_channel': '二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收',
-    'fleet_scans': '二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据',
-
-
+    'heartbeat': '现场正式反馈与二维步进上限均为 250 ms，时钟来源不同，须逐帧核验同一运行记录',
+    'auto_channel': '自动通道预约和退让属于统一运行证据，须核验实际路径、交通区和每车结果',
+    'fleet_scans': '车队扫描层次属于统一运行证据，须核验每车参数、避障层和运行结果',
 }
 
 

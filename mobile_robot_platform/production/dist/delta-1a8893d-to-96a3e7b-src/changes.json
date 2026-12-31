@@ -1,0 +1,85 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "1a8893d618684ed1153be65965864b17b5051483",
+    "target": "96a3e7b08c956b961be8cb24e83798c6d2cd896e",
+    "base_tree": "22dfebb606d7581b4f3dd8f44bf31dd17a4f9157",
+    "target_tree": "00be77fbe53c33515cabc42c4e5b8361d8f15640",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "M",
+      "path": "docs/preview-vs-isaac-pipeline.md",
+      "before": [
+        "100644",
+        2628,
+        "0780e347d3836b2a7aead184a5b185a63f36f692430fd7d1fcb4b61d3a83f4b1"
+      ],
+      "after": [
+        "100644",
+        2401,
+        "02403db1fe18b07b29b103812665d51f4d6776fd1ad18477518f6b591fc4a255"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/execution_review.py",
+      "before": [
+        "100644",
+        50168,
+        "f3d984f7e5181316852b81df748e51eae4700accb0059a3c3c6e2c0df3730e3f"
+      ],
+      "after": [
+        "100644",
+        50150,
+        "f6270f407deedb6c9ece6ae3190ad5a5c9835b1c6d6e10d3ee0f9c72e11f4b56"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/Guide.tsx",
+      "before": [
+        "100644",
+        17936,
+        "b03f1b9e62de971d87f212a98aa9e116de58e619ada12dda299b259dc8da201e"
+      ],
+      "after": [
+        "100644",
+        17963,
+        "650e2212bbc8f36951828f2707ec46f72a189844ea41ca4057901ee602b6266f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/frontend/src/PlanarLab.tsx",
+      "before": [
+        "100644",
+        168121,
+        "b0a1be4780dd6837283d653ee5fb784755cf1141b6377c769b68fb8999f6d0f9"
+      ],
+      "after": [
+        "100644",
+        168124,
+        "447791851fb2c9a0478dc030872efcd7bb797279e171e964fb019e77d6372b68"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/preflight.py",
+      "before": [
+        "100644",
+        20730,
+        "ea315a31308e3274816332f78c0452f2a58fcbab83aa37d7ddad5e8ce578a6c2"
+      ],
+      "after": [
+        "100644",
+        20746,
+        "d2c90fcee12e42d85331136be14ce7624395474fef9859130fe525fb82645f4a"
+      ]
+    }
+  ]
+}

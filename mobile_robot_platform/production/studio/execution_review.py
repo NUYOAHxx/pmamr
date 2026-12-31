@@ -442,7 +442,7 @@ def review(store, draft, *, fixed_targets=None):
                                and channel.get('bays') == [list(p) for p in draft.fleet_plan.bays]
                                and set(data['reservations']) == {name for name, _ in fixed}
                                and all(rule.get('channel') == 1 for rule in data['reservations'].values()),
-                               '自动通道预演标记、退让位或预约不一致，不能作为正式签收依据')
+                               '自动通道预演标记、退让位或预约与任务快照不一致')
                 result['auto_channel'] = channel
                 differences.append('auto_channel')
             else:
