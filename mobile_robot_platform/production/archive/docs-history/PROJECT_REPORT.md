@@ -189,7 +189,7 @@ flowchart TB
 
 - **未在目标 Linux 实跑**：Isaac 5.1.0 Full Kit 场景加载/保存重载、嵌套引用、PhysX 查询、USD 轮轴与高度捕获、Jazzy 容器内 DDS/Unix socket/TF/QoS/速度链、Nav2 插件加载、RViz 显示与 Full Kit 视口停靠均需实测。
 - **没有内网正式数据**：正式 USD、切片地图、配准锚点、覆盖审核、工位表和起终点仍需用户按真实机器提供；FAB 与官方 Small Warehouse 都只是测试场景。
-- **尚未完成实车对照**：仿真与实车的尺寸、轮径、摩擦、载荷、定位误差、控制延迟等差异尚未用实车试验标定，详见 [SIM_TO_REAL.md](SIM_TO_REAL.md)。
+- **尚未完成实车对照**：仿真与实车的尺寸、轮径、摩擦、载荷、定位误差、控制延迟等差异尚未用实车试验标定，详见 [SIM_TO_REAL.md](../../SIM_TO_REAL.md)。
 
 ### 6.2 模型与验证边界
 
@@ -228,12 +228,12 @@ flowchart TB
 | 文档或文件 | 用途 |
 | --- | --- |
 | [README.md](README.md) | 项目总览、正式输入、车型、Nav2、多车边界和目标机命令 |
-| [GUIDE.md](GUIDE.md) | 新手与内网迁移手册、架构、配置、操作、验收与故障定位 |
-| [WORKBENCH.md](WORKBENCH.md) | Full Kit 工作台操作手册 |
-| [SITE_SEARCH.md](SITE_SEARCH.md) | 内网现场尺寸搜索、细筛、闭环复核与重测 |
+| [GUIDE.md](../../GUIDE.md) | 新手与内网迁移手册、架构、配置、操作、验收与故障定位 |
+| [WORKBENCH.md](../../WORKBENCH.md) | Full Kit 工作台操作手册 |
+| [SITE_SEARCH.md](../../SITE_SEARCH.md) | 内网现场尺寸搜索、细筛、闭环复核与重测 |
 | [TONIGHT_REPORT.md](TONIGHT_REPORT.md) | 2026-12-16 当晚增量开发汇报 |
-| [DESIGN.md](DESIGN.md) | 参数化 AMR 装配评审与 CAD 交接 |
-| [SIM_TO_REAL.md](SIM_TO_REAL.md) | 仿真与实车差距分析及验证方案 |
+| [DESIGN.md](../../DESIGN.md) | 参数化 AMR 装配评审与 CAD 交接 |
+| [SIM_TO_REAL.md](../../SIM_TO_REAL.md) | 仿真与实车差距分析及验证方案 |
 | [CONVERSATIONS.md](CONVERSATIONS.md) | 项目需求、决策与现场验证决定记录 |
 | `vehicle_core/`、`evaluation/` | 主运行时、批测、搜索、交通协调与验收复算 |
 | `scenes/FAB/` | 合成三机台测试场景 |

@@ -227,10 +227,10 @@ sequenceDiagram
 
 ## 8. 相关文档
 
-- [Full Kit 工作台操作手册](WORKBENCH.md)
-- [内网现场尺寸搜索与闭环复核](SITE_SEARCH.md)
-- [新手与内网迁移手册](GUIDE.md)
+- [Full Kit 工作台操作手册](../../WORKBENCH.md)
+- [内网现场尺寸搜索与闭环复核](../../SITE_SEARCH.md)
+- [新手与内网迁移手册](../../GUIDE.md)
 - [项目总览与运行约束](README.md)
-- [参数化建模与 CAD 交接](DESIGN.md)
-- [仿真与实车差距分析](SIM_TO_REAL.md)
-- [离线复制迁移说明](GUIDE.md#4-内网迁移清单)
+- [参数化建模与 CAD 交接](../../DESIGN.md)
+- [仿真与实车差距分析](../../SIM_TO_REAL.md)
+- [离线复制迁移说明](../../GUIDE.md#4-内网迁移清单)
