@@ -20,7 +20,7 @@
 
 ## 2. 历史 fleet-audit 复核
 
-核对了[原报告](fleet-audit.md)、[逐车 CSV](fleet-audit-gt25.csv)、[证据 ZIP](../../dist/fleet-evidence-gt25.zip)及其摘要。ZIP 的 SHA-256 为 `ba04dbf5a7f368cf5348186bd946241e445eb31d7afeec9ecc4bef723ad0b171`，40 个条目 CRC 无误。10 批各有草稿、冻结项目、联合轨迹和退出码，均为协议 2。按冻结项目重算有 9 个不同的 `project_key`，09、10 同输入，10 是重复验证。
+核对了[原报告](archive/fleet-audit.md)、[逐车 CSV](fleet-audit-gt25.csv)、[证据 ZIP](../../dist/fleet-evidence-gt25.zip)及其摘要。ZIP 的 SHA-256 为 `ba04dbf5a7f368cf5348186bd946241e445eb31d7afeec9ecc4bef723ad0b171`，40 个条目 CRC 无误。10 批各有草稿、冻结项目、联合轨迹和退出码，均为协议 2。按冻结项目重算有 9 个不同的 `project_key`，09、10 同输入，10 是重复验证。
 
 | 核查项 | 复核结果及限制 |
 |---|---|
@@ -139,7 +139,7 @@ PYTHONPATH=tests "$HOME/.mrp/studio-venv/bin/python" -B -m unittest \
 - 独立专项 **75/75 通过**。其中相对制动 15、实际路线 4、交通队列与恢复 9、车队转向及通行与发车 23、静态制动保护 9、驱动响应 3、导航参数 9、里程计 3。未执行会写入工作目录或启动站点的集成套件。
 - 前端本地 `tsc --noEmit --incremental false` 退出码 0。三个启动脚本 `bash -n` 语法检查通过。未构建网页、未启动浏览器联调、未更改服务或容器、未做 Isaac、实车或新地图实跑。
 
-在 `production/` 下可独立复查以下项目。历史复核程序通常会使用临时目录，完整命令见[历史报告的复核说明](fleet-audit.md#复核与文件范围)。
+在 `production/` 下可独立复查以下项目。历史复核程序通常会使用临时目录，完整命令见[历史报告的复核说明](archive/fleet-audit.md#复核与文件范围)。
 
 ```sh
 (cd dist && shasum -a 256 -c fleet-evidence-gt25.zip.sha256)

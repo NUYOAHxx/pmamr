@@ -1,10 +1,12 @@
 # 移动机器人单车与多车导航验收
 
+> 开发主入口　请先阅读 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。它记录当前契约、硬判据、基线、维护规则和未闭环事项。
+
 **默认地图**　[现场配置](configs/fab-site.course.json)使用 [fab_map_true.yaml](maps/fab_map_true.yaml) 和 [配套 PGM](maps/fab_map_true.pgm)，1502 × 974 格，25 mm/格。新建单车从 (1.5, 6) 前往 (5, 6)，双车从 [fleet.example.json](configs/fleet.example.json) 读取。现场 USD 另配，未安装时仍可二维预演。正式试验须核实 USD、碰撞体和配准。旧三机台场景保留为可选历史示例。
 
 **本次核验**　[地图迁移与补丁审查](docs/studio/site-map-review.md) · [新图逐车数据](docs/studio/site-fleet-gt25.csv) · [多车原始证据](dist/fleet-evidence-site25.zip) · [系统缺口和验收条件](docs/studio/readiness-review.md)
 
-**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [分片复制包](dist/production-parts.zip) · [总索引](dist/production-parts/00-index.txt) · [部署 ZIP](dist/production-offline.zip) · [整份 TXT](dist/production-copy.txt) · [历史合成场多车实测与复核](docs/studio/fleet-audit.md) · [逐车数据](docs/studio/fleet-audit-gt25.csv) · [历史单车组合对照](docs/studio/navigation-audit.md)
+**当前内网发布**　[安装与校验](DEPLOY_NAV.md) · [分片复制包](dist/production-parts.zip) · [总索引](dist/production-parts/00-index.txt) · [部署 ZIP](dist/production-offline.zip) · [整份 TXT](dist/production-copy.txt) · 历史实验报告已归档到 `docs/studio/archive/`，当前规则见 [开发主文档](docs/DEVELOPMENT.md)。
 
 **内网只能粘贴文本时**，发送端下载 [production-parts.zip](dist/production-parts.zip) 并[核对 SHA-256](dist/production-parts.zip.sha256)，解压后打开 offline_copy.html，选择同目录的索引及全部分片。默认每次最多复制 512 KiB 数据。内网只需保存两份文本。
 
@@ -20,15 +22,11 @@
 
 **开发周报与七篇日报**　[PDF 正式汇报](docs/PRODUCTION_WEEKLY.pdf) · [HTML 离线图文版](docs/PRODUCTION_WEEKLY.html) · [Markdown 可编辑版](docs/PRODUCTION_WEEKLY.md)。单文件迁移包仅附文字版，PDF 和 HTML 请从仓库 `docs/` 目录单独下载。
 
-**四底盘设计与控制**　[为什么选差速、麦克纳姆、正交全向和双舵轮；轮组计算、参数影响、选型调试与内网补丁选择](CHASSIS_DESIGN_AND_CONTROL.md)。
+**四底盘设计与控制**　当前机械装配和 CAD 交接见 [设计说明](DESIGN.md)。早期底盘控制长文已归档到 `archive/docs-history/`。
 
 **底盘控制更新**　[双舵轮连续转舵、差速与 Carter 末端纠偏、批测诊断和内网增量合并](docs/plans/2026-12-16-chassis-control-design.md)。已有内网启动补丁时请先在副本中合并，勿覆盖现场版本。
 
-**项目总览**　[production 项目总览与达成情况：目标、已实现功能、成果证据与未达标事项](PROJECT_REPORT.md)。
-
-**开发思路汇报**　[开发思路、功能推进与设计依据：为什么这样实现](DEVELOPMENT_REPORT.md)。
-
-**今晚开发汇报**　[2026-12-16 工作总结：已完成功能、成果证据、未完成项与目标机验收顺序](TONIGHT_REPORT.md)。
+**项目状态**　[开发主文档](docs/DEVELOPMENT.md) 是唯一长期维护入口，包含当前契约、硬判据、基线和未闭环事项。历史项目报告保留在 `archive/docs-history/`。
 
 [Full Kit 工作台操作手册](WORKBENCH.md) · 任务编辑、连续测试恢复、三维筛选和选型报告。
 
@@ -104,7 +102,7 @@ MRP 是 Mobile Robot Platform（移动机器人平台）的缩写。命令中的
 
 全向车型通过「直道车头向前」控制巡航偏好。开启时 `travel_mode=0`，控制器根据规划路径方向评价车头朝向。关闭时 `travel_mode=1`，允许自由朝向。两种设置均保留横移和倒车。Graceful 本身不支持横移，旧项目显式保存的 `travel_mode=2` 也会保持禁横移，直到用户主动解除。差速车型不使用此开关。
 
-新任务统一使用一个 FollowPath 控制器，路径和激光预判仍可限速。旧 `adaptive` 和 `forward` 冻结任务须从项目重新准备，历史记录可查看。精停按项目设置和目标类型验收，工位切入前先核对接管点。详见[通道试验与结果](docs/studio/aisle-facing-gt25.md)。
+新任务统一使用一个 FollowPath 控制器，路径和激光预判仍可限速。旧 `adaptive` 和 `forward` 冻结任务须从项目重新准备，历史记录可查看。精停按项目设置和目标类型验收，工位切入前先核对接管点。详见[导航维护边界](docs/studio/navigation-maintenance.md)。早期通道实验报告已归档到 `docs/studio/archive/`。
 
 下表给出试验初值。参考 Isaac Sim 5.1.0 Jazzy 的 `carter_navigation/params/carter_navigation_params.yaml`，保留 20 Hz 控制、差速 DWB 的 1.7 秒预测窗口。膨胀半径按实际包络计算。实际轮廓、速度、GT 和扫描来自当前实例。全向车在转弯绕障或自由全向模式增加横移采样，双舵轮留出对舵时间，Carter 的较大纵向偏置由足迹和目标换算处理。
 
@@ -145,7 +143,7 @@ Full Kit 使用现有窗口。RViz 默认开启。车队模式自动按实际名
 
 ## 选择 Nav2 规划器和控制器
 
-历史合成场与切片选型参考 [49 组精停开关对照](docs/studio/point-arrival-gt25.html) 和 [切片随机点、失败诊断与性能复核](docs/studio/point-arrival-gt25.md)。下方 YAML 用于正式任务配置，面板还提供二维专用控制器和实验参数。
+历史合成场与切片选型参考 [49 组精停开关对照](docs/studio/point-arrival-gt25.html) 和 [切片随机点、失败诊断与性能复核](docs/studio/archive/point-arrival-gt25.md)。下方 YAML 用于正式任务配置，面板还提供二维专用控制器和实验参数。
 
 [configs/nav2/](configs/nav2/) 下的五个车型目录提供 39 份完整的 Jazzy Nav2 参数文件，命名为 `<车型>/<规划器>_<控制器>.yaml`。例如 [麦克纳姆 Smac 2D + MPPI](configs/nav2/mecanum/smac_mppi.yaml)、[差速 NavFn + DWB](configs/nav2/differential/navfn_dwb.yaml) 和 [Carter Smac Hybrid + RPP](configs/nav2/carter/smac_rpp.yaml)。这些文件适用于默认车型尺寸和 `robot01` 命名空间，可作为公用 `navigation_launch.py` 的 `params_file`，共享地图、时钟、TF、传感器及控制桥仍由本项目提供。
 

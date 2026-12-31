@@ -2,9 +2,9 @@
 
 ## 日常入口
 
-[导航预演核查](navigation-audit.md)汇总四种车型、49 个单点组合、六工位历史、全队点到点实测和产物分类。
+[归档的导航预演核查](archive/navigation-audit.md)汇总早期车型、单点和工位历史数据。当前维护边界与生效规则见本文和 `docs/DEVELOPMENT.md`。
 
-从 [单点到位和随机试验索引](point-arrival-gt25.md) 进入当前证据。历史报告沿用各自的验收标准。当前普通单点关闭精停时，编译器在快照中写入 `point-3mm-v1`。无版本旧记录保留严格判定。
+从 [单点到位和随机试验索引](archive/point-arrival-gt25.md) 进入当前证据。历史报告沿用各自的验收标准。当前普通单点关闭精停时，编译器在快照中写入 `point-3mm-v1`。无版本旧记录保留严格判定。
 
 全向车使用一个 `FollowPath` 控制器完成巡航。Studio 只提供「直道车头向前」开关。打开后，长直路优先让车头沿有序路径正行。关闭后，全向控制器自行选择车身姿态。两种状态都保留倒车和横移能力，弯道、短距离移动、进退站另按几何约束处理。直道偏好本身不能代替工厂单行线或禁转区。
 
@@ -33,7 +33,7 @@
 - `studio/planar.py` 负责任务、批次摘要和传输。历史选择器只用 `/api/planar/history?compact=true`，查看时从 `/api/planar/history/{job}` 取冻结摘要。旧客户端仍可读取完整列表。缓存仅保留索引字段，文件替换后按版本失效。
 - `studio/planar_evidence.py` 从冻结输入和轨迹独立复算起点、停稳、接管、直线入位及交通规则。批次汇总不应再内联一套验收逻辑。接管点误差、原目标误差分开保存。
 - `studio/point_goals.py` 管理单点实验及起点转向采样。新矩阵已停用效果不佳的 0.1 mm 交接试验，仅在 `studio/precision_report.py` 还原对应旧证据。限定急折的 `sharp-v1` 和起步候选 `turn-v1` 分别对应路径处理与参数实验，不进入普通项目默认值。
-- [起步与入位结果及复现方法](slice-alignment-gt25.md)保留发生跟踪、净距和到位失败的样本。早期实验的 CSV 作为历史记录保存，不以新规则重新计分。
+- [归档的起步与入位结果及复现方法](archive/slice-alignment-gt25.md)保留发生跟踪、净距和到位失败的样本。早期实验的 CSV 作为历史记录保存，不以新规则重新计分。
 
 ## 验收优先级
 
@@ -44,7 +44,7 @@
 
 ## 证据入口
 
-- [P01A 车体包络与机台间距图](fab-station-gap-gt25.html)和[工位几何与尺寸审查](fab-engineering-gt25.md)
-- [通道直行验证](aisle-facing-gt25.md)和[113 项运行参数读回](nav2-field-validation-gt25.csv)
-- [自动调参规则和逐次测量](navigation-tuning-gt25.md)
-- [单向区规划、建速扰动、联合调参与工位复测](gt25-direction-validation.md)
+- [P01A 车体包络与机台间距图](fab-station-gap-gt25.html)和[工位几何与尺寸审查](archive/fab-engineering-gt25.md)
+- [归档的通道直行验证](archive/aisle-facing-gt25.md)和[历史运行参数读回](nav2-field-validation-gt25.csv)
+- [归档的自动调参规则和逐次测量](archive/navigation-tuning-gt25.md)
+- [归档的单向区规划、建速扰动、联合调参与工位复测](archive/gt25-direction-validation.md)

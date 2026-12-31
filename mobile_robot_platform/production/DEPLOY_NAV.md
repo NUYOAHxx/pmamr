@@ -57,7 +57,7 @@ export MRP_PLANAR_ROOT=/check
 
 二维工作进程的 Python 还需 NumPy（Ubuntu 的 python3-numpy）。必须同步整个目录，包括 `tools/planar_fleet.py`、`tools/planar_routes.py`、`tools/planar_peer_guard.py`、`tools/planar_project.py` 和 `vehicle_core/reservations.py`，不要混用旧容器里的 `/check`。原生试验不依赖 mrp_terminal。100 Hz RPP 转弯参数为理想反馈实验，需核对控制周期与里程计，不要当作实车参数；首次部署请串行试跑。具体命令及判据见 `tools/NAV2_JAZZY_CHECK.md`。
 
-同步预演支持 2–4 辆点到点任务。全队精停独立于单车设置，默认关闭。跟踪前核对实际路径占用，冲突车辆按优先级和驻车位置等待，双车交换终点前需指定通道外退让位。更新容器与 Studio 并重启服务后，用 `python3 -m tools.check_planar --sources-only` 比对源码，再重新编译预演。详见[新图数据与命令](docs/studio/site-map-review.md)和[历史合成场多车验证](docs/studio/fleet-audit.md)。当前不支持多车循环、自动交通区或一般死锁恢复。不能把二维预约结果作为现场通行许可。
+同步预演支持 2–4 辆点到点任务。全队精停独立于单车设置，默认关闭。跟踪前核对实际路径占用，冲突车辆按优先级和驻车位置等待，双车交换终点前需指定通道外退让位。更新容器与 Studio 并重启服务后，用 `python3 -m tools.check_planar --sources-only` 比对源码，再重新编译预演。详见[新图数据与命令](docs/studio/site-map-review.md)和[历史合成场多车验证](docs/studio/archive/fleet-audit.md)。当前不支持多车循环、自动交通区或一般死锁恢复。不能把二维预约结果作为现场通行许可。
 
 ## 现场联合仿真（可选）
 

@@ -2,7 +2,7 @@
 
 这批记录生成于全底盘切换官方 State Lattice 之前。旧版非差速规划器会修正路径终点，当时的三轴控制仅含比例项。当前版本的工位测试与配置差异见 [六工位验证](station-matrix-gt25.md)。
 
-本表记录 ROS 2 Jazzy 二维 GT 预演，包含调参、失败与复跑。原始逐次摘要见 [point-matrix-gt25.csv](point-matrix-gt25.csv)。结论限于这里的车型、几何和目标，不适用于实车、工位插入或车队调度。
+本表记录 ROS 2 Jazzy 二维 GT 预演，包含调参、失败与复跑。原始逐次摘要见 [point-matrix-gt25.csv](../point-matrix-gt25.csv)。结论限于这里的车型、几何和目标，不适用于实车、工位插入或车队调度。
 
 ## 测试条件
 

@@ -2,7 +2,7 @@
 
 本轮在二维 GT 和 ROS 2 Jazzy 上进行。静态地图、局部代价地图各为 25 mm/格。静态净距 100 mm，保持运动学、加速度、模拟激光、Collision Monitor 和 250 ms 心跳保护。所有到达均按用户原目标的车身几何中心验收，中心误差不超过 0.01 mm，航向误差不超过 0.01°，连续停稳至少 0.5 s。GT 数值验收无法推断真实车辆的绝对定位精度。
 
-[逐项结果表](validation-gt25.csv) 按批次记录独立到站、巡回、方向检查和双参数对照。表中 `passed` 代表到达验收，`correct` 仅用于方向规则用例是否符合预期。`skipped_after` 表示前站中止导致本段未执行。拒绝跟踪时停车误差留空。失败后的导航末帧只能用来定位问题。`elapsed_s` 为导航动作耗时，追加精停另列，退站时间不计入这两个字段。
+[逐项结果表](../validation-gt25.csv) 按批次记录独立到站、巡回、方向检查和双参数对照。表中 `passed` 代表到达验收，`correct` 仅用于方向规则用例是否符合预期。`skipped_after` 表示前站中止导致本段未执行。拒绝跟踪时停车误差留空。失败后的导航末帧只能用来定位问题。`elapsed_s` 为导航动作耗时，追加精停另列，退站时间不计入这两个字段。
 
 ### 数据范围
 
@@ -93,7 +93,7 @@ python -B -m studio.station_matrix --case dual_steer/navfn/nmpc --gap 140 --open
 python -B -m studio.station_matrix --case mecanum/lattice/dwb --gap 140 --opening 60 --domain 76 --tuning '{"path_yaw_reserve_rad":0.062,"dwb_goal_forward_m":0.01,"dwb_path_forward_m":0.01,"dwb_goal_dist_scale":48,"dwb_obstacle_scale":0.25,"dwb_linear_step_m":0.0125,"dwb_angular_step_rad":0.0125,"dwb_path_dist_scale":64,"dwb_forward_ratio":0.3,"travel_mode":0,"dwb_oscillation_angle_rad":0.05}' --out /tmp/mrp-station-dwb
 ```
 
-[本轮 113 个字段的读回表](nav2-field-validation-gt25.csv) 新增防振荡方向重置角，另外 112 项与[上一轮](nav2-field-facing-gt25.csv) 逐行一致。7 组字段探针与 49 组工位预设均已通过配置核对。该检查只配置节点，不能代替动态到站、所有参数官方语义签核或硬件联调。
+[本轮 113 个字段的读回表](../nav2-field-validation-gt25.csv) 新增防振荡方向重置角，另外 112 项与[上一轮](../nav2-field-facing-gt25.csv) 逐行一致。7 组字段探针与 49 组工位预设均已通过配置核对。该检查只配置节点，不能代替动态到站、所有参数官方语义签核或硬件联调。
 
 下列命令一次比对本机与容器的 77 个运行源码、插件源文件和基元，并执行 52 项定向测试。本机用时约 2.3 s。只检查源码时加 `--sources-only`。未设置容器且不传容器参数时仅运行本机测试。文件一致不能证明插件已重新编译。完整 Studio 回归约 116 s，仍要独立执行。
 

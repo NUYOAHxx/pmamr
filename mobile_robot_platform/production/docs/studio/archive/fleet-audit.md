@@ -1,6 +1,6 @@
 # 全队点到点预演验证 · 2026-12-28
 
-[逐车记录](fleet-audit-gt25.csv) · [原始证据 ZIP](../../dist/fleet-evidence-gt25.zip) · [证据摘要](../../dist/fleet-evidence-gt25.zip.sha256) · [升级前基线与单车组合](navigation-audit.md)
+[逐车记录](../fleet-audit-gt25.csv) · [原始证据 ZIP](../../../dist/fleet-evidence-gt25.zip) · [证据摘要](../../../dist/fleet-evidence-gt25.zip.sha256) · [升级前基线与单车组合](navigation-audit.md)
 
 ## 运行结果
 

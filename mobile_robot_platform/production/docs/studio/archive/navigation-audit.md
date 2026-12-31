@@ -1,6 +1,6 @@
 # 导航预演核查 · 2026-12-28
 
-[本次单点 98 条记录与读回判据](arrival-audit-gt25.csv) · [多车与工位执行说明](precision-entry-gt25.md) · [历史两点和切片样本](point-arrival-gt25.md) · [维护边界](navigation-maintenance.md)
+[本次单点 98 条记录与读回判据](../arrival-audit-gt25.csv) · [多车与工位执行说明](precision-entry-gt25.md) · [历史两点和切片样本](point-arrival-gt25.md) · [维护边界](../navigation-maintenance.md)
 
 ## 先看任务范围
 
@@ -112,7 +112,7 @@
 | NavFn + NMPC | 通过 | 修正 | 0.009827 | 2 / 2 | 1 / 1 | — |
 | State Lattice Diff + NMPC ※ | 通过 | 修正 | 0.009975 | 2 / 0 | 1 / 0 | — |
 
-历史单点首轮中，固定目标关闭 37/98、开启 95/98，USD 切片关闭 7/98、开启 36/98。历史数据来源为 [固定关](point-off-gt25.csv)、[固定开](precision-gt25.csv)、[切片](slice-points-gt25.csv)、[原巡回](preset-tours-gt25.csv)、[更新退站逻辑的巡回](preplanned-tours-gt25.csv)。同一巡回组合优先取更新后的一轮。19 个有样本的巡回组合中，差速车走完 11/16，另外三个车型仅各测过 NavFn + MPPI 一轮，均走完。样本不足以推算任意点的到达概率。
+历史单点首轮中，固定目标关闭 37/98、开启 95/98，USD 切片关闭 7/98、开启 36/98。历史数据来源为 [固定关](../point-off-gt25.csv)、[固定开](../precision-gt25.csv)、[切片](../slice-points-gt25.csv)、[原巡回](../preset-tours-gt25.csv)、[更新退站逻辑的巡回](../preplanned-tours-gt25.csv)。同一巡回组合优先取更新后的一轮。19 个有样本的巡回组合中，差速车走完 11/16，另外三个车型仅各测过 NavFn + MPPI 一轮，均走完。样本不足以推算任意点的到达概率。
 
 ## 多车实测与限制
 
@@ -145,7 +145,7 @@
 
 ## 复核方法
 
-在 production 目录按 [部署说明](../../DEPLOY_NAV.md) 配置独立 Jazzy 容器，使用 Studio Python 环境。以下命令要求新的输出目录。关闭组存在失败，批测命令会按设计返回非零退出状态。逐次记录仍写入输出目录。
+在 production 目录按 [部署说明](../../../DEPLOY_NAV.md) 配置独立 Jazzy 容器，使用 Studio Python 环境。以下命令要求新的输出目录。关闭组存在失败，批测命令会按设计返回非零退出状态。逐次记录仍写入输出目录。
 
 ```sh
 python -m tools.check_planar --sources-only
