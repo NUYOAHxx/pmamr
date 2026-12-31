@@ -130,7 +130,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(nav['costmaps']['global']['resolution'], preview['resolution'])
             self.assertEqual(nav['control_hz'], 50.)
             self.assertEqual(nav['controllers']['FollowPath']['slowdown_radius'], .18)
-            self.assertEqual(preview['goal_mm'], 3. if enabled else 1.)
+            self.assertEqual(preview['goal_mm'], 3. if enabled else .75)
             self.assertEqual(preview['precision_stop'], enabled)
             self.assertFalse(preview['terminal'])
 
@@ -215,7 +215,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         manual = await nav()
         self.assertEqual((manual['inventory']['turn']['radius'], manual['inventory']['turn']['auto']), (.91, turn['auto']))
         self.assertAlmostEqual(manual['planner']['analytic_expansion_max_length'], 3.64)
-        d.update(controller='mppi', planner='navfn', nav_tuning=dict(terminal_range_m=.8,
+        d.update(controller='mppi', planner='navfn', nav_tuning=dict(terminal_range_m=.2,
                  terminal_lateral_speed=.7, local_resolution_m=.025))
         constrained = await nav()
         self.assertAlmostEqual(constrained['controllers']['FollowPath']['terminal_lateral_speed'], .28)
@@ -269,7 +269,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertAlmostEqual(result['goal_mm'], expected)
             self.assertEqual(result['arrival_profile'], None if enabled else 'point-1mm-v2')
             self.assertEqual(preview['arrival_profile'], result['arrival_profile'])
-            self.assertFalse(result['terminal'])
+            self.assertTrue(result['terminal'])
 
     def test_point_ranking_requires_matching_fixed_and_slice_tuning(self):
         from studio import strategy_evidence as evidence
@@ -1178,7 +1178,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         pair = (await preview(profiles=[hybrid, grid])).raise_for_status().json()
         self.assertEqual([m['planner'] for m in pair['members']], ['smac', 'smac2d'])
         self.assertNotEqual(pair['key'], (await preview(profiles=[hybrid, hybrid])).json()['key'])
-        plugin = dict(hybrid, nav_tuning=dict(goal_stopped=1, terminal_range_m=.85))
+        plugin = dict(hybrid, nav_tuning=dict(goal_stopped=1, terminal_range_m=.2))
         terminal = (await preview(profiles=[grid, plugin])).raise_for_status().json()
         self.assertFalse(terminal['members'][0]['terminal'])
         self.assertTrue(terminal['members'][1]['terminal'])
@@ -1205,8 +1205,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await preview(speed=.3))['fleet_graceful_slowdown_m'], .18)
         single = await preview(mode='single', precision_stop=False)
         self.assertNotIn('fleet_graceful_slowdown_m', single)
-        self.assertEqual(single['goal']['xy_goal_tolerance'], .001)
-        self.assertEqual(single['formal_goal'], fleet['goal'])
+        self.assertEqual(single['goal']['xy_goal_tolerance'], .00075)
+        self.assertNotIn('formal_goal', single)
 
     async def test_reserved_exchange_and_crossing(self):
         from math import pi
@@ -1427,7 +1427,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             if model == 'differential':
                 opts.pop('vy_samples', None)
             if model in ('differential', 'dual_steer') or controller == 'mppi':
-                opts['terminal_range_m'] = .85
+                opts['terminal_range_m'] = .2
             if not fixed:
                 opts.pop('rpp_lookahead_m', None)
             if controller != 'nmpc':
@@ -1512,8 +1512,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             opts = run['settings']['nav_tuning']
             self.assertNotIn('minimum_turning_radius', opts)
             self.assertEqual(run['planner']['minimum_turning_radius'], preview['inventory']['turn']['auto'])
-            self.assertEqual(opts['goal_xy_m'], .001)
-            self.assertEqual(opts['goal_yaw_rad'], radians(1))
+            offset = abs(MODELS[model].center_x)
+            self.assertEqual(opts['goal_xy_m'], .00075 if offset else .001)
+            self.assertEqual(opts['goal_yaw_rad'], min(radians(1), .00025/offset) if offset else radians(1))
             self.assertEqual(opts['progress_radius_m'], .005)
             self.assertEqual(opts['progress_timeout_s'], 20.)
             self.assertEqual(preview['progress']['required_movement_radius'], .005)
@@ -1527,8 +1528,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run['study']['controller']['slowdown_radius'], .18 if model == 'differential' else .32)
             self.assertEqual(run['study']['controller']['max_lookahead'], .45 if model == 'differential' else .55)
             self.assertIs(run['study']['controller']['prefer_final_rotation'], True)
-            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], .001)
-            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], radians(1))
+            self.assertEqual(run['study']['checker']['xy_goal_tolerance'], opts['goal_xy_m'])
+            self.assertEqual(run['study']['checker']['yaw_goal_tolerance'], opts['goal_yaw_rad'])
             self.assertEqual(run['study']['hz'], 50.)
             self.assertEqual(opts.get('travel_mode'), 2 if model in ('mecanum','orthogonal_omni','dual_steer') else None)
             mismatch = await self.client.post('/api/planar/project', json=dict(key=regular['key'], draft=d))

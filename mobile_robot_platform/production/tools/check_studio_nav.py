@@ -40,7 +40,7 @@ def probes():
         if controller != 'nmpc':
             opts = {k:v for k,v in opts.items() if not k.startswith('terminal_nmpc') and k != 'terminal_fine_switch'}
         if controller == 'mppi':
-            opts.update(terminal_range_m=.5, terminal_damping=.15)
+            opts.update(terminal_range_m=.2, terminal_damping=.15)
         else:
             opts = {k:v for k,v in opts.items() if not k.startswith('terminal_lateral') and k != 'terminal_damping'}
         if controller == 'graceful':

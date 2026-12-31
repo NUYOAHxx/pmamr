@@ -15,7 +15,7 @@ import rclpy
 from rclpy.utilities import remove_ros_args
 
 from mrp_bringup.bridge import Bridge, set_yaw, stamp_at
-from vehicle_core.course import FINE_CAPTURE_M, SETTLED_SECONDS, TREE_NAME, digest, require, verify_run, write_json
+from vehicle_core.course import SETTLED_SECONDS, TREE_NAME, digest, require, verify_run, write_json
 from vehicle_core.drive import PrecisionApproach
 from vehicle_core.model import STOP, Pose, Twist, raw_pose, wrap
 from vehicle_core.protocol import NANO
@@ -267,7 +267,6 @@ class Trial:
             bridge.tick(drive=True)
             if bridge.sample.get('gate_request') and not result_future.done():
                 result_future = self.change_gate(result_future,deadline)
-                goal = bridge.model.base(bridge.case.nav_goal)
             request = bridge.sample.get('retreat')
             if request and request['state']=='retreat' and not result_future.done():
                 result_future = self.retreat(request,result_future)
@@ -289,10 +288,10 @@ class Trial:
         got = bridge.case.map_from_world.compose(raw_pose(bridge.sample))
         options = bridge.case.settings.get('nav_tuning', {})
         from vehicle_core.course import direct_arrival
-        from vehicle_core.nav_config import ARRIVAL, NATIVE_TARGET, native_arrival, is_official_controller
-        center, target = bridge.model.center(got), bridge.case.nav_goal
-        xy = hypot(center.x-target.x, center.y-target.y)
-        yaw = wrap(center.yaw-target.yaw)
+        from vehicle_core.nav_config import native_arrival, is_official_controller
+        center, target_center = bridge.model.center(got), bridge.case.nav_goal
+        xy = hypot(center.x-target_center.x, center.y-target_center.y)
+        yaw = wrap(center.yaw-target_center.yaw)
         audit = self.evidence.get('navigation_readback', {})
         plugin = audit.get('observed', {}).get('controller_server.FollowPath.plugin')
         self.evidence['controller_plugin'] = plugin
@@ -308,28 +307,22 @@ class Trial:
         self.evidence.update(speed_limited_commands=limited, axis_critic=axis_critic)
         matched = (audit.get('status') == 'matched' and not axis_critic and not limited and is_official_controller(plugin)
                    and not observed.get('planner_server.GridBased.plugin', '').startswith('mrp_terminal::'))
-        self.evidence['native_target_passed'] = native_arrival(outcome, matched and direct, options)
+        settings = bridge.case.settings
+        self.evidence.update(terminal_active=outcome['terminal_active'], precision_stop=not direct,
+                             native_target_passed=native_arrival(outcome, matched and direct, options,
+                                                                 settings.get('arrival_profile')))
         if nmpc:
             self.evidence['steering_modes'] = list(bridge.steering_modes)
         if nmpc and (not tracking.get('samples') or not any(
                 row['mode'] in ('nmpc', 'fine') for row in bridge.steering_modes)):
             raise TargetFailure('capture_missed', '缺少 NMPC 跟踪证据')
-        xy_limit, yaw_limit = (options.get(k, ARRIVAL[k][2]) for k in ('goal_xy_m', 'goal_yaw_rad'))
-        if direct:
-            xy_limit = min(xy_limit, NATIVE_TARGET['goal_xy_m'])
-            yaw_limit = min(yaw_limit, NATIVE_TARGET['goal_yaw_rad'])
-        if direct or nmpc or xy_limit <= NATIVE_TARGET['goal_xy_m']:
-            if not (0 <= xy <= xy_limit and abs(yaw) <= yaw_limit):
-                raise TargetFailure('capture_missed', '导航停稳后车身中心或航向未达到设定精度，不能用精停补救')
-        if options.get('terminal_range_m'):
-            if not tracking.get('samples'):
-                raise TargetFailure('capture_missed', '缺少 Nav2 末段跟踪证据')
-            if (xy > options.get('goal_xy_m', ARRIVAL['goal_xy_m'][2])
-                    or abs(yaw) > options.get('goal_yaw_rad', ARRIVAL['goal_yaw_rad'][2])
-                    or max(tracking['overshoot_m'], tracking['reverse_m']) > 1e-9):
-                raise TargetFailure('capture_missed', '前向末段未直接收敛，不能用精停覆盖导航失败')
-        if hypot(got.x-goal.x,got.y-goal.y)>FINE_CAPTURE_M:
-            raise TargetFailure('capture_missed','post-navigation raw GT outside capture distance')
+        if options.get('terminal_range_m') and not tracking.get('samples'):
+            raise TargetFailure('capture_missed', '缺少 Nav2 末段跟踪证据')
+        from vehicle_core.course import check_capture
+        try:
+            check_capture(settings, bridge.case.entry_distance, xy, yaw)
+        except ValueError as exc:
+            raise TargetFailure('capture_missed', str(exc)) from exc
         self.record('nav_stopped')
 
     def traverse(self, phase, target):
@@ -399,7 +392,7 @@ class Trial:
             current = Twist.from_vector(sample['drive_vxyw'])
             if 'physical' in sample:
                 current = STOP if bridge.stopped() else Twist.from_vector(sample['measured_vxyw'])
-            # Preserve the evidence phase order. Never correct a point goal after Nav2.
+            # Preserve the evidence phase order for hold-only arrivals.
             if direct:
                 require(bridge.stopped(), 'vehicle moved after direct navigation')
                 self.evidence['fine_exit'] = 'hold_only'

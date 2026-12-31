@@ -189,8 +189,8 @@ def runtime_evidence(trace, passed):
     model = trial_model(trace['model'], {}) if trace.get('model') else None
     expected = CONTROLLERS[controller]
     if options.get('terminal_range_m') and model:
-        expected = (CONTROLLERS['nmpc'] if model.name == 'dual_steer' else
-                    'mrp_terminal::OmniController' if model.holonomic else 'mrp_terminal::Controller')
+        from vehicle_core.nav_config import terminal_controller
+        expected = terminal_controller(model)
     matched = bool(model and audit.get('status') == 'matched' and not any(
                    audit.get(k) for k in ('errors', 'missing', 'differences')) and plugin == expected and
                    planner == planner_parameters(model, trace, options)['plugin'])
@@ -590,6 +590,7 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
             failures.append('Trace does not match requested chassis')
         limit_xy = tuning.get('goal_xy_m', NATIVE_TARGET['goal_xy_m'])
         limit_yaw = tuning.get('goal_yaw_rad', NATIVE_TARGET['goal_yaw_rad'] if model or controller == 'nmpc' else .12)
+        independent = scene == 'project' and trace.get('arrival_contract') == 'independent-v1'
         if not failures and tuning.get('terminal_range_m'):
             evidence = trace.get('navigation_outcome') or {}
             if (evidence.get('terminal_active') is not True or
@@ -597,11 +598,10 @@ def result(path, code, scene, planner, controller, tuning, *, model=None, precis
                     not abs(evidence.get('yaw_error_rad', 1.)) <= limit_yaw or
                     # Only the forward differential controller promises a monotone approach.
                     # Holonomic staging can back up. Insertion remains corridor-checked.
-                    (model not in ('mecanum', 'orthogonal_omni', 'dual_steer') and
+                    (not independent and model not in ('mecanum', 'orthogonal_omni', 'dual_steer') and
                      (not 0 <= evidence.get('overshoot_m', 1.) <= 1e-9 or
                       not 0 <= evidence.get('reverse_m', 1.) <= 1e-9))):
                 failures.append('Missing or invalid direct navigation evidence')
-        independent = scene == 'project' and trace.get('arrival_contract') == 'independent-v1'
         if not failures and precision:
             dock = trace.get('precision') or {}
             # New project traces use acceptance_failure for the final centre.

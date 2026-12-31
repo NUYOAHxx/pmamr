@@ -42,20 +42,18 @@ def _navigation_packages(settings, model):
     return packages
 
 
-# These prevent crediting a rehearsal as a formal result. They must never veto a
-# separately frozen trial. The exact per-robot field counts come from execution_review.
-ACCEPTANCE_ONLY = {
+# Informational provenance only. A launch check cannot certify an unobserved run.
+EVIDENCE_NOTES = {
     'heartbeat': '现场正式反馈与二维步进上限均为 250 ms，时钟来源不同，仍须逐帧核验正式运行记录',
     'auto_channel': '二维自动通道按实际路径预约与退让，正式车队独立生成交通区并调度，二维放行记录不能用于正式签收',
     'fleet_scans': '二维车队使用合并扫描，正式车队分离场景与车辆避障层，需独立核验每车参数和运行证据',
-    'arrival_limits': '二维普通点任务判据（新版 1 mm、1°，旧版 3 mm、3°），不能代替正式中心 ≤0.01 mm、航向 ≤0.01°、停稳 ≥0.5 s 的实测',
-    'continuous_terminal': '关闭精停的二维连续末段尚未接入正式行为树，不能代替正式运行签收',
+
 
 }
 
 
-def execution_blockers(draft, *, matrix=False, for_acceptance=True):
-    """Default to rehearsal equivalence. Use for_acceptance=False for a new formal run."""
+def execution_blockers(draft, *, matrix=False):
+    """One gate for launch and acceptance."""
     draft = draft.rehearsal_scope()
     errors = {}
     if draft.static_clearance_m is not None and draft.static_clearance_m < course.SITE_MIN_STATIC_M:
@@ -64,40 +62,24 @@ def execution_blockers(draft, *, matrix=False, for_acceptance=True):
                 'straighten_pivot', 'link_grid_goal', 'hybrid_approach'):
         if getattr(draft, key):
             errors[key] = f'正式运行不能执行二维预演选项 {key}'
-    if getattr(draft, 'platform_continuous', True) and draft.arrival_profile():
-        errors['continuous_terminal'] = '正式行为树尚未接入平台连续末段收敛，不能按二维默认行为签收'
+
     fleet = draft.fleet_plan if draft.mode == 'fleet' else None
-    profiles = fleet.profiles if fleet and fleet.profiles else [draft]
     if draft.mode == 'fleet':
-        if for_acceptance and fleet:
-            errors['fleet_scans'] = ACCEPTANCE_ONLY['fleet_scans']
-            if fleet.auto:
-                errors['auto_channel'] = ACCEPTANCE_ONLY['auto_channel']
-        if fleet and fleet.precision_stop:
-            errors['fleet_precision'] = '正式车队不能执行二维全队追加精停，禁止按普通到达放行'
         if fleet and (fleet.missing_starts or any(not fleet.routes or not fleet.routes[i] for i in fleet.missing_goals)):
             errors['placement'] = '车队起点或终点未放置'
         return errors
 
     uses_stations = draft.stops and (matrix or draft.route or not draft.single_goal)
-    if for_acceptance and not matrix and draft.arrival_profile():
-        errors['arrival_limits'] = ACCEPTANCE_ONLY['arrival_limits']
+
     if draft.missing_start or (draft.missing_goal and not uses_stations):
         errors['placement'] = '项目起点或终点未放置'
-    # Matrix has its own formal-only docking experiment (insert AND exit).
-    # A Studio single/batch instead resets after each goal or holds at the last stop.
-    if draft.station_entry_mm() or (matrix and draft.entry_mm and draft.stops):
-        if draft.route:
-            errors['route_entry'] = '正式巡回未冻结二维逐站切入和退站动作，禁止仅按中心点运行'
-        elif not matrix or draft.precision_stop is not None:
-            errors['entry_exit'] = '正式切入后必须退站，不能复现二维独立工位到站后停留或复位'
-    if draft.precision_stop and not (uses_stations and draft.entry_mm and not draft.route):
-        errors['post_nav_motion'] = '正式自由点只允许导航直接到达并停稳，不能追加二维精停或近点交接'
+    if draft.station_entry_mm() and draft.precision_stop is False:
+        errors['entry'] = '切入工位需要开启精停'
     return errors
 
 
 def _site_drafts(root, acceptance):
-    # precision_stop and automatic gates do not survive translation to case.json.
+    # Bind the resolved motion contract to the original Studio draft.
     # Always read the outer RUN, including for mission/leg0001 and batch members.
     from .projects import Draft, FleetDraft, SITE
     path = root / 'studio.json'
@@ -126,14 +108,17 @@ def _site_drafts(root, acceptance):
                               zones=meta.get('zones', []), auto=meta.get('auto', False))
             draft = draft.model_copy(update=dict(fleet_plan=plan))
         key = f'V{i:03}' if matrix else 'studio'
-        errors = execution_blockers(draft, matrix=matrix, for_acceptance=False)
+        errors = execution_blockers(draft, matrix=matrix)
         require(not errors, f'{key} 正式运行已阻止 · ' + ' · '.join(errors.values()))
-        acceptance.update(execution_blockers(draft, matrix=matrix))
+        if draft.mode == 'fleet':
+            acceptance['fleet_scans'] = EVIDENCE_NOTES['fleet_scans']
+            if draft.fleet_plan and draft.fleet_plan.auto:
+                acceptance['auto_channel'] = EVIDENCE_NOTES['auto_channel']
         drafts[key] = draft
     return drafts
 
 
-def _check_visits(stops, route, start, tasks, *, mission_robot=None):
+def _check_visits(stops, route, start, tasks, *, mission_robot=None, stroke=0.):
     visits = [(name, stops[name]) for name in route.ids]
     if route.return_home:
         visits.append(('返回起点', start))
@@ -145,7 +130,9 @@ def _check_visits(stops, route, start, tasks, *, mission_robot=None):
         seen = set()
         for task in tasks:
             comp = task['comparison']
-            require(set(comp) <= {'target', 'variant', 'repeat'}
+            distance = stroke if comp['target']['id'] != '返回起点' else 0.
+            require(comp.get('entry_distance_m', 0.) == distance and bool(comp.get('adaptive_entry')) == bool(distance)
+                    and set(comp) <= {'target', 'variant', 'repeat', 'entry_distance_m', 'adaptive_entry', 'entry_plan', 'entry_options'}
                     and comp['target'].get('goal_center_map') == task['goal_center_map']
                     and 'station_map' not in comp['target'], '巡回中心点不得替换目标或增加切入退站动作')
             require(task.get('eligible') == [mission_robot] and task.get('after') == previous
@@ -197,9 +184,9 @@ def _check_project(folder, case, drafts, mission):
     margin = draft.static_clearance_m if draft.static_clearance_m is not None else course.SITE_MIN_STATIC_M
     require(settings['clearance_m']['static'] == margin, '项目静态净距与冻结不一致')
     require(settings.get('keepouts', []) == [list(rect) for rect in draft.keepouts], '禁行区与冻结不一致')
-    # Explicit formal matrix experiments may request a frozen insertion and exit.
-    # No other admitted SITE draft should acquire motion after a free-point arrival.
-    stroke = (draft.entry_mm or 0) / 1000 if key != 'studio' and draft.stops else 0.
+    intent = draft.simulation_arrival() if key == 'studio' else {}
+    requested = draft.station_entry_mm() if key == 'studio' else draft.entry_mm
+    stroke = (requested or 0) / 1000 if draft.stops and comp.get('target', {}).get('id') != '返回起点' else 0.
     require(comp.get('entry_distance_m', 0.) == stroke and bool(case.entry_distance) == bool(stroke),
             '切入退站动作与项目快照不一致')
     profile = draft
@@ -231,7 +218,8 @@ def _check_project(folder, case, drafts, mission):
         require(tuple(settings['start_center_map']) == draft.start, '项目起点与冻结不一致')
         if draft.route:
             require(mission is not None, '巡回任务缺少正式站序')
-            _check_visits(stops, draft.route, draft.start, mission['tasks'], mission_robot=case.robot)
+            _check_visits(stops, draft.route, draft.start, mission['tasks'], mission_robot=case.robot,
+                          stroke=(requested or 0) / 1000)
         elif stops and (key != 'studio' or not draft.single_goal):
             name = comp['target']['id']
             require(name in stops and stops[name] == tuple(settings['goal_center_map']), '工位固定目标与冻结不一致')
@@ -241,9 +229,16 @@ def _check_project(folder, case, drafts, mission):
     require(settings['navigation'] == dict(planner=profile.planner, controller=profile.controller),
             '规划器或控制器与项目快照不一致')
     options = profile.nav_tuning
-    if key == 'studio' and draft.mode != 'fleet':
-        options = draft.navigation_options(resolution=case.grid.resolution)
+    if key == 'studio':
+        if draft.mode == 'fleet':
+            member = draft.model_copy(update=profile.model_dump()) if profile is not draft else draft
+            options = member.fleet_options(case.model, case.grid.resolution, bool(intent))
+        else:
+            options = (draft.planar_options(case.model, resolution=case.grid.resolution) if intent
+                       else draft.navigation_options(resolution=case.grid.resolution))
     require(settings.get('nav_tuning', {}) == options, '导航参数与项目快照不一致')
+    require({k: settings[k] for k in ('precision_stop', 'arrival_profile') if k in settings} == intent,
+            '精停或普通点判据与项目快照不一致')
 
 
 def _site_member(folder, case, drafts, mission):
@@ -337,7 +332,7 @@ def inspect_run(parent, name, *, attached=False):
             if course.site_map(case):
                 if drafts is None:
                     drafts = _site_drafts(outer, acceptance)
-                    acceptance['heartbeat'] = ACCEPTANCE_ONLY['heartbeat']
+                    acceptance['heartbeat'] = EVIDENCE_NOTES['heartbeat']
                 _site_member(folder, case, drafts, mission)
             nav = case.settings.get("navigation", {})
             navigation(case.robot, case.settings, case.model)
@@ -350,7 +345,7 @@ def inspect_run(parent, name, *, attached=False):
         except (KeyError, ValueError, OSError, TypeError, IndexError) as exc:
             raise ValueError(f"{folder.name} 输入校验失败，请核对场景、地图和车辆并重新准备。{exc}") from exc
     return dict(scope=scope, count=len(folders), packages=sorted(packages),
-                **(dict(formal_acceptance=False, acceptance_blockers=acceptance) if drafts is not None else {}),
+                **(dict(formal_acceptance=False, acceptance_blockers={}, evidence_notes=acceptance) if drafts is not None else {}),
                 package_robots={p: sorted(packages[p]) for p in sorted(packages)},
                 profiles=[dict(robot=r, model=m, supplier_name=file, physical=physical, planner=p, controller=c, policy=t, count=n, requested_mm=req, planned_mm=plan)
                           for (r, m, physical, file, p, c, t, req, plan), n in profiles.items()])

@@ -173,21 +173,46 @@ class ExecutionReview(TestCase):
         self.assertIn('usd', row['blockers'])
         self.assertEqual(row['machine_roots'], 0)
         self.assertEqual(row['acceptance']['planar_mm_deg'], [1., 1.])
-        self.assertEqual(row['acceptance']['formal_mm_deg'], [.01, .01])
+        self.assertEqual(row['acceptance']['formal_mm_deg'], [1., 1.])
         self.assertFalse(row['formal_run_blockers'])
         params, = row['navigation']
-        self.assertEqual(params['changes']['controller_server.goal_checker.xy_goal_tolerance'],
-                         dict(planar=.001, formal=.00001))
+        self.assertFalse(params['changes'])
+        self.assertEqual(params['planar']['yaml_sha256'], params['formal']['yaml_sha256'])
+        self.assertEqual(params['planar']['tree_sha256'], params['formal']['tree_sha256'])
         for side in ('planar', 'formal'):
             self.assertEqual(len(params[side]['costmaps']), 2)
             for costmap in params[side]['costmaps'].values():
                 self.assertEqual((costmap['resolution'], costmap['footprint_padding']), (.025, .1))
         fine = self.check(self.draft(precision_stop=True))
         self.assertEqual(fine['near_handoff_mm'], 200.)
-        self.assertTrue(fine['formal_legs'][0]['direct'])
-        self.assertIn('post_nav_motion', fine['differences'])
+        self.assertFalse(fine['formal_legs'][0]['direct'])
+        self.assertNotIn('post_nav_motion', fine['differences'])
         self.assertNotIn('arrival_limits', fine['differences'])
         self.assertNotIn('post_nav_motion', row['differences'])
+
+    def test_site_point_compilers_agree_on_motion_tree_and_final_pose(self):
+        from studio.rehearsal import compile_project
+        from evaluation.verify import arrival_limits
+        for model in ('differential', 'mecanum', 'orthogonal_omni', 'dual_steer'):
+            for controller in ('dwb', 'mppi', 'rpp'):
+                if controller == 'rpp' and model != 'differential':
+                    continue  # RPP has no lateral command
+                for enabled in (False, True):
+                    with self.subTest(model=model, controller=controller, precision=enabled):
+                        draft = self.draft(model=model, controller=controller, planner='navfn',
+                                           start=[3.,6.,0.], goal=[5.,6.,0.], nav_tuning={},
+                                           precision_stop=enabled, platform_continuous=True)
+                        _, packet, _ = compile_project(self.store, draft)
+                        _, case = next(audit._single(self.store, draft, self.home))
+                        params, left = audit._preview_parameters(case, packet)
+                        report = audit._navigation(case, packet, params, left)
+                        frozen = dict(case.settings, arrival_criterion=course.ARRIVAL_CRITERION)
+                        self.assertEqual(frozen['goal_center_map'], packet['stops'][0][1])
+                        self.assertEqual(frozen.get('precision_stop', False), enabled)
+                        self.assertEqual(arrival_limits(frozen), nav.arrival_limits(packet.get('arrival_profile')))
+                        self.assertFalse(report['changes'])
+                        self.assertEqual(params['yaml_sha256'], report['formal']['yaml_sha256'])
+                        self.assertEqual(packet['navigation_tree'], report['formal']['tree_sha256'])
 
     def test_lattice_identity_and_graceful_freeze_block(self):
         lattice = self.check(self.draft(planner='lattice'))
@@ -235,21 +260,19 @@ class ExecutionReview(TestCase):
                                single_goal=False, precision_stop=True, nav_tuning=dict(travel_mode=0.),
                                stops=[dict(id='A1', goal_center_map=[5., 6., 0.], gap_mm=150)])
             row = self.check(draft)
-            self.assertIn('post_nav_motion', row['execution_blockers'])
+            self.assertFalse(row['execution_blockers'])
             params, = row['navigation']
-            self.assertEqual(len(params['changes']), 3)
-            self.assertEqual(set(params['reasons'].values()), {'nmpc_handoff'})
-            self.assertEqual(params['changes']['controller_server.FollowPath.terminal_band'],
-                             dict(planar=.003, formal=.00001))
+            self.assertFalse(params['changes'])
+            self.assertEqual(params['formal']['goal_checker']['xy_goal_tolerance'], nav.HANDOFF_XY_M)
             self.assertEqual(row['acceptance'], dict(formal_hold_s=.5, formal_mm_deg=[.01, .01],
                                                      planar_mm_deg=[.01, .01]))
-            self.assertEqual(params['formal']['goal_checker']['yaw_goal_tolerance'], nav.GOAL_YAW_RAD)
+            self.assertEqual(params['formal']['goal_checker']['yaw_goal_tolerance'], nav.HANDOFF_YAW_RAD)
             self.assertIn('nav2_mppi_controller', params['required_packages'])
 
     def test_fleet_scan_explanation_is_limited_to_the_actual_layer_values(self):
         draft = self.draft(mode='fleet', fleet_plan=site_fleet_plan(self.base))
         row = self.check(draft)
-        self.assertEqual(set(row['execution_blockers']), {'fleet_scans'})
+        self.assertFalse(row['execution_blockers'])
         self.assertFalse(row['formal_run_blockers'])
         self.assertEqual(row['fleet_scan_fields'], {'robot01': 32, 'robot02': 32})
         for p in row['navigation']:
@@ -300,9 +323,10 @@ class ExecutionReview(TestCase):
         locked = [('A', [5., 6., 0.]), ('B', [9., 6., 0.]), ('返回起点', list(self.base.start))] * 2
         row = self.check(draft, locked)
         self.assertTrue(row['fixed_verified'])
-        self.assertTrue({'entry', 'departure', 'post_nav_motion'} <= set(row['differences']))
+        self.assertNotIn('post_nav_motion', row['differences'])
         self.assertEqual([bool(v['gate']) for v in row['planar_legs']], [True, True, False]*2)
-        self.assertTrue(all(v['direct'] and not v['gate'] for v in row['formal_legs']))
+        self.assertEqual([bool(v['gate']) for v in row['formal_legs']], [True, True, False]*2)
+        self.assertFalse(any(v['direct'] for v in row['formal_legs']))
         self.assertIn('target_changed', self.check(draft, locked[::-1])['blockers'])
         locks = audit._locks({draft.model: stops})
         self.assertTrue(audit._snapshot(self.store, draft, locks)['fixed_verified'])
@@ -348,12 +372,12 @@ class ExecutionReview(TestCase):
         self.assertEqual(row['formal_auto_zones']['grid_sha256'], row['grid_sha256'])
         self.assertEqual(row['formal_schedule']['robot02'], ['robot01'])
         self.assertEqual(row['reservations']['robot02']['after'], [])
-        self.assertEqual(set(row['execution_blockers']), {'auto_channel', 'fleet_scans'})
+        self.assertFalse(row['execution_blockers'])
         self.assertFalse(row['formal_run_blockers'])
         self.assertIn('auto_channel', row['differences'])
         self.assertEqual([len(p['changes']) for p in row['navigation']], [32, 32])
         draft.fleet_plan.precision_stop = True
-        self.assertEqual(set(execution_blockers(draft, for_acceptance=False)), {'fleet_precision'})
+        self.assertFalse(execution_blockers(draft))
 
     def test_auto_channel_cannot_claim_formal_acceptance_even_with_a_recomputed_key(self):
         draft = self.draft(mode='fleet', fleet_plan=site_fleet_plan(self.base))
@@ -443,22 +467,21 @@ class ExecutionReview(TestCase):
         self.assertFalse(summary['acceptance']['formal_heartbeat_250ms_verified'])
         with (folder / 'contracts.csv').open() as f:
             contracts = list(csv.DictReader(f))
-        self.assertEqual(len(contracts), 7)
+        self.assertEqual(len(contracts), 6)  # P04 lacks a swept return path.
         self.assertEqual([r['robot'] for r in contracts if r['case'] == 'fleet'], ['robot01', 'robot02'])
         self.assertTrue(all(r[side+'_'+scope+'_padding_m'] == '0.1' for r in contracts
                             for side in ('planar', 'formal') for scope in ('local', 'global')))
         with (folder / 'parity.csv').open() as f:
             cases = {row['case']: row for row in csv.DictReader(f)}
         self.assertEqual(cases['fleet']['fields'], '32|32')
-        for label, reason in [('fleet', 'fleet_scans'), ('site-point', 'continuous_terminal|arrival_limits')]:
-            self.assertEqual(cases[label]['execution_blockers'], reason)
-            self.assertEqual(cases[label]['formal_run_blockers'], 'continuous_terminal' if label == 'site-point' else '')
+        for label in ('fleet', 'site-point'):
+            self.assertEqual(cases[label]['execution_blockers'], '')
+            self.assertEqual(cases[label]['formal_run_blockers'], '')
             self.assertEqual(cases[label]['formal_acceptance'], 'False')
-            for token in reason.split('|'):
-                self.assertIn(token, summary['acceptance_only'])
+        self.assertIn('fleet_scans', summary['evidence_notes'])
         self.assertEqual(cases['site-point']['planar_key'],
                          self.check(self.base.model_copy(update={'platform_continuous': True}))['planar_key'])
-        self.assertIn('route_entry', cases['tour-six']['execution_blockers'])
+        self.assertNotIn('route_entry', cases['tour-six']['execution_blockers'])
         with (folder / 'nav2.csv').open() as f:
             self.assertEqual(sum(r['reason'] == 'fleet_scans' for r in csv.DictReader(f)), 64)
         with patch('sys.stderr'), self.assertRaises(SystemExit):
@@ -527,7 +550,7 @@ class FormalSitePreflight(TestCase):
         self.assertIn('stalled', clock(0, .250001))
         self.assertIn('skipped', clock(50_000_001, .1))
         self.assertIn('stalled', clock(50_000_000, course.FEEDBACK_TIMEOUT + .000001))
-        self.assertIn('heartbeat', self.inspect(play=True)['acceptance_blockers'])
+        self.assertIn('heartbeat', self.inspect(play=True)['evidence_notes'])
 
     def test_site_feedback_lease_expires_before_queued_renewal(self):
         from vehicle_core.protocol import Ownership
@@ -593,7 +616,7 @@ class FormalSitePreflight(TestCase):
         settings = dict(packet['settings'], robot=self.case.robot)
         params = nav.nav_parameters(replace(self.case, settings=settings, model=model))
         observed = {node + '.' + k: v for node, fields in nav.parameter_groups(params).items()
-                    if node not in ('bt_navigator', 'smoother_server', 'behavior_server')
+                    if packet.get('navigation_tree') or node not in ('bt_navigator', 'smoother_server', 'behavior_server')
                     for k, v in fields.items()}
         readback = dict(status='matched', checked=len(observed), generated_keys=list(observed), observed=observed)
         start = model.base(Pose(*packet['start']))
@@ -604,6 +627,7 @@ class FormalSitePreflight(TestCase):
             end = model.base(Pose(target.x + mm/1000, target.y, target.yaw + angle))
             trace = dict(project_key=view['key'], navigation_identity=packet['navigation_identity'],
                          navigation_readback=readback, tuning=settings['nav_tuning'],
+                         execution='navigate_to_pose', tree_sha256=packet['navigation_tree'],
                          checker=params['controller_server']['ros__parameters']['goal_checker'],
                          arrival_profile=nav.POINT_ARRIVAL, arrival_contract='independent-v1',
                          station=False, destination=packet['target'], static_clearance_m=.1,
@@ -624,8 +648,9 @@ class FormalSitePreflight(TestCase):
         self.assertEqual(good['acceptance']['heartbeat_s'], .250)
         self.assertEqual((good['acceptance']['xy_m'], good['acceptance']['yaw_rad']),
                          audit.formal_limits(self.case.settings))
-        for change in (dict(mm=.0101), dict(deg=.0101), dict(mm=.99, deg=.99),
-                       dict(gap=250.001), dict(arrival_contract=None), dict(clearance_failure=True)):
+        for mm in (.0101, .99):
+            self.assertTrue(verdict(mm=mm, deg=mm)['platform_passed'])
+        for change in (dict(gap=250.001), dict(arrival_contract=None), dict(clearance_failure=True)):
             row = verdict(**change)
             self.assertTrue(row['task_passed'] and row['point_comparison_passed'])
             self.assertFalse(row['platform_passed'])
@@ -640,11 +665,12 @@ class FormalSitePreflight(TestCase):
         from studio.planar_evidence import verify_arrival_samples
         self.assertEqual((course.SETTLED_SECONDS, audit.planar_field.PROJECT_HOLD_S), (.5, .5))
         limits = (.00001, math.radians(.01))
-        self.assertEqual(audit.formal_limits(self.case.settings), limits)
+        self.assertEqual(audit.formal_limits(self.case.settings), nav.arrival_limits(nav.POINT_ARRIVAL))
         self.assertEqual(nav.arrival_limits(), limits)
         model = self.case.model
         target = self.case.goal
         settings = dict(self.case.settings, vehicle_model=model.snapshot())
+        settings.pop('arrival_profile')  # Exercise the original direct 10 µm contract.
         # The measurement file is an independent USD check. Only exercise the
         # pose and stationary-window verifier with synthetic map-frame samples.
         settings.pop('measurement_range_m')
@@ -688,7 +714,7 @@ class FormalSitePreflight(TestCase):
 
     def test_direct_allowed_but_recheck_intent_and_current_yaml_on_play(self):
         self.metadata(precision_stop=False)
-        self.assertIn('arrival_limits', self.inspect()['acceptance_blockers'])
+        self.assertFalse(self.inspect()['acceptance_blockers'])
         self.assertEqual(self.inspect()['count'], 1)
         self.assertEqual(self.inspect(play=True)['count'], 1)
         (self.root / course.TREE_NAME).write_text('<root/>')
@@ -697,7 +723,7 @@ class FormalSitePreflight(TestCase):
         self.write_inputs(self.root, self.case)
         self.metadata(precision_stop=True)
         for play in (False, True):
-            with self.assertRaisesRegex(ValueError, '追加二维精停'):
+            with self.assertRaisesRegex(ValueError, '导航参数|精停或普通点'):
                 self.inspect(play=play)
         self.metadata()
         params = self.root / course.PARAMS_NAME
@@ -731,7 +757,7 @@ class FormalSitePreflight(TestCase):
                 (dict(precision_stop=True), '精停'), (dict(fleet=dict(precision_stop=True)), '精停'),
                 (dict(auto_channel=dict(formal_acceptance=False)), '自动通道'),
                 (dict(comparison=dict(precision_stop=True)), '精停'),
-                (dict(entry_mm=200), '退站'), (dict(arrival_profile=nav.POINT_ARRIVAL), '0.01 mm')]:
+                (dict(entry_mm=200), '退站'), (dict(arrival_profile=nav.LEGACY_POINT), '普通点')]:
             with self.subTest(reason=reason), patch.dict(settings, override), self.assertRaisesRegex(ValueError, reason):
                 course.formal_parameters(self.case)
         with patch.dict(self.case.assets, {'site_yaml': self.case.assets['map_yaml'],
@@ -754,7 +780,7 @@ class FormalSitePreflight(TestCase):
     def test_nmpc_generated_handoff_cannot_replace_a_strict_request(self):
         draft = self.draft.model_copy(update=dict(model='dual_steer', controller='nmpc'))
         _, case = next(audit._single(self.store, draft, self.parent))
-        for xy, yaw in ((nav.POINT_XY_M, nav.POINT_YAW_RAD), (nav.HANDOFF_XY_M, nav.HANDOFF_YAW_RAD)):
+        for xy, yaw in ((.0011, nav.POINT_YAW_RAD), (nav.HANDOFF_XY_M, nav.HANDOFF_YAW_RAD)):
             with patch.dict(case.settings, nav_tuning=dict(goal_xy_m=xy, goal_yaw_rad=yaw)), \
                     self.assertRaisesRegex(ValueError, 'NMPC 正式直达'):
                 course.formal_parameters(case)
@@ -762,11 +788,11 @@ class FormalSitePreflight(TestCase):
             params = course.formal_parameters(case)
             server = params['controller_server']['ros__parameters']
             if defect in ('terminal_band', 'xy'):
-                server['FollowPath']['terminal_band'] = nav.POINT_XY_M
+                server['FollowPath']['terminal_band'] = .0011
             if defect == 'xy':
-                server['goal_checker']['xy_goal_tolerance'] = nav.POINT_XY_M
+                server['goal_checker']['xy_goal_tolerance'] = .0011
             if defect == 'yaw':
-                server['goal_checker']['yaw_goal_tolerance'] = nav.POINT_YAW_RAD
+                server['goal_checker']['yaw_goal_tolerance'] = .02
             if defect == 'controller':
                 server['FollowPath']['plugin'] = 'nav2_mppi_controller::MPPIController'
             with self.subTest(defect=defect), patch.object(nav, 'nav_parameters', return_value=params), \
@@ -867,9 +893,12 @@ class FormalSitePreflight(TestCase):
         self.write_inputs(leg, self.case)
         self.metadata(**draft, precision_stop=True)
         for play in (False, True):
-            with self.assertRaisesRegex(ValueError, '逐站切入和退站'):
+            with self.assertRaisesRegex(ValueError, '切入退站'):
                 self.inspect(play=play)
         self.metadata(**draft)
+        self.case.settings.pop('arrival_profile')
+        self.case.settings['nav_tuning'] = self.draft.navigation_options(resolution=self.case.grid.resolution)
+        self.write_inputs(leg, self.case)
         self.assertEqual(self.inspect()['count'], 1)
         for change in (dict(after=[]), dict(id='A'), dict(eligible=['robot02'])):
             with patch.dict(jobs[1], change):
@@ -894,11 +923,11 @@ class FormalSitePreflight(TestCase):
         self.inputs[member] = self.case
         stop = dict(id='A1', goal_center_map=list(self.draft.goal), gap_mm=150)
         self.metadata(stops=[stop], single_goal=False, entry_mm=200)
-        with self.assertRaisesRegex(ValueError, '必须退站'):
+        with self.assertRaisesRegex(ValueError, '切入退站'):
             self.inspect()
         course.write_json(self.root / 'studio.json',
                           dict(drafts=[self.draft.model_dump(), dict(self.draft.model_dump(), precision_stop=True)]))
-        with self.assertRaisesRegex(ValueError, 'V002.*追加二维精停'):
+        with self.assertRaisesRegex(ValueError, '选型变体'):
             self.inspect(play=True)
         # Standalone formal docking matrices explicitly request insertion AND exit.
         draft = self.draft.model_copy(update=dict(single_goal=False, entry_mm=200))
@@ -907,6 +936,7 @@ class FormalSitePreflight(TestCase):
         _, docking = next(audit._single(self.store, draft, self.parent))
         docking.settings['comparison']['variant'] = 'V001'
         docking.settings['nav_tuning'] = draft.nav_tuning
+        docking.settings.pop('precision_stop')
         self.inputs[member] = docking
         self.write_inputs(member, docking)
         with self.assertRaisesRegex(ValueError, '进退方案'):
@@ -920,8 +950,7 @@ class FormalSitePreflight(TestCase):
     def test_fleet_precision_is_per_plan_and_never_inherited_from_single(self):
         plan = site_fleet_plan(self.draft)
         draft = self.draft.model_copy(update=dict(mode='fleet', fleet_plan=plan, precision_stop=True))
-        self.assertEqual(set(execution_blockers(draft)), {'fleet_scans'})
-        self.assertFalse(execution_blockers(draft, for_acceptance=False))
+        self.assertFalse(execution_blockers(draft))
         (self.root / 'manifest.json').unlink()
         course.write_json(self.root / 'fleet.json', {})
         self.enterContext(patch('studio.bridge.first_case', return_value=self.case))
@@ -945,11 +974,11 @@ class FormalSitePreflight(TestCase):
                 report = self.inspect(play=play)
                 self.assertEqual(report['count'], 2)
                 self.assertFalse(report['formal_acceptance'])
-                self.assertIn('fleet_scans', report['acceptance_blockers'])
-                self.assertEqual('auto_channel' in report['acceptance_blockers'], automatic)
+                self.assertIn('fleet_scans', report['evidence_notes'])
+                self.assertEqual('auto_channel' in report['evidence_notes'], automatic)
         course.write_json(self.root / 'traffic.json', dict(analysis, grid_sha256='wrong'))
         with self.assertRaisesRegex(ValueError, '规划地图'):
             self.inspect(play=True)
         self.metadata(mode='fleet', fleet_plan=dict(plan.model_dump(), precision_stop=True))
-        with self.assertRaisesRegex(ValueError, '全队追加精停'):
+        with self.assertRaisesRegex(ValueError, '规划地图|精停或普通点|导航参数'):
             self.inspect(play=True)

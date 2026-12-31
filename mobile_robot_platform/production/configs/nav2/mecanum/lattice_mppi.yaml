@@ -73,7 +73,7 @@ controller_server:
       PathAngleCritic:
         mode: 1
       cruise_plugin: "nav2_mppi_controller::MPPIController"
-      terminal_range: 0.85
+      terminal_range: 0.2
       terminal_band: 1.0e-05
       terminal_position_gain: 0.8
       terminal_heading_gain: 4.0

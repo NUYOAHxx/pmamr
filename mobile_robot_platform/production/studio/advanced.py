@@ -86,11 +86,15 @@ class Fleet(BaseModel):
             except (ValueError, OSError) as exc:
                 raise ValueError(f"车辆 {i+1}：{exc}") from exc
         path, raw, stations = store.settings(rows[0][0], folder)
+        precision = bool(plan and plan.precision_stop and store.sources[self.draft.source][0] == course.SITE)
+        if precision:
+            raw['precision_stop'] = True
         from vehicle_core.routes import prepare_jobs
         jobs = []
         for i,(job,(draft,vehicle,nav)) in enumerate(zip(self.jobs,rows,strict=True)):
             route = routes[i] if routes else None
-            jobs.append(dict(job.model_dump(),vehicle=vehicle,navigation=nav,nav_tuning=draft.nav_tuning if route else draft.model_copy(update={'stops': []}).navigation_options(),
+            jobs.append(dict(job.model_dump(),vehicle=vehicle,navigation=nav,nav_tuning=draft.fleet_options(
+                             load_model(vehicle), store.map_resolution(draft), precision),
                              route=route.model_dump(mode="json") if route else None))
         robots = prepare_jobs(path,raw,stations,jobs,target,folder=folder,auto=self.auto,
                               zones={f"Z{i}":z.model_dump(mode="json") for i,z in enumerate(self.zones)},

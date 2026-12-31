@@ -26,7 +26,7 @@
       "goal_checker.yaw_goal_tolerance": 39
     }
   },
-  "course_sha256": "7569ff2edfb8c23dac2cb468d386c3d92e92f55e1fc7114b59f2dee33f9f5d74",
+  "course_sha256": "25eb759672f2cad6b6f9708b2c5781392123396d07138baf34b36575da68c8fa",
   "map_sha256": {
     "fab_map_true.pgm": "53a66f522f73d0c9732a784e808e560fd5f1b3644d1c007937b8bba8145fc4c6",
     "fab_map_true.yaml": "1dff79a11ebf7a3f5b02a19ec6b9aa85c3225c9c9db1257e944bc8a33faea32b"
@@ -70,26 +70,41 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.78,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.65,
           "dwb_goal_dist_scale": 42.0,
           "dwb_goal_forward_m": 0.02,
           "dwb_path_forward_m": 0.02,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
-          "local_resolution_m": 0.025
+          "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -133,26 +148,41 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.78,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.65,
           "dwb_goal_dist_scale": 42.0,
           "dwb_goal_forward_m": 0.02,
           "dwb_path_forward_m": 0.02,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
-          "local_resolution_m": 0.025
+          "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -432,21 +462,31 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -455,7 +495,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -501,21 +544,31 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -524,7 +577,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -745,26 +801,41 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.78,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.65,
           "dwb_goal_dist_scale": 42.0,
           "dwb_goal_forward_m": 0.02,
           "dwb_path_forward_m": 0.02,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
-          "local_resolution_m": 0.025
+          "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -808,26 +879,41 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.78,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.65,
           "dwb_goal_dist_scale": 42.0,
           "dwb_goal_forward_m": 0.02,
           "dwb_path_forward_m": 0.02,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
-          "local_resolution_m": 0.025
+          "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -1100,21 +1186,31 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -1123,7 +1219,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -1169,21 +1268,31 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -1192,7 +1301,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -1435,26 +1547,41 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.78,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.65,
           "dwb_goal_dist_scale": 42.0,
           "dwb_goal_forward_m": 0.02,
           "dwb_path_forward_m": 0.02,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
-          "local_resolution_m": 0.025
+          "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -1498,26 +1625,41 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.78,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.65,
           "dwb_goal_dist_scale": 42.0,
           "dwb_goal_forward_m": 0.02,
           "dwb_path_forward_m": 0.02,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
-          "local_resolution_m": 0.025
+          "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -1839,21 +1981,31 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -1862,7 +2014,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -1908,21 +2063,31 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -1931,7 +2096,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -2525,21 +2693,31 @@
       },
       "point": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -2548,7 +2726,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "point_off": {
@@ -2594,21 +2775,31 @@
       },
       "point_on": {
         "axis_critic": null,
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.02,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.01,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.1,
           "yaw_goal_tolerance": 0.15
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::Controller",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.1,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
-          "goal_angular_rps": 0.02,
-          "goal_linear_mps": 0.01,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.1,
           "goal_yaw_rad": 0.15,
           "local_resolution_m": 0.025,
@@ -2617,7 +2808,10 @@
           "mppi_goal_angle_weight": 7.0,
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
-          "mppi_temperature": 0.16
+          "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2
         }
       },
       "reset": {
@@ -2842,27 +3036,85 @@
       },
       "point": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 0.6,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -2952,27 +3204,85 @@
       },
       "point_on": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 0.6,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -3246,19 +3556,74 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 1.2,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -3268,6 +3633,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -3358,19 +3726,74 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 1.2,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -3380,6 +3803,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -3469,7 +3895,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3536,7 +3962,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3605,7 +4031,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3677,7 +4103,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3749,7 +4175,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3821,7 +4247,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3893,7 +4319,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -3955,27 +4381,85 @@
       },
       "point": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 0.6,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -4065,27 +4549,85 @@
       },
       "point_on": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 0.6,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -4352,19 +4894,74 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 1.2,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -4374,6 +4971,9 @@
           "mppi_goal_weight": 25.0,
           "mppi_iterations": 1.0,
           "mppi_temperature": 0.18,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -4464,19 +5064,74 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 1.2,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -4486,6 +5141,9 @@
           "mppi_goal_weight": 25.0,
           "mppi_iterations": 1.0,
           "mppi_temperature": 0.18,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -4575,7 +5233,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -4642,7 +5300,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -4714,7 +5372,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -4786,7 +5444,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -4858,7 +5516,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -4930,7 +5588,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -5441,19 +6099,74 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 1.2,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -5463,6 +6176,9 @@
           "mppi_goal_weight": 25.0,
           "mppi_iterations": 1.0,
           "mppi_temperature": 0.18,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -5553,19 +6269,74 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::NmpcController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_cruise_first": true,
+          "terminal_fine_speed": 0.05,
+          "terminal_fine_switch": 0.25,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_limit": 0.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_nmpc_dt": 0.05,
+          "terminal_nmpc_horizon": 30,
+          "terminal_nmpc_iterations": 2,
+          "terminal_nmpc_lookahead": 0.45,
+          "terminal_nmpc_samples": 96,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_reverse": 0.5,
+          "terminal_speed": 1.2,
+          "terminal_steer_max": [
+            1.8325957145940461,
+            1.8325957145940461
+          ],
+          "terminal_steer_min": [
+            -1.8325957145940461,
+            -1.8325957145940461
+          ],
+          "terminal_steer_rate": [
+            1.5707963267948966,
+            1.5707963267948966
+          ],
+          "terminal_straight_length": 1.25,
+          "terminal_straight_tolerance": 0.05,
+          "terminal_wheel_max_speed": [
+            18.0,
+            18.0
+          ],
+          "terminal_wheel_radius": [
+            0.075,
+            0.075
+          ],
+          "terminal_wheel_x": [
+            0.245,
+            -0.245
+          ],
+          "terminal_wheel_y": [
+            0.2,
+            -0.2
+          ],
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -5575,6 +6346,9 @@
           "mppi_goal_weight": 25.0,
           "mppi_iterations": 1.0,
           "mppi_temperature": 0.18,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -5664,7 +6438,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -5731,7 +6505,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -5803,7 +6577,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -5875,7 +6649,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -5947,7 +6721,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -6019,7 +6793,7 @@
           "terminal_nmpc_lookahead": 0.45,
           "terminal_nmpc_samples": 96,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_reverse": 0.5,
           "terminal_speed": 0.5,
           "terminal_steer_max": [
@@ -6279,27 +7053,46 @@
       },
       "point": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -6350,27 +7143,46 @@
       },
       "point_on": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -6663,7 +7475,7 @@
           "terminal_lateral_gain": 0.8,
           "terminal_lateral_speed": 0.5,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_speed": 1.2,
           "terminal_yaw_rate": 1.0471975511965976
         },
@@ -6674,25 +7486,41 @@
           "mppi_cost_weight": 0.5,
           "mppi_goal_weight": 15.0,
           "navfn_final_heading": 0,
-          "terminal_range_m": 0.85,
+          "terminal_range_m": 0.2,
           "travel_mode": 0
         }
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -6702,6 +7530,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -6753,19 +7584,35 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -6775,6 +7622,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -6874,27 +7724,46 @@
       },
       "point": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -6945,27 +7814,46 @@
       },
       "point_on": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -7250,19 +8138,35 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -7272,6 +8176,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -7323,19 +8230,35 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -7345,6 +8268,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -7868,19 +8794,35 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -7890,6 +8832,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -7941,19 +8886,35 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -7963,6 +8924,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -8238,27 +9202,46 @@
       },
       "point": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -8309,27 +9292,46 @@
       },
       "point_on": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -8622,7 +9624,7 @@
           "terminal_lateral_gain": 0.8,
           "terminal_lateral_speed": 0.5,
           "terminal_position_gain": 0.8,
-          "terminal_range": 0.85,
+          "terminal_range": 0.2,
           "terminal_speed": 1.2,
           "terminal_yaw_rate": 1.0471975511965976
         },
@@ -8633,25 +9635,41 @@
           "mppi_cost_weight": 0.5,
           "mppi_goal_weight": 15.0,
           "navfn_final_heading": 0,
-          "terminal_range_m": 0.85,
+          "terminal_range_m": 0.2,
           "travel_mode": 0
         }
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -8661,6 +9679,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -8712,19 +9733,35 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -8734,6 +9771,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -8833,27 +9873,46 @@
       },
       "point": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -8904,27 +9963,46 @@
       },
       "point_on": {
         "axis_critic": "MrpAxis",
-        "cruise_plugin": null,
+        "cruise_plugin": "dwb_core::DWBLocalPlanner",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "dwb_core::DWBLocalPlanner",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 0.6,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
           "dwb_forward_ratio": 0.5,
           "dwb_goal_dist_scale": 36.0,
           "dwb_goal_forward_m": 0.05,
           "dwb_obstacle_scale": 0.12,
           "dwb_path_forward_m": 0.05,
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -9209,19 +10287,35 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -9231,6 +10325,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -9282,19 +10379,35 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -9304,6 +10417,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -9827,19 +10943,35 @@
       },
       "point": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -9849,6 +10981,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },
@@ -9900,19 +11035,35 @@
       },
       "point_on": {
         "axis_critic": "MrpAxisCritic",
-        "cruise_plugin": null,
+        "cruise_plugin": "nav2_mppi_controller::MPPIController",
         "goal_checker": {
           "plugin": "nav2_controller::StoppedGoalChecker",
-          "rot_stopped_velocity": 0.05,
+          "rot_stopped_velocity": 0.002,
           "stateful": false,
-          "trans_stopped_velocity": 0.03,
+          "trans_stopped_velocity": 0.0001,
           "xy_goal_tolerance": 0.08,
           "yaw_goal_tolerance": 0.12
         },
-        "nav2_main_plugin": "nav2_mppi_controller::MPPIController",
-        "platform_main_plugin": null,
-        "terminal_parameters": {},
+        "nav2_main_plugin": null,
+        "platform_main_plugin": "mrp_terminal::OmniController",
+        "terminal_parameters": {
+          "terminal_accel": 0.5,
+          "terminal_angular_accel": 2.0,
+          "terminal_band": 0.08,
+          "terminal_damping": 0.0,
+          "terminal_heading_gain": 4.0,
+          "terminal_lateral": true,
+          "terminal_lateral_gain": 1.5,
+          "terminal_lateral_speed": 0.5,
+          "terminal_position_gain": 1.5,
+          "terminal_range": 0.2,
+          "terminal_speed": 1.2,
+          "terminal_yaw_rate": 1.0471975511965976
+        },
         "tuning": {
+          "goal_angular_rps": 0.002,
+          "goal_linear_mps": 0.0001,
+          "goal_stopped": 1,
           "goal_xy_m": 0.08,
           "goal_yaw_rad": 0.12,
           "local_resolution_m": 0.025,
@@ -9922,6 +11073,9 @@
           "mppi_goal_weight": 35.0,
           "mppi_iterations": 2.0,
           "mppi_temperature": 0.16,
+          "terminal_heading_gain": 4.0,
+          "terminal_position_gain": 1.5,
+          "terminal_range_m": 0.2,
           "travel_mode": 0.0
         }
       },

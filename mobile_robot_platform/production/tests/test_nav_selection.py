@@ -109,7 +109,7 @@ class NavSelection(Files):
     def test_direct_nmpc_tuning_and_audit_without_terminal_switch(self):
         from ros2_ws.src.mrp_bringup.mrp_bringup.nav_audit import targets
         from vehicle_core.nav_config import is_official_controller
-        for distance in (0., .85):
+        for distance in (0., .2):
             settings = dict(navigation=dict(planner='lattice', controller='nmpc'),
                             nav_tuning=dict(travel_mode=1, terminal_range_m=distance,
                                 terminal_nmpc_samples=128, terminal_nmpc_horizon=40, terminal_nmpc_lookahead=.75))

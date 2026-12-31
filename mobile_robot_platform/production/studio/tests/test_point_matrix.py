@@ -227,7 +227,7 @@ class PointStrategies(unittest.TestCase):
                 if name == 'differential' and item['planner'] == 'smac2d' and item['controller'] in ('rpp', 'dwb'):
                     self.assertNotIn('on', item['evidence'])
 
-        self.assertEqual((len(live_scores), sum(live_scores)), (16, 51))
+        self.assertEqual((len(live_scores), sum(live_scores)), (3, 10))
 
         def recorded_graceful(model):
             preset = graceful_profile(model)

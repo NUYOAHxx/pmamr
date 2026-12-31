@@ -65,7 +65,8 @@ class PresetCriteria(TestCase):
 
     def test_plugins_and_axis_critic_are_separate(self):
         for mode in ('station', 'point'):
-            self.assertEqual(Counter(r[mode+'_terminal'] for r in self.rows.values()), {'NMPC':3, '关闭':46})
+            self.assertEqual(Counter(r[mode+'_terminal'] for r in self.rows.values()), ({'NMPC':3, '关闭':46} if mode == 'station' else
+                             {'NMPC':8, '关闭':24, '三轴P':10, '纵向非线性':7}))
             self.assertEqual(sum(bool(r[mode+'_axis_critic']) for r in self.rows.values()), 21)
         for (model, planner, controller), row in self.rows.items():
             self.assertEqual(row['station_checker_plugin'], 'nav2_controller::StoppedGoalChecker')
@@ -79,7 +80,7 @@ class PresetCriteria(TestCase):
                 self.assertEqual(row['station_follow_plugin'], report.NMPC)
                 self.assertEqual(row['station_cruise_plugin'], 'nav2_mppi_controller::MPPIController')
                 self.assertEqual((row['station_terminal_range_m'], row['station_terminal_fine_switch_m'],
-                                  row['station_terminal_band_m']), (.85, .25, .003))
+                                  row['station_terminal_band_m']), (.2, .25, .003))
                 self.assertFalse(row['reset_near_eligible'])
             else:
                 self.assertIsNone(row['station_terminal_fine_switch_m'])
@@ -91,11 +92,11 @@ class PresetCriteria(TestCase):
             row = self.rows[model, 'lattice', 'mppi']
             self.assertEqual((row['base_terminal'], row['base_damping'], row['base_follow_plugin']),
                              ('三轴P', 0., report.OMNI))
-            self.assertEqual(row['point_follow_plugin'], 'nav2_mppi_controller::MPPIController')
+            self.assertEqual(row['point_follow_plugin'], report.OMNI)
             self.assertEqual(row['station_axis_critic'], 'MrpAxisCritic')
 
     def test_nav2_and_platform_main_columns_do_not_count_fallback(self):
-        for mode, official, custom in [('station', 46, 3), ('point', 46, 3), ('base', 21, 3)]:
+        for mode, official, custom in [('station', 46, 3), ('point', 24, 25), ('base', 21, 3)]:
             main = mode+'_nav2_main_plugin'
             platform = mode+'_platform_main_plugin'
             self.assertEqual(sum(bool(r[main]) for r in self.rows.values()), official)
@@ -104,8 +105,8 @@ class PresetCriteria(TestCase):
                 self.assertFalse(row[main] and row[platform])
                 self.assertEqual(row[main] or row[platform], row[mode+'_follow_plugin'])
                 if row[platform]:
-                    self.assertIn(row[platform], (report.NMPC, report.OMNI))
-                    self.assertEqual(row[mode+'_cruise_plugin'], 'nav2_mppi_controller::MPPIController')
+                    self.assertIn(row[platform], (report.NMPC, report.OMNI, report.DIFF))
+                    self.assertTrue(nav.is_official_controller(row[mode+'_cruise_plugin']))
                 elif row[main]:
                     self.assertTrue(nav.is_official_controller(row[main]))
 
@@ -115,14 +116,14 @@ class PresetCriteria(TestCase):
                                    dict(planner='navfn', controller=controller), options))
 
         self.assertEqual(generate('mecanum', 'mppi', terminal_damping=.1)['terminal'], '关闭')
-        self.assertEqual(generate('mecanum', 'mppi', terminal_range_m=.85, terminal_damping=.1)['terminal'], '三轴PD')
-        self.assertEqual(generate('differential', 'dwb', terminal_range_m=.85)['follow_plugin'], report.DIFF)
-        self.assertEqual(generate('dual_steer', 'mppi', terminal_range_m=.85)['follow_plugin'], report.NMPC)
+        self.assertEqual(generate('mecanum', 'mppi', terminal_range_m=.2, terminal_damping=.1)['terminal'], '三轴PD')
+        self.assertEqual(generate('differential', 'dwb', terminal_range_m=.2)['follow_plugin'], report.DIFF)
+        self.assertEqual(generate('dual_steer', 'mppi', terminal_range_m=.2)['follow_plugin'], report.NMPC)
         for model, ctrl, change in [('differential', 'graceful', {}), ('differential', 'rpp', {'goal_stopped':0}),
                                     ('mecanum', 'mppi', {'navfn_final_heading':1}),
                                     ('dual_steer', 'nmpc', {'travel_mode':2})]:
             with self.assertRaises(ValueError):
-                generate(model, ctrl, terminal_range_m=.85, **change)
+                generate(model, ctrl, terminal_range_m=.2, **change)
 
     def test_gated_reserves_do_not_relabel_reset_readbacks(self):
         pairs = Counter((r['station_checker_xy_m'], r['station_checker_yaw_rad']) for r in self.rows.values())
@@ -204,7 +205,7 @@ class PresetCriteria(TestCase):
         self.assertFalse(planar_handoff.eligible(True, None, 'rpp', {}))
         self.assertFalse(planar_handoff.eligible(False, None, 'nmpc', {}))
         self.assertFalse(planar_handoff.eligible(False, None, 'rpp', {'rpp_center_budget':1}))
-        self.assertFalse(planar_handoff.eligible(False, None, 'mppi', {'terminal_range_m':.85}))
+        self.assertFalse(planar_handoff.eligible(False, None, 'mppi', {'terminal_range_m':.2}))
         for strategy in ('normal', 'point_axis', 'turn-v1', 'corridor-v1'):
             self.assertEqual(planar_handoff.eligible(False, dict(strategy=strategy), 'graceful', {}),
                              strategy in ('normal', 'point_axis'))

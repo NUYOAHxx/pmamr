@@ -39,6 +39,9 @@ class FixedReportTests(unittest.TestCase):
                   'controller_server.FollowPath.plugin': 'dwb_core::DWBLocalPlanner',
                   'controller_server.goal_checker.xy_goal_tolerance': spec.overrides['goal_xy_m'],
                   'controller_server.goal_checker.yaw_goal_tolerance': spec.overrides['goal_yaw_rad']}
+        if spec.overrides.get('terminal_range_m'):
+            params['controller_server.FollowPath.cruise_plugin'] = params['controller_server.FollowPath.plugin']
+            params['controller_server.FollowPath.plugin'] = 'mrp_terminal::Controller'
         trace = dict(scene='project', project_key=packet['key'], model=spec.model,
                      planner=spec.planner, controller=spec.controller, tuning=spec.overrides,
                      start_base=base(packet['start']), destination=packet['target'], goal=base(packet['target']),
@@ -64,7 +67,7 @@ class FixedReportTests(unittest.TestCase):
         folder = self.batch('first')
         retry = self.batch('serial', '--retry', str(folder), '--retry-mode', 'on')
         out = self.root/'report'
-        self.assertEqual(export(folder, self.defaults, out, retry), (6, 8, 2))
+        self.assertEqual(export(folder, self.defaults, out, retry), (6, 10, 2))
         hashes = json.loads((folder/'settings.json').read_text())['map_hashes']
         for suffix in ('', '-parameters', '-inherited'):
             for row in read(out, suffix):

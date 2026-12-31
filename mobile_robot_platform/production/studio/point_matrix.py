@@ -87,14 +87,8 @@ def vehicle_options(vehicle):
 
 def convergence_options(strategy):
     """Continuous navigation only. No correction after action return."""
-    if strategy['controller'] == 'rpp':
-        return dict(rpp_center_budget=1, rpp_approach_mps=.009, rpp_rotate_speed=.3,
-                    rpp_rotate_accel=.45, goal_angular_rps=.015, rpp_approach_dist_m=.2,
-                    rpp_speed_mps=.45, goal_stopped=1)
-    if strategy['controller'] in ('dwb', 'mppi'):
-        return dict(terminal_range_m=.2, goal_stopped=1, goal_linear_mps=.0001,
-                    goal_angular_rps=.002, terminal_position_gain=1.5, terminal_heading_gain=4.)
-    return {}
+    from vehicle_core.nav_config import continuous_options
+    return continuous_options(strategy['controller'])
 
 
 def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, scene=None):
@@ -107,9 +101,9 @@ def prepare(store, model, strategy, site, mode, *, vehicle=None, stress=False, s
     # and let Draft resolve phase-specific goal tolerances just as Studio does.
     precision = mode == 'on' or (mode == 'strategy' and strategy['precision_stop'])
     options = dict(strategy['nav_tuning'], local_resolution_m=.025)
-    platform_continuous = mode == 'off' or (mode == 'strategy' and not strategy['precision_stop'])
+    platform_continuous = mode != 'direct'
     link = False
-    if platform_continuous:
+    if platform_continuous and not precision:
         from vehicle_core.nav_config import uses_smac_hybrid
         link = planner in ('smac', 'smac2d') and not uses_smac_hybrid(MODELS[model], strategy)
     if mode == 'direct' and controller != 'nmpc':

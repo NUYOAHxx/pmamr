@@ -29,9 +29,11 @@ def verify_fleet_readback(trace, member, model):
         groups.setdefault(node, {'ros__parameters': {}})['ros__parameters'][field] = observed[key]
         if key.startswith('controller_server.goal_checker.'):
             checker[field.removeprefix('goal_checker.')] = observed[key]
-    # The 2-D worker runs the planning and tracking actions directly.
+    tree = member.get('navigation_tree')
+    if tree and (trace.get('execution') != 'navigate_to_pose' or trace.get('tree_sha256') != tree):
+        raise ValueError('行为树与任务快照不符')
     expected = {k: v for k, v in member['navigation_identity'].items()
-                if k not in ('bt_navigator', 'smoother_server', 'behavior_server')}
+                if tree or k not in ('bt_navigator', 'smoother_server', 'behavior_server')}
     if 'planner_server' not in groups or not checker or checker != trace.get('checker'):
         raise ValueError('车队到位判据与 Nav2 读回不符')
     path = groups['planner_server']['ros__parameters'].get('GridBased.lattice_filepath')
@@ -135,6 +137,11 @@ def verify_arrival_samples(trace, packet, model):
             raise ValueError('近点交接缺少精停')
         verify_map(trace, packet, model)
     if fine:
+        from vehicle_core.course import check_capture
+        gate = (packet.get('entry') or {}).get('gate', packet['target'])
+        actual = model.center(Pose(*end))
+        check_capture(packet, bool(packet.get('entry')), math.hypot(actual.x-gate[0], actual.y-gate[1]),
+                      wrap(actual.yaw-gate[2]))
         if fine.get('start_base') != end:
             raise ValueError('精停起点与导航停稳位姿不符')
         end = fine.get('final_base')
@@ -175,7 +182,8 @@ def project_verdict(row, trace, packet, *, fleet=False):
         measurement = verify_arrival_samples(trace, packet, load_model(packet['vehicle'])) if passed else None
     else:
         measurement = verify_project_trace(trace, packet, passed)
-    limits = arrival_limits()
+    profile = packet.get('arrival_profile')
+    limits = arrival_limits(profile)
     audit = dict(version=1, xy_m=limits[0], yaw_rad=limits[1], hold_s=PROJECT_HOLD_S,
                  static_m=STANDARD_CLEARANCE_M, heartbeat_s=HEARTBEAT_S)
     row.update(task_passed=passed, platform_passed=False, acceptance=audit)
@@ -213,8 +221,8 @@ def project_verdict(row, trace, packet, *, fleet=False):
         # A point pass requires the same safety evidence as precision.
         audit.update(point_passed=within_target(distance, angle, POINT_ARRIVAL),
                      point_profile=POINT_ARRIVAL)
-    if not within_target(distance, angle):
-        audit['reason'] = '原目标车身中心或航向未达精停标准'
+    if profile not in (None, POINT_ARRIVAL) or not within_target(distance, angle, profile):
+        audit['reason'] = '原目标车身中心或航向未达当前任务标准'
         return
     row['platform_passed'] = True
 

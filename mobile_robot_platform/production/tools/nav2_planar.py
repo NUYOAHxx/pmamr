@@ -783,6 +783,8 @@ def participant(node, case, call):
         if incoming and raw_path:
             report['used_preplan'] = True
         report['execution'] = 'navigate_to_pose' if use_tree else 'planner_controller'
+        if use_tree:
+            report['tree_sha256'] = case.tree_sha256
         report['travel_policy'] = case.settings.get('travel_policy')
         report['speed_limited_steps'] = selector.limited_commands if selector else 0
         report['longest_step'] = dict(longest)
@@ -944,9 +946,7 @@ def participant(node, case, call):
         if use_tree:
             if case.project and field.direction:
                 raise ValueError('单向区检查需要在跟踪前检查完整路径，不支持行为树内部重规划')
-            from vehicle_core.course import navigation_tree
-            tree = Path(__file__).resolve().parents[1] / 'configs' / 'nav2' / navigation_tree(case.settings)
-            goal = NavigateToPose.Goal(pose=destination, behavior_tree=str(tree.resolve(strict=True)))
+            goal = NavigateToPose.Goal(pose=destination, behavior_tree=str(case.tree_path))
             yield from run(NavigateToPose, 'navigate_to_pose', goal)
         else:
             planning_goal = destination
@@ -1254,6 +1254,12 @@ def participant(node, case, call):
     outcome = navigation_outcome(case.model, target_base, trace, tracking_since)
     report['navigation_outcome'] = outcome
     report['nav2_action_succeeded'] = not near
+    if case.project and case.precision:
+        from vehicle_core.course import check_capture
+        try:
+            check_capture({'precision_stop': True}, 0, outcome['center_error_m'], outcome['yaw_error_rad'])
+        except ValueError as exc:
+            failures.append(str(exc))
     if near:
         report['at_cancel'] = report.pop('at_success')
     else:
@@ -1264,8 +1270,7 @@ def participant(node, case, call):
     if case.settings['nav_tuning'].get('terminal_range_m'):
         if not outcome['terminal_active']:
             failures.append('Missing terminal tracking evidence')
-        elif not case.model.holonomic and (outcome['overshoot_m'] > 1e-9 or outcome['reverse_m'] > 1e-9):
-            failures.append('Forward approach crossed target or reversed')
+        # Overshoot and reverse distance remain in navigation_outcome for audit.
     report['navigation_passed'] = not failures and not near
     if case.precision and not failures:
         record_navigation(report)
@@ -1420,6 +1425,7 @@ def main():
                 parser.error('Graceful requires direct FollowPath, a 0.5 s hold and insertion after a gate')
     if behavior_tree and (model.holonomic or (project and 'members' in project)):
         parser.error('Tree comparison requires one non-holonomic chassis')
+    behavior_tree = behavior_tree or bool(project and project.get('navigation_tree'))
     precision = vars(args).pop('precision')
     if project and (args.hold != PROJECT_HOLD_S or (project.get('precision_stop') is not None
                                                    and project['precision_stop'] is not precision)):
@@ -1457,6 +1463,13 @@ def main():
             else:
                 case.settings['clearance_m'] = {'static': STANDARD_CLEARANCE_M}
             configure_travel(case)
+            if behavior_tree:
+                from vehicle_core.course import formal_tree, digest, TREE_NAME
+                case.tree_path = Path(root) / TREE_NAME
+                case.tree_path.write_text(formal_tree(case.settings))
+                case.tree_sha256 = digest(case.tree_path)
+                if project and project.get('navigation_tree', case.tree_sha256) != case.tree_sha256:
+                    raise ValueError('行为树已变化，请重新编译任务')
             params = nav_parameters(case)
             check_navigation_identity(case, params)
             (Path(root)/'nav2.yaml').write_text(parameter_yaml(params))

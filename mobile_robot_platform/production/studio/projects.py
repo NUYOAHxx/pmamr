@@ -196,6 +196,23 @@ class Draft(VehicleProfile):
             return POINT_ARRIVAL
         return None
 
+    def simulation_arrival(self):
+        if self.mode == 'fleet':
+            return {'precision_stop': True} if self.fleet_plan and self.fleet_plan.precision_stop else {}
+        if self.mode == 'single':
+            if self.precision_stop or self.station_entry_mm():
+                return {'precision_stop': True}
+            if self.arrival_profile():
+                return {'arrival_profile': POINT_ARRIVAL}
+        return {}
+
+    def fleet_options(self, model, resolution, precision):
+        if not precision:
+            return dict(self.nav_tuning)
+        member = self.model_copy(update=dict(mode='single', single_goal=True, stops=[], route=None,
+                                             fleet_plan=None, entry_mm=None, precision_stop=True))
+        return member.planar_options(model, resolution=resolution)
+
     def station_entry_mm(self):
         """Preferred approach length. The swept-footprint search chooses the safe gate."""
         if self.mode != 'single' or not self.stops or (self.single_goal and not self.route):
@@ -212,26 +229,21 @@ class Draft(VehicleProfile):
         return None
 
     def continuous_arrival_options(self, model, *, resolution=None):
-        """Platform terminal convergence for the ordinary precision-off point contract.
+        """Continuous control to the point checker or to a precision handoff.
 
         This is deliberately limited to a free single destination. Station, route,
         and fleet jobs have their own entry, occupancy, and release contracts.
         """
-        if (self.arrival_profile() != POINT_ARRIVAL
-                or not self.single_goal
+        if (self.mode != 'single' or self.route or not self.single_goal
+                or (self.precision_stop and self.controller not in ('dwb', 'mppi'))
+                or self.nav_tuning.get('terminal_range_m') is not None
+                or self.nav_tuning.get('goal_xy_m', 0) >= course.FINE_CAPTURE_M
                 or not getattr(self, 'platform_continuous', True)
                 or self.hybrid_approach or self.align_before_goal
                 or self.controller not in ('rpp', 'dwb', 'mppi')):
             return {}
-        if self.controller == 'rpp':
-            return dict(rpp_center_budget=1, rpp_approach_mps=.009,
-                        rpp_rotate_speed=.3, rpp_rotate_accel=.45,
-                        goal_angular_rps=.015, rpp_approach_dist_m=.2,
-                        rpp_speed_mps=.45, goal_stopped=1)
-
-        return dict(terminal_range_m=.2, goal_stopped=1,
-                    goal_linear_mps=.0001, goal_angular_rps=.002,
-                    terminal_position_gain=1.5, terminal_heading_gain=4.)
+        from vehicle_core.nav_config import continuous_options
+        return continuous_options(self.controller)
 
 
     def arrival_defaults(self, model, *, resolution=None):
@@ -303,7 +315,9 @@ class Draft(VehicleProfile):
             return {}
         preset = next((s['nav_tuning'] for s in point_strategies(model)
                        if s['planner'] == self.planner and s['controller'] == self.controller), None)
-        if not preset or preset != {k:v for k,v in self.nav_tuning.items() if k not in MAP_LIMITS and k not in SAFETY_FIELDS}:
+        # Catalogues may recommend different cruise speeds and slowdown radii.
+        requested = {k:v for k,v in self.nav_tuning.items() if k not in MAP_LIMITS and k not in SAFETY_FIELDS}
+        if not preset or requested not in (preset, graceful_profile(model)['nav_tuning']):
             return {}
         return dict(goal_xy_m=HANDOFF_XY_M, goal_yaw_rad=HANDOFF_YAW_RAD)
 
@@ -311,7 +325,7 @@ class Draft(VehicleProfile):
         # Resolve site settings only when building a run. Never persist a
         # derived cell size as a user override. Frozen packets stay numeric.
         options = self.arrival_defaults(model, resolution=resolution) | self.navigation_options(resolution=resolution)
-        if getattr(self, 'platform_continuous', True):
+        if not any(options.get(k) for k in ('path_xy_reserve_m', 'path_yaw_reserve_rad', 'rpp_center_budget')):
             options.update(self.continuous_arrival_options(model, resolution=resolution))
         # Explicit controller limits and path reserves are independent of
         # the final, versioned body-centre check. Presets inherit defaults.
@@ -731,6 +745,20 @@ class Projects:
                 plan.update(entry_distance_m=draft.entry_mm / 1000, adaptive_entry=True)
         return path, raw, plan
 
+    def simulation_settings(self, draft, out):
+        path, raw, plan = self.settings(draft, out)
+        if self.sources[draft.source][0] == SITE and draft.mode == 'single':
+            stroke = draft.station_entry_mm()
+            if stroke:
+                plan.update(entry_distance_m=stroke / 1000, adaptive_entry=True)
+            intent = draft.simulation_arrival()
+            if intent:
+                raw.update(intent)
+                raw['nav_tuning'] = draft.planar_options(load_model(raw['vehicle']),
+                                                         resolution=self.map_resolution(draft))
+                tuning(raw)
+        return path, raw, plan
+
     def presets(self, draft):
         model = load_model(self.vehicle_inputs(draft)[0]).name
         with closing(sqlite3.connect(self.db)) as db:
@@ -821,9 +849,9 @@ class Projects:
             from vehicle_core.nav_config import arrival_limits
             _a_xy, _a_yaw = arrival_limits(preview['arrival_profile'])
             preview['arrival_mm'], preview['arrival_yaw_rad'] = _a_xy * 1000, _a_yaw
-            # Formal preparation takes navigation_options() in settings(). Only compare
+            # Compare only when the frozen checker can differ.
             # generated checker values, never present either as live ROS readback.
-            formal_options = draft.navigation_options(resolution=grid.resolution)
+            formal_options = settings['nav_tuning'] if draft.simulation_arrival() else draft.navigation_options(resolution=grid.resolution)
             if (not fleet and draft.mode == 'single' and not draft.source.startswith('slice-')
                     and formal_options != settings['nav_tuning']):
                 try:
@@ -959,7 +987,7 @@ class Projects:
         course.require(draft.mode == "single", "当前项目不是单车任务，请在试验与选型中按任务类型准备")
         target = launcher.destination(self.runs)
         assets = self.runs / ".studio-scenes" / target.name
-        path, raw, plan = self.settings(draft, assets)
+        path, raw, plan = self.simulation_settings(draft, assets)
         if draft.route and draft.mode == "single":
             from .routes import single
             case, _ = single(path, raw, draft, plan, target)

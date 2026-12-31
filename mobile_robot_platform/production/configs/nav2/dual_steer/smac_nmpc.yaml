@@ -63,7 +63,7 @@ controller_server:
         consider_footprint: true
         collision_cost: 1000000.0
       cruise_plugin: "nav2_mppi_controller::MPPIController"
-      terminal_range: 0.85
+      terminal_range: 0.2
       terminal_band: 1.0e-05
       terminal_speed: 0.5
       terminal_yaw_rate: 1.0471975511965976

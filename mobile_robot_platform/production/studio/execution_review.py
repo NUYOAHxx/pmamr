@@ -24,7 +24,7 @@ from vehicle_core.recovery import validate_bays
 from vehicle_core.workbench import target_center
 from . import routes, scenes
 from .planar import project_leg
-from .preflight import ACCEPTANCE_ONLY, _navigation_packages, execution_blockers
+from .preflight import EVIDENCE_NOTES, _navigation_packages, execution_blockers
 from .projects import Draft, Projects, SITE, site_fleet_plan
 from .rehearsal import compile_project, project_key
 
@@ -36,7 +36,7 @@ MAP_HASHES = {
 }
 RESTRICTED = (4.28, 8.86, -2.5307274)  # docs/studio/site-map-review.md
 RUNTIME = {
-    'heartbeat': ACCEPTANCE_ONLY['heartbeat'],
+    'heartbeat': EVIDENCE_NOTES['heartbeat'],
     'frozen_run': '未冻结或复核 RUN、资源摘要、配准及碰撞覆盖（vehicle_core/course.py）',
     'station': '未核实站点心跳、ROS 域、导航组件与节点参数回读（studio/preflight.py、studio/bridge.py）',
     'authorization': '无本次挂载、任务所有权、有效控制令牌、初始停止状态和启动回执（studio/bridge.py）',
@@ -96,7 +96,7 @@ def _fixed(store, draft, raw):
 def _single(store, draft, folder):
     # Follow Projects.prepare up to the asset boundary. root=None compiles
     # visits without preparing a mission. These cases must never be frozen.
-    path, raw, plan = store.settings(draft, folder)
+    path, raw, plan = store.simulation_settings(draft, folder)
     if draft.route:
         visits = []
         first, _ = routes.single(path, raw, draft, plan, None, visits=visits)
@@ -125,7 +125,10 @@ def _fleet(store, draft, folder, result):
         member = draft.model_copy(update=dict(profile, start=job[:3], goal=job[3:6],
                                   stops=[], route=None, fleet_plan=None, missing_start=False, missing_goal=False))
         path, raw, _ = store.settings(member, folder / name)
-        raw.update(robot=name, nav_tuning=member.navigation_options(), fleet=dict(pullouts=bays))
+        if plan.precision_stop:
+            raw['precision_stop'] = True
+        raw.update(robot=name, nav_tuning=member.fleet_options(load_model(raw['vehicle']),
+                   store.map_resolution(member), plan.precision_stop), fleet=dict(pullouts=bays))
         if plan.dispatch == 'async':
             target = dict(id='地图目标', goal_center_map=list(job[3:6]))
             raw['comparison'] = dict(target=target, variant=name, repeat=1)
@@ -162,6 +165,7 @@ def _params(case, *, formal=False):
     groups = nav.parameter_groups(params)
     return dict(
         yaml_sha256=sha256(nav.parameter_yaml(params).encode()).hexdigest(),
+        tree_sha256=sha256(course.formal_tree(case.settings).encode()).hexdigest() if formal else None,
         identity=nav.navigation_identity(case.model, params, case.robot),
         planner=groups['planner_server']['GridBased.plugin'],
         controller=groups['controller_server']['FollowPath.plugin'],
@@ -238,6 +242,7 @@ def _preview_parameters(case, packet):
                      settings=dict(packet['settings'], robot=case.robot))
     planar.settings['travel_policy'] = nav.effective_travel_policy(planar.model, planar.settings)
     preview, left = _params(planar)
+    preview['tree_sha256'] = packet.get('navigation_tree')
     course.require(preview['identity'] == packet['navigation_identity'], '二维参数重新生成与编译摘要不一致')
     if 'fleet' in case.settings:
         for name in ('global_costmap', 'local_costmap'):
@@ -255,6 +260,8 @@ def _navigation(case, packet, preview, left):
     settings = dict(case.settings, travel_policy=nav.travel_policy(case.model, case.settings))
     packages = _navigation_packages(settings, case.model)
     formal, right = _params(replace(case, settings=settings), formal=True)
+    if preview['tree_sha256']:
+        course.require(preview['tree_sha256'] == formal['tree_sha256'], '预演和冻结的导航行为树不一致')
     changes = {}
     for node in sorted(left.keys() | right.keys()):
         a, b = left.get(node, {}), right.get(node, {})
@@ -384,7 +391,7 @@ def review(store, draft, *, fixed_targets=None):
     try:
         raw = _site(store, draft)
         result['execution_blockers'] = execution_blockers(draft)
-        result['formal_run_blockers'] = execution_blockers(draft, for_acceptance=False)
+        result['formal_run_blockers'] = result['execution_blockers']
         blocked.update(result['execution_blockers'])
         result['source'] = draft.source
         result['map_sha256'] = MAP_HASHES.copy()
@@ -473,7 +480,8 @@ def review(store, draft, *, fixed_targets=None):
     if not (result['planar_compiled'] and result['formal_projected']) or 'target_changed' in blocked:
         return result
     result['fixed_verified'] = True
-    differences.append('execution_path')
+    if not data.get('navigation_tree'):
+        differences.append('execution_path')
     if any(course.feedback_timeout(case) != planar_field.HEARTBEAT_S for _, case in cases):
         differences.append('heartbeat')
     if fleet:
@@ -488,13 +496,13 @@ def review(store, draft, *, fixed_targets=None):
         if p['precision'] != (not f['direct']):
             differences.append('post_nav_motion')
     limits = nav.arrival_limits(data.get('arrival_profile'))
-    frozen = formal_limits(dict(arrival_criterion=course.ARRIVAL_CRITERION))
+    frozen = formal_limits(dict(cases[0][1].settings, arrival_criterion=course.ARRIVAL_CRITERION))
     result['acceptance'] = dict(planar_mm_deg=[1000*limits[0], round(degrees(limits[1]), 9)],
                                 formal_mm_deg=[1000*frozen[0], degrees(frozen[1])],
                                 formal_hold_s=course.SETTLED_SECONDS)
     if limits != frozen:
         differences.append('arrival_limits')
-        blocked['arrival_limits'] = result['execution_blockers']['arrival_limits'] = ACCEPTANCE_ONLY['arrival_limits']
+        blocked['arrival_limits'] = '到位判据与冻结配置不一致'
     participants = cases if fleet else cases[:1]
     result['robots'] = [case.robot for _, case in participants]
     for (_, case), packet in zip(participants, data.get('members', [data]), strict=True):
@@ -615,10 +623,9 @@ def build_report(drafts=(), positions=None):
                              '不代表路径可行、机台停靠合格、已冻结或获准运行。正式车队按固定任务投影，不执行调度。',
                     'nav2_parameters': '按同一车辆命名空间对比 nav_parameters 的逐字段输出。'
                                        '检查二维 navigation_identity，未向实际节点读取参数。',
-                    'execution_blockers': '包含预演不能用于正式签收的原因。formal_run_blockers 仅列独立运行时'
-                                          '无法执行的项目要求。列表为空也仍需正式冻结、预检、授权和实测。',
-                    'auto_channel': ACCEPTANCE_ONLY['auto_channel'],
-                    'heartbeat': ACCEPTANCE_ONLY['heartbeat'],
+                    'execution_blockers': '运行与签收共用同一组输入门禁。formal_run_blockers 保留兼容列。',
+                    'auto_channel': EVIDENCE_NOTES['auto_channel'],
+                    'heartbeat': EVIDENCE_NOTES['heartbeat'],
                     'controller': 'Graceful 依赖 tools/nav2_planar.py 的 sample_final_segment。'
                                   '正式 replan.xml 没有该重采样步骤，冻结和预检均禁止替换或运行。',
                     'nmpc_handoff': '二维 NMPC 以 3 mm、3° 交接给追加精停。正式自由点直接到达后只保持停稳，'
@@ -627,12 +634,9 @@ def build_report(drafts=(), positions=None):
                                    '检查器用于导航阶段，最终中心、航向及停稳时长单独验收。',
                     'fleet_scans': '正式 bridge._publish_scan 分别发布场景 scene_scan 和车体 planning_scan。'
                                   'traffic.vehicle_ranges 包含其他车辆与转向包络，二维使用合并 scan。保留正式分层避障。',
-                    'arrival_limits': 'planar_final 为任务判据，planar_platform 为平台精停判据。按 vehicle_core/nav_config.py arrival_limits 和 evaluation/verify.py '
-                                      'arrival_limits 分别取得车身中心验收阈值，与 Nav2 基座检查器分列。',
-                    'execution_path': 'studio/planar.py command 不启用行为树。tools/nav2_planar.py 分开规划与跟踪。'
-                                      '正式 trial.navigate 通过 NavigateToPose 执行冻结的行为树。',
-                    'entry': 'studio/rehearsal.py _route_entries 搜索进退接管位。'
-                             'vehicle_core/routes.py compile_visits 按工位中心编译，未附加该动作。',
+                    'arrival_limits': '按冻结任务复核车身中心、航向和停稳窗口。Nav2 检查器单列。',
+                    'execution_path': '预演未使用冻结的 NavigateToPose 行为树，需要独立核对路径动作。',
+                    'entry': '对照预演扫掠选出的接管位和冻结的 entry_plan。',
                     'alternate_gates': 'vehicle_core/live_bay.py 仅可在已校验的接管位与退出方向间切换，终点不变。',
                     'near_handoff_mm': 'tools/planar_handoff.py 是有条件的近点交接，非到位容差。'
                                        '正式 trial.navigate 要求导航动作成功且已停稳。',
@@ -640,8 +644,7 @@ def build_report(drafts=(), positions=None):
                                  '切入终点需另留 3 mm，接管和转向预留 4 mm。静态连通初筛不能证明整段可行。',
                     'departure': 'studio/planar.py project_leg 仅在连续且还有下一站时退站。'
                                  '正式 trial.precise_stop 对有切入距离的任务执行退出。',
-                    'post_nav_motion': 'vehicle_core/course.py direct_arrival 和正式 trial.precise_stop '
-                                       '对无切入的自由中心目标只保持停稳，不能用二维追加精停补救。',
+                    'post_nav_motion': '对照精停开关、切入动作与实际精停阶段。',
                     'fleet_dispatch': '二维 vehicle_core/reservations.py reserve 与正式 traffic.schedule '
                                       '共享冲突初筛，预约放行、车队调度和传感器分层仍需分别核实。',
                     'authorization': 'studio/server.py send_control 在启动前复核已挂载输入和站点组件。'
@@ -680,7 +683,7 @@ def _contracts(folder, rows):
                     values.extend([checker['xy_goal_tolerance'], checker['yaw_goal_tolerance'],
                                    params['terminal_band_m']])
                 writer.writerow([row['case'], robot, state, *limits['planar_mm_deg'], *limits['formal_mm_deg'],
-                                 1000 * nav.arrival_limits()[0], degrees(nav.arrival_limits()[1]),
+                                 *limits['planar_mm_deg'],
                                  *values, row['blockers'].get('navigation_' + robot)
                                  or row['blockers'].get('unexplained_' + robot)])
 
@@ -715,7 +718,7 @@ def _compact(folder, data):
     summary = {k: v for k, v in data.items() if k not in ('cases', 'references')}
     summary['execution_blockers'] = {k: v for row in data['cases']
                                      for k, v in row.get('execution_blockers', {}).items()}
-    summary['acceptance_only'] = ACCEPTANCE_ONLY
+    summary['evidence_notes'] = EVIDENCE_NOTES
     summary['fleet_scan_fields'] = {row['case']: row['fleet_scan_fields'] for row in data['cases']
                                     if 'fleet_scan_fields' in row}
     inputs = [row for row in data['cases'] if 'input_sha256' in row]

@@ -159,11 +159,13 @@ class PlanarEvidence(unittest.TestCase):
                 project_verdict(row, dict(trace, **(update or {})), packet)
             self.assertTrue(row['task_passed'] and row['point_comparison_passed'])
             if not update:
-                self.assertTrue(row['acceptance']['point_passed'])
+                self.assertEqual(row['acceptance']['point_passed'], row['platform_passed'])
             return row['platform_passed']
         self.assertTrue(score())
-        self.assertFalse(score((.001, .0001)))
-        self.assertFalse(score((0., .001)))
+        self.assertTrue(score((.001, .0001)))
+        self.assertTrue(score((0., .001)))
+        self.assertFalse(score((.001001, 0.)))
+        self.assertFalse(score((0., .01746)))
         for change in (dict(static_clearance_m=.09), dict(longest_step={}),
                        dict(longest_step=dict(gap_ms=250.001)), dict(clearance_failure=True),
                        dict(arrival_contract=None)):

@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import zlib
 
+from vehicle_core import course
 from vehicle_core.model import Pose
 from vehicle_core.nav_config import POINT_ARRIVAL, arrival_limits, nav_parameters, navigation_identity
 from . import routes, scenes
@@ -322,6 +323,12 @@ def compile_project(store, draft, *, stress=False, study=False, fleet_member=Fal
                 data['point_alignment'] = approach['strategy']
             else:
                 data['controller_turn'] = approach
+        # Explicit path edits, traffic reservations and preplanned exits need the path action.
+        if (not fleet_member and not draft.route and not automatic_entry and not graceful
+                and not draft.direction_checks and not draft.hybrid_approach and not draft.align_before_goal
+                and not draft.link_grid_goal and draft.planner != 'lattice'
+                and store.sources[draft.source][0] == course.SITE):
+            data['navigation_tree'] = hashlib.sha256(course.formal_tree(settings).encode()).hexdigest()
         if automatic_entry:
             data['point_alignment'] = 'auto-axis-v1' if _axis_v1_replay else 'auto-axis-v2'
         if draft.align_before_goal:

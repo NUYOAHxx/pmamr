@@ -41,12 +41,15 @@ def compile_visits(path, raw, plan, robots, routes, jobs, root, zones=None, auto
                 key = f"{name}_{cycle:02}_{number:02}"
                 label = spec["id"]
                 comparison = dict(target=spec, variant=name, repeat=cycle)
+                if plan.get('adaptive_entry') and stations.get(label) is spec:
+                    course.require(len(robots) == 1, '车队切入需要独立扫掠校验')
+                    comparison.update(adaptive_entry=True, entry_distance_m=plan['entry_distance_m'])
                 try:
                     goal = target_center(model, spec)
                     edge = (tuple(previous), label, tuple(goal))
-                    if edge not in checked:
+                    if edge not in checked or comparison.get('adaptive_entry'):
                         settings = dict(raw, **robot)
-                        settings.update(start_center_map=previous, goal_center_map=goal, comparison=comparison)
+                        settings.update(start_center_map=previous, goal_center_map=goal, comparison=dict(comparison))
                         case = course.load_case(path, settings, grids=grids, planar=root is None)
                         first = first or case
                         checked.add(edge)
@@ -55,6 +58,8 @@ def compile_visits(path, raw, plan, robots, routes, jobs, root, zones=None, auto
                 except ValueError as exc:
                     reason = str(exc).replace("formal trial needs a navigation leg", "相邻目标须相距超过 0.2 m，单工位循环请勾选每圈返回起点")
                     raise ValueError(f"{name} 第 {cycle} 圈第 {number} 站 {label}：{reason}") from exc
+                if root is None and comparison.get('adaptive_entry'):
+                    comparison = case.settings['comparison']
                 tasks.append(dict(id=key, eligible=[name], resources=[], priority=job["priority"],
                                   after=[last] if last else [], goal_center_map=goal, comparison=comparison))
                 previous, last = goal, key

@@ -17,7 +17,7 @@ from vehicle_core.mission import prepare_mission
 from vehicle_core.station import heartbeat
 
 
-TERMINAL = dict(terminal_range_m=.85, goal_stopped=1, navfn_final_heading=0)
+TERMINAL = dict(terminal_range_m=.2, goal_stopped=1, navfn_final_heading=0)
 
 
 class SitePreflight(TestCase):

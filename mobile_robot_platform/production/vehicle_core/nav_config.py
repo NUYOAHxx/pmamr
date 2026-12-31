@@ -9,6 +9,7 @@ from vehicle_core.perception import SCAN_RANGE_MAX, SCAN_RANGE_MIN, SCAN_COUNT, 
 
 NAV_TOPIC = 'cmd_vel'
 NAV_XY_M = 0.10
+CAPTURE_M = .2
 # The precision stage and old, unversioned evidence keep the original contract.
 LEGACY_POINT = 'point-3mm-v1'
 POINT_ARRIVAL = 'point-1mm-v2'
@@ -86,7 +87,7 @@ def navigation_selection(settings, model):
 DEFAULT_TRAVEL_MODE = 0
 _AXIS_NOTE = '直道车头向前，允许倒车与横移'
 _GRACEFUL_NOTE = '仅二维预演 · 导航仅前进与转向，禁止横移'
-_PRECISION_MPPI = dict(terminal_range_m=.85, goal_stopped=1, goal_xy_m=GOAL_XY_M,
+_PRECISION_MPPI = dict(terminal_range_m=CAPTURE_M, goal_stopped=1, goal_xy_m=GOAL_XY_M,
                        goal_yaw_rad=GOAL_YAW_RAD, local_resolution_m=.01,
                        navfn_final_heading=0, mppi_goal_weight=15., mppi_cost_weight=.5)
 
@@ -438,7 +439,7 @@ BINDINGS['hybrid_forward'] = (PLANNER + 'motion_model_for_search',
 
 # Opt-in planar experiment; never injected into existing project settings.
 # Independent research criterion, not a calibrated accuracy guarantee or a motion law.
-NATIVE_TARGET = dict(goal_xy_m=.00001, goal_yaw_rad=radians(.01), goal_stopped=1,
+NATIVE_TARGET = dict(goal_xy_m=GOAL_XY_M, goal_yaw_rad=GOAL_YAW_RAD, goal_stopped=1,
                      terminal_range_m=0, navfn_final_heading=0)
 
 
@@ -479,6 +480,24 @@ def within_target(center_error_m, yaw_error_rad, profile=None):
     return 0 <= center_error_m <= xy and abs(yaw_error_rad) <= yaw
 
 
+def continuous_options(controller):
+    """Controller-specific approach settings shared by Studio and batch runs."""
+    if controller == 'rpp':
+        return dict(rpp_center_budget=1, rpp_approach_mps=.009, rpp_rotate_speed=.3,
+                    rpp_rotate_accel=.45, goal_angular_rps=.015, rpp_approach_dist_m=CAPTURE_M,
+                    rpp_speed_mps=.45, goal_stopped=1)
+    if controller in ('dwb', 'mppi'):
+        return dict(terminal_range_m=CAPTURE_M, goal_stopped=1, goal_linear_mps=.0001,
+                    goal_angular_rps=.002, terminal_position_gain=1.5, terminal_heading_gain=4.)
+    return {}
+
+
+def terminal_controller(model):
+    if model.name == 'dual_steer':
+        return 'mrp_terminal::NmpcController'
+    return 'mrp_terminal::OmniController' if model.holonomic else 'mrp_terminal::Controller'
+
+
 def is_official_controller(plugin):
     return plugin in ('dwb_core::DWBLocalPlanner', 'nav2_mppi_controller::MPPIController',
                       'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController',
@@ -493,7 +512,7 @@ def native_arrival(outcome, succeeded, options, profile=None):
                 and within_target(outcome['center_error_m'], outcome['yaw_error_rad'], profile))
 
 
-_DIRECT_COMMON = dict(terminal_range_m=.85, goal_stopped=1, goal_xy_m=GOAL_XY_M,
+_DIRECT_COMMON = dict(terminal_range_m=CAPTURE_M, goal_stopped=1, goal_xy_m=GOAL_XY_M,
                       goal_yaw_rad=GOAL_YAW_RAD, local_resolution_m=.01, navfn_final_heading=0)
 DIRECT_APPROACH = {
     'mppi': dict(_DIRECT_COMMON, mppi_goal_weight=15., mppi_cost_weight=.5),
@@ -502,7 +521,7 @@ DIRECT_APPROACH = {
 }
 
 ARRIVAL = {
-    'terminal_range_m': ('前向末段跟踪 · 实验', 'm', 0., (0., 1.5), .01, 'controller_server.FollowPath.terminal_range',
+    'terminal_range_m': ('前向末段跟踪 · 实验', 'm', 0., (0., CAPTURE_M), .01, 'controller_server.FollowPath.terminal_range',
                          '0 关闭。差速车在目标前方满足姿态与制动条件时切换跟踪律，需安装 mrp_terminal 插件并启用停速检查。'),
     'terminal_position_gain': ('末段纵向增益', '1/s', .8, (.1, 2.), .05, 'controller_server.FollowPath.terminal_position_gain',
                                '纵向剩余距离乘以增益得到接近速度上限，仍受制动和巡航上限约束。过大可能过冲。'),
@@ -940,7 +959,7 @@ def alternative_controller(model, choice, top, bottom, accel, profile, fields=No
                                       top, bottom, accel, profile, fields)
         base.update(plugin='mrp_terminal::NmpcController',
                     cruise_plugin='nav2_mppi_controller::MPPIController',
-                    terminal_range=.85, terminal_band=GOAL_XY_M,
+                    terminal_range=CAPTURE_M, terminal_band=GOAL_XY_M,
                     terminal_speed=min(float(top[0]), .5), terminal_yaw_rate=float(top[2]),
                     terminal_accel=float(accel[0]), terminal_angular_accel=float(accel[2]),
                     terminal_position_gain=.8, terminal_heading_gain=4.,
@@ -1349,12 +1368,7 @@ def nav_parameters(case):
         if arrival['terminal_range_m'] <= arrival['goal_xy_m'] or options.get('navfn_final_heading') and choice['planner'] == 'navfn':
             raise ValueError('末段跟踪距离必须大于接管半径，并使用指定目标朝向')
         speed = next(follow[k] for k in ('max_vel_x', 'vx_max', 'desired_linear_vel') if k in follow)
-        if model.name == 'dual_steer':
-            terminal_plugin = 'mrp_terminal::NmpcController'
-        elif model.holonomic:
-            terminal_plugin = 'mrp_terminal::OmniController'
-        else:
-            terminal_plugin = 'mrp_terminal::Controller'
+        terminal_plugin = terminal_controller(model)
         cruise_plugin = follow.get('cruise_plugin', follow['plugin'])
         if cruise_plugin == terminal_plugin:
             cruise_plugin = 'nav2_mppi_controller::MPPIController'

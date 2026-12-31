@@ -54,6 +54,8 @@ def synthetic_member(project, m):
                  longest_step=dict(gap_ms=100.))
     if not m['visit']:
         return trace
+    if model.steering and trace['tuning'].get('terminal_range_m'):
+        trace['steering'] = [[10., 0., 0., 0., 0., 0., 0., 1]]
     goal = list(field.goal)
     end = [goal[0]-4e-6, *goal[1:]]
     # Integral of the speed profile over the common 100 ms ticks.
@@ -80,7 +82,9 @@ def synthetic_member(project, m):
     plan = [start[:2], goal[:2]]
     release = frames[-1][0]+.001
     trace.update(execution='planner_controller', navigation_passed=True, samples=samples, goal=goal,
-                 navigation_outcome=dict(center_error_m=4e-6, yaw_error_rad=0.),
+                 navigation_outcome=dict(center_error_m=4e-6, yaw_error_rad=0.,
+                                         terminal_active=bool(trace['tuning'].get('terminal_range_m')),
+                                         terminal_samples=1, overshoot_m=0., reverse_m=0.),
                  final_error_m=4e-6, yaw_error_rad=0., hold_s=.5, elapsed_s=10.5, settle_s=.1,
                  at_success=dict(x=end[0], y=end[1], yaw=end[2]), arrival_contract='independent-v1',
                  commands=dict(cmd_vel=1, cmd_vel_nav=1, cmd_vel_smoothed=1), precision=fine,

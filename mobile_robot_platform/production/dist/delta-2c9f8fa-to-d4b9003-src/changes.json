@@ -1,0 +1,511 @@
+{
+  "release": {
+    "format": "MRP-DELTA-1",
+    "subtree": "mobile_robot_platform/production",
+    "base": "2c9f8fa7bd514db2f59b4ddc16c55caf1e6a4dca",
+    "target": "d4b9003e351bf265cc920dcdafbdae6ddc449e6d",
+    "base_tree": "8e131f9185e61a573d49fe09a7a2dad1adeeea53",
+    "target_tree": "cac46f1641c27ae6531fe1d86f990a0dbb05f810",
+    "ignore": [
+      "dist"
+    ]
+  },
+  "changes": [
+    {
+      "status": "M",
+      "path": "configs/nav2/carter/lattice_mppi.yaml",
+      "before": [
+        "100644",
+        8169,
+        "c758e780da01db05963ad53069e55f4c427a784338196812ef0577fdc9d78c34"
+      ],
+      "after": [
+        "100644",
+        8168,
+        "1f5a1ce82dbd9e1dda21a51b5b78b86f31875d4f3e6896a48a1a34040d5f84e3"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "configs/nav2/dual_steer/lattice_nmpc.yaml",
+      "before": [
+        "100644",
+        9077,
+        "66660e38c68dfb16fcab2e433dff2a61f22e740cadf818d6205dda9031f3a993"
+      ],
+      "after": [
+        "100644",
+        9076,
+        "6b2cdfc76ca596f3d997a19840200630390dcb592d2529a745840e23f2ca615e"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "configs/nav2/dual_steer/navfn_nmpc.yaml",
+      "before": [
+        "100644",
+        8589,
+        "facacec736f02fd3dbcf15fd7ff3d8e8dc5a4c1e40f1a874794c6fc22735299a"
+      ],
+      "after": [
+        "100644",
+        8588,
+        "dce43e58b563408421582eaadc3febb09d53119d4d0abf97bac45ab31d8e61de"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "configs/nav2/dual_steer/smac_nmpc.yaml",
+      "before": [
+        "100644",
+        8595,
+        "e99a21845e8442effa821db79a89e2c0f0306b0c78d85aed38c0f60a9c9c973b"
+      ],
+      "after": [
+        "100644",
+        8594,
+        "5a07e640d44d2712e415a3f6e8585563ba02744d26539c1abc3176661bdbbe64"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "configs/nav2/mecanum/lattice_mppi.yaml",
+      "before": [
+        "100644",
+        8333,
+        "3c9a406561afc3cd0091893976b9c0e4642ffc65e316052ccdda75f7d7e543b8"
+      ],
+      "after": [
+        "100644",
+        8332,
+        "609715ee7a6c36ba7b6057e2a4f73ce942dda1a39f33bb05de794b7aca4e6e84"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "configs/nav2/orthogonal_omni/lattice_mppi.yaml",
+      "before": [
+        "100644",
+        8333,
+        "3c9a406561afc3cd0091893976b9c0e4642ffc65e316052ccdda75f7d7e543b8"
+      ],
+      "after": [
+        "100644",
+        8332,
+        "609715ee7a6c36ba7b6057e2a4f73ce942dda1a39f33bb05de794b7aca4e6e84"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "docs/preview-vs-isaac-pipeline.md",
+      "before": null,
+      "after": [
+        "100644",
+        2628,
+        "0780e347d3836b2a7aead184a5b185a63f36f692430fd7d1fcb4b61d3a83f4b1"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "docs/studio/site33/presets-evidence.json",
+      "before": [
+        "100644",
+        376531,
+        "8bae0f964a808497f297a6080925f3ba4cae109aea68be8d932444eaf08b5f00"
+      ],
+      "after": [
+        "100644",
+        416320,
+        "101e0aa270ad020bfabf7e42ed7b76cb6c0c6dfc579028f44780d9c56ad8e5a6"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "docs/studio/site33/presets.csv",
+      "before": [
+        "100644",
+        47137,
+        "386dbeb1fedcab96b6c6f7fa18d3e538e6300aa38605a8b93be3e2e7856aef46"
+      ],
+      "after": [
+        "100644",
+        47978,
+        "3f68c392ca7d3ccb14169b8b4fdf44f0c08ec50bcc5b8ae791ad913661af2a6d"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "evaluation/verify.py",
+      "before": [
+        "100644",
+        43841,
+        "34265558c02cddadbf951b1df62d34d9262d8539f70ef45e8f19431bfe1922f8"
+      ],
+      "after": [
+        "100644",
+        44632,
+        "4cf2cd077c9ef76026be2d7df926935c2fd86fd80b5f89d8069479c572a0dfbe"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "ros2_ws/src/mrp_bringup/mrp_bringup/trial.py",
+      "before": [
+        "100644",
+        31860,
+        "e057d5d49e6e8f19ac9f1befde2c2ca4099652c63744e1bee89810782ddff0f9"
+      ],
+      "after": [
+        "100644",
+        31180,
+        "4e1c11c07c4347acd34e759d1984bb01da368bb3eaeafd0df4918c2cd63f52a9"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/advanced.py",
+      "before": [
+        "100644",
+        13463,
+        "55c3c0749c2b34186a8042121fe1a51a4f5ac9c803beb527fb5d7fdbfc5f722e"
+      ],
+      "after": [
+        "100644",
+        13656,
+        "d9488bf73dca4775e74b66f2fcb3deeda1c83a305ef48164f6a05054de322b56"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/execution_review.py",
+      "before": [
+        "100644",
+        50424,
+        "5e4413e78919f9b7862d0990c1bf82238363893b562bc910e837aa39c746b929"
+      ],
+      "after": [
+        "100644",
+        50168,
+        "f3d984f7e5181316852b81df748e51eae4700accb0059a3c3c6e2c0df3730e3f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/planar_evidence.py",
+      "before": [
+        "100644",
+        54775,
+        "c17701a0b62b71631220bb0813c5e0c7394ee1d7b443695028ed21ed8a8c5df8"
+      ],
+      "after": [
+        "100644",
+        55341,
+        "79e1d66462eb23749fc1f1fcd7f81ef3e26ebe5bb36343d435d399f447ce913e"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/point_matrix.py",
+      "before": [
+        "100644",
+        19538,
+        "32c23022b727604b16f7f37fc21acaccab47a9f72a0c0fabfd78fd7b2f874b45"
+      ],
+      "after": [
+        "100644",
+        19103,
+        "8c931dbc2ec897946e47017a1df6299a69c21c25a8cf439289d81dd8ad87b650"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/precision_report.py",
+      "before": [
+        "100644",
+        31978,
+        "9eb61881c428bb209d823b7b2f7a21c00fdeb63378de7476069b65ee8e3ca835"
+      ],
+      "after": [
+        "100644",
+        32024,
+        "0b8516903fadead89d91ca86d7da3bf25eaf9c7a0bb5932f02e967f2301953d1"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/preflight.py",
+      "before": [
+        "100644",
+        21639,
+        "d7276a2e435615a4427fbc23dd00c1c837914bd8a9a6614c104dcb15e6bcbdd4"
+      ],
+      "after": [
+        "100644",
+        20730,
+        "ea315a31308e3274816332f78c0452f2a58fcbab83aa37d7ddad5e8ce578a6c2"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/projects.py",
+      "before": [
+        "100644",
+        56410,
+        "b8c83dd5bef0b1eabdcb6bf9b3e65becd3ba9c85a7d0b9fd8510cdddd9627e86"
+      ],
+      "after": [
+        "100644",
+        57984,
+        "d942380920e39a6c093cc487fbba86af36a07246c84018b5cec83786bfff4138"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/rehearsal.py",
+      "before": [
+        "100644",
+        27553,
+        "1818ede7918b150a116a17d80a536e892cea3354a953372db96ec7f293b2e567"
+      ],
+      "after": [
+        "100644",
+        28127,
+        "0a72159857c06a03f67f3698a38c5aad869c1e89d7142c939aba7820e3dee5b9"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_api.py",
+      "before": [
+        "100644",
+        128811,
+        "8cdd51437cd73db8e4103e2211f013e029ae3ec0acc12428926fa3b40c7c1b96"
+      ],
+      "after": [
+        "100644",
+        128936,
+        "e1e3c0e03edf7a2efee88b8e3e917cdb84bdcf3f25772f1502b3302851f1a5e6"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_execution_review.py",
+      "before": [
+        "100644",
+        57459,
+        "209c3498a83794a34783e0f47faad201b6c7a4f36d1d4a8da1eb2212e602b72d"
+      ],
+      "after": [
+        "100644",
+        59395,
+        "5c9ce52a5e74b8523b9f1179fd798fc26f86f999a20209ee8cfa60322e7a74a2"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_fleet_tour.py",
+      "before": [
+        "100644",
+        48150,
+        "08ff77d3d1bdff333279c7df41b1274cde7b7be6c2fa3d366f04660d2d482a35"
+      ],
+      "after": [
+        "100644",
+        48475,
+        "4351699850dd8aaced9d1bf2bd41e1d564259994fc51bd6725f2ef9af2ad1b8a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_planar_evidence.py",
+      "before": [
+        "100644",
+        33243,
+        "b3b3379506b410c7a41625f326bb66ef3e6d5c37de59607187ce634f9eefe2f6"
+      ],
+      "after": [
+        "100644",
+        33359,
+        "b3773df5045ba695899d9b4c736c0fb8f09eb14dc4a6ffee34a251003c0f9550"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_point_matrix.py",
+      "before": [
+        "100644",
+        22748,
+        "e15d1331606e4ceb3caf3f625edb6f806cddd472aea85c02441615351e0d7592"
+      ],
+      "after": [
+        "100644",
+        22747,
+        "3b6d0741c46f39ed1adc0fb18b1c2bde193a48dd6cfe064663dab5f7cb3aed5e"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_precision_report.py",
+      "before": [
+        "100644",
+        28413,
+        "7b981b87998cccbca7667eebdc52d36559e6f6e34e40e29d7c5c740ac8121a91"
+      ],
+      "after": [
+        "100644",
+        28665,
+        "301f08a3ee612e4454b8d2a20c26caddb6bae995cb04a8b0adf4d3909a4a6d7a"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_preset_criteria.py",
+      "before": [
+        "100644",
+        17857,
+        "2fb2d241a48402399545c8f1a5f9a2ec034a36d8023edcb8a316cd6bd330fcaf"
+      ],
+      "after": [
+        "100644",
+        17941,
+        "200d73164d24d21870cf93ffbf9a3f5d43d113752f18a9f6cc509b27b588afea"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "studio/tests/test_site_preflight.py",
+      "before": [
+        "100644",
+        11363,
+        "595707164f21488687e893a312a0552f0e4a23c1c5bec94c87425001efab23a2"
+      ],
+      "after": [
+        "100644",
+        11362,
+        "7da291c85f7db3cef5ede335de2a7f88bf16f454105afb546251e950f2625fa8"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tests/test_nav_selection.py",
+      "before": [
+        "100644",
+        28937,
+        "28d581d32b63f8499b11365889c23dd6b1b1f122681e6b1766fe6d0dd62723ab"
+      ],
+      "after": [
+        "100644",
+        28936,
+        "5394427e2ce0b0a04f8d338805b3f0fad91067c435acfbe672783a421571e09b"
+      ]
+    },
+    {
+      "status": "A",
+      "path": "tests/test_sim_pipeline_contract.py",
+      "before": null,
+      "after": [
+        "100644",
+        4016,
+        "12ed86d74aa72132748cc8fc0e47a34dd137635d83dc5754696873a811334fcf"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/check_studio_nav.py",
+      "before": [
+        "100644",
+        8398,
+        "24641e1baf8c0542165b08a3c20c6db1ac04b5a1231338959976f7e15b681063"
+      ],
+      "after": [
+        "100644",
+        8398,
+        "1a12bab5cf7be537f869e7c2f401203e88198800cd4bfebbd9478d98ebb1a051"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/nav2_planar.py",
+      "before": [
+        "100644",
+        81803,
+        "4321faff985957c8ab84510dfb5049cd88aa53932ff492fe54cfbb4d2401450a"
+      ],
+      "after": [
+        "100644",
+        82447,
+        "e06203dff72e461bcd4270264b7268363252def4a0382a416a39317f5be47938"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_field.py",
+      "before": [
+        "100644",
+        19524,
+        "4820719e5bb92085c9cd031b79ec86308194bd505a9773ecc4047b72555a3fe6"
+      ],
+      "after": [
+        "100644",
+        19633,
+        "011dbf784eeb69cc491d41b27fb0c65fa388d12320c30612e46de0142885e330"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "tools/planar_matrix.py",
+      "before": [
+        "100644",
+        44682,
+        "0081724841440105cbef9e317bfb8855f206a32889f5a1ff3cbd93e9eff2c3c9"
+      ],
+      "after": [
+        "100644",
+        44634,
+        "ef6acf275ca22d4c2d822bfaba1766c65646f9a8785c81bfb6fb60dccb07f6e9"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/course.py",
+      "before": [
+        "100644",
+        40082,
+        "5b5fd6835b45edcb5f2b603b9b3c79657aa2f87808d171ce00e530d6f2d45a99"
+      ],
+      "after": [
+        "100644",
+        41289,
+        "1b239abe17c6c0510b7c856f3f8d769d402e75d719aed385cd875610d80e483f"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/nav_config.py",
+      "before": [
+        "100644",
+        89585,
+        "fd4935e52031ebf2bcfc3b78e5755cfdca7cb8dfa4c0a74a062c9b89ec505342"
+      ],
+      "after": [
+        "100644",
+        90245,
+        "ba5c23b0e3bd837dd422b5ac4f3a9d6ae051868daaddd4ffa70ae90474e6ddb2"
+      ]
+    },
+    {
+      "status": "M",
+      "path": "vehicle_core/routes.py",
+      "before": [
+        "100644",
+        8986,
+        "2e27c8098c4e743cd8215e5206d2c3497d1adbf0a7c1d30641e9efa4c88b60aa"
+      ],
+      "after": [
+        "100644",
+        9433,
+        "6c0064e7cfc434f94743868308906c794f49e736133ce73e3a7b5e85de6541e5"
+      ]
+    }
+  ]
+}

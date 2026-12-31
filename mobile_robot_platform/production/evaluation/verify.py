@@ -24,7 +24,11 @@ def arrival_limits(case):
     if 'arrival_criterion' not in case:
         return LEGACY_XY_M, LEGACY_YAW_RAD
     require(case['arrival_criterion'] == ARRIVAL_CRITERION, 'unknown arrival criterion')
-    return POSITION_LIMIT_M, YAW_LIMIT_RAD
+    from vehicle_core.nav_config import arrival_limits as limits, POINT_ARRIVAL
+    profile = case.get('arrival_profile')
+    require(profile is None or (profile == POINT_ARRIVAL and not case.get('precision_stop')),
+            'invalid frozen arrival profile')
+    return limits(profile)
 
 
 def verify_supplier_visual(spec, evidence):
@@ -401,6 +405,14 @@ def verify_stop(run, samples, case, trial, model, preflight, distance, turning, 
     max_xy, max_angle = max(item[0] for item in deviations), max(item[1] for item in deviations)
     xy_limit, yaw_limit = arrival_limits(case)
     passed = max_xy <= xy_limit and max_angle <= yaw_limit
+    if case.get('precision_stop'):
+        from vehicle_core.course import check_capture
+        from vehicle_core.model import Pose
+        from vehicle_core.slot import entry
+        plan = case.get('comparison', {}).get('entry_plan', {})
+        gate = entry(Pose(*case['goal_center_map']), plan.get('back_m', distance), plan.get('lateral_m', 0.))
+        nav_stop = next(row for row in reversed(samples) if row['phase'] == 'nav_stop')
+        check_capture(case, distance, *errors(center_in_map(nav_stop, case), (gate.x, gate.y, gate.yaw)))
     if direct_arrival(case, distance):
         # Check independent GT, not the trial process's reported verdict.
         nav_stop = next(row for row in reversed(samples) if row['phase'] == 'nav_stop')

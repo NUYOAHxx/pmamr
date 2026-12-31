@@ -172,6 +172,7 @@ def site_packet(store, row):
     if legacy:
         # project_leg adds these three fields after hashing a single direct point.
         packet['arrival_profile'] = LEGACY_POINT
+        packet['continuous_terminal'] = False
         packet['key'] = project_key({k: v for k, v in packet.items() if k not in ('key', 'target', 'station')})
     return packet
 

@@ -5,9 +5,8 @@ from dataclasses import dataclass
 from math import ceil, cos, sin, pi, inf, hypot, atan2
 
 
-STANDARD_CLEARANCE_M = .1
-PROJECT_HOLD_S = .5
-HEARTBEAT_S = .25
+from vehicle_core.course import SITE_MIN_STATIC_M as STANDARD_CLEARANCE_M
+from vehicle_core.course import SETTLED_SECONDS as PROJECT_HOLD_S, SITE_HEARTBEAT_S as HEARTBEAT_S
 PRECISION_TIMEOUT_S = 40.
 
 

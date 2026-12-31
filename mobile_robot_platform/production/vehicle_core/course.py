@@ -23,7 +23,7 @@ FEEDBACK_TIMEOUT = 0.75
 SITE_HEARTBEAT_S = .250
 COMMAND_TIMEOUT = 0.5
 SETTLED_SECONDS = 0.5
-FINE_CAPTURE_M = 0.20
+from vehicle_core.nav_config import CAPTURE_M as FINE_CAPTURE_M
 SITE = Path(__file__).resolve().parents[1] / 'configs/fab-site.course.json'
 SITE_MIN_STATIC_M = .100
 
@@ -624,10 +624,18 @@ def formal_tree(settings):
 
 
 def direct_arrival(settings, entry_distance):
-    """Only explicit docking tasks may move again after navigation succeeds."""
+    """Hold-only goals cannot be corrected after action success."""
     target = settings.get('comparison', {}).get('target', {})
     return (settings.get('arrival_criterion') == ARRIVAL_CRITERION and not entry_distance
-            and 'station_map' not in target)
+            and not settings.get('precision_stop') and 'station_map' not in target)
+
+
+def check_capture(settings, entry_distance, xy, yaw):
+    """Check the body centre after action success and confirmed stop."""
+    from vehicle_core.nav_config import within_target
+    require(0 <= xy <= FINE_CAPTURE_M and isfinite(yaw), '车身中心超出 200 mm 捕获区')
+    if direct_arrival(dict(settings, arrival_criterion=ARRIVAL_CRITERION), entry_distance):
+        require(within_target(xy, yaw, settings.get('arrival_profile')), '车身中心或航向未达到到位标准')
 
 
 def _site_assets(assets):
@@ -688,13 +696,20 @@ def formal_parameters(case):
     site = site_map(case)
     if site:
         require(settings['clearance_m']['static'] >= SITE_MIN_STATIC_M, 'fab_map_true 正式运行静态净距不得低于 100 mm')
+        from vehicle_core.nav_config import POINT_ARRIVAL
+        profile = settings.get('arrival_profile')
+        require(type(settings.get('precision_stop', False)) is bool, '精停开关无效')
+        require(profile is None or (profile == POINT_ARRIVAL and not settings.get('precision_stop')
+                and not case.entry_distance and 'station_map' not in settings.get('comparison', {}).get('target', {})),
+                '普通点到位标准与精停或工位不兼容')
+        require(0 <= settings.get('nav_tuning', {}).get('terminal_range_m', 0.) <= FINE_CAPTURE_M,
+                '末段接管距离不能超过 200 mm')
         for section in (settings, settings.get('comparison', {}), settings.get('fleet', {})):
             require(section.get('arrival_criterion', ARRIVAL_CRITERION) == ARRIVAL_CRITERION
-                    and not section.get('arrival_profile'), '正式运行要求中心 ≤0.01 mm、航向 ≤0.01°')
+                    and (section is settings or not section.get('arrival_profile')), '到位标准必须由任务统一指定')
             require(not {'auto_channel', 'fleet_protocol', 'reservations'}.intersection(section),
                     '二维自动通道与预约不能作为正式冻结输入，请独立生成正式车队交通区')
-            require(not section.get('precision_stop'),
-                    '不能将二维追加精停传给正式导航，正式自由点仅支持直接到达并停稳')
+            require(section is settings or not section.get('precision_stop'), '精停必须由任务统一指定')
             require(not any(section.get(k) for k in ('entry', 'entries', 'entry_mm', 'depart', 'near_handoff_mm',
                                                       'planar_profile', 'strict_handoff', 'controller_turn',
                                                       'point_alignment', 'align_before_goal', 'hybrid_approach',
@@ -709,9 +724,11 @@ def formal_parameters(case):
             follow, checker = server['FollowPath'], server['goal_checker']
             options = settings.get('nav_tuning', {})
             if direct_arrival(dict(settings, arrival_criterion=ARRIVAL_CRITERION), case.entry_distance):
-                require(checker['xy_goal_tolerance'] <= NATIVE_TARGET['goal_xy_m']
-                        and checker['yaw_goal_tolerance'] <= NATIVE_TARGET['goal_yaw_rad'],
-                        'NMPC 正式直达不得采用普通点或追加精停交接容差')
+                from vehicle_core.nav_config import arrival_limits
+                xy, yaw = arrival_limits(profile)
+                require(checker['xy_goal_tolerance'] <= xy
+                        and checker['yaw_goal_tolerance'] <= yaw,
+                        'NMPC 正式直达检查器超出任务到位标准')
             # The base checker may use a smaller path budget. A planar handoff
             # default must never silently replace a stricter formal request.
             require(follow.get('plugin') == 'mrp_terminal::NmpcController'
